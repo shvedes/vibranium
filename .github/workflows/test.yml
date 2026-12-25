@@ -165,6 +165,39 @@ jobs:
           key: ccache-tests-${{ hashFiles('ci/Dockerfile') }}-${{ github.sha }}
           restore-keys: ccache-tests-${{ hashFiles('ci/Dockerfile') }}-
 
+      # The shell imports the compiled Vibranium.Host QML plugin. It is
+      # git-ignored, so a fresh checkout has none and every probe that
+      # loads the shell would stop with "module is not installed". It is
+      # built from this revision in the disposable container, with the
+      # checkout read-only, and bound over qml/Vibranium/Host in the test
+      # container below. The build log is fenced like the other
+      # repository-influenced streams.
+      - name: Build the Vibranium.Host QML plugin (unprivileged, offline)
+        run: |
+          mkdir -p "$CI_SCRATCH/host-plugin" qml/Vibranium/Host
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home \
+            -e PATH=/usr/lib/ccache/bin:/usr/local/sbin:/usr/local/bin:/usr/bin \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$CI_SCRATCH/ccache.conf:/etc/ccache.conf:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            --workdir /repo \
+            vibranium-ci-deps:test \
+            bash --noprofile --norc -c 'make -j"$(nproc)" -C src/lib/host stage-qml-plugin \
+              BUILD_DIR=/scratch/host-build QML_STAGE_DIR=/scratch/host-plugin' \
+            2>&1 | tee "$CI_SCRATCH/diag/host-plugin-build.log"
+          build_rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          exit "$build_rc"
+
       # The runner's stdout is the live log. It is streamed verbatim
       # to a file for the artifact and to this step's log while
       # workflow-command processing is stopped (::stop-commands::
@@ -190,6 +223,7 @@ jobs:
             -e PATH=/usr/lib/ccache/bin:/usr/local/sbin:/usr/local/bin:/usr/bin \
             -v "$CI_SCRATCH/ccache.conf:/etc/ccache.conf:ro" \
             -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH/host-plugin:/repo/qml/Vibranium/Host:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
             vibranium-ci-deps:test \

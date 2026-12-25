@@ -73,6 +73,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       tar \
       udisks2 \
       util-linux \
+      wayland-protocols \
       xdg-desktop-portal \
       xdg-desktop-portal-gtk \
       xz \
