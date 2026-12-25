@@ -68,7 +68,10 @@ Item {
   // Per-artist credits in display order ({} entries when absent):
   // [{name, id?}] — id only when UC-linked; separators not stored.
   readonly property var currentArtists: root.currentTrack !== null
-    && Array.isArray(root.currentTrack.artists) ? root.currentTrack.artists : []
+    && root.currentTrack.artists !== null
+    && root.currentTrack.artists !== undefined
+    && typeof root.currentTrack.artists.length === "number"
+    ? root.currentTrack.artists : []
   readonly property string currentArtworkUrl: root.currentTrack ? String(root.currentTrack.artworkUrl ?? "") : ""
   readonly property string currentEntryId: String(root.snapshot.entryId ?? "")
   // The snapshot's duration is 0 until the source settles; the
@@ -863,10 +866,15 @@ Item {
   // Junk entries coerce out; the key is omitted entirely when
   // nothing valid remains.
   function _artistsPayload(track) {
-    if (!Array.isArray(track.artists)) return null
+    // Duck-typed, not Array.isArray: row objects delivered through QML
+    // list delegates carry `artists` as a sequence (V4Sequence) where
+    // Array.isArray is false; queuing those rows must keep the credits.
+    const list = track.artists
+    const count = list !== null && list !== undefined
+      && typeof list.length === "number" ? list.length : 0
     const out = []
-    for (let i = 0; i < track.artists.length && out.length < 16; i++) {
-      const entry = track.artists[i]
+    for (let i = 0; i < count && out.length < 16; i++) {
+      const entry = list[i]
       if (entry === null || entry === undefined || typeof entry !== "object"
           || typeof entry.name !== "string")
         continue

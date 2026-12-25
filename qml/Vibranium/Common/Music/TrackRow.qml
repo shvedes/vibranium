@@ -257,10 +257,15 @@ Item {
     const ctxId = String(c.contextArtistId ?? "")
     if (ctxId === "") return false
     if (String(root.track.artistId ?? "") === ctxId) return true
-    const credits = Array.isArray(root.track.artists) ? root.track.artists : []
-    return credits.some(function(a) {
-      return String(a?.id ?? "") === ctxId
-    })
+    // Duck-typed, not Array.isArray: delegates deliver nested lists as
+    // QML sequences where Array.isArray reports false.
+    const credits = root.track.artists
+    const count = credits !== null && credits !== undefined
+      && typeof credits.length === "number" ? credits.length : 0
+    for (let i = 0; i < count; i++) {
+      if (String(credits[i]?.id ?? "") === ctxId) return true
+    }
+    return false
   }
   readonly property bool explicitTrack: root.track !== null
     && root.track.explicit === true

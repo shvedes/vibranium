@@ -355,9 +355,19 @@ decode remote artwork or hold the playback source URL.
     - Album pages use a row's own byline credits when it has one;
       the header's credits are the fallback for rows with no artist
       of their own, and album `info.artists` carries the header's.
-    - A linked artist run supplies one credit with its full name and id.
-      The parser splits unlinked composite bylines on separator tokens.
-      QML renders each supplied credit as one label.
+    - A linked artist run supplies one credit with its full name and id,
+      except a comma-free linked label with a spaced ampersand
+      ("Josh A & Iamjakehill" on surfaces that collapse co-artists into
+      one link): it splits into credits, the first keeping the id and
+      the rest resolving by name. Names with a comma ("Earth, Wind &
+      Fire") stay one credit. Unlinked composite bylines split on
+      separator tokens. QML renders each supplied credit as one label.
+    - QML list delegates deliver nested lists as QML sequences
+      (`V4Sequence`), where `Array.isArray` returns false. Credit
+      consumers in QML (`ArtistLine`, `TrackRow`, `BrowseItemMenu`,
+      `YtMusicController` payload/current-track handling) therefore
+      check `typeof list.length === "number"` and index the list; using
+      `Array.isArray` there hid credits and dropped them when queueing.
 - **Account state contract.** `snapshot.account.state` is one of
   `signedOut|verifying|signedIn|invalid`, always with a
   secret-free `reason` (`""` normally). `verifying` is a bounded

@@ -212,8 +212,12 @@ void ensureCredits(Track &track)
 
 // One artist segment -> individual credits [{name, id?}] (Track::artists).
 // An artist link defines one credit, including punctuation in its label.
-// Only unlinked bylines can contain composite names that need splitting.
-// Pure separators and links to other destinations produce no credits.
+// Some surfaces fold co-artists into one linked run ("Josh A &
+// Iamjakehill"): a spaced ampersand in a comma-free linked label is a
+// list, and the link id belongs to the first name. Names that carry a
+// comma ("nothing, nowhere.", "Earth, Wind & Fire") stay one credit.
+// Only unlinked bylines split on all separator tokens. Pure separators
+// and links to other destinations produce no credits.
 QJsonArray artistCredits(const Segment &s)
 {
     QJsonArray out;
@@ -222,6 +226,7 @@ QJsonArray artistCredits(const Segment &s)
     static const QRegularExpression split(
         QStringLiteral("\\s*(?:[,&]|\\b(?:x|and|feat\\.?|ft\\.?|with)\\b)\\s*"),
         QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression ampSplit(QStringLiteral("\\s+&\\s+"));
     const auto appendName = [&out](const QString &raw, const QString &id) {
         const QString name = raw.trimmed();
         if (name.isEmpty() || descriptive(name) || separator.match(name).hasMatch()
@@ -241,7 +246,13 @@ QJsonArray artistCredits(const Segment &s)
         if (!id.isEmpty() && !isArtistId(id))
             continue; // a link elsewhere (album), not an artist credit
         if (!id.isEmpty()) {
-            appendName(t, id);
+            if (!t.contains(QLatin1Char(',')) && ampSplit.match(t).hasMatch()) {
+                const QStringList parts = t.split(ampSplit, Qt::SkipEmptyParts);
+                for (qsizetype i = 0; i < parts.size(); ++i)
+                    appendName(parts.at(i), i == 0 ? id : QString());
+            } else {
+                appendName(t, id);
+            }
             continue;
         }
         for (const QString &part : t.split(split, Qt::SkipEmptyParts))

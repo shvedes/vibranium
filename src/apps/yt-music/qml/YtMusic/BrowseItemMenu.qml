@@ -82,10 +82,13 @@ Item {
     if (String(it.kind ?? "") === "artist" || root.isMix(it)) return null
     let id = String(it.artistId ?? "")
     let title = String(it.artist ?? "")
-    if ((id === "" || title === "") && Array.isArray(it.artists)
-        && it.artists.length > 0) {
-      id = id || String(it.artists[0].id ?? "")
-      title = title || String(it.artists[0].name ?? "")
+    // Duck-typed, not Array.isArray: delegate row objects carry nested
+    // lists as QML sequences where Array.isArray reports false.
+    const credits = it.artists
+    if ((id === "" || title === "") && credits !== null && credits !== undefined
+        && typeof credits.length === "number" && credits.length > 0) {
+      id = id || String(credits[0]?.id ?? "")
+      title = title || String(credits[0]?.name ?? "")
     }
     return id !== "" ? { id: id, title: title } : null
   }

@@ -75,7 +75,7 @@ QString browseCacheKey(const QString &mode, const QString &account, const Browse
 {
     const QByteArray tuple = QJsonDocument(QJsonArray{
         // Version the parsed page data so cached pages pick up parser changes.
-        QStringLiteral("browse-v9"), mode, account, r.kind, r.id, r.query, r.continuation,
+        QStringLiteral("browse-v10"), mode, account, r.kind, r.id, r.query, r.continuation,
         r.kind == QLatin1String("search") ? r.searchType : QString(), r.params
     }).toJson(QJsonDocument::Compact);
     return QString::fromLatin1(QCryptographicHash::hash(tuple, QCryptographicHash::Sha256).toHex());

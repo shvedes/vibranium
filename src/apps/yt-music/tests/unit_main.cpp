@@ -1347,6 +1347,16 @@ void testInnerTubeParsing()
     CHECK(punctuated.size() == 2
           && str(punctuated.at(0).toObject(), "id") == QLatin1String("UCfixtureSolo0000000005")
           && str(punctuated.at(1).toObject(), "id") == QLatin1String("UCfixtureJuice0000000002"));
+    // A provider-collapsed collab link ("Josh A & Iamjakehill") splits on
+    // the spaced ampersand; only the first name keeps the link id.
+    const QString collapsedId = QStringLiteral("UCfixtureCollab00000001");
+    const auto collapsed = creditsOf(creditsRow(QJsonArray{
+        segRun("Josh A & Iamjakehill", "UCfixtureCollab00000001")}));
+    CHECK(creditNames(collapsed)
+          == (QStringList{QStringLiteral("Josh A"), QStringLiteral("Iamjakehill")}));
+    CHECK(collapsed.size() == 2
+          && str(collapsed.at(0).toObject(), "id") == collapsedId
+          && !collapsed.at(1).toObject().contains(QStringLiteral("id")));
     const QJsonArray bullet{QJsonObject{{QStringLiteral("text"), QStringLiteral(" • ")}}};
     const auto bulletRun = bullet.at(0).toObject();
     // (a) linked, linked, linked, then album + year segments.
@@ -3522,6 +3532,14 @@ void testArtistCredits()
     // An unlinked run still uses the composite-byline heuristic.
     CHECK(credits(R"({"runs":[{"text":"Simon & Garfunkel"}]})")
           == QStringList({QStringLiteral("Simon|"), QStringLiteral("Garfunkel|")}));
+    // A linked run that collapses co-artists splits on the spaced
+    // ampersand; the first name keeps the artist id.
+    CHECK(credits(R"({"runs":[{"text":"Josh A & Iamjakehill","navigationEndpoint":{"browseEndpoint":{"browseId":"UCiiiiiiiiiiiiiiiiiiiiii"}}}]})")
+          == QStringList({QStringLiteral("Josh A|UCiiiiiiiiiiiiiiiiiiiiii"),
+                          QStringLiteral("Iamjakehill|")}));
+    // A comma-bearing linked name keeps its ampersand (one artist).
+    CHECK(credits(R"({"runs":[{"text":"Earth, Wind & Fire","navigationEndpoint":{"browseEndpoint":{"browseId":"UCjjjjjjjjjjjjjjjjjjjjjj"}}}]})")
+          == QStringList({QStringLiteral("Earth, Wind & Fire|UCjjjjjjjjjjjjjjjjjjjjjj")}));
     // Every item with an artist line has credits, including items whose
     // artist was inherited (artist-page tiles) or is the item itself.
     for (const char *name : {"live-artist.json", "live-home.json", "live-explore.json", "live-album.json"}) {

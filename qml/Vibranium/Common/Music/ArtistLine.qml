@@ -157,9 +157,14 @@ Item {
 
   readonly property var segments: {
     if (root.track === null) return []
-    const credits = Array.isArray(root.track.artists) ? root.track.artists : []
+    // Duck-typed, not Array.isArray: delegates deliver nested lists as
+    // QML sequences (V4Sequence), where Array.isArray reports false.
+    const credits = root.track.artists
+    const count = credits !== null && credits !== undefined
+      && typeof credits.length === "number" ? credits.length : 0
     const out = []
-    for (const credit of credits) {
+    for (let i = 0; i < count; i++) {
+      const credit = credits[i]
       const name = String(credit?.name ?? "").trim()
       if (name !== "")
         out.push({ name: name, id: root._effectiveId(credit.id, name) })
