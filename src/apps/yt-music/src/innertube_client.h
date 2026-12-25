@@ -11,24 +11,29 @@
 // fix usually belongs in this file. MAINTENANCE.md maps symptoms
 // (diagnostics fields, error codes) to the entries here.
 //
-// Two identities are used, for two different jobs:
+// Three identities are used, for three different jobs:
 //
 // metadataProfile WEB_REMIX, the music.youtube.com web app. Used for
-// browse/search/visitor_id. Its responses are the
-// renderer trees parsed by innertube.cpp.
+// browse/search/visitor_id and signed account writes. Its responses are
+// the renderer trees parsed by innertube.cpp.
 // playbackProfile VISIONOS, the Apple Vision Pro YouTube app. Used
 // only for `player`. Chosen because YouTube serves
 // it plain audio URLs: no signatureCipher, no `n`
 // challenge and no GVS PO-token requirement.
-// WEB_REMIX `player` responses need all three, and
-// solving them means running YouTube's player code
-// and anti-bot attestation, which this project will
-// not do (PROVIDER-RESEARCH.md).
+// signedPlaybackProfile TVHTML5 (tv_downgraded). Used only for signed
+// playback of a track the anonymous profile refused as age-restricted,
+// with a probe-verified session and the `signedPlayback` setting on.
+// That setting is standing approval: foreground playback retries
+// automatically (the explicit confirm remains a manual fallback). Its
+// audio formats are ciphered and need the TV player JS solver
+// (decipher.cpp).
 //
-// Access-control boundary: exactly one playback profile exists. A
-// refusal is final for that track. Nothing here may rotate identities,
-// randomize device fields, or fall back to a second profile to find a
-// client that says yes.
+// Access-control boundary: the anonymous profile is the default. There
+// is no anonymous client hopping, no sequence of signed clients, and no
+// use of any client to evade an `AGE_VERIFICATION_REQUIRED` verdict for
+// an unverified account. A signed refusal is final; the signed profile
+// must never be used for downloads, prefetch, preparation or the track
+// cache.
 
 #include <QByteArray>
 #include <QDate>
@@ -50,6 +55,12 @@ struct ClientProfile {
     QString deviceModel;
     QString osName;
     QString osVersion;
+    // Carried by clients whose player endpoint accepts a signed-in
+    // session (the explicit caller decides when to pass one).
+    bool acceptsSignedSession = false;
+    // Some clients send userAgent inside context.client even without
+    // device fields (WEB_REMIX and VISIONOS do not).
+    bool includeUserAgentInContext = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -74,6 +85,7 @@ inline ClientProfile metadataProfile()
         + QStringLiteral(".01.00");
     p.userAgent = QStringLiteral("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36");
     p.origin = QStringLiteral("https://music.youtube.com");
+    p.acceptsSignedSession = true;
     return p;
 }
 
@@ -114,6 +126,30 @@ inline ClientProfile playbackProfile()
     return p;
 }
 
+// ---------------------------------------------------------------------------
+// Signed playback identity: TVHTML5 (tv_downgraded)
+// ---------------------------------------------------------------------------
+//
+// Used only for signed playback of an age-restricted track with a
+// probe-verified session and signed playback enabled. Tuple copied from
+// yt-dlp 2026.12.12 (yt_dlp/
+// extractor/youtube/_base.py, client 'tv_downgraded'; yt-dlp is public
+// domain) and live-verified on 2026-12-25. This client needs no GVS
+// attestation token; its audio formats are ciphered and need the TV
+// "tv_tcl" player variant (8-digit signature timestamp, "001" suffix).
+inline ClientProfile signedPlaybackProfile()
+{
+    ClientProfile p;
+    p.clientName = QStringLiteral("TVHTML5");
+    p.clientId = "7";
+    p.clientVersion = QStringLiteral("5.20260707");
+    p.userAgent = QStringLiteral("Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version");
+    p.origin = QStringLiteral("https://www.youtube.com");
+    p.acceptsSignedSession = true;
+    p.includeUserAgentInContext = true;
+    return p;
+}
+
 // context.client for a profile. hl/gl are fixed to en/US: renderer text
 // rules in innertube.cpp (type labels, "plays", "songs") are written
 // against English, so localizing these needs parser work first.
@@ -125,7 +161,7 @@ inline QJsonObject clientContext(const ClientProfile &p, const QString &visitorD
                        {QStringLiteral("clientVersion"), p.clientVersion},
                        {QStringLiteral("hl"), QStringLiteral("en")},
                        {QStringLiteral("gl"), QStringLiteral("US")}};
-    if (!p.userAgent.isEmpty() && !p.deviceMake.isEmpty())
+    if (!p.userAgent.isEmpty() && (!p.deviceMake.isEmpty() || p.includeUserAgentInContext))
         client.insert(QStringLiteral("userAgent"), p.userAgent);
     if (!p.deviceMake.isEmpty()) {
         client.insert(QStringLiteral("deviceMake"), p.deviceMake);
@@ -187,6 +223,15 @@ inline bool isLoopbackBase(const QString &base)
 {
     const QString host = QUrl(base).host();
     return host == QLatin1String("127.0.0.1") || host == QLatin1String("localhost");
+}
+
+// TV web app base used to locate the signed client's player script.
+// VB_YT_MUSIC_TV_BASE exists for controlled loopback fixtures.
+inline QString tvConfigBase()
+{
+    static const QString base = qEnvironmentVariable(
+        "VB_YT_MUSIC_TV_BASE", QStringLiteral("https://www.youtube.com"));
+    return base;
 }
 
 // Home feed browse id. Mood chips ("Relax", "Energize", "Podcasts",...)

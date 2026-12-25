@@ -573,9 +573,16 @@ decode remote artwork or hold the playback source URL.
 - **Retry and confirmation**: `confirmContent{}` retries the current
   track with the user-confirmed content flags only when the snapshot
   error is `content-confirmation-required`; `retryPlayback{}` retries
-  it when `errorRetryable` is true. Otherwise both reply
-  `not-applicable`. A successful retry publishes through the normal
-  `changed` snapshots.
+  it when `errorRetryable` is true. `confirmSignedPlayback{}` is the
+  manual signed fallback for an `age-restricted` error when
+  `signedPlayback` is on, the session is probe-verified, the provider
+  reports `authenticatedPlayback`, and the snapshot error is
+  `age-restricted`. Otherwise each replies `not-applicable`. Foreground
+  playback already retries an age-restricted track through the signed
+  profile automatically when those conditions hold, so no error banner
+  appears; enabling the setting on an existing age-restricted error
+  triggers the same retry. A successful retry publishes through the
+  normal `changed` snapshots.
 - **Artwork**: `artwork{url,size}` → `{path,url,size}` where `path` is a
   validated local JPEG (tier-quantized edge; the reply's `size` echoes
   the *requested* edge, the filesystem tier is authoritative).
@@ -589,9 +596,12 @@ decode remote artwork or hold the playback source URL.
   (`default|bandwidth-conscious`), `downloadDir` (absolute),
   `downloadQuality` (`best|bandwidth-conscious`), `downloadLyrics`
   (bool),   `downloadConcurrency` (1–4), `lyricsAuto` (bool),
-  `trayHintShown` (bool, frontend-owned first-close hint), and
-  `discordPresence` (bool, default off), and `crossfadeSec` (number of
-  seconds 0–12, stored to 0.1 s; 0 = off, the default; see "Crossfade").
+  `trayHintShown` (bool, frontend-owned first-close hint),
+  `signedPlayback` (bool, default off: standing approval for signed
+  age-restricted foreground playback), and `discordPresence` (bool,
+  default off), and
+  `crossfadeSec` (number of seconds 0–12, stored to 0.1 s; 0 = off, the
+  default; see "Crossfade").
   Invalid values fail with `invalid-argument` and persist nothing.
   `cacheClear` clears artwork + browse cache
   only (never queue/settings). `forceFetch` clears the browse cache and
@@ -811,10 +821,18 @@ fixtures.
 
 **Playback resolution** (unofficial, [Provider research](PROVIDER-RESEARCH.md)) is split into three
 layers:
-- `innertube_client.h` names the single client profile.
+- `innertube_client.h` names the client profiles: the anonymous
+  `VISIONOS` playback profile and, for signed age-restricted playback,
+  `signedPlaybackProfile()` (`TVHTML5`, client id 7, origin
+  `https://www.youtube.com`, session accepted). Metadata uses
+  `WEB_REMIX`.
 - `innertube_player.cpp` is pure: request body, playability verdict,
   delivery boundary, pre-roll window, expiry and format policy.
 - `InnerTubeProvider` orchestrates, as documented at its declaration.
+- `decipher.{h,cpp}` fetches the TV player JS, extracts the signature
+  timestamp and runs a bundled pure-JS solver (`assets/decipher_solver.js`,
+  from yt-dlp/ejs) in an external `deno` or `node` process to decipher
+  `s` and `n`.
 
 The sequence:
 1. A visitor id: captured from metadata responses or bootstrapped once
@@ -824,6 +842,20 @@ The sequence:
 4. An optional server-enforced pre-roll wait, cancellable.
 5. A `SourceDesc`: the plain googlevideo URL, the profile `User-Agent`
    header, codec facts, and an expiry of `expiresInSeconds` minus 60 s.
+
+An `age-restricted` denial stays final unless the user enables the
+`signedPlayback` setting. That setting is standing approval: with a
+probe-verified session, foreground playback retries automatically
+through the signed TV profile (the `confirmSignedPlayback` IPC and
+banner button remain the manual fallback when automatic retry did not
+run, e.g. after enabling the setting on an existing error). The
+provider makes one signed player request, deciphers only the selected
+audio format, and revalidates the URL through the delivery policy.
+Without a usable player JS or solver runtime it fails closed with
+`provider-integration-unsupported`. Track ids seen as age-restricted
+are cached in memory, so a repeat play with signed playback eligible
+skips the anonymous attempt. A signed refusal is final. Downloads,
+cache prefetch and preparation stay anonymous.
 
 The automatic format policy prefers Opus/WebM at 48 kHz, then AAC-LC.
 Language outranks the codec/bitrate policies: on multi-language-audio
@@ -874,7 +906,7 @@ The fields describe implemented capabilities; verification coverage varies by fe
 | `seeking`, `backgroundPlayback` (only when playback) | true | true |
 | `qualitySelection` | false | true when playback |
 | `authenticatedBrowse`, `privateLibrary`/`library`, `historySync` | false | false until verified, then true |
-| `signInAvailable`, `authenticatedPlayback`, `libraryModification` | false | `signInAvailable` true (signIn IPC + Settings UI); `libraryModification` true only with a probe-verified session; `authenticatedPlayback` false |
+| `signInAvailable`, `authenticatedPlayback`, `libraryModification` | false | `signInAvailable` true (signIn IPC + Settings UI); `libraryModification` true only with a probe-verified session; `authenticatedPlayback` true only with a probe-verified session and the `signedPlayback` setting (default off) |
 
 Capabilities are provider-wide. A restriction on one track is a
 track-scoped error, never a capability change. The frontend gates every
@@ -907,12 +939,12 @@ produced:
 | `busy` | request | yes | scheduler admission full |
 | `invalid-continuation` | request | no | token outside its kind/id/query scope |
 | `playback-unsupported` | provider | no | the provider has no playback path (fixture without media) |
-| `age-restricted` / `authentication-required` | track | no | `LOGIN_REQUIRED` (reason names age, or not) |
+| `age-restricted` / `authentication-required` | track | no | `AGE_CHECK_REQUIRED` / `AGE_VERIFICATION_REQUIRED`; `LOGIN_REQUIRED` with `desktopLegacyAgeGateReason` present or reason naming age/"inappropriate" (otherwise `authentication-required`); bot wording inside `LOGIN_REQUIRED` stays `provider-verification-required`; with `signedPlayback` on and a verified session, foreground playback retries once through the signed profile (automatic, or `confirmSignedPlayback` as manual fallback) |
 | `authentication-required` | request | no | library/history browse without a probe-verified session; gated locally, no request is made (IPC envelope carries code/message only) |
 | `provider-verification-required` | provider | no | `LOGIN_REQUIRED` naming a bot check: never solved or evaded |
 | `region-restricted` | track | no | `UNPLAYABLE` whose reason names the country |
 | `content-confirmation-required` | track | no | `CONTENT_CHECK_REQUIRED`; retried once with the content flags only on explicit user confirmation (`confirmContent`), never by default |
-| `provider-integration-unsupported` | track | no | only ciphered, `n`-challenged or DRM formats offered |
+| `provider-integration-unsupported` | track | no | only DRM formats offered, or an age-restricted signed retry whose player JS, signature timestamp or solver could not be evaluated (fail closed) |
 | `unsupported-media-representation` | track | no | no decodable audio format; live streams |
 | `source-expired` | track | yes | a descriptor reached its expiry before opening |
 | `resolve-failed` | track | no | a resolver that failed without a typed reason |
@@ -1028,10 +1060,14 @@ the session probe response was verified on
 - **Signing boundary:** the signed-header literals live only in
   `account.cpp::signingHeaders`, verified by the static suite over
   the playback-path files. `provider.cpp` applies the returned
-  pairs generically, gated to the WEB_REMIX metadata profile with
-  a session installed, and the scheduler dedupe key includes the
-  account namespace. Playback (`player`, VISIONOS) stays anonymous
-  automatically, so playback does not depend on account authentication. Like writes
+  pairs generically, gated to profiles that accept the signed
+  session, and the scheduler dedupe key includes the account
+  namespace. Normal playback, downloads, cache prefetch, preparation
+  and radio (`player`, VISIONOS) stay anonymous automatically, so
+  playback does not depend on account authentication. Only signed
+  age-restricted foreground playback (automatic when the setting is on,
+  or `confirmSignedPlayback` as the manual fallback) sends the session
+  to the TV playback profile. Like writes
   (`setLiked`) use the same signed WEB_REMIX path only — never the
   player profile, never anonymous — as a single attempt with
   retries disabled; the request body carries only the video id and
@@ -1195,6 +1231,14 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
 
 ### Settings and session upkeep
 
+- **`signedPlayback` (bool, default false):** standing approval for
+  signed playback of `age-restricted` tracks. Requires a probe-verified
+  session. Foreground playback retries automatically; age-restricted
+  track ids are cached in memory so repeat plays skip the anonymous
+  attempt. The error banner's "Play signed-in" button remains the
+  manual fallback. Failures stay track-scoped and never change
+  capabilities. Downloads, cache prefetch and preparation stay
+  anonymous.
 - **`songsOnly` (bool, default false):** videos are filtered from
   replies (pages and suggestions) on every surface except album pages
   and the user's own playlists, library and history. See
@@ -1214,7 +1258,8 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
   - A probe every 3 h keeps rotations flowing and turns an expired
     session into `invalid`.
   - The evidence is in `snapshot.account`.
-  - The playback-path files only forward opaque `sessionUpdates`.
+  - The playback-path files only forward opaque `sessionUpdates`;
+    signed retries also refresh from the signed player response.
 
 ### Anonymous-session reset
 

@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/decipher">
+        <file>decipher_solver.js</file>
+    </qresource>
+</RCC>

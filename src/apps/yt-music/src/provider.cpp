@@ -1,5 +1,7 @@
 #include "provider.h"
 
+#include "decipher.h"
+
 #include "innertube.h"
 #include "innertube_player.h"
 
@@ -370,12 +372,11 @@ innertube::MediaUrlPolicy mediaPolicy()
 // context.client), and the visitor id when the request belongs to the
 // visitor session. SameOriginRedirectPolicy: InnerTube never needs a
 // cross-origin redirect, so following one would only expose the request
-// to an unexpected host. When a session snapshot is supplied AND the
-// profile is the web metadata profile, the signed headers from
-// account.cpp are applied generically; this file never names them
-// (the playback path invariant is enforced by the static suite).
-// The player path always calls this with the playback profile and no
-// session, so playback stays anonymous automatically.
+// to an unexpected host. The caller decides whether a request is signed
+// by passing a session snapshot; this file never names credential header
+// literals (the playback path invariant is enforced by the static suite).
+// Anonymous player resolutions pass no session; only signed playback of
+// an age-restricted track passes its pinned snapshot.
 QNetworkRequest innertubeRequest(const QString &base, const QString &endpoint,
                                  const innertube::ClientProfile &profile, const QString &visitor,
                                  const std::shared_ptr<const AccountSession> &session = nullptr)
@@ -392,13 +393,12 @@ QNetworkRequest innertubeRequest(const QString &base, const QString &endpoint,
     req.setRawHeader("X-YouTube-Client-Version", profile.clientVersion.toUtf8());
     if (innertube::validVisitor(visitor))
         req.setRawHeader("X-Goog-Visitor-Id", visitor.toUtf8());
-    if (session && profile.clientName == QLatin1String("WEB_REMIX")) {
+    if (session && profile.acceptsSignedSession) {
         // Signed requests carry exactly the user's session: never mixed
         // with the anonymous session's state (account.cpp).
         isolateSignedRequest(req);
         const qint64 nowSecs = QDateTime::currentSecsSinceEpoch();
-        for (const auto &pair : signingHeaders(*session, nowSecs,
-                                               QStringLiteral("https://music.youtube.com")))
+        for (const auto &pair : signingHeaders(*session, nowSecs, profile.origin))
             req.setRawHeader(pair.first, pair.second);
     }
     return req;
@@ -411,7 +411,7 @@ constexpr int kExpiryMarginSec = 60;
 } // namespace
 
 InnerTubeProvider::InnerTubeProvider(HttpScheduler *http, QObject *parent)
-    : Provider(parent), _http(http)
+    : Provider(parent), _http(http), _decipher(new FormatDecipher(http, this))
 {
     // Parsing is CPU-bound and short (a 2.5 MB page walks in ~10 ms); two
     // threads keep a parallel home + detail load concurrent without
@@ -434,14 +434,37 @@ InnerTubeProvider::~InnerTubeProvider()
 
 void InnerTubeProvider::setSession(std::shared_ptr<const AccountSession> session)
 {
+    const bool changed = (!_session != !session)
+        || (_session && session
+            && (_session->generation != session->generation
+                || _session->accountHash != session->accountHash));
     _session = std::move(session);
     if (!_session)
         _sessionVerified = false;
+    if (changed) {
+        QList<quint64> superseded;
+        for (auto it = _resolutions.begin(); it != _resolutions.end(); ++it) {
+            if (it->signedRetry)
+                superseded.append(it.key());
+        }
+        for (quint64 id : superseded)
+            failSignedSession(id);
+    }
 }
 
 void InnerTubeProvider::setSessionVerified(bool verified)
 {
+    const bool was = _sessionVerified;
     _sessionVerified = verified && _session != nullptr;
+    if (was && !_sessionVerified) {
+        QList<quint64> superseded;
+        for (auto it = _resolutions.begin(); it != _resolutions.end(); ++it) {
+            if (it->signedRetry)
+                superseded.append(it.key());
+        }
+        for (quint64 id : superseded)
+            failSignedSession(id);
+    }
 }
 
 ProviderCapabilities InnerTubeProvider::capabilities() const
@@ -464,6 +487,7 @@ ProviderCapabilities InnerTubeProvider::capabilities() const
     c.authenticatedAccount = verified;
     c.authenticatedBrowse = c.privateLibrary = c.historySync = c.accountWrites
         = c.libraryModification = verified;
+    c.authenticatedPlayback = verified && _signedPlaybackEnabled;
     c.anonymousBrowse = c.anonymousSearch = true;
     c.home = c.artist = c.album = c.playlist = true;
     c.anonymousPlayback = true;
@@ -492,6 +516,19 @@ QJsonObject InnerTubeProvider::diagnostics() const
             {QStringLiteral("resolutionsStarted"), double(_resolveStarted)},
             {QStringLiteral("resolutionsSucceeded"), double(_resolveSucceeded)},
             {QStringLiteral("resolutionsFailed"), double(_resolveFailed)},
+            {QStringLiteral("ageCounterpartOk"), double(_ageCounterpartOk)},
+            {QStringLiteral("ageCounterpartFailed"), double(_ageCounterpartFailed)},
+            {QStringLiteral("signedAttempts"), double(_signedAttempts)},
+            {QStringLiteral("signedOk"), double(_signedOk)},
+            {QStringLiteral("signedDenied"), double(_signedDenied)},
+            {QStringLiteral("lastSignedPlayability"), _lastSignedPlayability},
+            {QStringLiteral("decipherOk"), _decipher->diagnostics().value(QStringLiteral("decipherOk"))},
+            {QStringLiteral("decipherFailed"), _decipher->diagnostics().value(QStringLiteral("decipherFailed"))},
+            {QStringLiteral("jsEngine"), _decipher->diagnostics().value(QStringLiteral("jsEngine"))},
+            {QStringLiteral("potOk"), 0},
+            {QStringLiteral("potFailed"), 0},
+            {QStringLiteral("potOff"), 0},
+            {QStringLiteral("potProvider"), false},
             {QStringLiteral("lastPlayability"), _lastPlayability},
             {QStringLiteral("lastError"), _lastError},
             {QStringLiteral("lastFormat"), _lastFormat},
@@ -523,18 +560,20 @@ QJsonObject InnerTubeProvider::accountState() const
 
 quint64 InnerTubeProvider::post(const QString &endpoint, const QJsonObject &payload,
                                HttpPriority priority, std::function<void(const HttpResult &)> done,
-                               const QString &visitor, bool idempotent)
+                               const QString &visitor, bool idempotent, bool anonymous)
 {
     // Metadata endpoints carry the current session snapshot (the
     // request builder gates it to the WEB_REMIX profile). The dedupe
     // key includes the account namespace so anonymous and signed
-    // replies for the same body never share an exchange.
+    // replies for the same body never share an exchange. Anonymous
+    // callers (the age-restricted counterpart search) never sign.
+    const std::shared_ptr<const AccountSession> session = anonymous ? nullptr : _session;
     const QNetworkRequest req = innertubeRequest(innertube::metadataBase(), endpoint,
-                                                 innertube::metadataProfile(), visitor, _session);
+                                                 innertube::metadataProfile(), visitor, session);
     const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     const QByteArray digest = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
-    const QString namespaceKey = _session ? _session->accountHash : QStringLiteral("anon");
-    if (_session) {
+    const QString namespaceKey = session ? session->accountHash : QStringLiteral("anon");
+    if (session) {
         // Signed: the server may rotate session values; forward them to
         // the account owner (never interpreted here).
         const QPointer<InnerTubeProvider> self(this);
@@ -1061,6 +1100,12 @@ quint64 InnerTubeProvider::resolveArtistHandle(const QString &handle, ArtistHand
 // never stall IPC or the playback coordinator.
 quint64 InnerTubeProvider::browse(const BrowseRequest &request, std::function<void(BrowseReply)> done)
 {
+    return browseRequest(request, std::move(done), false);
+}
+
+quint64 InnerTubeProvider::browseRequest(const BrowseRequest &request,
+                                        std::function<void(BrowseReply)> done, bool anonymous)
+{
     const QString &kind = request.kind;
     static const QSet<QString> kinds{QStringLiteral("home"), QStringLiteral("search"),
                                      QStringLiteral("artist"), QStringLiteral("album"),
@@ -1077,7 +1122,7 @@ quint64 InnerTubeProvider::browse(const BrowseRequest &request, std::function<vo
         return 0;
     }
     if (kind == QLatin1String("track") || kind == QLatin1String("trackMetadata"))
-        return browseTrack(request, std::move(done));
+        return browseTrack(request, std::move(done), anonymous);
     if (kind == QLatin1String("playlistSuggestions") && request.continuation.isEmpty())
         return browsePlaylistSuggestions(request, std::move(done));
     const bool search = kind == QLatin1String("search");
@@ -1181,7 +1226,7 @@ quint64 InnerTubeProvider::browse(const BrowseRequest &request, std::function<vo
                 }, Qt::QueuedConnection);
             });
         },
-        visitor);
+        visitor, true, anonymous);
 }
 
 // Continuation scope of a browse request: a hash of everything that
@@ -1269,7 +1314,8 @@ quint64 InnerTubeProvider::browsePlaylistSuggestions(const BrowseRequest &reques
 // Reply: {kind:"track", title, info:{track, relatedBrowseId?,
 // lyricsBrowseId?}, sections}. If step 2 fails the song is still
 // returned with no sections (the page degrades, it does not fail).
-quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::function<void(BrowseReply)> done)
+quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::function<void(BrowseReply)> done,
+                                       bool anonymous)
 {
     const bool metadataOnly = request.kind == QLatin1String("trackMetadata");
     QJsonObject payload{{QStringLiteral("videoId"), request.id},
@@ -1356,7 +1402,7 @@ quint64 InnerTubeProvider::browseTrack(const BrowseRequest &request, std::functi
                 }, Qt::QueuedConnection);
             });
         },
-        _visitor);
+        _visitor, true, anonymous);
 }
 
 // Main-thread half of browse: visitor bookkeeping, continuation
@@ -1547,6 +1593,31 @@ ProviderError noSongVersion()
 
 } // namespace
 
+bool InnerTubeProvider::signedPlaybackEligible() const
+{
+    return _session != nullptr && _sessionVerified && _signedPlaybackEnabled;
+}
+
+// Pins the current session and starts the one signed TV player attempt.
+// Shared by explicit confirmation and the setting-backed automatic retry.
+// Returns false when the resolution is gone or already signed.
+bool InnerTubeProvider::startSignedResolution(quint64 resolution)
+{
+    if (!signedPlaybackEligible())
+        return false;
+    auto it = _resolutions.find(resolution);
+    if (it == _resolutions.end() || it->signedRetry)
+        return false;
+    it->signedRetry = true;
+    it->signedSession = _session;
+    it->signedGeneration = _session->generation;
+    if (!it->requestedId.isEmpty())
+        _ageRestrictedIds.insert(it->requestedId);
+    ++_signedAttempts;
+    requestSignedPlayer(resolution);
+    return true;
+}
+
 quint64 InnerTubeProvider::resolveSource(const Track &track, ResolveDone done, const ResolveOptions &opts)
 {
     if (!innertube::validVideoId(track.id)) {
@@ -1558,38 +1629,63 @@ quint64 InnerTubeProvider::resolveSource(const Track &track, ResolveDone done, c
     const quint64 id = ++_nextResolution;
     Resolution r;
     r.videoId = track.id;
+    r.requestedId = track.id;
+    r.track = track;
     r.durationHint = track.durationSec;
     r.quality = opts.quality;
     r.contentConfirmed = opts.contentConfirmed;
+    r.signedRetry = opts.signedRetry;
+    r.signedAuto = opts.signedAuto;
     r.done = std::move(done);
     _resolutions.insert(id, std::move(r));
     ++_resolveStarted;
-    if (opts.songsOnly && !track.canPlayOriginalInSongsOnly())
+    if (opts.signedRetry) {
+        if (!signedPlaybackEligible()) {
+            finish(id, std::nullopt,
+                   ProviderError::make(QStringLiteral("age-restricted"),
+                                       QStringLiteral("This track is age-restricted and requires sign-in."),
+                                       QStringLiteral("track"), false));
+            return 0;
+        }
+        startSignedResolution(id);
+        return _resolutions.contains(id) ? id : 0;
+    }
+    if (opts.signedAuto && signedPlaybackEligible()
+        && _ageRestrictedIds.contains(track.id)) {
+        startSignedResolution(id);
+        return _resolutions.contains(id) ? id : 0;
+    }
+    if (opts.songsOnly && !track.canPlayOriginalInSongsOnly()) {
+        // A song-version lookup already runs; the age-restricted
+        // counterpart path must not repeat it after this one.
+        _resolutions[id].ageCounterpartTried = true;
         resolveSongVersion(id, track);
-    else
+    } else {
         requireVisitor(id);
+    }
     return _resolutions.contains(id) ? id : 0;
 }
 
-void InnerTubeProvider::resolveSongVersion(quint64 resolution, const Track &track)
+void InnerTubeProvider::resolveSongVersion(quint64 resolution, const Track &track, bool anonymous)
 {
     BrowseRequest request;
     request.kind = QStringLiteral("trackMetadata");
     request.id = track.id;
-    const quint64 token = browseTrack(request, [this, resolution, track](const BrowseReply &reply) {
+    const quint64 token = browseTrack(request, [this, resolution, track, anonymous](const BrowseReply &reply) {
         auto it = _resolutions.find(resolution);
         if (it == _resolutions.end())
             return;
         it->httpToken = 0;
         if (!reply.ok) {
             if (!track.videoType.isEmpty() && !track.artist.isEmpty())
-                searchSongVersion(resolution, track);
+                searchSongVersion(resolution, track, anonymous);
             else
                 finish(resolution, std::nullopt, reply.error);
             return;
         }
         const Track &metadata = reply.page.topTrack.track;
         if (metadata.canPlayOriginalInSongsOnly()) {
+            it->track = metadata;
             requireVisitor(resolution);
         } else if (reply.songCounterpart && innertube::validVideoId(reply.songCounterpart->id)) {
             useSongVersion(resolution, *reply.songCounterpart);
@@ -1600,14 +1696,14 @@ void InnerTubeProvider::resolveSongVersion(quint64 resolution, const Track &trac
             source.videoType = metadata.videoType.isEmpty() ? track.videoType : metadata.videoType;
             if (source.durationSec <= 0)
                 source.durationSec = metadata.durationSec;
-            searchSongVersion(resolution, source);
+            searchSongVersion(resolution, source, anonymous);
         }
-    });
+    }, anonymous);
     if (token && _resolutions.contains(resolution))
         _resolutions[resolution].httpToken = token;
 }
 
-void InnerTubeProvider::searchSongVersion(quint64 resolution, const Track &track)
+void InnerTubeProvider::searchSongVersion(quint64 resolution, const Track &track, bool anonymous)
 {
     const QJsonArray credits = playbackCredits(track);
     const auto [title, artist] = songSearchTerms(track, credits);
@@ -1622,7 +1718,7 @@ void InnerTubeProvider::searchSongVersion(quint64 resolution, const Track &track
     request.query = (baseTitle + QLatin1Char(' ') + artist).trimmed().left(512);
     const bool knownVideo = track.videoType == QLatin1String("officialVideo")
         || track.videoType == QLatin1String("userVideo");
-    const quint64 token = browse(request, [this, resolution, title, baseTitle, credits, track, knownVideo](const BrowseReply &reply) {
+    const quint64 token = browseRequest(request, [this, resolution, title, baseTitle, credits, track, knownVideo, anonymous](const BrowseReply &reply) {
         auto it = _resolutions.find(resolution);
         if (it == _resolutions.end())
             return;
@@ -1671,13 +1767,13 @@ void InnerTubeProvider::searchSongVersion(quint64 resolution, const Track &track
         if (creditMatch)
             useSongVersion(resolution, *creditMatch);
         else
-            verifySongRelease(resolution, std::move(releaseCandidates));
-    });
+            verifySongRelease(resolution, std::move(releaseCandidates), anonymous);
+    }, anonymous);
     if (token && _resolutions.contains(resolution))
         _resolutions[resolution].httpToken = token;
 }
 
-void InnerTubeProvider::verifySongRelease(quint64 resolution, QList<Track> candidates)
+void InnerTubeProvider::verifySongRelease(quint64 resolution, QList<Track> candidates, bool anonymous)
 {
     // A direct upload can lack release information. The album listing
     // can still tie its video ID to the catalog song's release.
@@ -1689,7 +1785,7 @@ void InnerTubeProvider::verifySongRelease(quint64 resolution, QList<Track> candi
     BrowseRequest request;
     request.kind = QStringLiteral("album");
     request.id = albumId;
-    const quint64 token = browse(request, [this, resolution, albumId, candidates = std::move(candidates)](const BrowseReply &reply) mutable {
+    const quint64 token = browseRequest(request, [this, resolution, albumId, candidates = std::move(candidates), anonymous](const BrowseReply &reply) mutable {
         auto it = _resolutions.find(resolution);
         if (it == _resolutions.end())
             return;
@@ -1712,8 +1808,8 @@ void InnerTubeProvider::verifySongRelease(quint64 resolution, QList<Track> candi
             }
         }
         candidates.removeIf([&](const Track &song) { return song.albumId == albumId; });
-        verifySongRelease(resolution, std::move(candidates));
-    });
+        verifySongRelease(resolution, std::move(candidates), anonymous);
+    }, anonymous);
     if (token && _resolutions.contains(resolution))
         _resolutions[resolution].httpToken = token;
 }
@@ -1724,6 +1820,7 @@ void InnerTubeProvider::useSongVersion(quint64 resolution, const Track &song)
     if (it == _resolutions.end())
         return;
     it->videoId = song.id;
+    it->track = song;
     it->durationHint = song.durationSec;
     requireVisitor(resolution);
 }
@@ -1737,6 +1834,8 @@ void InnerTubeProvider::cancelResolution(quint64 token)
     _resolutions.erase(it);
     if (r.httpToken)
         _http->cancel(r.httpToken);
+    if (r.decipherToken)
+        _decipher->cancel(r.decipherToken);
     delete r.preroll;
     // A visitor bootstrap is shared: it completes for the remaining
     // waiters (or idles harmlessly) and is cancelled only when none wait.
@@ -1867,55 +1966,226 @@ void InnerTubeProvider::requestPlayer(quint64 resolution)
                 self->_resolutions[resolution].quality.value_or(self->_quality));
             self->_lastPlayability = parsed.playability;
             if (!parsed.error.isEmpty()) {
+                auto rit = self->_resolutions.find(resolution);
+                if (rit != self->_resolutions.end()
+                    && parsed.error.code == QLatin1String("age-restricted")) {
+                    if (!rit->ageCounterpartTried
+                        && !rit->track.canPlayOriginalInSongsOnly()) {
+                        rit->ageCounterpartTried = true;
+                        rit->ageCounterpartMode = true;
+                        self->resolveSongVersion(resolution, rit->track, true);
+                        return;
+                    }
+                    if (rit->signedAuto && self->startSignedResolution(resolution))
+                        return;
+                }
                 self->finish(resolution, std::nullopt, parsed.error);
                 return;
             }
-            const innertube::AudioFormat &format = *parsed.format;
-            SourceDesc source;
-            source.url = format.url;
-            // googlevideo URLs are issued to a client identity; media is
-            // fetched with the same User-Agent the player request used,
-            // as yt-dlp does (it attaches the client's UA to each format).
-            // FFmpeg would otherwise send its own "Lavf/..." agent.
-            source.headers = {QStringLiteral("User-Agent: ") + userAgent};
-            source.seekable = true;
-            source.durationSec = format.durationSec > 0 ? format.durationSec
-                                                        : self->_resolutions[resolution].durationHint;
-            // Lifetime is measured from now (response receipt), minus a
-            // margin. Unknown expiry stays Forever rather than guessed;
-            // the URL's own `expire=` query value is deliberately not
-            // parsed: streamingData.expiresInSeconds is the declared one.
-            if (parsed.expiresInSec > 0)
-                source.expires = QDeadlineTimer(qint64(qMax(0, parsed.expiresInSec - kExpiryMarginSec)) * 1000);
-            source.codec = format.codec;
-            source.bitrate = format.bitrate;
-            source.sampleRate = format.sampleRate;
-            self->_lastFormat = QStringLiteral("%1 %2 kbps %3 Hz (itag %4%5)")
-                                    .arg(format.codec).arg(format.bitrate / 1000)
-                                    .arg(format.sampleRate).arg(format.itag)
-                                    .arg(format.language.isEmpty() ? QString()
-                                                                   : QStringLiteral(", ") + format.language);
-            if (parsed.availableAfterSec <= 0) {
-                self->finish(resolution, std::move(source), {});
-                return;
-            }
-            // Server-enforced pre-roll window: media is withheld until it
-            // elapses. Wait it out (cancellable) rather than request early.
-            auto *timer = new QTimer(self);
-            timer->setSingleShot(true);
-            self->_resolutions[resolution].preroll = timer;
-            QObject::connect(timer, &QTimer::timeout, self, [self, resolution, source]() mutable {
-                if (self && self->_resolutions.contains(resolution)) {
-                    self->_resolutions[resolution].preroll = nullptr;
-                    self->finish(resolution, std::move(source), {});
-                }
-            });
-            timer->start(int(std::ceil(parsed.availableAfterSec * 1000)));
+            self->finishPlayerSource(resolution, parsed, *parsed.format, userAgent);
         });
     if (!_resolutions.contains(resolution))
         return;
     if (token)
         _resolutions[resolution].httpToken = token;
+}
+
+void InnerTubeProvider::finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
+                                           innertube::AudioFormat format, const QString &userAgent)
+{
+    auto it = _resolutions.find(resolution);
+    if (it == _resolutions.end())
+        return;
+    SourceDesc source;
+    source.url = format.url;
+    // googlevideo URLs are issued to a client identity; media is
+    // fetched with the same User-Agent the player request used, as
+    // yt-dlp does. FFmpeg would otherwise send its own "Lavf/..." agent.
+    source.headers = {QStringLiteral("User-Agent: ") + userAgent};
+    source.seekable = true;
+    source.durationSec = format.durationSec > 0 ? format.durationSec : it->durationHint;
+    // Lifetime is measured from now (response receipt), minus a margin.
+    // Unknown expiry stays Forever rather than guessed; the URL's own
+    // `expire=` query value is deliberately not parsed.
+    if (parsed.expiresInSec > 0)
+        source.expires = QDeadlineTimer(qint64(qMax(0, parsed.expiresInSec - kExpiryMarginSec)) * 1000);
+    source.codec = format.codec;
+    source.bitrate = format.bitrate;
+    source.sampleRate = format.sampleRate;
+    _lastFormat = QStringLiteral("%1 %2 kbps %3 Hz (itag %4%5)")
+                      .arg(format.codec).arg(format.bitrate / 1000)
+                      .arg(format.sampleRate).arg(format.itag)
+                      .arg(format.language.isEmpty() ? QString()
+                                                     : QStringLiteral(", ") + format.language);
+    if (parsed.availableAfterSec <= 0) {
+        finish(resolution, std::move(source), {});
+        return;
+    }
+    // Server-enforced pre-roll window: media is withheld until it elapses.
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    it = _resolutions.find(resolution);
+    if (it == _resolutions.end()) {
+        delete timer;
+        return;
+    }
+    it->preroll = timer;
+    const QPointer<InnerTubeProvider> self(this);
+    QObject::connect(timer, &QTimer::timeout, this, [self, resolution, source]() mutable {
+        if (self && self->_resolutions.contains(resolution)) {
+            self->_resolutions[resolution].preroll = nullptr;
+            self->finish(resolution, std::move(source), {});
+        }
+    });
+    timer->start(int(std::ceil(parsed.availableAfterSec * 1000)));
+}
+
+void InnerTubeProvider::failSignedSession(quint64 resolution)
+{
+    auto it = _resolutions.find(resolution);
+    if (it != _resolutions.end() && it->decipherToken)
+        _decipher->cancel(it->decipherToken);
+    finish(resolution, std::nullopt,
+           ProviderError::make(QStringLiteral("authentication-required"),
+                               QStringLiteral("The signed-in account changed during signed playback."),
+                               QStringLiteral("request"), false));
+}
+
+// One signed retry: pinned session snapshot, one signed TV player
+// request, then decipher only the selected audio format.
+void InnerTubeProvider::requestSignedPlayer(quint64 resolution)
+{
+    auto it = _resolutions.find(resolution);
+    if (it == _resolutions.end() || !it->signedRetry)
+        return;
+    if (!_session || !_sessionVerified || !_signedPlaybackEnabled
+        || !it->signedSession || _session->generation != it->signedGeneration
+        || _session->accountHash != it->signedSession->accountHash) {
+        failSignedSession(resolution);
+        return;
+    }
+    const std::shared_ptr<const AccountSession> session = it->signedSession;
+    const QString videoId = it->videoId;
+    const innertube::ClientProfile profile = innertube::signedPlaybackProfile();
+    const QPointer<InnerTubeProvider> self(this);
+    _decipher->playerInfo([self, resolution, session, videoId, profile](
+                              int sts, const ProviderError &infoError) {
+        if (!self || !self->_resolutions.contains(resolution))
+            return;
+        auto rit = self->_resolutions.find(resolution);
+        if (!rit->signedRetry)
+            return;
+        if (!infoError.isEmpty()) {
+            self->finish(resolution, std::nullopt,
+                         ProviderError::make(QStringLiteral("provider-integration-unsupported"),
+                                             infoError.message, QStringLiteral("track"), false));
+            return;
+        }
+        // Only the pinned session may finish this attempt. Turning the
+        // setting off affects later retries, not this in-flight one.
+        if (!self->_session || !self->_sessionVerified
+            || self->_session->generation != rit->signedGeneration
+            || self->_session->accountHash != session->accountHash) {
+            self->failSignedSession(resolution);
+            return;
+        }
+        const QNetworkRequest req = innertubeRequest(innertube::playerBase(), QStringLiteral("player"),
+                                                     profile, self->_visitor, session);
+        const QByteArray body = QJsonDocument(innertube::playerRequestBodySigned(
+                                    profile, videoId, self->_visitor, sts))
+                                    .toJson(QJsonDocument::Compact);
+        const QByteArray digest = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
+        rit->signedRequestSent = true;
+        const quint64 token = self->_http->submit(HttpPriority::Critical,
+            QStringLiteral("player-signed:") + session->accountHash + QLatin1Char(':')
+                + QString::fromLatin1(digest),
+            req, body, true,
+            [self, resolution, profile, session](const HttpResult &result) {
+                if (!self || !self->_resolutions.contains(resolution))
+                    return;
+                auto sit = self->_resolutions.find(resolution);
+                sit->httpToken = 0;
+                if (!result.sessionUpdates.isEmpty())
+                    emit self->sessionUpdated(result.sessionUpdates);
+                if (!self->_session || self->_session->generation != sit->signedGeneration
+                    || self->_session->accountHash != session->accountHash) {
+                    self->failSignedSession(resolution);
+                    return;
+                }
+                if (!result.ok) {
+                    ProviderError error = innertube::classifyTransport(result.error, result.httpStatus,
+                                                                       result.networkError);
+                    if (result.httpStatus == 401 || result.httpStatus == 403)
+                        error = ProviderError::make(QStringLiteral("authentication-required"),
+                                                    QStringLiteral("YouTube refused the signed-in request; sign in again."),
+                                                    QStringLiteral("request"), false);
+                    self->finish(resolution, std::nullopt, error);
+                    return;
+                }
+                const QJsonDocument doc = QJsonDocument::fromJson(result.body);
+                const innertube::PlayerResult parsed = innertube::parsePlayerSigned(
+                    doc.object(), mediaPolicy(), sit->quality.value_or(self->_quality));
+                self->_lastSignedPlayability = parsed.playability;
+                self->_lastPlayability = parsed.playability;
+                if (!parsed.error.isEmpty()) {
+                    self->finish(resolution, std::nullopt, parsed.error);
+                    return;
+                }
+                self->applySignedPlayer(resolution, parsed, *parsed.format);
+            });
+        if (self && self->_resolutions.contains(resolution))
+            self->_resolutions[resolution].httpToken = token;
+    });
+}
+
+void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::PlayerResult &parsed,
+                                          innertube::AudioFormat format)
+{
+    auto it = _resolutions.find(resolution);
+    if (it == _resolutions.end())
+        return;
+    if (!format.ciphered && format.nChallenge.isEmpty()) {
+        finishPlayerSource(resolution, parsed, std::move(format),
+                           innertube::signedPlaybackProfile().userAgent);
+        return;
+    }
+    if (format.cipherSignature.size() > 1024 || format.nChallenge.size() > 1024) {
+        finish(resolution, std::nullopt,
+               ProviderError::make(QStringLiteral("provider-integration-unsupported"),
+                                   QStringLiteral("YouTube offered a signed format whose challenge is too large."),
+                                   QStringLiteral("track"), false));
+        return;
+    }
+    const QPointer<InnerTubeProvider> self(this);
+    const quint64 job = _decipher->decipher(format.cipherSignature, format.nChallenge,
+        [self, resolution, parsed, format](const DecipherResult &result) mutable {
+            if (!self || !self->_resolutions.contains(resolution))
+                return;
+            auto rit = self->_resolutions.find(resolution);
+            rit->decipherToken = 0;
+            if (!rit->signedRetry)
+                return;
+            if (!result.ok) {
+                self->finish(resolution, std::nullopt,
+                             result.error.code.isEmpty()
+                                 ? ProviderError::make(QStringLiteral("provider-integration-unsupported"),
+                                                       QStringLiteral("YouTube's player code could not be evaluated for signed playback."),
+                                                       QStringLiteral("track"), false)
+                                 : result.error);
+                return;
+            }
+            if (!innertube::applyDecipheredUrl(format, result.signature, result.n, mediaPolicy())) {
+                self->finish(resolution, std::nullopt,
+                             ProviderError::make(QStringLiteral("provider-integration-unsupported"),
+                                                 QStringLiteral("The signed media address did not pass this client's media policy."),
+                                                 QStringLiteral("track"), false));
+                return;
+            }
+            self->finishPlayerSource(resolution, parsed, std::move(format),
+                                     innertube::signedPlaybackProfile().userAgent);
+        });
+    if (job && _resolutions.contains(resolution))
+        _resolutions[resolution].decipherToken = job;
 }
 
 void InnerTubeProvider::finish(quint64 resolution, std::optional<SourceDesc> source, ProviderError error)
@@ -1933,6 +2203,20 @@ void InnerTubeProvider::finish(quint64 resolution, std::optional<SourceDesc> sou
     } else {
         ++_resolveFailed;
         _lastError = error.code;
+        if (error.code == QLatin1String("age-restricted") && !r.requestedId.isEmpty())
+            _ageRestrictedIds.insert(r.requestedId);
+    }
+    if (r.ageCounterpartMode && !r.ageCounterpartCounted) {
+        if (source)
+            ++_ageCounterpartOk;
+        else
+            ++_ageCounterpartFailed;
+    }
+    if (r.signedRetry && r.signedSession) {
+        if (source)
+            ++_signedOk;
+        else
+            ++_signedDenied;
     }
     r.done(std::move(source), std::move(error));
 }

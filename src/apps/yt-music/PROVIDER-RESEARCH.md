@@ -12,6 +12,12 @@ YouTube does not provide an official API for this type of native playback. The i
 
 The implementation has evolved since the initial metadata-only prototype. Earlier research and proposals should not be mistaken for descriptions of the current backend.
 
+### Amendment: signed age-restricted playback PoC (25 December 2026)
+
+The maintainer approved a narrow exception for the prototype: playback has two profiles. The anonymous profile (`VISIONOS`) remains the default. Exactly one signed profile (`TVHTML5`, client id 7) may be used for exactly one purpose: signed playback of a track the anonymous profile refused as age-restricted, only with a probe-verified session and only while the `signedPlayback` setting (default off) is on. That setting is the user's standing approval: foreground playback retries through the signed profile automatically, and the provider remembers age-restricted track ids in memory so a repeat play skips the anonymous attempt. The explicit `confirmSignedPlayback` IPC and banner button remain as a manual fallback (for example, after enabling the setting on an existing error). There is no anonymous client hopping, no sequence of signed clients, and no use of any client to evade an `AGE_VERIFICATION_REQUIRED` verdict for an unverified account: if the signed attempt is refused as age-gated, that refusal is final. The deciphering machinery built for signed playback must not be used to change anonymous metadata requests, downloads, prefetch, preparation or the track cache (all stay anonymous; preparation and cache fetches never send the session). PO tokens and SABR remain out of scope.
+
+Evidence recorded 2026-12-25: a TV config/player-JS probe found the `tv-player-ias-tcl` variant with an 8-digit signature timestamp, and one deciphered audio format (itag 251) returned HTTP 206 `audio/webm` with the signed profile User-Agent. The external JS solver (bundled yt-dlp/ejs wrapper, `deno`/`node` argv-only, clean environment, timeout) is used only for that selected format. An isolated backend harness with the maintainer's own stored session reached `age-restricted` anonymously, accepted `confirmSignedPlayback`, and entered `playing` with the position advancing. No credentials, tokens or media URLs were logged. Follow-up 2026-12-25: `signedPlayback` became standing approval for foreground playback (automatic signed retry when eligible, in-memory age-restricted track cache); the manual confirm remains the fallback. This follow-up was not re-run against the live service.
+
 ## Official interfaces
 
 Google's published developer interfaces were reviewed on 14 December 2026.
@@ -166,6 +172,7 @@ Permanent regression coverage belongs in `tests/unit_main.cpp` and the provider-
 - **13 December 2026:** upstream research, initial provider design and synthetic fixtures. The initial proposal was metadata-first, with native playback disabled pending feasibility review.
 - **14 December 2026:** official-interface research confirmed the lack of a public native audio-delivery API. Anonymous metadata was verified and parser defects corrected.
 - **14 December 2026, later:** undocumented native playback was demonstrated in an isolated audio graph. The provider architecture and its source-resolution contracts were subsequently extended.
+- **25 December 2026:** signed age-restricted playback PoC added under the narrow amendment above (TVHTML5 profile, setting-gated signed retry, player-JS decipher via external runtime, fail closed). Live harness verified playback of an age-restricted track with the maintainer's stored session. Follow-up: `signedPlayback` became standing approval for foreground playback (automatic retry, in-memory age-restricted track cache); the manual confirm stays as fallback.
 
 Earlier proposals for transport classes, stream-resolver interfaces and fixture-only defaults were design sketches, not necessarily the final implementation. Refer to the current architecture and source for those details.
 

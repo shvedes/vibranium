@@ -88,10 +88,13 @@ class PlaybackCoordinator : public QObject {
 public:
     // Resolves a track to an authorized source (async). The service
     // backs this with the provider adapter; fixture mode resolves to
-    // local files under the fixture media directory.
+    // local files under the fixture media directory. `signedRetry` is the
+    // explicit signed retry; `signedAuto` allows the setting-backed
+    // automatic signed fallback for foreground playback. Preparation
+    // passes both false so it stays anonymous.
     using Resolver = std::function<std::function<void()>(
-        const Track &, quint64 generation, bool contentConfirmed,
-        std::function<void(std::optional<SourceDesc>, ProviderError)> done)>;
+        const Track &, quint64 generation, bool contentConfirmed, bool signedRetry,
+        bool signedAuto, std::function<void(std::optional<SourceDesc>, ProviderError)> done)>;
 
     PlaybackCoordinator(Resolver resolver, QObject *parent = nullptr);
     ~PlaybackCoordinator() override;
@@ -164,6 +167,10 @@ public:
     // loadCurrent (renewal and preparation always resolve without it)
     // and loads the entry with wantPlay set.
     bool retryCurrent(bool contentConfirmed);
+    // Same one-shot retry, carrying the explicit signed-playback intent
+    // for an age-restricted track (the manual fallback when automatic
+    // signed playback did not run). Nothing else requests it.
+    bool retryCurrentSigned();
     void stop();
     void next();
     void previous();
@@ -319,11 +326,15 @@ private:
 
     Resolver _resolver;
     std::function<void()> _cancelResolution;
-    // One-shot confirmation for the next loadCurrent retry only.
+    enum class RetryKind { None, ContentConfirmed, Signed };
+    // One-shot retry kind for the next loadCurrent retry only.
     // Consumed (and cleared) at the top of loadCurrent; retireSegment
     // clears it for every other load, so it can never leak into a
     // later different track.
-    bool _pendingContentConfirmed = false;
+    RetryKind _pendingRetry = RetryKind::None;
+    // Signed retry intent survives recovery re-resolutions of the same
+    // entry only; retireSegment clears it on every track change.
+    RetryKind _currentRetryKind = RetryKind::None;
     Queue _queue;
     struct {
         PlaybackOrigin origin;

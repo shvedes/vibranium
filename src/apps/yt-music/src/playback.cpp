@@ -297,7 +297,8 @@ void PlaybackCoordinator::retireSegment()
     cancelPreparation();
     _openRetryTimer.stop();
     _openRetried = false; // flag resets with the segment
-    _pendingContentConfirmed = false; // one-shot: never leak into another track
+    _pendingRetry = RetryKind::None; // one-shot: never leak into another track
+    _currentRetryKind = RetryKind::None;
     _hasCurrentSource = false;
     _recoveryBudget = 0;
     _segmentRecoveries = 0;
@@ -403,8 +404,9 @@ void PlaybackCoordinator::maybePrepare()
     const quint64 serial = ++_prepSerial;
     _prepEntryId = targetId;
     _prepRevision = _queue.revision();
-    // Preparation never carries a content confirmation.
-    auto cancel = _resolver(track, serial, false, [this, serial, targetId, track](
+    // Preparation never carries a content confirmation or signed intent
+    // (explicit or automatic).
+    auto cancel = _resolver(track, serial, false, false, false, [this, serial, targetId, track](
                                                std::optional<SourceDesc> source, const ProviderError &) {
         if (serial != _prepSerial)
             return; // superseded or cancelled: drop silently
@@ -545,7 +547,8 @@ void PlaybackCoordinator::recoverFromFailure(const DecoderEvent &ev)
 
 void PlaybackCoordinator::renewSource()
 {
-    _pendingContentConfirmed = false; // renewals never carry a confirmation
+    _pendingRetry = RetryKind::None; // renewals never carry a confirmation
+    const bool signedRetry = _currentRetryKind == RetryKind::Signed;
     // One bounded renewal per episode. Generation, queue entry,
     // intent and (when seekable) position are preserved; the
     // completion is fenced by the unchanged generation, so a stale
@@ -574,7 +577,7 @@ void PlaybackCoordinator::renewSource()
     const quint64 gen = _generation;
     setState(PlayState::Resolving);
     emit stateChanged();
-    auto cancel = _resolver(trackCopy, gen, false, [this, gen, pos, canSeek, trackCopy](
+    auto cancel = _resolver(trackCopy, gen, false, signedRetry, true, [this, gen, pos, canSeek, trackCopy](
                                           std::optional<SourceDesc> source, const ProviderError &error) {
         if (gen != _generation)
             return;
@@ -645,10 +648,12 @@ void PlaybackCoordinator::openSource(SourceDesc source, const QString &title)
 void PlaybackCoordinator::loadCurrent(bool autoplay)
 {
     ensureAudio();
-    // Consume the one-shot confirmation before retireSegment clears it;
+    // Consume the one-shot retry kind before retireSegment clears it;
     // a consumed prepared descriptor simply discards it (no resolution
     // happens for this load, and it must not leak into the next one).
-    const bool contentConfirmed = std::exchange(_pendingContentConfirmed, false);
+    const RetryKind pendingRetry = std::exchange(_pendingRetry, RetryKind::None);
+    const bool contentConfirmed = pendingRetry == RetryKind::ContentConfirmed;
+    const bool signedRetry = pendingRetry == RetryKind::Signed;
     std::optional<PreparedSource> prepared;
     if (const QueueEntry *cur = _queue.current()) {
         // Entry identity validates the descriptor (entry ids are unique
@@ -663,6 +668,7 @@ void PlaybackCoordinator::loadCurrent(bool autoplay)
             prepared = _prepared;
     }
     retireSegment();
+    _currentRetryKind = prepared ? RetryKind::None : pendingRetry;
     _directSource.reset();
     _errorCode.clear();
     _errorMessage.clear();
@@ -690,7 +696,7 @@ void PlaybackCoordinator::loadCurrent(bool autoplay)
     if (gen != _generation)
         return;
 
-    auto cancel = _resolver(track, gen, contentConfirmed, [this, gen, title = track.title](
+    auto cancel = _resolver(track, gen, contentConfirmed, signedRetry, true, [this, gen, title = track.title](
                                       std::optional<SourceDesc> source, const ProviderError &error) {
         if (gen != _generation)
             return;
@@ -892,8 +898,18 @@ bool PlaybackCoordinator::retryCurrent(bool contentConfirmed)
     if (_state != PlayState::Error || _directSource || !_queue.current())
         return false;
     ensureAudio();
-    _pendingContentConfirmed = contentConfirmed;
+    _pendingRetry = contentConfirmed ? RetryKind::ContentConfirmed : RetryKind::None;
     loadCurrent(true); // generation-fenced as usual; wantPlay set by autoplay
+    return true;
+}
+
+bool PlaybackCoordinator::retryCurrentSigned()
+{
+    if (_state != PlayState::Error || _directSource || !_queue.current())
+        return false;
+    ensureAudio();
+    _pendingRetry = RetryKind::Signed;
+    loadCurrent(true);
     return true;
 }
 
@@ -1479,7 +1495,8 @@ void PlaybackCoordinator::promoteIncoming()
     cancelPreparation(); // _incoming is already reset: nothing to abort
     _openRetryTimer.stop();
     _openRetried = false;
-    _pendingContentConfirmed = false;
+    _pendingRetry = RetryKind::None;
+    _currentRetryKind = RetryKind::None;
     if (_cancelResolution) {
         auto cancel = std::exchange(_cancelResolution, {});
         cancel();

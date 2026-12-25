@@ -1,0 +1,20 @@
+{
+  "playabilityStatus": {
+    "status": "OK"
+  },
+  "streamingData": {
+    "expiresInSeconds": "3600",
+    "adaptiveFormats": [
+      {
+        "itag": 251,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 140000,
+        "audioSampleRate": "48000",
+        "audioChannels": 2,
+        "contentLength": "12345",
+        "approxDurationMs": "10000",
+        "signatureCipher": "s=ENCRYPTED_SIG&sp=sig&url=https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fitag%3D251%26n%3DCHALLENGE_N%26expire%3D12345"
+      }
+    ]
+  }
+}

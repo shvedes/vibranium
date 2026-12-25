@@ -5,14 +5,16 @@
 // window, expiry, format policy). No network and no state, so every rule
 // is unit-tested against fixtures/player-*.json.
 //
-// Delivery boundary (PROVIDER-RESEARCH.md). A format is usable only
-// when the server hands out a plain media URL this client may fetch as
-// is. These are rejected, never worked around:
+// Delivery boundary (PROVIDER-RESEARCH.md). Anonymous playback uses only
+// plain media URLs (parsePlayer) and rejects, never works around:
 // - signatureCipher / cipher (needs YouTube's player JavaScript),
 // - an `n` query parameter (a player-JS throughput challenge),
 // - DRM (drmFamilies), and SABR / HLS / DASH-manifest-only delivery.
-// The response's `attestation` (BotGuard) challenge is ignored: no
-// attestation or PO token is ever produced.
+// parsePlayerSigned is the one explicit exception: the signed TV profile's
+// ciphered formats and `n` challenge are returned raw for the provider's
+// FormatDecipher to solve, then applied with applyDecipheredUrl. DRM and
+// SABR-only delivery stay rejected. The response's `attestation` (BotGuard)
+// challenge is ignored: no attestation or PO token is ever produced.
 
 #include "domain.h"
 #include "innertube_client.h"
@@ -28,8 +30,18 @@ namespace vb::ytmusic::innertube {
 // YouTube video ids are 11 characters of [A-Za-z0-9_-].
 bool validVideoId(const QString &id);
 
+// Maps a player response's playabilityStatus to a typed error. Exposed
+// for unit testing of the classification rules.
+ProviderError playabilityError(const QJsonObject &status);
+
 QJsonObject playerRequestBody(const ClientProfile &profile, const QString &videoId,
                               const QString &visitorData, bool contentConfirmed = false);
+
+// Signed playback request body: the confirmed body plus the player
+// signature timestamp. Used only by signed playback of an age-restricted
+// track.
+QJsonObject playerRequestBodySigned(const ClientProfile &profile, const QString &videoId,
+                                    const QString &visitorData, int signatureTimestamp);
 
 // Which media URLs a resolution may return. Production accepts only
 // https on *.googlevideo.com; the controlled-fixture policy additionally
@@ -63,6 +75,12 @@ struct AudioFormat {
     qint64 contentLength = 0;
     double durationSec = 0;
     QString url; // plain signed URL: internal only, never logged or sent over IPC
+    // Signed playback only: ciphered-format parts from the raw response.
+    // Internal only, never logged or sent over IPC.
+    bool ciphered = false;
+    QString cipherSignature; // raw `s` value
+    QString cipherParam; // `sp` query parameter name
+    QString nChallenge; // raw `n` query value
     // audioTrack identity (multi-language audio): language code from
     // audioTrack.id before the first '.' ("" when untagged), and the
     // selection preference (10 original, 5 default, -1 other or
@@ -82,5 +100,17 @@ struct PlayerResult {
 
 PlayerResult parsePlayer(const QJsonObject &response, const MediaUrlPolicy &policy,
                          QualityPolicy quality = QualityPolicy::Automatic);
+
+// Signed-playback parse: same verdict/format policy, but ciphered audio
+// formats and `n` challenges are returned with their raw parts instead of
+// being rejected. DRM and SABR-only delivery remain unavailable.
+PlayerResult parsePlayerSigned(const QJsonObject &response, const MediaUrlPolicy &policy,
+                               QualityPolicy quality = QualityPolicy::Automatic);
+
+// Applies the deciphered signature and n value to a signed format's URL,
+// then re-validates the complete URL through MediaUrlPolicy. Returns false
+// (leaving the format unusable) on malformed parts or a policy refusal.
+bool applyDecipheredUrl(AudioFormat &format, const QString &signature, const QString &n,
+                        const MediaUrlPolicy &policy);
 
 } // namespace vb::ytmusic::innertube

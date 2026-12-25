@@ -23,6 +23,9 @@ Rectangle {
 
   property string title: ""
   property string subtext: ""
+  // Optional substring of `subtext` shown red, for a warning inside an
+  // otherwise muted row description.
+  property string subtextWarning: ""
   property string subtextObjectName: ""
   property string toggleObjectName: ""
   property bool checkedValue: false
@@ -37,6 +40,18 @@ Rectangle {
   signal toggled(bool checked)
 
   readonly property bool _live: root.enabled && root.actionable && !root.busy
+
+  function _subtextText() {
+    if (root.subtextWarning === "") return root.subtext
+    const escape = function(value) {
+      return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+    const marked = "<font color=\"" + Ui.solid("red") + "\">"
+      + escape(root.subtextWarning) + "</font>"
+    if (root.subtext.indexOf(root.subtextWarning) < 0)
+      return escape(root.subtext) + (root.subtext === "" ? "" : " ") + marked
+    return root.subtext.split(root.subtextWarning).map(escape).join(marked)
+  }
 
   width: parent ? parent.width : 0
   height: (root.subtext !== "" ? 34 : 24)
@@ -65,12 +80,12 @@ Rectangle {
       objectName: root.subtextObjectName
       width: parent.width
       visible: text !== ""
-      text: root.subtext
+      text: root._subtextText()
       color: Ui.tint("foreground_1", 0.55)
       font.family: Ui.fontFamily
       font.pixelSize: Ui.fontXs
       elide: Text.ElideRight
-      textFormat: Text.PlainText
+      textFormat: root.subtextWarning === "" ? Text.PlainText : Text.StyledText
     }
     Text {
       id: errorLabel

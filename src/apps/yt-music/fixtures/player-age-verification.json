@@ -1,0 +1,27 @@
+{
+ "_fixture": {
+  "synthetic": true,
+  "note": "Hand-authored synthetic player response mirroring the live structure (2026-12-25). Not a capture: ids, hosts and query values are synthetic."
+ },
+ "responseContext": {
+  "visitorData": "fixtureVisitor0"
+ },
+ "playabilityStatus": {
+  "status": "AGE_VERIFICATION_REQUIRED",
+  "reason": "Sign in to confirm your age"
+ },
+ "videoDetails": {
+  "videoId": "fixtureVid1",
+  "lengthSeconds": "238",
+  "title": "Fixture"
+ },
+ "attestation": {
+  "playerAttestationRenderer": {
+   "challenge": "fixture-challenge-ignored"
+  }
+ },
+ "playbackTracking": {},
+ "playerConfig": {},
+ "storyboards": {},
+ "trackingParams": "fixture"
+}

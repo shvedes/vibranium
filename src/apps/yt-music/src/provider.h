@@ -83,6 +83,16 @@ struct ResolveOptions {
     std::optional<innertube::QualityPolicy> quality;
     bool contentConfirmed = false;
     bool songsOnly = false;
+    // Explicit signed retry of an age-restricted track (the manual
+    // "Play signed-in" fallback). Default false everywhere except that
+    // retry.
+    bool signedRetry = false;
+    // Standing setting-backed signed fallback for foreground playback:
+    // when the signedPlayback setting is on and the session is verified,
+    // an age-restricted track retries through the signed profile without
+    // a manual confirmation. Downloads, track-cache fetches and
+    // next-track preparation leave this false and stay anonymous.
+    bool signedAuto = false;
 };
 
 class Provider : public QObject {
@@ -130,6 +140,10 @@ public:
     // verdict (true only for a verified SignedIn session).
     virtual void setSession(std::shared_ptr<const AccountSession>) {}
     virtual void setSessionVerified(bool) {}
+    // Signed playback opt-in (Settings). Default no-op like the
+    // quality policy; gates automatic and explicit signed retries from
+    // the next resolution.
+    virtual void setSignedPlaybackEnabled(bool) {}
     // Account write. The plan is already validated
     // (innertube::planMutation). Default: unsupported. Implementations
     // must refuse unless the session is probe-verified.
@@ -248,16 +262,23 @@ private:
 // 4. honor any server-enforced pre-roll window before completing;
 // 5. complete with a SourceDesc carrying the URL's expiry.
 // A refusal at any step completes once with a typed ProviderError and
-// is final for that resolution: there is no client hopping, URL
-// re-rolling, attestation or deciphering.
+// is final for that resolution. There is no client hopping and no URL
+// re-rolling. Deciphering happens only for signed playback of an
+// `age-restricted` track: one TVHTML5 request with the pinned verified
+// session, one selected format. Foreground playback retries
+// automatically when `signedPlayback` is on and the session is verified
+// (signedAuto option); the explicit `signedRetry` option is the manual
+// fallback. Age-restricted track ids are remembered in memory so a
+// repeat play goes straight to the signed profile.
 //
-// Account session: an immutable snapshot installed with
-// setSession signs WEB_REMIX metadata requests only (the header
-// material comes from account.cpp; this file never names credential
-// headers). Playback `player` requests always use the playback
-// profile with no session argument, so they stay anonymous whether
-// or not a session is installed. Capabilities flip to signed-in
-// access only after setSessionVerified(true) (the probe verdict).
+// Account session: an immutable snapshot installed with setSession
+// signs WEB_REMIX metadata requests and signed playback retries
+// (automatic or explicit) (the header material comes from account.cpp;
+// this file never names credential headers). Normal playback `player` requests use the
+// playback profile with no session argument, so they stay anonymous
+// whether or not a session is installed. Capabilities flip to signed-in
+// access only after setSessionVerified(true) (the probe verdict);
+// authenticatedPlayback additionally requires signedPlayback enabled.
 class InnerTubeProvider : public Provider {
 public:
     InnerTubeProvider(HttpScheduler *http, QObject *parent = nullptr);
@@ -274,6 +295,7 @@ public:
     void setQualityPolicy(innertube::QualityPolicy policy) override { _quality = policy; }
     void setSession(std::shared_ptr<const AccountSession> session) override;
     void setSessionVerified(bool verified) override;
+    void setSignedPlaybackEnabled(bool enabled) override { _signedPlaybackEnabled = enabled; }
     quint64 probeSession(std::function<void(SessionProbe)> done) override;
     quint64 resolveSource(const Track &track, ResolveDone done, const ResolveOptions &opts = {}) override;
     QJsonObject accountState() const override;
@@ -286,18 +308,30 @@ public:
 private:
     struct Resolution {
         QString videoId;
+        Track track;
         double durationHint = 0;
         std::optional<innertube::QualityPolicy> quality;
         bool contentConfirmed = false;
+        bool signedRetry = false;
+        bool signedAuto = false;
+        QString requestedId; // track id at resolve start (age-gate cache key)
+        std::shared_ptr<const AccountSession> signedSession;
+        quint64 signedGeneration = 0;
+        bool signedRequestSent = false;
+        bool signedSessionCounted = false;
+        bool ageCounterpartTried = false;
+        bool ageCounterpartMode = false;
+        bool ageCounterpartCounted = false;
         ResolveDone done;
         quint64 httpToken = 0; // player request in flight
+        quint64 decipherToken = 0;
         bool awaitingVisitor = false;
         class QTimer *preroll = nullptr; // pre-roll window in progress
     };
 
     quint64 post(const QString &endpoint, const QJsonObject &payload, HttpPriority priority,
                  std::function<void(const HttpResult &)> done, const QString &visitor = {},
-                 bool idempotent = true);
+                 bool idempotent = true, bool anonymous = false);
     void completeBrowse(const BrowseRequest &request, const QString &scope,
                         const QString &requestVisitor, bool json, const innertube::Page &parsed,
                         const QString &responseVisitor, const std::function<void(BrowseReply)> &done);
@@ -305,7 +339,10 @@ private:
     void requireVisitor(quint64 resolution);
     void visitorSettled(const ProviderError &error);
     void noteVisitor(const QString &visitor);
-    quint64 browseTrack(const BrowseRequest &request, std::function<void(BrowseReply)> done);
+    quint64 browseRequest(const BrowseRequest &request, std::function<void(BrowseReply)> done,
+                          bool anonymous);
+    quint64 browseTrack(const BrowseRequest &request, std::function<void(BrowseReply)> done,
+                        bool anonymous = false);
     quint64 browsePlaylistSuggestions(const BrowseRequest &request, std::function<void(BrowseReply)> done);
     static QString browseScope(const BrowseRequest &request);
 public:
@@ -315,9 +352,17 @@ private:
     quint64 _sessionResets = 0;
     QString _lastSessionResetReason;
     void requestPlayer(quint64 resolution);
-    void resolveSongVersion(quint64 resolution, const Track &track);
-    void searchSongVersion(quint64 resolution, const Track &track);
-    void verifySongRelease(quint64 resolution, QList<Track> candidates);
+    void requestSignedPlayer(quint64 resolution);
+    bool signedPlaybackEligible() const;
+    bool startSignedResolution(quint64 resolution);
+    void applySignedPlayer(quint64 resolution, const innertube::PlayerResult &parsed,
+                           innertube::AudioFormat format);
+    void finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
+                            innertube::AudioFormat format, const QString &userAgent);
+    void failSignedSession(quint64 resolution);
+    void resolveSongVersion(quint64 resolution, const Track &track, bool anonymous = false);
+    void searchSongVersion(quint64 resolution, const Track &track, bool anonymous = false);
+    void verifySongRelease(quint64 resolution, QList<Track> candidates, bool anonymous = false);
     void useSongVersion(quint64 resolution, const Track &song);
     void finish(quint64 resolution, std::optional<SourceDesc> source, ProviderError error);
     // Shared account-write token bucket (mutate and setLiked).
@@ -326,6 +371,12 @@ private:
     HttpScheduler *_http;
     std::shared_ptr<const AccountSession> _session; // metadata signing snapshot; null = anonymous
     bool _sessionVerified = false; // probe verdict SignedIn for _session
+    bool _signedPlaybackEnabled = false;
+    // Age-restricted track ids seen by the provider, in memory only:
+    // repeat foreground playback with signed eligible skips the
+    // anonymous attempt. Never persisted or published.
+    QSet<QString> _ageRestrictedIds;
+    class FormatDecipher *_decipher = nullptr;
     // Account-write token bucket: 5 burst, 1 per second refill,
     // so a frontend bug can never hammer the user's account.
     double _writeTokens = 5;
@@ -363,6 +414,12 @@ private:
     quint64 _resolveStarted = 0;
     quint64 _resolveSucceeded = 0;
     quint64 _resolveFailed = 0;
+    quint64 _ageCounterpartOk = 0;
+    quint64 _ageCounterpartFailed = 0;
+    quint64 _signedAttempts = 0;
+    quint64 _signedOk = 0;
+    quint64 _signedDenied = 0;
+    QString _lastSignedPlayability;
     QString _lastPlayability;
     QString _lastError;
     QString _lastFormat;

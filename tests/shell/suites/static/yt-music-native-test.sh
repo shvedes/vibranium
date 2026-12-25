@@ -40,7 +40,9 @@ t_not_contains "no pid-suffixed MPRIS name for the singleton service" "Vibranium
 t_not_contains "MPRIS property changes are never emitted on a misspelled interface" "org.desktop.DBus" "$(<"$NATIVE/src/mpris.cpp")"
 t_contains "MPRIS transport capabilities follow the provider playback capability" 'value(QStringLiteral("playback"), true)' "$(<"$NATIVE/src/mpris.cpp")"
 PLAYBACK_SRC="$(cat "$NATIVE/src/provider.cpp" "$NATIVE/src/innertube_player.cpp" "$NATIVE/src/innertube_client.h")"
-for forbidden in poToken serviceIntegrityDimensions botguard BotGuard signatureTimestamp "Cookie" SAPISID; do
+# signatureTimestamp is used only by the pure signed-retry body
+# builder (the setting-gated age-restricted playback path).
+for forbidden in poToken serviceIntegrityDimensions botguard BotGuard "Cookie" SAPISID; do
   t_not_contains "the playback path never uses $forbidden (access-control boundary)" "$forbidden" \
     "$(grep -v '^\s*//' <<<"$PLAYBACK_SRC")"
 done
@@ -57,6 +59,7 @@ for flag in contentCheckOk racyCheckOk; do
     "$CONFIRM_SRC"
 done
 t_contains "exactly one client profile is defined for playback" "inline ClientProfile playbackProfile()" "$(<"$NATIVE/src/innertube_client.h")"
+t_contains "the signed playback profile is defined" "inline ClientProfile signedPlaybackProfile()" "$(<"$NATIVE/src/innertube_client.h")"
 t_not_contains "facade destruction never quits the backend" "backendObj.shutdownBackend" "$(grep -A8 "Component.onDestruction" "$APP/YtMusicApp.qml")"
 
 t_section "the prepared artifact against isolated state"

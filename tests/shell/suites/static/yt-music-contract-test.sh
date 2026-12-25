@@ -3,9 +3,10 @@
 # behavior suites cannot see: the QML module declaration, the AppHost
 # allowlist and dispatch closure, the IPC catalog row, the desktop
 # entry, the native component declaration, and the invariants the
-# design rests on (no spawned process anywhere in the backend, the
-# bridge hosts the service in-process, playback goes through
-# libavformat + native PipeWire, never a helper process).
+# design rests on (no spawned process in the backend except the
+# argv-only JS solver in decipher.cpp, the bridge hosts the service
+# in-process, playback goes through libavformat + native PipeWire,
+# never a helper process).
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/harness.sh"
@@ -87,8 +88,11 @@ t_eq "no system(), popen or exec spawn helpers in the native sources" "0" \
   "$(grep -rEc 'std::system\(|[^_]system\(|popen\(|execl|posix_spawn' "$NATIVE/src" | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_eq "the backend service spawns no shell activator or process" "0" \
   "$(grep -cE 'startDetached|shellActivator|QProcess' "$NATIVE/src/service.cpp")"
-t_eq "QProcess appears in no native source" "0" \
-  "$(grep -rEc 'QProcess' "$NATIVE/src" | awk -F: '{ s += $2 } END { print s + 0 }')"
+t_eq "QProcess appears only in the JS solver sources" "0" \
+  "$(grep -rEc 'QProcess' "$NATIVE/src" --exclude=decipher.cpp --exclude=decipher.h | awk -F: '{ s += $2 } END { print s + 0 }')"
+t_contains "the JS solver spawns argv-only, never detached" "QProcess" "$(<"$NATIVE/src/decipher.cpp")"
+t_eq "the JS solver uses no shell or detached launch" "0" \
+  "$(grep -cE 'startDetached|startCommand|setNativeArguments' "$NATIVE/src/decipher.cpp")"
 t_contains "the test harness transport is the shared JSON channel" "#include <vb/ipc/jsonchannel.h>" \
   "$(<"$NATIVE/tests/backend_harness.cpp")"
 t_file "the shipped app entry point exists" "$NATIVE/app/main.cpp"

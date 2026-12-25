@@ -475,6 +475,24 @@ Item {
         }
       }
 
+      // Separate this opt-in row from the sign-in controls above it:
+      // the 1 px column rhythm alone reads as part of the button row.
+      Item { width: 1; height: Ui.m }
+
+      SettingsToggleRow {
+        title: "Signed playback for age-restricted tracks"
+        subtext: "Play these tracks with your session automatically; your account may be flagged"
+        subtextWarning: "your account may be flagged"
+        toggleObjectName: "ytMusicSettingsToggle_signedPlayback"
+        errorObjectName: "ytMusicSignedPlaybackError"
+        checkedValue: root.controller !== null && root.controller.settings.signedPlayback === true
+        busy: root._busy("signedPlayback")
+        actionable: root.backendLive
+        disabledTip: root.backendTip
+        errorText: root._err("signedPlayback")
+        onToggled: checked => root._write("signedPlayback", checked)
+      }
+
       SettingsSection { text: "PLAYBACK" }
 
       SettingsToggleRow {

@@ -2540,7 +2540,7 @@ def section_provider_contract():
         # Denials are final: one player request, no other client, no advance.
         before = len(players())
         client.request("playTracks", tracks=[{"id": "fixtureAge1", "title": "Gated", "kind": "track",
-                                              "artist": "Fallback artist"},
+                                              "videoType": "song", "artist": "Fallback artist"},
                                              {"id": "fixturePl02", "title": "Next", "kind": "track"}])
         snap = wait_snapshot(lambda s: s.get("state") == "error", 5)
         check(S, "an age-gated track is a typed, final, track-scoped denial",

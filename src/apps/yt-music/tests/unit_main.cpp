@@ -544,7 +544,7 @@ void testCrossfadePlayback()
     for (auto it = files.cbegin(); it != files.cend(); ++it)
         CHECK(writeLevelWave(it.value(), 2 * kOutSampleRate, 4096));
     int resolutions = 0;
-    PlaybackCoordinator coordinator([&](const Track &track, quint64, bool,
+    PlaybackCoordinator coordinator([&](const Track &track, quint64, bool, bool, bool,
                                         std::function<void(std::optional<SourceDesc>, ProviderError)> done) {
         ++resolutions;
         SourceDesc source;
@@ -629,7 +629,7 @@ void testPauseFade()
     CHECK(directory.isValid());
     const QString file = directory.filePath(QStringLiteral("fade.wav"));
     CHECK(writeLevelWave(file, 6 * kOutSampleRate, 4096));
-    PlaybackCoordinator coordinator([&](const Track &, quint64, bool,
+    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, bool, bool,
                                         std::function<void(std::optional<SourceDesc>, ProviderError)> done) {
         SourceDesc source;
         source.url = QUrl::fromLocalFile(file).toString();
@@ -692,7 +692,7 @@ void testManualSwitchFade()
     const QString file = directory.filePath(QStringLiteral("switch.wav"));
     CHECK(writeLevelWave(file, 6 * kOutSampleRate, 4096));
     int resolutions = 0;
-    PlaybackCoordinator coordinator([&](const Track &, quint64, bool,
+    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, bool, bool,
                                         std::function<void(std::optional<SourceDesc>, ProviderError)> done) {
         ++resolutions;
         SourceDesc source;
@@ -853,7 +853,7 @@ void testPlaybackTransitions()
     using Completion = std::function<void(std::optional<SourceDesc>, ProviderError)>;
     QList<Completion> completions;
     int cancellations = 0;
-    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, Completion completion) {
+    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, bool, bool, Completion completion) {
         completions.append(std::move(completion));
         return [&] { ++cancellations; };
     });
@@ -911,7 +911,7 @@ void testRestoreDuration()
 {
     using Completion = std::function<void(std::optional<SourceDesc>, ProviderError)>;
     PlaybackCoordinator coordinator(
-        [](const Track &, quint64, bool, Completion) { return std::function<void()>{}; });
+        [](const Track &, quint64, bool, bool, bool, Completion) { return std::function<void()>{}; });
     coordinator.startAudio(QStringLiteral("null"));
     Track restored = trk("restored");
     restored.durationSec = 225;
@@ -2062,6 +2062,33 @@ void testPlayerParsing()
     const auto verdict = [&](const char *name) { return parsePlayer(fixture(name), production).error; };
     const ProviderError age = verdict("player-age.json");
     CHECK(age.code == QLatin1String("age-restricted") && age.scope == QLatin1String("track") && !age.retryable);
+    const ProviderError ageVerification = verdict("player-age-verification.json");
+    CHECK(ageVerification.code == QLatin1String("age-restricted") && ageVerification.scope == QLatin1String("track") && !ageVerification.retryable);
+    // In-code classification variants.
+    {
+        QJsonObject st;
+        st.insert(QStringLiteral("status"), QStringLiteral("AGE_CHECK_REQUIRED"));
+        QJsonObject resp; resp.insert(QStringLiteral("playabilityStatus"), st);
+        CHECK(playabilityError(st).code == QLatin1String("age-restricted"));
+    }
+    {
+        QJsonObject st;
+        st.insert(QStringLiteral("status"), QStringLiteral("LOGIN_REQUIRED"));
+        st.insert(QStringLiteral("desktopLegacyAgeGateReason"), 1);
+        CHECK(playabilityError(st).code == QLatin1String("age-restricted"));
+    }
+    {
+        QJsonObject st;
+        st.insert(QStringLiteral("status"), QStringLiteral("LOGIN_REQUIRED"));
+        st.insert(QStringLiteral("reason"), QStringLiteral("This video is inappropriate for some viewers"));
+        CHECK(playabilityError(st).code == QLatin1String("age-restricted"));
+    }
+    {
+        QJsonObject st;
+        st.insert(QStringLiteral("status"), QStringLiteral("LOGIN_REQUIRED"));
+        st.insert(QStringLiteral("reason"), QStringLiteral("Sign in to view this video"));
+        CHECK(playabilityError(st).code == QLatin1String("authentication-required"));
+    }
     const ProviderError bot = verdict("player-bot.json");
     CHECK(bot.code == QLatin1String("provider-verification-required") && bot.scope == QLatin1String("provider")
           && !bot.retryable);
@@ -2099,6 +2126,47 @@ void testContentConfirmationAndDownloadPaths()
     CHECK(parsePlayer(fixture("player-content-check.json"), production).error.code
           == QLatin1String("content-confirmation-required"));
 
+    // Signed playback pure layer: TV profile tuple, signed body, raw
+    // ciphered format parsing, and deciphered-URL policy validation.
+    const ClientProfile signedProfile = signedPlaybackProfile();
+    CHECK(signedProfile.clientName == QLatin1String("TVHTML5"));
+    CHECK(signedProfile.clientId == QByteArray("7"));
+    CHECK(signedProfile.clientVersion == QLatin1String("5.20260707"));
+    CHECK(signedProfile.origin == QLatin1String("https://www.youtube.com"));
+    CHECK(signedProfile.acceptsSignedSession && signedProfile.includeUserAgentInContext);
+    const QJsonObject signedBody = playerRequestBodySigned(
+        signedProfile, QStringLiteral("abcdefghijk"), QStringLiteral("v1"), 20802001);
+    const QJsonObject signedPlaybackContext = signedBody.value(QStringLiteral("playbackContext"))
+                                                  .toObject()
+                                                  .value(QStringLiteral("contentPlaybackContext")).toObject();
+    CHECK(signedPlaybackContext.value(QStringLiteral("signatureTimestamp")).toInt() == 20802001);
+    CHECK(signedBody.value(QStringLiteral("contentCheckOk")).toBool());
+    CHECK(signedBody.value(QStringLiteral("racyCheckOk")).toBool());
+    CHECK(signedBody.value(QStringLiteral("context")).toObject().value(QStringLiteral("client")).toObject()
+              .value(QStringLiteral("userAgent")).toString() == signedProfile.userAgent);
+
+    // Anonymous parse keeps rejecting the protected format.
+    CHECK(parsePlayer(fixture("player-age-signed.json"), production).error.code
+          == QLatin1String("provider-integration-unsupported"));
+    const PlayerResult signedParsed = parsePlayerSigned(fixture("player-age-signed.json"), production);
+    CHECK(signedParsed.error.isEmpty() && signedParsed.format.has_value());
+    CHECK(signedParsed.format && signedParsed.format->ciphered
+          && signedParsed.format->cipherSignature == QLatin1String("ENCRYPTED_SIG")
+          && signedParsed.format->cipherParam == QLatin1String("sig")
+          && signedParsed.format->nChallenge == QLatin1String("CHALLENGE_N"));
+    AudioFormat applied = signedParsed.format ? *signedParsed.format : AudioFormat{};
+    CHECK(!applyDecipheredUrl(applied, QString(), QStringLiteral("N"), production));
+    CHECK(!applyDecipheredUrl(applied, QStringLiteral("bad&sig"), QStringLiteral("N"), production));
+    CHECK(applyDecipheredUrl(applied, QStringLiteral("DECIPHERED_SIG"),
+                             QStringLiteral("DECIPHERED_N"), production));
+    CHECK(applied.url.contains(QStringLiteral("n=DECIPHERED_N"))
+          && applied.url.contains(QStringLiteral("sig=DECIPHERED_SIG"))
+          && !applied.ciphered && applied.nChallenge.isEmpty());
+    CHECK(production.accepts(applied.url));
+    AudioFormat outside = signedParsed.format ? *signedParsed.format : AudioFormat{};
+    outside.url = QStringLiteral("https://evil.example/videoplayback?n=CHALLENGE_N");
+    CHECK(!applyDecipheredUrl(outside, QStringLiteral("SIG"), QStringLiteral("N"), production));
+
     Track t;
     t.id = QStringLiteral("abcdefghijk");
     t.title = QStringLiteral("Song/One");
@@ -2122,32 +2190,53 @@ void testContentConfirmationAndDownloadPaths()
 // coordinator flag: retryCurrent succeeds only from Error
 // with a current entry, the confirmation reaches exactly that one
 // resolution, and it never leaks into a later different track load.
+// The signed retry flag follows the same one-shot discipline.
 void testRetryCurrentFlag()
 {
     using Completion = std::function<void(std::optional<SourceDesc>, ProviderError)>;
     QList<bool> flags;
+    QList<bool> signedFlags;
+    QList<bool> autoFlags;
     QList<Completion> completions;
-    PlaybackCoordinator coordinator([&](const Track &, quint64, bool confirmed, Completion completion) {
+    PlaybackCoordinator coordinator([&](const Track &, quint64, bool confirmed, bool signedRetry,
+                                        bool signedAuto, Completion completion) {
         flags.append(confirmed);
+        signedFlags.append(signedRetry);
+        autoFlags.append(signedAuto);
         completions.append(std::move(completion));
         return std::function<void()>{};
     });
     coordinator.startAudio(QStringLiteral("null"));
     const auto denied = ProviderError::make(QStringLiteral("content-confirmation-required"),
                                             QStringLiteral("confirm"), QStringLiteral("track"), false);
+    const auto ageDenied = ProviderError::make(QStringLiteral("age-restricted"),
+                                               QStringLiteral("age"), QStringLiteral("track"), false);
     CHECK(coordinator.playTracks({trk("a"), trk("b")}, 0) != 0);
-    CHECK(flags == QList<bool>{false});
+    CHECK(flags == (QList<bool>{false}));
+    CHECK(signedFlags == (QList<bool>{false}));
+    CHECK(autoFlags == (QList<bool>{true})); // foreground asks for auto signed
     CHECK(!coordinator.retryCurrent(true)); // not in Error yet
     completions.at(0)(std::nullopt, denied);
     CHECK(coordinator.state() == PlayState::Error);
     CHECK(coordinator.retryCurrent(true));
     CHECK(flags == (QList<bool>{false, true}) && coordinator.state() == PlayState::Resolving);
+    CHECK(signedFlags == (QList<bool>{false, false}));
+    CHECK(autoFlags == (QList<bool>{true, true}));
     completions.at(1)(std::nullopt, denied);
     CHECK(coordinator.retryCurrent(false));
     CHECK(flags == (QList<bool>{false, true, false}));
-    completions.at(2)(std::nullopt, denied);
-    coordinator.next(); // a different entry: the flag must not leak
+    CHECK(signedFlags == (QList<bool>{false, false, false}));
+    CHECK(autoFlags == (QList<bool>{true, true, true}));
+    completions.at(2)(std::nullopt, ageDenied);
+    CHECK(coordinator.retryCurrentSigned()); // one-shot signed retry
     CHECK(flags == (QList<bool>{false, true, false, false}));
+    CHECK(signedFlags == (QList<bool>{false, false, false, true}));
+    CHECK(autoFlags == (QList<bool>{true, true, true, true}));
+    completions.at(3)(std::nullopt, ageDenied);
+    coordinator.next(); // a different entry: neither flag may leak
+    CHECK(flags == (QList<bool>{false, true, false, false, false}));
+    CHECK(signedFlags == (QList<bool>{false, false, false, true, false}));
+    CHECK(autoFlags == (QList<bool>{true, true, true, true, true}));
     CHECK(!coordinator.retryCurrent(true)); // Resolving, not Error
     coordinator.stop();
 }
@@ -2157,7 +2246,7 @@ void testTypedResolution()
     using Completion = std::function<void(std::optional<SourceDesc>, ProviderError)>;
     QList<Completion> completions;
     int cancellations = 0;
-    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, Completion completion) {
+    PlaybackCoordinator coordinator([&](const Track &, quint64, bool, bool, bool, Completion completion) {
         completions.append(std::move(completion));
         return [&] { ++cancellations; };
     });

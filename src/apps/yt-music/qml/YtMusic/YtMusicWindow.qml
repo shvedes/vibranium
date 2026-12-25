@@ -1072,7 +1072,8 @@ QtObject {
           anchors.verticalCenter: parent.verticalCenter
           width: Math.max(80, parent.width - 180
             - (errorRetryButton.visible ? 76 : 0)
-            - (errorConfirmButton.visible ? 90 : 0))
+            - (errorConfirmButton.visible ? 90 : 0)
+            - (errorSignedButton.visible ? 124 : 0))
           text: !errorBanner.errorShown
             ? (errorBanner.currentNotification !== null
                 ? String(errorBanner.currentNotification.text ?? "") : "")
@@ -1118,6 +1119,19 @@ QtObject {
           visible: errorBanner.errorShown && root.controller !== null
             && root.controller.canConfirmContent
           onClicked: if (root.controller !== null) root.controller.confirmContent()
+        }
+        Button {
+          focusRing: false
+          id: errorSignedButton
+
+          anchors.verticalCenter: parent.verticalCenter
+          width: implicitWidth
+          variant: "primary"
+          label: "Play signed-in"
+          takesFocus: false
+          visible: errorBanner.errorShown && root.controller !== null
+            && root.controller.canRetrySigned
+          onClicked: if (root.controller !== null) root.controller.confirmSignedPlayback()
         }
         Button {
           focusRing: false

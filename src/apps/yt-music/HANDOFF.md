@@ -19,7 +19,8 @@ Start with [EXTENDING.md](EXTENDING.md) before changing `src/`.
 
 | Concern | Owner | Rule |
 |---|---|---|
-| Client identity | `src/innertube_client.h` | The only place a client tuple exists. One playback profile. |
+| Client identity | `src/innertube_client.h` | The only place a client tuple exists. One anonymous playback profile plus the signed `age-restricted` playback profile (setting-gated). |
+| Player-code decipher | `src/decipher.{h,cpp}` | Fetches TV player JS, runs bundled solver in an external `deno`/`node`; one selected format only, fail closed. |
 | Player request and response interpretation | `src/innertube_player.{h,cpp}` | Pure functions with fixture unit tests. No network, no state. |
 | Metadata parsing | `src/innertube.{h,cpp}` | Pure, as above. |
 | Orchestration (visitor, requests, waits, cancellation) | `InnerTubeProvider` (`src/provider.cpp`) | The only stateful YouTube code. |
@@ -31,10 +32,12 @@ Keep these invariants:
 - Signed URLs and the visitor id never enter IPC, logs, diagnostics,
   SQLite or fixtures.
 - Each resolution completes exactly once, or never once cancelled.
-- A denial is final, with the single exception: one fresh
-  resolution after an at-open denial before the first byte (same
-  profile, delayed, counted). Nothing hops to another client profile
-  or re-rolls URLs past that.
+- A denial is final, with two exceptions: one fresh resolution
+  after an at-open denial before the first byte (same profile,
+  delayed, counted), and signed retry of an `age-restricted` track
+  with the `signedPlayback` setting on and a probe-verified session
+  (automatic for foreground playback, explicit confirm as fallback).
+  Nothing hops to another client profile or re-rolls URLs past that.
 
 ## Implementation and verification status (14–15 December 2026)
 
@@ -45,6 +48,9 @@ Keep these invariants:
 | preparation | done | driver `preparation`: exactly one player request per next track, consumed at advance; cancelled on queue removal |
 | quality policy | done | unit tests over `player-ok.json`; `qualityPolicy` setting |
 | content confirmation | done | unit tests (confirmed body carries both flags, default body and verdict unchanged); `confirmContent` IPC; live check not run |
+| age-restricted classification | done (WP0) | `playabilityError`: `AGE_CHECK_REQUIRED`/`AGE_VERIFICATION_REQUIRED` and `LOGIN_REQUIRED` with `desktopLegacyAgeGateReason` or age/"inappropriate" reason → `age-restricted`; bot wording stays `provider-verification-required`; fixture `player-age-verification.json`; unit `testPlayerParsing` |
+| age-restricted counterpart fallback | done (WP1) | an anonymous `age-restricted` resolution for a non-plain-song track runs the existing `resolveSongVersion`/`searchSongVersion` machinery once (same matching and cancellation/fencing as `songsOnly`, no cookies); diagnostics `provider.ageCounterpartOk`/`ageCounterpartFailed` |
+| signed age-restricted playback (PoC) | done; original explicit flow live-verified in isolated harness 2026-12-25; automatic/cache follow-up implemented, not live-verified | `signedPlayback` setting (default off) is standing approval: foreground playback auto-retries an `age-restricted` track through the pinned TVHTML5 profile and caches the track id in memory to skip the anonymous attempt on repeat plays; `confirmSignedPlayback` IPC + error-banner "Play signed-in" button remain the manual fallback. TV player JS + bundled yt-dlp/ejs solver in external `deno`/`node`, one selected format deciphered and URL-policy revalidated. Original harness: anonymous play → `age-restricted`, confirm → `state=playing`, position advancing, `signedAttempts=1, signedOk=1, decipherOk=1`, no secret in stderr/snapshot. UI not visually viewed |
 | visitor lifecycle | decided: session-only | audited; no persistence, no logging, no IPC exposure, no rotation on denial |
 | frontend polish | done (fake-backend verified; visual check pending) | scoped error surface with Retry only when `errorRetryable` and Confirm only on `content-confirmation-required`; resolving/buffering indicators; downloads and lyrics panels; sidebar rail parity with AudioSettings/mpd-player (lock toggle included) |
 | typed search | done (verified with fixtures) | `search-typed.json`; unfiltered search not verified against the live service; filtered targets `videos`/`artists`/`albums`/`playlists` added with ytmusicapi-evidenced params (`parsers/search.py` composition; songs keeps our verified against the live service constant where upstream differs), verified against a simulated service per-type in `section_browse_surfaces`, verified against the live service pending |

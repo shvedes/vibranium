@@ -61,9 +61,21 @@ Read this before changing `src/`. Related documents:
    (identities and opaque values), `innertube.cpp`, `innertube_player.cpp`
    and `innertube_write.cpp`. Nothing else names renderers or endpoints.
 6. **The access boundary (the research notes).**
-   - Playback uses only the plain URLs the playback client returns.
-   - No deciphering, PO tokens or client hopping after a refusal.
-   - No bypassing age, region, sign-in or bot checks.
+   - Playback uses only the plain URLs the playback client returns,
+     except the signed age-restricted path below.
+   - No deciphering, PO tokens or client hopping after a refusal,
+     except signed `age-restricted` playback: one TVHTML5 request,
+     probe-verified session, `signedPlayback` setting on, one selected
+     format. That setting is standing approval: foreground playback
+     retries automatically (the explicit confirm is the manual
+     fallback), and known age-restricted track ids are cached in memory.
+     There is no anonymous client hopping and no sequence of signed
+     clients.
+   - No bypassing age, region, sign-in or bot checks. A signed
+     `AGE_VERIFICATION_REQUIRED` refusal is final.
+   - Downloads, prefetch, preparation and the track cache stay anonymous
+     and never use the decipher path; only foreground playback
+     resolutions enable the automatic signed fallback.
 - A 4xx on media is final, except one fresh resolution after
      an at-open denial before the first byte (same profile, delayed,
      counted in `diagnostics.media.openRetries`).

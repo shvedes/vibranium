@@ -38,34 +38,6 @@ QString reasonText(const QJsonObject &status)
     return reason;
 }
 
-// playabilityStatus -> typed, track-scoped verdict. Classification uses
-// the status enum first; reason text only refines LOGIN_REQUIRED and
-// UNPLAYABLE where YouTube states the cause itself.
-ProviderError playabilityError(const QJsonObject &status)
-{
-    const QString code = status.value(QStringLiteral("status")).toString();
-    const QString reason = reasonText(status);
-    const auto with = [&](const char *fallback) {
-        return reason.isEmpty() ? QString::fromLatin1(fallback) : reason;
-    };
-    if (code == QLatin1String("LOGIN_REQUIRED")) {
-        if (reason.contains(QLatin1String("bot"), Qt::CaseInsensitive))
-            return ProviderError::make(QStringLiteral("provider-verification-required"),
-                                       with("YouTube requires a verification this client does not perform."),
-                                       QStringLiteral("provider"), false);
-        if (reason.contains(QLatin1String("age"), Qt::CaseInsensitive))
-            return trackError("age-restricted", with("This track is age-restricted and requires sign-in."));
-        return trackError("authentication-required", with("This track requires signing in."));
-    }
-    if (code == QLatin1String("CONTENT_CHECK_REQUIRED"))
-        return trackError("content-confirmation-required",
-                          with("This track needs a content confirmation before playback."));
-    if (code == QLatin1String("UNPLAYABLE") && reason.contains(QLatin1String("country"), Qt::CaseInsensitive))
-        return trackError("region-restricted", reason);
-    if (code == QLatin1String("LIVE_STREAM_OFFLINE"))
-        return trackError("unsupported-media-representation", with("Live streams are not supported."));
-    return trackError("content-unavailable", with("This track is not available."));
-}
 
 QString codecOf(const QString &mimeType)
 {
@@ -168,6 +140,48 @@ double prerollWindow(const QJsonObject &response)
 
 } // namespace
 
+// playabilityStatus -> typed, track-scoped verdict. Classification uses
+// the status enum first; reason text only refines LOGIN_REQUIRED and
+// UNPLAYABLE where YouTube states the cause itself.
+ProviderError playabilityError(const QJsonObject &status)
+{
+    const QString code = status.value(QStringLiteral("status")).toString();
+    const QString reason = reasonText(status);
+    const auto with = [&](const char *fallback) {
+        return reason.isEmpty() ? QString::fromLatin1(fallback) : reason;
+    };
+    if (code == QLatin1String("AGE_CHECK_REQUIRED")
+        || code == QLatin1String("AGE_VERIFICATION_REQUIRED"))
+        return trackError("age-restricted", with("This track is age-restricted and requires sign-in."));
+    if (code == QLatin1String("LOGIN_REQUIRED")) {
+        if (reason.contains(QLatin1String("bot"), Qt::CaseInsensitive))
+            return ProviderError::make(QStringLiteral("provider-verification-required"),
+                                       with("YouTube requires a verification this client does not perform."),
+                                       QStringLiteral("provider"), false);
+        const QJsonValue legacy = status.value(QStringLiteral("desktopLegacyAgeGateReason"));
+        const bool legacyPresent = legacy.type() != QJsonValue::Undefined
+            && !legacy.isNull()
+            && !(legacy.isDouble() && legacy.toDouble() == 0)
+            && !(legacy.isBool() && !legacy.toBool())
+            && !(legacy.isString() && legacy.toString().isEmpty())
+            && !(legacy.isObject() && legacy.toObject().isEmpty())
+            && !(legacy.isArray() && legacy.toArray().isEmpty());
+        if (legacyPresent
+            || reason.contains(QLatin1String("age"), Qt::CaseInsensitive)
+            || reason.contains(QLatin1String("inappropriate"), Qt::CaseInsensitive))
+            return trackError("age-restricted", with("This track is age-restricted and requires sign-in."));
+        return trackError("authentication-required", with("This track requires signing in."));
+    }
+    if (code == QLatin1String("CONTENT_CHECK_REQUIRED"))
+        return trackError("content-confirmation-required",
+                          with("This track needs a content confirmation before playback."));
+    if (code == QLatin1String("UNPLAYABLE") && reason.contains(QLatin1String("country"), Qt::CaseInsensitive))
+        return trackError("region-restricted", reason);
+    if (code == QLatin1String("LIVE_STREAM_OFFLINE"))
+        return trackError("unsupported-media-representation", with("Live streams are not supported."));
+    return trackError("content-unavailable", with("This track is not available."));
+}
+
 bool validVideoId(const QString &id)
 {
     static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
@@ -208,7 +222,22 @@ QJsonObject playerRequestBody(const ClientProfile &profile, const QString &video
     return body;
 }
 
-PlayerResult parsePlayer(const QJsonObject &response, const MediaUrlPolicy &policy, QualityPolicy quality)
+QJsonObject playerRequestBodySigned(const ClientProfile &profile, const QString &videoId,
+                                    const QString &visitorData, int signatureTimestamp)
+{
+    QJsonObject body = playerRequestBody(profile, videoId, visitorData, true);
+    QJsonObject context = body.value(QStringLiteral("playbackContext")).toObject();
+    QJsonObject playback = context.value(QStringLiteral("contentPlaybackContext")).toObject();
+    playback.insert(QStringLiteral("signatureTimestamp"), signatureTimestamp);
+    context.insert(QStringLiteral("contentPlaybackContext"), playback);
+    body.insert(QStringLiteral("playbackContext"), context);
+    return body;
+}
+
+namespace {
+
+PlayerResult parsePlayerInternal(const QJsonObject &response, const MediaUrlPolicy &policy,
+                                 QualityPolicy quality, bool allowProtected)
 {
     PlayerResult result;
     const QJsonObject status = response.value(QStringLiteral("playabilityStatus")).toObject();
@@ -254,16 +283,49 @@ PlayerResult parsePlayer(const QJsonObject &response, const MediaUrlPolicy &poli
         format.durationSec = seconds(f.value(QStringLiteral("approxDurationMs")), 1000);
         if (format.durationSec <= 0)
             format.durationSec = fallbackDuration;
-        format.url = f.value(QStringLiteral("url")).toString();
+        const QString plainUrl = f.value(QStringLiteral("url")).toString();
+        format.url = plainUrl;
         audioTrackOf(f, format.language, format.languagePreference);
 
-        const bool ciphered = f.contains(QStringLiteral("signatureCipher")) || f.contains(QStringLiteral("cipher"));
+        const QString signatureCipher = f.value(QStringLiteral("signatureCipher")).toString();
+        const QString cipher = !signatureCipher.isEmpty()
+            ? signatureCipher : f.value(QStringLiteral("cipher")).toString();
+        const bool ciphered = !cipher.isEmpty();
         const bool drm = !f.value(QStringLiteral("drmFamilies")).toArray().isEmpty();
-        const QUrlQuery query(QUrl(format.url).query());
-        const bool challenge = query.hasQueryItem(QStringLiteral("n"));
-        if (ciphered || drm || challenge || !policy.accepts(format.url)) {
-            ++result.rejectedFormats;
-            continue;
+        if (ciphered && allowProtected) {
+            const QUrlQuery parts(cipher);
+            const QString url = parts.queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded);
+            const QString s = parts.queryItemValue(QStringLiteral("s"), QUrl::FullyDecoded);
+            QString sp = parts.queryItemValue(QStringLiteral("sp"), QUrl::FullyDecoded);
+            if (sp.isEmpty())
+                sp = QStringLiteral("sig");
+            if (url.isEmpty() || s.isEmpty()) {
+                ++result.rejectedFormats;
+                continue;
+            }
+            format.url = url;
+            format.ciphered = true;
+            format.cipherSignature = s;
+            format.cipherParam = sp;
+            format.nChallenge = QUrlQuery(QUrl(url).query())
+                                    .queryItemValue(QStringLiteral("n"), QUrl::FullyDecoded);
+        } else if (!ciphered) {
+            const QUrlQuery query(QUrl(plainUrl).query());
+            if (query.hasQueryItem(QStringLiteral("n")))
+                format.nChallenge = query.queryItemValue(QStringLiteral("n"), QUrl::FullyDecoded);
+        }
+        if (allowProtected) {
+            if ((ciphered && !format.ciphered) || drm || !policy.accepts(format.url)) {
+                ++result.rejectedFormats;
+                continue;
+            }
+        } else {
+            const QUrlQuery query(QUrl(plainUrl).query());
+            const bool challenge = query.hasQueryItem(QStringLiteral("n"));
+            if (ciphered || drm || challenge || !policy.accepts(plainUrl)) {
+                ++result.rejectedFormats;
+                continue;
+            }
         }
         const int rank = codecRank(format);
         if (rank == 0)
@@ -300,14 +362,67 @@ PlayerResult parsePlayer(const QJsonObject &response, const MediaUrlPolicy &poli
         }
     }
     if (!result.format) {
-        result.error = result.rejectedFormats > 0
-            ? trackError("provider-integration-unsupported",
-                         QStringLiteral("YouTube offered this track only in a protected or "
-                                        "player-code-dependent form, which this client does not use."))
-            : trackError("unsupported-media-representation",
-                         QStringLiteral("YouTube offered no audio format this client can play."));
+        if (allowProtected) {
+            result.error = trackError("provider-integration-unsupported",
+                                      QStringLiteral("YouTube offered this track only in a protected "
+                                                     "or player-code-dependent form, which this client cannot play."));
+        } else {
+            result.error = result.rejectedFormats > 0
+                ? trackError("provider-integration-unsupported",
+                             QStringLiteral("YouTube offered this track only in a protected or "
+                                            "player-code-dependent form, which this client does not use."))
+                : trackError("unsupported-media-representation",
+                             QStringLiteral("YouTube offered no audio format this client can play."));
+        }
     }
     return result;
+}
+
+} // namespace
+
+PlayerResult parsePlayer(const QJsonObject &response, const MediaUrlPolicy &policy, QualityPolicy quality)
+{
+    return parsePlayerInternal(response, policy, quality, false);
+}
+
+PlayerResult parsePlayerSigned(const QJsonObject &response, const MediaUrlPolicy &policy, QualityPolicy quality)
+{
+    return parsePlayerInternal(response, policy, quality, true);
+}
+
+bool applyDecipheredUrl(AudioFormat &format, const QString &signature, const QString &n,
+                        const MediaUrlPolicy &policy)
+{
+    static const QRegularExpression safePart(QStringLiteral("^[A-Za-z0-9_\\-=.+/]+$"));
+    if (format.url.isEmpty() || format.url.size() > kMaxUrlLength)
+        return false;
+    QString url = format.url;
+    if (!format.nChallenge.isEmpty()) {
+        if (n.isEmpty() || n.size() > 512 || !safePart.match(n).hasMatch())
+            return false;
+        QUrl parsed(url);
+        if (!parsed.isValid())
+            return false;
+        QUrlQuery query(parsed);
+        query.removeAllQueryItems(QStringLiteral("n"));
+        query.addQueryItem(QStringLiteral("n"), n);
+        parsed.setQuery(query);
+        url = parsed.toString(QUrl::FullyEncoded);
+    }
+    if (format.ciphered) {
+        if (signature.isEmpty() || signature.size() > 512 || !safePart.match(signature).hasMatch())
+            return false;
+        const QString param = format.cipherParam.isEmpty() ? QStringLiteral("sig") : format.cipherParam;
+        url += QLatin1Char('&') + param + QLatin1Char('=') + signature;
+    }
+    if (url.size() > kMaxUrlLength || !policy.accepts(url))
+        return false;
+    format.url = url;
+    format.ciphered = false;
+    format.cipherSignature.clear();
+    format.cipherParam.clear();
+    format.nChallenge.clear();
+    return true;
 }
 
 } // namespace vb::ytmusic::innertube

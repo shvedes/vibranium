@@ -104,6 +104,13 @@ Item {
     : (root.errorScopeLabel !== "" ? root.errorScopeLabel + ": " + root.errorString
        : root.errorString)
   readonly property bool canConfirmContent: root.errorCode === "content-confirmation-required"
+  // Manual signed retry is offered only for an age-restricted error with
+  // a verified session and the backend's signed-playback capability
+  // (which itself requires the signedPlayback setting to be on).
+  // Foreground playback normally retries automatically when that
+  // capability is advertised, so this button is the fallback.
+  readonly property bool canRetrySigned: root.errorCode === "age-restricted"
+    && root.authenticated && root.capabilities.authenticatedPlayback === true
   // Transient playback phases, shown distinctly from playing/paused.
   // "resolving" covers the whole pre-roll wait: the snapshot stays in
   // resolving from the load until the source opens.
@@ -842,6 +849,10 @@ Item {
 
   function confirmContent() {
     root._call("confirmContent", {}, function() { }, null)
+  }
+
+  function confirmSignedPlayback() {
+    root._call("confirmSignedPlayback", {}, function() { }, null)
   }
 
   // --- track payloads and playback intents -----------------------------------

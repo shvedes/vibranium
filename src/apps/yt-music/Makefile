@@ -91,10 +91,11 @@ TARGET := $(BIN_DIR)/vb-app-yt-music
 SOURCES := src/service.cpp src/backendtypes.cpp src/playback.cpp src/decoder.cpp src/readahead.cpp src/mediahttp.cpp src/album_discs.cpp \
 	src/pipewireout.cpp src/provider.cpp src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/http.cpp src/networkfamily.cpp src/artwork.cpp \
 	src/store.cpp src/mpris.cpp src/discord_presence.cpp src/tray.cpp src/lyrics_worker.cpp src/remux.cpp \
-	src/downloads.cpp src/lyrics_manager.cpp src/account.cpp src/secretstore.cpp src/track_cache.cpp src/local_library.cpp src/shell_settings.cpp
+	src/downloads.cpp src/lyrics_manager.cpp src/account.cpp src/secretstore.cpp src/track_cache.cpp src/local_library.cpp src/shell_settings.cpp \
+	src/decipher.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/yt/%.o,$(SOURCES)) \
 	$(patsubst $(OBJ_DIR)/ytmoc/%.cpp,$(OBJ_DIR)/ytmoc/%.o,$(MOC_SOURCES)) \
-	$(OBJ_DIR)/yt/qrc_tray.o
+	$(OBJ_DIR)/yt/qrc_tray.o $(OBJ_DIR)/yt/qrc_decipher.o
 DEPS := $(OBJECTS:.o=.d)
 
 .PHONY: all clean test stage-qml backend-harness transport-test
@@ -179,6 +180,13 @@ $(OBJ_DIR)/yt/qrc_tray.cpp: assets/tray.qrc $(wildcard assets/*.svg) Makefile
 $(OBJ_DIR)/yt/qrc_tray.o: $(OBJ_DIR)/yt/qrc_tray.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
+$(OBJ_DIR)/yt/qrc_decipher.cpp: assets/decipher.qrc assets/decipher_solver.js Makefile
+	@mkdir -p $(@D)
+	$(RCC) --name decipher $< -o $@
+
+$(OBJ_DIR)/yt/qrc_decipher.o: $(OBJ_DIR)/yt/qrc_decipher.cpp
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
+
 $(OBJ_DIR)/yt/%.o: $(MOC_SOURCES)
 
 HARNESS_BIN := $(BUILD_DIR)/tests/yt-music-backend-harness
@@ -217,6 +225,7 @@ UNIT_OBJECTS := $(OBJ_DIR)/yt/backendtypes.o $(OBJ_DIR)/yt/playback.o $(OBJ_DIR)
 	$(OBJ_DIR)/yt/secretstore.o $(OBJ_DIR)/yt/lyrics_manager.o $(OBJ_DIR)/ytmoc/moc_lyrics_worker.o $(OBJ_DIR)/ytmoc/moc_lyrics_manager.o \
 	$(OBJ_DIR)/ytmoc/moc_playback.o $(OBJ_DIR)/ytmoc/moc_provider.o $(OBJ_DIR)/ytmoc/moc_http.o \
 	$(OBJ_DIR)/ytmoc/moc_downloads.o $(OBJ_DIR)/ytmoc/moc_account.o $(OBJ_DIR)/ytmoc/moc_secretstore.o \
+	$(OBJ_DIR)/yt/decipher.o $(OBJ_DIR)/yt/qrc_decipher.o \
 
 $(TEST_BIN): $(UNIT_OBJECTS) $(OBJ_DIR)/yt/unit_main.o $(VB_NATIVE_IPC_LIBRARY) $(VB_LYRICS_LIBRARY) $(VB_PATHS_OBJECTS) Makefile
 	@mkdir -p $(@D)

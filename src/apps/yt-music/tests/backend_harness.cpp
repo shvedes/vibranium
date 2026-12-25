@@ -234,6 +234,8 @@ int main(int argc, char **argv)
                         QStringLiteral("queueClear"), QStringLiteral("queueWindow"),
                         QStringLiteral("playUrl"), QStringLiteral("browse"),
                         QStringLiteral("resolveUri"), QStringLiteral("artwork"),
+                        QStringLiteral("confirmContent"), QStringLiteral("confirmSignedPlayback"),
+                        QStringLiteral("retryPlayback"),
                         QStringLiteral("settingsGet"), QStringLiteral("settingsSet"),
                         QStringLiteral("cacheClear"), QStringLiteral("cancelRead"),
                         QStringLiteral("forceFetch")}},

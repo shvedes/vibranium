@@ -152,8 +152,8 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
           this)
     , _lyrics(this)
     , _playback(
-          [this](const Track &track, quint64, bool contentConfirmed,
-                 ResolveDone done) -> std::function<void()> {
+          [this](const Track &track, quint64, bool contentConfirmed, bool signedRetry,
+                 bool signedAuto, ResolveDone done) -> std::function<void()> {
               // Local-only files of the offline library.
               if (track.id.startsWith(QLatin1String("local:"))) {
                   if (auto file = _local ? _local->sourceFor(track.id) : std::nullopt)
@@ -188,6 +188,8 @@ Service::Service(QString stateDir, QString cacheDir, QObject *parent)
               ResolveOptions opts; // quality unset: the provider playback policy applies
               opts.contentConfirmed = contentConfirmed;
               opts.songsOnly = _songsOnly;
+              opts.signedRetry = signedRetry;
+              opts.signedAuto = signedAuto;
               const quint64 token = provider->resolveSource(track, std::move(done), opts);
               return token ? std::function<void()>([provider, token] {
                   if (provider)
@@ -656,6 +658,8 @@ void Service::applySettings(const QJsonObject &stored)
     // A (possibly) fresh provider starts from the current account
     // snapshot; see syncProviderSession.
     syncProviderSession();
+    if (_provider)
+        _provider->setSignedPlaybackEnabled(stored.value(QStringLiteral("signedPlayback")).toBool(false));
     const QString am = stored.value(QStringLiteral("audioMode")).toString(_audioMode);
     if (am != _audioMode && (am == QLatin1String("pipewire") || am == QLatin1String("null")
                             || am == QLatin1String("null-fast"))) {
@@ -2560,7 +2564,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         QStringLiteral("queueRemove"), QStringLiteral("queueMove"), QStringLiteral("queueClear"),
         QStringLiteral("playUrl"), QStringLiteral("playCollection"),
         QStringLiteral("downloadCollection"), QStringLiteral("confirmContent"),
-        QStringLiteral("retryPlayback")
+        QStringLiteral("confirmSignedPlayback"), QStringLiteral("retryPlayback")
     };
     if (supersedesCollection.contains(cmd))
         cancelCollection();
@@ -2730,6 +2734,15 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
             return ok();
         return fail(QStringLiteral("not-applicable"),
                     QStringLiteral("Content confirmation is not applicable to the current playback state."));
+    }
+    if (cmd == QLatin1String("confirmSignedPlayback")) {
+        if (_playback.errorCode() == QLatin1String("age-restricted")
+            && accountVerified()
+            && _provider && _provider->capabilities().authenticatedPlayback
+            && _playback.retryCurrentSigned())
+            return ok();
+        return fail(QStringLiteral("not-applicable"),
+                    QStringLiteral("Signed playback is not applicable to the current playback state."));
     }
     if (cmd == QLatin1String("retryPlayback")) {
         if (_playback.errorRetryable() && _playback.retryCurrent(false))
@@ -3360,6 +3373,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         out.insert(QStringLiteral("downloadConcurrency"),
                    _settings.value(QStringLiteral("downloadConcurrency")).toInt(2));
         out.insert(QStringLiteral("songsOnly"), _settings.value(QStringLiteral("songsOnly")).toBool(false));
+        out.insert(QStringLiteral("signedPlayback"), _settings.value(QStringLiteral("signedPlayback")).toBool(false));
         out.insert(QStringLiteral("endlessPlayback"), _endlessPlayback);
         out.insert(QStringLiteral("lyricsSidecar"), _settings.value(QStringLiteral("lyricsSidecar")).toBool(false));
         out.insert(QStringLiteral("trackCacheMiB"), _settings.value(QStringLiteral("trackCacheMiB")).toInt(defaultTrackCacheMiB()));
@@ -3446,6 +3460,24 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                             QStringLiteral("%1 must be a boolean.").arg(skey));
             _settings.insert(skey, sval.toBool());
             applySettings(_settings);
+        } else if (skey == QLatin1String("signedPlayback")) {
+            if (!sval.isBool())
+                return fail(QStringLiteral("invalid-argument"),
+                            QStringLiteral("signedPlayback must be a boolean."));
+            const bool changed = _settings.value(skey).toBool(false) != sval.toBool();
+            _settings.insert(skey, sval.toBool());
+            applySettings(_settings);
+            if (changed) {
+                // Enabling the setting during an age-restricted error is
+                // the same standing approval as having it on first: retry
+                // through the signed profile now.
+                if (sval.toBool()
+                    && _playback.errorCode() == QLatin1String("age-restricted")
+                    && accountVerified() && _provider
+                    && _provider->capabilities().authenticatedPlayback)
+                    _playback.retryCurrentSigned();
+                publishSoon();
+            }
         } else if (skey == QLatin1String("crossfadeSec")) {
             // Slider value in seconds, kept to one decimal; 0 turns it off.
             const double value = sval.toDouble(-1);
