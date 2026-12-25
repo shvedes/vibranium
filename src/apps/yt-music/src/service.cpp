@@ -3575,6 +3575,27 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
                 }
             }
             _settings.insert(skey, clean);
+        } else if (skey == QLatin1String("playedEpisodes")) {
+            // Frontend-owned local "Mark as played" episode list,
+            // persisted opaquely like recentSearches. Shape: newest
+            // first episode ids; trimmed, deduped, capped.
+            if (!sval.isArray())
+                return fail(QStringLiteral("invalid-argument"),
+                            QStringLiteral("playedEpisodes must be an array."));
+            QJsonArray clean;
+            QStringList seen;
+            for (const QJsonValue &entry : sval.toArray()) {
+                if (clean.size() >= 500)
+                    break;
+                if (!entry.isString())
+                    continue;
+                const QString id = entry.toString().trimmed();
+                if (id.isEmpty() || id.size() > 64 || seen.contains(id))
+                    continue;
+                seen.append(id);
+                clean.append(id);
+            }
+            _settings.insert(skey, clean);
         } else {
             return fail(QStringLiteral("invalid-argument"), QStringLiteral("Unknown settings key."));
         }

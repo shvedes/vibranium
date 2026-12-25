@@ -2302,8 +2302,16 @@ Item {
   }
   // The open detail with disc facts applied: album tracks carry
   // discNumber and a per-disc trackNumber, so rows, playback and
-  // download tags all see the same numbering.
-  readonly property var detailView: root._withDiscs(root.detail, root.detailDiscLayout)
+  // download tags all see the same numbering. The New Episodes
+  // playlist also hides locally played episodes here, like the
+  // library segment.
+  readonly property bool detailIsNewEpisodes: root.isNewEpisodesSource(root.detailItem)
+  readonly property var detailView: {
+    const view = root._withDiscs(root.detail, root.detailDiscLayout)
+    if (!root.detailIsNewEpisodes || view === null || view === undefined
+        || !Array.isArray(view.sections)) return view
+    return root._withoutPlayedEpisodesPage(view)
+  }
   onDetailChanged: root._requestAlbumDiscs()
 
   function _withDiscs(detail, layout) {
@@ -2851,8 +2859,11 @@ Item {
   property var _pageStack: []
   property string _pageReturnPage: "home"
   readonly property bool genericPageFromExplore: root._pageReturnPage === "explore"
-  readonly property var genericPageSections: root.genericPage !== null
-    && Array.isArray(root.genericPage.sections) ? root.genericPage.sections : []
+  readonly property bool genericPageIsNewEpisodes: root.isNewEpisodesSource(root.genericPageItem)
+  readonly property var genericPageView: root.genericPageIsNewEpisodes
+    ? root._withoutPlayedEpisodesPage(root.genericPage) : root.genericPage
+  readonly property var genericPageSections: root.genericPageView !== null
+    && Array.isArray(root.genericPageView.sections) ? root.genericPageView.sections : []
   readonly property var genericPageTracks: root._flattenKind(
     root.genericPageSections, "track")
   readonly property string genericPageTitle: root.genericPage !== null
@@ -3124,6 +3135,154 @@ Item {
   // detail scope. An authentication-required reply (signed out
   // mid-load) drops to the sign-in prompt state.
 
+  // Locally played podcast episodes ("Mark as played", frontend-owned,
+  // persisted via the playedEpisodes setting): newest first, deduped,
+  // capped. Used only to hide them from the New Episodes segment; other
+  // pages keep the episode so it can be marked unplayed.
+  readonly property var playedEpisodes: {
+    const raw = root.settings.playedEpisodes
+    if (!Array.isArray(raw)) return []
+    const out = []
+    const seen = ({})
+    for (let i = 0; i < raw.length; i++) {
+      const id = String(raw[i] ?? "").trim()
+      if (id === "" || id.length > 64 || seen["k:" + id] === true) continue
+      seen["k:" + id] = true
+      out.push(id)
+      if (out.length >= 500) break
+    }
+    return out
+  }
+
+  function isEpisodeEntry(item) {
+    if (item === null || item === undefined || typeof item !== "object"
+        || String(item.kind ?? "") !== "track") return false
+    return String(item.itemType ?? "") === "episode"
+      || String(item.videoType ?? "") === "episode"
+      || String(item.episodeId ?? "") !== ""
+  }
+
+  function episodePlayedKey(item) {
+    if (!root.isEpisodeEntry(item)) return ""
+    const id = String(item.id ?? "").trim()
+    if (id !== "" && id.length <= 64) return id
+    const episodeId = String(item.episodeId ?? "").trim()
+    return episodeId !== "" && episodeId.length <= 64 ? episodeId : ""
+  }
+
+  function isEpisodePlayed(item) {
+    const key = root.episodePlayedKey(item)
+    if (key === "") return false
+    const list = root.playedEpisodes
+    for (let i = 0; i < list.length; i++) {
+      if (String(list[i]) === key) return true
+    }
+    return false
+  }
+
+  // The auto-generated New Episodes playlist (VLRDPN) and its
+  // library sub-page are the only pages that hide played episodes.
+  function isNewEpisodesSource(item) {
+    if (item === null || item === undefined || typeof item !== "object")
+      return false
+    const kind = String(item.kind ?? "")
+    const raw = String(item.id ?? "")
+    if (raw === "newEpisodes") return kind !== "track"
+    if (kind !== "playlist" && kind !== "page") return false
+    const bare = root._barePlaylistId(raw)
+    return bare === "RDPN" || bare === "newEpisodes"
+  }
+
+  // Sections without locally played episodes. Returns the caller's
+  // array unchanged when nothing is filtered so row delegates and
+  // sibling lists keep their identity.
+  function _withoutPlayedEpisodes(sections) {
+    if (!Array.isArray(sections)) return []
+    let filteredAny = false
+    for (let s = 0; s < sections.length && !filteredAny; s++) {
+      const items = sections[s].items ?? []
+      for (let i = 0; i < items.length; i++) {
+        if (root.isEpisodePlayed(items[i])) {
+          filteredAny = true
+          break
+        }
+      }
+    }
+    if (!filteredAny) return sections
+    const out = []
+    for (let s = 0; s < sections.length; s++) {
+      const section = sections[s]
+      const items = Array.isArray(section.items) ? section.items : []
+      const kept = []
+      for (let i = 0; i < items.length; i++) {
+        if (!root.isEpisodePlayed(items[i])) kept.push(items[i])
+      }
+      if (kept.length === items.length)
+        out.push(section)
+      else if (kept.length > 0)
+        out.push(Object.assign({}, section, { items: kept }))
+    }
+    return out
+  }
+
+  // Page form of the filter: drops the played episodes and keeps a
+  // known header track count in step.
+  function _withoutPlayedEpisodesPage(page) {
+    if (page === null || page === undefined || !Array.isArray(page.sections))
+      return page
+    const filtered = root._withoutPlayedEpisodes(page.sections)
+    if (filtered === page.sections) return page
+    let removed = 0
+    for (let s = 0; s < page.sections.length; s++) {
+      const items = page.sections[s].items ?? []
+      for (let i = 0; i < items.length; i++) {
+        if (root.isEpisodePlayed(items[i])) removed++
+      }
+    }
+    const out = Object.assign({}, page, { sections: filtered })
+    const info = page.info
+    if (removed > 0 && info !== null && info !== undefined
+        && typeof info === "object" && Number(info.trackCount ?? 0) > 0) {
+      out.info = Object.assign({}, info, {
+        trackCount: Math.max(0, Number(info.trackCount) - removed)
+      })
+    }
+    return out
+  }
+
+  function setEpisodePlayed(item, played) {
+    const key = root.episodePlayedKey(item)
+    if (key === "") return
+    const want = played === true
+    if (want === root.isEpisodePlayed(item)) return
+    const list = root.playedEpisodes
+    const next = []
+    if (want) {
+      next.push(key)
+      for (let i = 0; i < list.length && next.length < 500; i++) {
+        if (String(list[i]) !== key) next.push(list[i])
+      }
+    } else {
+      for (let i = 0; i < list.length; i++) {
+        if (String(list[i]) !== key) next.push(list[i])
+      }
+    }
+    root.setSetting("playedEpisodes", next, function(result, error) {
+      void result
+      if (error !== null && error !== undefined) {
+        root._fail(error)
+        return
+      }
+      if (!want) {
+        root.notify("Marked as unplayed", "check")
+        return
+      }
+      root.notifyApp("Marked as played", "check", "Undo", function() {
+        root.setEpisodePlayed(item, false)
+      })
+    })
+  }
+
   // Per-segment state: every segment loads independently (own
   // RequestGate) into _libSegs[seg] = {page, loading}; the map is
   // replaced wholesale on every write so bindings re-evaluate.
@@ -3187,7 +3346,11 @@ Item {
   }
   function librarySegSections(seg) {
     const p = root.librarySegPage(seg)
-    return p !== null && Array.isArray(p.sections) ? p.sections : []
+    if (p === null || !Array.isArray(p.sections)) return []
+    const sections = p.sections
+    if (String(seg ?? "") !== "newEpisodes") return sections
+    // Locally played episodes leave New Episodes only.
+    return root._withoutPlayedEpisodes(sections)
   }
   function librarySegContinuation(seg) {
     const p = root.librarySegPage(seg)

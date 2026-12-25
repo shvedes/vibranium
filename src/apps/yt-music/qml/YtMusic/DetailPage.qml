@@ -64,7 +64,7 @@ Item {
   // Artist facts from the browse reply's `info` (monthly audience
   // listeners; descriptions are intentionally not shown).
   readonly property var detailInfo: {
-    const detail = root.controller !== null ? root.controller.detail : null
+    const detail = root.controller !== null ? root.controller.detailView : null
     return detail !== null && detail.info !== null
       && detail.info !== undefined && typeof detail.info === "object"
       ? detail.info : ({})

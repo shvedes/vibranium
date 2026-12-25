@@ -1634,6 +1634,23 @@ def handle(conn):
                                 t = "all"
                             clean.append({"q": q[:200], "t": t})
                     SETTINGS[skey] = clean
+            elif skey == "playedEpisodes":
+                if not isinstance(sval, list):
+                    error = reject("playedEpisodes must be an array.")
+                else:
+                    clean = []
+                    seen = set()
+                    for entry in sval:
+                        if len(clean) >= 500:
+                            break
+                        if not isinstance(entry, str):
+                            continue
+                        eid = entry.strip()
+                        if not eid or len(eid) > 64 or eid in seen:
+                            continue
+                        seen.add(eid)
+                        clean.append(eid)
+                    SETTINGS[skey] = clean
             elif skey == "queuePanelShown":
                 if not isinstance(sval, bool):
                     error = reject("queuePanelShown must be a boolean.")

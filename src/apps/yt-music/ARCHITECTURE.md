@@ -520,6 +520,9 @@ decode remote artwork or hold the playback source URL.
   - `channels`: followed podcast channels;
   - `episodes`: "Episodes for later";
   - `newEpisodes`: new episodes of subscribed shows (`VLRDPN`).
+    Locally marked-as-played episodes (`playedEpisodes` setting) are
+    filtered from this segment and from the open `VLRDPN` playlist
+    detail page in the frontend only.
   `episodes` and `newEpisodes` reply with an empty page when YouTube
   answers with no page structure (an empty auto-generated list, e.g.
   no subscribed shows), never `provider-response-incompatible`.
@@ -597,6 +600,10 @@ decode remote artwork or hold the playback source URL.
   `downloadQuality` (`best|bandwidth-conscious`), `downloadLyrics`
   (bool),   `downloadConcurrency` (1–4), `lyricsAuto` (bool),
   `trayHintShown` (bool, frontend-owned first-close hint),
+  `playedEpisodes` (array of episode ids, frontend-owned local
+  "Mark as played" state: trimmed, deduped, newest first, capped at
+  500; the frontend hides them from the New episodes library segment
+  and the `VLRDPN` detail page only),
   `signedPlayback` (bool, default off: standing approval for signed
   age-restricted foreground playback), and `discordPresence` (bool,
   default off), and

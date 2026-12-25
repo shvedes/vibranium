@@ -4344,6 +4344,23 @@ def section_account():
         check(S, "recentSearches with a non-array value is invalid-argument",
               rec_bad.get("error", {}).get("code") == "invalid-argument",
               rec_bad.get("error", {}).get("code"))
+        # Frontend-owned locally played episodes ("Mark as played"):
+        # trimmed, deduped, capped at 500 and echoed by settingsGet.
+        played_set = client.request(
+            "settingsSet", key="playedEpisodes",
+            value=[" fixtureEp01 ", "", 7, "fixtureEp02", "fixtureEp01"]
+                  + ["ep%03d" % i for i in range(600)])
+        played_got = client.request("settingsGet").get("result", {})
+        played_list = played_got.get("playedEpisodes") or []
+        check(S, "playedEpisodes is sanitized and echoed by settingsGet",
+              played_set.get("ok") is True
+              and played_list[:2] == ["fixtureEp01", "fixtureEp02"]
+              and len(played_list) == 500,
+              played_list[:3])
+        played_bad = client.request("settingsSet", key="playedEpisodes", value="fixtureEp01")
+        check(S, "playedEpisodes with a non-array value is invalid-argument",
+              played_bad.get("error", {}).get("code") == "invalid-argument",
+              played_bad.get("error", {}).get("code"))
 
         # --- verification episode: renewal 401 must not block a
         # successful probe (the probe decides validity; rotation

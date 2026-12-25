@@ -7,8 +7,8 @@ import Vibranium.Host 1.0
 // The browse context menu: dynamic per item kind, grouped with
 // separators — playback (Play / queue writes / Shuffle) | related
 // navigation (Start radio / Go to artist / credits / podcast /
-// episode / local pages) | library (save-for-later / Add to
-// library / Subscribe / Add to playlist) | share+download (Copy
+// episode / local pages) | library (save-for-later / Mark as played /
+// Add to library / Subscribe / Add to playlist) | share+download (Copy
 // link / Download) | removals & feedback (remove… / Not
 // interested / Hide artist / Delete playlist / Delete local).
 // Structural applicability comes from the backend's
@@ -208,6 +208,13 @@ Item {
     if (it.local === true) return true
     if (it.playable === false) return false
     return /^[A-Za-z0-9_-]{11}$/.test(String(it.id ?? ""))
+  }
+
+  // Podcast episode entries can be marked played locally; the
+  // controller keeps the state and filters it from New Episodes.
+  function isEpisodeEntry(it) {
+    return root.controller !== null
+      && root.controller.isEpisodeEntry(it ?? root.item)
   }
 
   function isCollectionPlayable(it) {
@@ -424,6 +431,8 @@ Item {
     else if (requested === "saveEpisode")
       gateOk = String(it?.episodeId ?? "") !== ""
         && root.usable("saveEpisode", true)
+    else if (requested === "markEpisodePlayed")
+      gateOk = root.isEpisodeEntry(it)
     else if (requested === "notInterested")
       gateOk = root.structural("notInterested")
         && String(it?.notInterestedToken ?? "") !== ""
@@ -524,6 +533,10 @@ Item {
       break
     case "saveEpisode":
       root.controller.saveEpisode(item.id, item.savedForLater !== true)
+      break
+    case "markEpisodePlayed":
+      root.controller.setEpisodePlayed(item,
+        !root.controller.isEpisodePlayed(item))
       break
     case "notInterested": root.controller.notInterested(item); break
     case "hideArtist": root.controller.hideArtist(item); break
@@ -763,6 +776,12 @@ Item {
           savedLater ? "Remove from episodes for later" : "Save for later",
           root.usable("saveEpisode", true),
           root.unavailableTip("saveEpisode"), "clock"))
+      }
+      if (root.isEpisodeEntry(it)) {
+        const played = root.controller.isEpisodePlayed(it)
+        out.push(root.entry("markEpisodePlayed",
+          played ? "Mark as unplayed" : "Mark as played",
+          true, "", "check"))
       }
 
       if (kind === "album" || kind === "playlist") {
