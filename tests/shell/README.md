@@ -381,7 +381,10 @@ being assumed compatible.
 `.github/workflows/test.yml` (`Tests`, job `headless`) runs the
 complete cold headless profile on push/PR to `master` and on manual
 dispatch. One job, no matrix: native artifacts are built cold from the
-tested revision by the runner itself. The compiler runs through
+tested revision by the runner itself, except the git-ignored
+`Vibranium.Host` QML plugin that the shell imports: a step before the
+tests builds it in the same container and binds it read-only over
+`qml/Vibranium/Host`. The compiler runs through
 `ccache`, whose directory is kept in the GitHub Actions cache. Runs on
 `master` write it and pull requests only read it. Hit rates are in
 `diag/ccache.txt` of the `test-results` artifact.
@@ -403,6 +406,7 @@ profile in the new image before committing.
 | `clang`/`clang++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `src/apps/*/Makefile`, optional features included (gio, libmediainfo, libarchive/liblzma/libzip, vips, cups incl. `cups.pc`, libpipewire/libspa/wireplumber, libpulse, libavformat/codec/util/swscale, ffmpegthumbnailer) | native artifacts build with the same optional features as a development machine |
 | `dbus`, `glib2` (`gdbus`), `gvfs`/`gvfs-mtp`, `udisks2` | private buses, portal and File Manager remote layers |
 | `xdg-desktop-portal` + `-gtk` (frontend `/usr/lib/xdg-desktop-portal`), `python-gobject` | `static/file-picker-portal` fixture |
+| `wayland-protocols` | the `file-picker-portal` and `screenshot` artifacts |
 | `ffmpeg`/`ffprobe`, `gpu-screen-recorder` (`gsr-cli`), `mediainfo`, `lua`, `jq`, `git`, `file`, `tar` | assorted suites and fixtures |
 | `fontconfig`, `noto-fonts` | deterministic effective font (`fc-match` recorded in CI diagnostics) |
 
@@ -431,11 +435,20 @@ runner's UID/GID passed directly):
 
 ```sh
 podman build --tag vibranium-ci-deps:test --file ci/Dockerfile .
-mkdir -p /tmp/vb-ci/home /tmp/vb-ci/results /tmp/vb-ci/diag
+mkdir -p /tmp/vb-ci/home /tmp/vb-ci/results /tmp/vb-ci/diag \
+  /tmp/vb-ci/host-plugin qml/Vibranium/Host
+podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" \
+  --network none --cap-drop ALL --security-opt no-new-privileges:true \
+  -e HOME=/scratch/home \
+  -v "$PWD:/repo:ro" -v /tmp/vb-ci:/scratch --workdir /repo \
+  vibranium-ci-deps:test \
+  make -C src/lib/host stage-qml-plugin \
+    BUILD_DIR=/scratch/host-build QML_STAGE_DIR=/scratch/host-plugin
 podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" \
   --network none --cap-drop ALL --security-opt no-new-privileges:true \
   -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$PWD:/repo:ro" -v /tmp/vb-ci:/scratch --workdir /repo \
+  -v /tmp/vb-ci/host-plugin:/repo/qml/Vibranium/Host:ro \
   vibranium-ci-deps:test \
   bash tests/shell/run-all.sh --cache-mode cold \
     --results-dir /scratch/results --no-color
