@@ -509,6 +509,15 @@ Singleton {
       delete next[id]
       root._ipcDeletes = next
     }
+    // Selection repair belongs to the owning panel, after commit: it
+    // releases the highlight pin taken before the write, gives the
+    // tail-settle space back and clears the panel's delete-in-flight
+    // state. Without this edge none of that runs and the claimed
+    // trail space stays in the content height for good.
+    for (let i = 0; i < root._panels.length; i++) {
+      const p = root._panels[i]
+      if (p && typeof p.onDeleteCommitted === "function") p.onDeleteCommitted(id)
+    }
   }
 
   function clearAll() { root.clearBucket(false) }
