@@ -11,7 +11,9 @@ import Vibranium.Common.Ui 1.0
 // right edge. Pinned items always keep their slots, so they stay on the bar at
 // rest; hovering the chevron opens the hidden items' slots in their natural
 // model order, which slides pinned icons along with the row. The chevron
-// cross-fades to accent while the tray is open.
+// cross-fades to accent while the tray is open. The expanded setting
+// (shell.statusbar.trayExpanded, default off) drops the chevron entirely and
+// holds every item's slot open, hover or not.
 //
 // The hover latch holds the tray open across the chevron -> item handoff; an
 // item menu does not force the hidden entries open. Each item: left-click
@@ -20,10 +22,19 @@ import Vibranium.Common.Ui 1.0
 CollapsibleSlot {
   id: root
 
-  // The disclosure affordance stays visible at every slide value, so a
-  // collapsed tray is still a chevron-sized target the user can hover. Only
-  // the icons beyond it are animated by the slide.
-  readonly property int chevronSlot: Ui.chevronW
+  // Expanded tray (shell.statusbar.trayExpanded, default off): on, every
+  // icon keeps its slot at rest and there is no chevron to hover. Off, the
+  // disclosure affordance stays visible at every slide value, so a collapsed
+  // tray is still a chevron-sized target the user can hover; only the icons
+  // beyond it are animated by the slide. The slot width rides the same
+  // InOutCubic slow travel as the slide it joins, so toggling the setting
+  // moves chevron and icons as one width change.
+  readonly property bool expanded: Settings.value("shell.statusbar.trayExpanded") === true
+  property real chevronSlot: root.expanded ? 0 : Ui.chevronW
+  Behavior on chevronSlot {
+    enabled: root.collapseAnimated
+    Glide { ms: Ui.slowMs; easing.type: Easing.InOutCubic }
+  }
   readonly property int spacing: 0
 
   // The chevron is the trigger. It lives in this module, so the tray neither
@@ -34,7 +45,7 @@ CollapsibleSlot {
       return chevronArea.containsMouse === true
     } catch (e) { return false }
   }
-  // A slot-reorder drag suppresses the slide entirely: reopening under a
+  // A slot-reorder drag suppresses the hover slide entirely: reopening under a
   // moving cursor would shift the row the drag is measuring. The window's
   // grace flag keeps that true briefly after the drag, so a rearrange that
   // leaves the pointer on the chevron needs a fresh hover to expand it.
@@ -172,8 +183,10 @@ CollapsibleSlot {
   // rationale): 1 expanded, 0 collapsed. The chevron is outside the slide and
   // occupies chevronSlot while there are icons to reveal; with none, the whole
   // slot - chevron included - measures zero. The width follows the row's live
-  // geometry so pinned slots stay visible at every slide value.
-  collapseShown: root.open
+  // geometry so pinned slots stay visible at every slide value. Expanded
+  // holds the slide open on its own, so a reorder drag never collapses a
+  // tray that has no chevron to reopen it with.
+  collapseShown: root.expanded || root.open
   collapseInOut: true
   collapseAnimated: true
 
@@ -207,9 +220,10 @@ CollapsibleSlot {
         item: modelData
         barWindow: root.barWindow
         // Pinned entries are visible at rest, so their hints stay available
-        // while hidden entries only show theirs once the tray is open.
+        // while hidden entries only show theirs once the tray is open (or
+        // always, when expanded).
         reveal: root.isPinned(modelData) ? 1 : root.slide
-        tipSuppressed: trayMenu.open || (!root.open && !root.isPinned(modelData))
+        tipSuppressed: trayMenu.open || (!root.open && !root.expanded && !root.isPinned(modelData))
         // When a custom right-click command is set the fill below takes
         // Right (explicit opt-in) - withhold it here so the press falls
         // through to the fill instead of opening the item menu.
@@ -245,6 +259,9 @@ CollapsibleSlot {
     anchors.verticalCenter: parent.verticalCenter
     width: root.chevronSlot
     height: parent.height
+    // Gone once the slot closes in expanded mode; while it is still
+    // travelling the glyph shrinks with the slot it lives in.
+    visible: root.chevronSlot > 0
     z: 3
     hoverEnabled: true
     cursorShape: Qt.ArrowCursor

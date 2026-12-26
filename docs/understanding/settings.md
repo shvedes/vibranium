@@ -52,11 +52,11 @@ stays on one page: `APP_LAUNCHER_ALWAYS_FOCUS` (App launcher),
 `PLAYER_FADE_DURATION` (Media controls), `misc.cursorTheme` and
 `misc.cursorSize` (General).
 
-Inventory (279 keys on 42 pages: 113 shell + 2 misc + 11 env + 153 hypr):
+Inventory (280 keys on 42 pages: 114 shell + 2 misc + 11 env + 153 hypr):
 
 | Group | Pages | Keys |
 |---|---|---|
-| `shell` | General, App launcher, Bar, modules, Audio, Screenshots, OSD, Night Light, Color picker, Lock screen, Idle, Media, Power, ... | 113 shell + 2 misc |
+| `shell` | General, App launcher, Bar, modules, Audio, Screenshots, OSD, Night Light, Color picker, Lock screen, Idle, Media, Power, ... | 114 shell + 2 misc |
 | `env` | Recording, Brightness | 11 env |
 | `hypr` | Hyprland, Edit configs, Input, Appearance, Gaps, Blur, Glow, Shadows, Decoration, Dim, Animations, Advanced, Cursor, Scrolling, Dwindle, Master, ... | 153 hypr |
 
@@ -64,7 +64,7 @@ A `string` option may declare `pattern` and `patternHint`; the value has to
 match the declared shape, and the hint is the message a refused write gets.
 Night Light's clock times use it to require `HH:MM`.
 
-By type: bool 116, string 52, int 51, float 58,
+By type: bool 117, string 52, int 51, float 58,
 `layout` 1 (bar zone layout), `timers` 1 (idle list). `layout`/`timers`
 are first-class types with schema-side validators, not generic
 object/array passthrough.
