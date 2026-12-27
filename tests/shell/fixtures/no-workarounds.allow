@@ -1,6 +1,8 @@
+src/apps/file-manager/app/filemanagerbackendbridge.cpp:shell-out:permanent:domain-data
 src/apps/file-manager/src/deviceservice.cpp:shell-out:permanent:domain-data
 src/apps/file-manager/src/fileentry.cpp:shell-out:permanent:domain-data
 src/apps/file-manager/src/fsbackend.cpp:shell-out:permanent:xdg-terminal-exec
+src/apps/file-manager/src/statops.cpp:shell-out:permanent:domain-data
 src/apps/yt-music/src/service.cpp:shell-out:permanent:domain-data
 src/services/clipboard/src/store.cpp:shell-out:permanent:domain-data
 src/services/clipboard/src/store.cpp:shell-out:permanent:domain-data
