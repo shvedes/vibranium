@@ -706,6 +706,12 @@ QtObject {
     readonly property string payload: "archiveExtractHere"
     readonly property bool enabled: root._extractHereAllowed && !FileManagerBackend.archiveBusy
   }
+  readonly property QtObject _extractTrashEntry: QtObject {
+    readonly property string label: "Extract & trash archive"
+    readonly property string icon: "trash"
+    readonly property string payload: "archiveExtractTrash"
+    readonly property bool enabled: root._extractHereAllowed && !FileManagerBackend.archiveBusy
+  }
 
   // --------------------------------------------------------------- networks
   property bool networkAvailable: false
@@ -2062,8 +2068,10 @@ QtObject {
     args = root._prepareArgs(args)
     // The Places trash row follows the Trash's contents. No directory load
     // changes those, so a mutation reply is the one place to refresh it.
+    const archiveTrash = (command === "archiveExtract" && args?.trashSource === true)
+      || command === "archiveResolve"
     const touchesTrash = command === "trash" || command === "restoreTrash"
-      || command === "emptyTrash" || (command === "delete" && root.trashOpen)
+      || command === "emptyTrash" || archiveTrash || (command === "delete" && root.trashOpen)
     const done = touchesTrash && typeof onOk === "function"
       ? result => { onOk(result); root._loadPlaces() }
       : onOk
@@ -7203,7 +7211,8 @@ QtObject {
         enabled: idle && capabilities?.extract === true && row.isRegular === true && row.isSymlink !== true,
         children: [
           root._extractHereEntry,
-          { label: "Extract to…", icon: "folder-input", payload: "archiveExtractTo" }
+          { label: "Extract to…", icon: "folder-input", payload: "archiveExtractTo" },
+          root._extractTrashEntry
         ]
       })
     }
@@ -7234,17 +7243,21 @@ QtObject {
       })
       return
     }
+    const trash = payload === "archiveExtractTrash"
     const spec = {
       command: "archiveExtract", path: String(row.path), destination: FilePickerModel.parentPath(row.path)
     }
-    if (payload === "archiveExtractHere")
+    if (trash) spec.trashSource = true
+    if (payload === "archiveExtractHere" || trash)
       root._runArchive(spec, { path: spec.path, destination: spec.destination })
     else
       archiveDialog.open(spec)
   }
 
   function _runArchive(spec, args) {
-    FileManagerBackend.startArchive(spec, args, root._windowKey)
+    const request = Object.assign({}, args)
+    if (spec?.trashSource === true) request.trashSource = true
+    FileManagerBackend.startArchive(spec, request, root._windowKey)
   }
 
   function _openArchiveConflict() {
@@ -10406,7 +10419,8 @@ QtObject {
       if (parent !== "") root._navigate(parent, true, String(row?.path ?? ""))
       return
     }
-    if (payload === "archiveCompress" || payload === "archiveExtractHere" || payload === "archiveExtractTo") {
+    if (payload === "archiveCompress" || payload === "archiveExtractHere"
+        || payload === "archiveExtractTo" || payload === "archiveExtractTrash") {
       root._activateArchiveEntry(payload, target)
       return
     }

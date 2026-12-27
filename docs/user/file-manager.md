@@ -46,9 +46,11 @@ the item selected.
 
 Right-click a local archive and hover over **Extract**. **Extract here** uses
 the archive’s own folder. **Extract to…** lets you type a destination or
-choose one with the folder picker. The action stays disabled until the
-destination is writable. If the archive is encrypted, the File Manager
-prompts for the password.
+choose one with the folder picker. **Extract & trash archive** extracts the
+archive into its own folder and moves the archive to the Trash after the
+extraction succeeds. The actions stay disabled until the destination is
+writable. If the archive is encrypted, the File Manager prompts for the
+password.
 
 Select local files or folders and choose **Compress**. Leave the destination
 blank to create the archive in the current folder; a typed destination is

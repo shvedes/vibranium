@@ -1250,7 +1250,7 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
     if (command == QLatin1String("archiveAccess"))
         return ArchiveService::access(request);
     if (command == QLatin1String("archiveResolve"))
-        return _extraction.resolve(request, cancel);
+        return _trashExtractedArchive(_extraction.resolve(request, cancel), cancel);
     if (command == QLatin1String("archiveDiscard"))
         return _extraction.discard(request);
     if (command == QLatin1String("bulkRenamePreview")
@@ -1286,7 +1286,7 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         };
         const Reply reply = command == QLatin1String("archiveCompress")
             ? ArchiveService::compress(request, cancel, report, observe)
-            : _extraction.extract(request, cancel, report, observe);
+            : _trashExtractedArchive(_extraction.extract(request, cancel, report, observe), cancel);
         return withNotice(reply, progress.settle());
     }
     if (const auto parsed = statOperationCommandFromJson(request)) {
@@ -2796,7 +2796,9 @@ vb::Result<TrashResult> FsBackend::_trash(const TrashRequest &request, const QJs
     bool countsExact = true;
     const qint64 total = paths.size();
     bool cancelled = false;
-    OperationProgress progress(_emitter, id, QStringLiteral("trash"));
+    // An undefined id marks a quiet trash: the caller (for example archive
+    // extraction with trashSource) already owns the operation card.
+    OperationProgress progress(id.isUndefined() ? Emitter{} : _emitter, id, QStringLiteral("trash"));
     progress.publish({}, 0, total, 0, 0, 0, total);
     for (int index = 0; index < paths.size(); ++index) {
         if (cancel.cancelled()) {
@@ -2919,6 +2921,34 @@ vb::Result<TrashResult> FsBackend::_trash(const TrashRequest &request, const QJs
     result.hasNotice = true;
     result.notice = progress.settle();
     return result;
+}
+
+Reply FsBackend::_trashExtractedArchive(const Reply &reply, const CancelToken &cancel)
+{
+    const QByteArray source = _extraction.takeTrashSource();
+    if (!reply.isOk() || source.isEmpty())
+        return reply;
+    TrashRequest request;
+    OperationPathValue value;
+    value.display = displayPathText(source);
+    value.valid = true;
+    value.rawPath = source;
+    request.paths.append(value);
+    const auto outcome = _trash(request, QJsonValue(), cancel);
+    if (!outcome.ok())
+        return Reply::fail(outcome.errorCode(), outcome.errorMessage());
+    const TrashResult &result = outcome.value();
+    if (result.cancelled)
+        return Reply::fail(QStringLiteral("cancelled"),
+                           QStringLiteral("The archive operation was cancelled."));
+    if (!result.failed.isEmpty())
+        return Reply::fail(QStringLiteral("trash-failed"),
+            QStringLiteral("The archive was extracted, but it could not be moved to the Trash: %1")
+                .arg(result.failed.first().message));
+    if (result.trashed.isEmpty())
+        return Reply::fail(QStringLiteral("trash-failed"),
+            QStringLiteral("The archive was extracted, but it could not be moved to the Trash."));
+    return reply;
 }
 
 vb::Result<TrashListResult> FsBackend::_trashList(const CancelToken &cancel)

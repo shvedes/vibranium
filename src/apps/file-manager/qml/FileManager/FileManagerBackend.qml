@@ -501,6 +501,7 @@ QtObject {
       : null
     const presentation = {
       slot: "archive", kind: spec.command, cancellable: true,
+      trashSource: spec?.trashSource === true || args?.trashSource === true,
       label: compressing ? "Compressing…" : "Extracting…",
       // The settled label replaces this one; while the job runs the card names
       // the file it is writing.
@@ -516,7 +517,10 @@ QtObject {
         return { label: String(result.conflict.entries[0].name) + " already exists",
           conflict: result.conflict }
       }
-      return { label: compressing ? "Archive created" : "Archive extracted", summary: result.summary }
+      const trashed = spec?.trashSource === true || args?.trashSource === true
+      return { label: compressing ? "Archive created"
+        : trashed ? "Archive extracted and moved to Trash" : "Archive extracted",
+        summary: result.summary }
     }, error => {
       if (command === "archiveResolve") root.request("archiveDiscard", { token: args.token })
       if (!compressing && (error.code === "password-required" || error.code === "wrong-password")) {
@@ -541,7 +545,7 @@ QtObject {
     const conflict = task?.conflict
     if (!conflict) return
     root.dismissOperationNotice("archive", task.owner)
-    const spec = { command: task.kind }
+    const spec = { command: task.kind, trashSource: task.trashSource === true }
     if (conflict.token) {
       root._submitArchive(spec, "archiveResolve", {
         token: conflict.token, overwrite: overwrite, name: name
