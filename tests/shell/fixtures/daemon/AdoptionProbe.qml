@@ -246,7 +246,9 @@ Item {
     observed[root.expHyprKey] = 22
     const body = JSON.stringify({
       revision: rev, epoch: epoch,
-      desired: desired, observed: observed, observedRevision: rev - 1
+      desired: desired, observed: observed, observedRevision: rev - 1,
+      // The daemon names the keys whose readback predates the write.
+      pendingObservation: [root.expHyprKey]
     })
     root.putPub("hypr.pub.json", body)
     root.putPub("manifest.json", JSON.stringify({

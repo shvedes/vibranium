@@ -391,6 +391,17 @@ QML_EOF
   printf 'state=started\nprobe=%s\nprobe_root_type=%s\nwrapper_root=%s\n' \
     "$probe" "$probe_root_type" "$wrapper_root" >"$_QP_META"
 
+  # The shell's Hyprland store has no values until a daemon publishes them,
+  # and MotionPolicy then reads animations as off. Probes run without a
+  # daemon, so give them the catalog defaults. Only inside the runner, where
+  # VIBRANIUM_RUNTIME is private to the target: a direct run may point at the
+  # live desktop. A suite that seeds its own publication keeps it.
+  if [[ -n ${VB_TEST_RUN_ID:-} && -n ${VIBRANIUM_RUNTIME:-}
+      && ! -e $VIBRANIUM_RUNTIME/pub/manifest.json ]]; then
+    python3 -B "$TESTS_SHELL_DIR/fixtures/daemon/publish-hypr-defaults.py" \
+      "$SHELL_DIR/common/settings/catalog.jsonc" "$VIBRANIUM_RUNTIME/pub" || return 2
+  fi
+
   # setsid so the whole process group can be killed: qs spawns a render
   # thread and children that outlive a plain kill of the parent.
   setsid env QT_QPA_PLATFORM="$platform" QML_IMPORT_PATH="$VIBRANIUM_DIR/qml" \

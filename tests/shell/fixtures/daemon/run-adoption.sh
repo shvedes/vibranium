@@ -245,17 +245,21 @@ seed_by_hand() {
   local epoch="adoption-fixture-epoch"
   python3 - "$WORK/run/vibranium/pub" "$epoch" "$HYPR_KEY" "$HYPR_VAL" \
     "$EXP_CURSOR_THEME" "$EXP_CURSOR_SIZE" "$EXP_WALLPAPER_CURRENT" \
-    "$THEME_NAME" "$HIDDEN_BASE" <<'PYEOF'
-import json, os, sys
-pub, epoch, hkey, hval, ctheme, csize, wpcurrent, theme, hbase = sys.argv[1:10]
+    "$THEME_NAME" "$HIDDEN_BASE" "$REPO_ROOT" <<'PYEOF'
+import hashlib, json, os, runpy, sys
+pub, epoch, hkey, hval, ctheme, csize, wpcurrent, theme, hbase, repo = sys.argv[1:11]
+hypr_schema = runpy.run_path(repo + "/tests/shell/fixtures/daemon/publish-hypr-defaults.py")["hypr_schema"]
+files = {}
 hval = int(hval); csize = int(csize)
 rev = 7
 def put(name, body):
     body = dict(body); body["revision"] = rev; body["epoch"] = epoch
-    with open(os.path.join(pub, name), "w") as f:
-        json.dump(body, f, indent=2, sort_keys=True)
+    raw = json.dumps(body, indent=2, sort_keys=True).encode()
+    with open(os.path.join(pub, name), "wb") as f:
+        f.write(raw)
+    files[name] = hashlib.sha256(raw).hexdigest()
 put("settings.pub.json", {"values": {}, "raw": {}, "fault": ""})
-put("hypr.pub.json", {"desired": {hkey: hval}, "observed": {}, "observedRevision": 0, "instance": ""})
+put("hypr.pub.json", {"schema": hypr_schema(repo + "/shell/common/settings/catalog.jsonc"), "desired": {hkey: hval}, "observed": {}, "observedRevision": 0, "instance": ""})
 put("misc.pub.json", {
     "cursor": {"theme": ctheme, "size": csize, "source": "fixture"},
     "cursorPairs": [{"folder": ctheme, "display": ctheme, "sizes": [24, 32]}],
@@ -273,7 +277,7 @@ put("wallpaper.pub.json", {
     "hidden": [theme + "/" + hbase], "fault": "",
 })
 with open(os.path.join(pub, "manifest.json"), "w") as f:
-    json.dump({"revision": rev, "epoch": epoch, "files": {}}, f, indent=2, sort_keys=True)
+    json.dump({"revision": rev, "epoch": epoch, "files": files}, f, indent=2, sort_keys=True)
 PYEOF
 }
 

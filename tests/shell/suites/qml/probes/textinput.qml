@@ -246,6 +246,30 @@ Window {
     onTriggered: sampleSmooth()
   }
 
+  // The ghost flip is read on the tween's own frames. One wall-clock sample
+  // near the end of a 120ms leg misses it whenever a frame runs late.
+  property bool ghostExitSeen: false
+  property bool ghostEnterSeen: false
+  property bool ghostDipSeen: false
+  function sampleGhostFlip() {
+    const gl = ghostLayers(swapper)
+    if (gl.length !== 3) return
+    const a = gl[0], b = gl[1]
+    if (a.rise < 0 && a.rise > -Ui.s && a.opacity > 0 && a.opacity < 1) root.ghostExitSeen = true
+    if (b.rise > 0 && b.rise < Ui.s && b.opacity > 0 && b.opacity < 1) root.ghostEnterSeen = true
+    if (a.opacity < 1 && b.opacity < 1 && a.opacity + b.opacity < 1) root.ghostDipSeen = true
+  }
+  Connections {
+    target: root.ghostLayers(swapper)[0] ?? null
+    function onRiseChanged() { root.sampleGhostFlip() }
+    function onOpacityChanged() { root.sampleGhostFlip() }
+  }
+  Connections {
+    target: root.ghostLayers(swapper)[1] ?? null
+    function onRiseChanged() { root.sampleGhostFlip() }
+    function onOpacityChanged() { root.sampleGhostFlip() }
+  }
+
   Component.onCompleted: {
     kv("textinput.error", "none")
     try {
@@ -1576,10 +1600,8 @@ Window {
 
   // 80ms in. The wiped box's display row has had a turn to catch up with the
   // clear, and the failed box loses its text so the failure text can take
-  // the prompt slot. The ghost flip is also sampled here rather than on
-  // the first turn: the enter fade holds a short pause, so at 40ms the
-  // incoming layer is still at zero while at 80ms both layers are
-  // strictly mid-flight (rise and opacity alike).
+  // the prompt slot. The ghost flip is reported here; sampleGhostFlip
+  // collected it from the tween's frames.
   function onSecondTick() {
     kv("capsPose.still.tick2", capsTickOf(pwCapsStill))
     const gl = ghostLayers(swapper)
@@ -1589,9 +1611,9 @@ Window {
       kv("anim.ghost.A.opacity", gl[0].opacity)
       kv("anim.ghost.B.rise", gl[1].rise)
       kv("anim.ghost.B.opacity", gl[1].opacity)
-      kv("anim.ghost.A.exiting", gl[0].rise < 0 && gl[0].rise > -Ui.s && gl[0].opacity > 0 && gl[0].opacity < 1)
-      kv("anim.ghost.B.entering", gl[1].rise > 0 && gl[1].rise < Ui.s && gl[1].opacity > 0 && gl[1].opacity < 1)
-      kv("anim.ghost.dip", gl[0].opacity + gl[1].opacity < 1)
+      kv("anim.ghost.A.exiting", root.ghostExitSeen)
+      kv("anim.ghost.B.entering", root.ghostEnterSeen)
+      kv("anim.ghost.dip", root.ghostDipSeen)
     }
     kv("tick2.glyph.wiped.count", glyphCount(pwWiped))
     kv("tick2.glyph.wiped.text", glyphText(pwWiped))
