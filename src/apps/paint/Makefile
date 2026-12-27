@@ -18,6 +18,7 @@ AR ?= ar
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 # PATH's moc may be another Qt major version; prefer the Qt6 tools.
 MOC ?= $(firstword $(wildcard $(shell qmake6 -query QT_INSTALL_LIBEXECS 2>/dev/null)/moc \
                         $(shell qmake6 -query QT_INSTALL_BINS 2>/dev/null)/moc \
@@ -25,13 +26,6 @@ MOC ?= $(firstword $(wildcard $(shell qmake6 -query QT_INSTALL_LIBEXECS 2>/dev/n
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent 2>/dev/null)
-
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base, qt6-declarative and pkgconf)
-endif
-ifeq ($(strip $(QT_LIBS)),)
-$(error Qt6 libraries were not found via pkg-config)
-endif
 
 CXXFLAGS ?= -O2 -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
 HARDENING_CPPFLAGS := -fstack-protector-strong
@@ -64,6 +58,10 @@ VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 LIB_DIR := $(BUILD_DIR)/static
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,Qt6 development files for the application and the shared host library,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative)
+$(call vb_require_pkg_config,GIO$(vb_comma) systemd and PulseAudio development files for the shared host library,gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse)
+
 include ../../lib/host/build.mk
 include ../../lib/session/build.mk
 

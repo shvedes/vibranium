@@ -25,13 +25,6 @@ zenity
 foot
 python
 
-##### Zathura
-zathura
-zathura-ps
-zathura-cb
-zathura-djvu
-zathura-pdf-mupdf
-
 ##### CLIs & TUIs
 
 # Needed for cusror themes
@@ -89,6 +82,8 @@ make
 pkgconf
 qt6-base
 qt6-svg
+# MuPDF headers and runtime for the native Document Viewer.
+mupdf
 # CUPS headers let the native File Manager build its print lane. The client
 # library is still resolved at runtime, so a system without it keeps every
 # other File Manager feature.

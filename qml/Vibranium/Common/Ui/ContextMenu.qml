@@ -27,6 +27,7 @@ import "ContextMenuPlace.js" as Place
 // shortcut: "Ctrl+S", // trailing muted shortcut text (optional)
 // icon: "image", // themed icon name (optional)
 // iconSource: "file://...", // image URL instead of a themed name (optional)
+// swatch: "#e03131", // live color chip in the icon slot (optional)
 // enabled: false, // dimmed, blocked cursor, click refused (default: true)
 // disabledTip: "...", // why it is refused, shown while hovered (optional)
 // separator: true, // a hairline divider with its own breathing
@@ -584,7 +585,10 @@ Item {
             readonly property string iconColor: String(modelData.iconColor ?? "")
             readonly property int iconRotation: Number(modelData.iconRotation) || 0
             readonly property string iconSource: String(modelData.iconSource ?? "")
-            readonly property bool hasIcon: entryRow.iconName !== "" || entryRow.iconSource !== ""
+            readonly property string swatch: String(modelData.swatch ?? "")
+            readonly property bool hasSwatch: entryRow.swatch !== ""
+            readonly property bool hasIcon: !entryRow.hasSwatch
+              && (entryRow.iconName !== "" || entryRow.iconSource !== "")
             readonly property string indicator: String(modelData.indicator ?? "")
             readonly property string shortcut: String(modelData.shortcut ?? "")
             readonly property bool checked: modelData.checked === true
@@ -660,6 +664,7 @@ Item {
               anchors.rightMargin: root.rowPadding
               anchors.verticalCenter: parent.verticalCenter
               readonly property real leadingWidth: (entryRow.indicator !== "" ? indicatorColumn.width + leadingContent.spacing : 0)
+                + (entryRow.hasSwatch ? swatchColumn.width + leadingContent.spacing : 0)
                 + (entryRow.hasIcon ? iconColumn.width + leadingContent.spacing : 0)
               readonly property real trailingWidth: (entryRow.hasChildren
                   ? leadingContent.spacing + cascadeChevron.implicitWidth : 0)
@@ -723,6 +728,27 @@ Item {
                     visible: entryRow.indicator === "check" && entryRow.checked
                     text: entryRow.partial ? "–" : "✓"
                     color: Ui.solid("foreground_0")
+                  }
+                }
+
+                // Live color chip: used by palette entries so the menu
+                // shows the actual color instead of a check box.
+                Item {
+                  id: swatchColumn
+                  visible: entryRow.hasSwatch
+                  width: 16
+                  height: 16
+
+                  Rectangle {
+                    objectName: "contextMenuSwatch"
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    radius: 3
+                    color: entryRow.swatch
+                    border.width: 1
+                    border.color: entryRow.checked
+                      ? Ui.solid("accent") : Ui.tint("foreground_0", 0.35)
                   }
                 }
 

@@ -555,8 +555,12 @@ t_not_match "the preview has no text-file loader" \
   '(^|[^[:alnum:]_])(Vb)?FileView[[:space:]]*\{' "$(<"$WINDOW")"
 
 t_section "printing stays optional and outside the UI"
-t_file_contains "QtDBus, GIO and libvips are required build dependencies" \
-  "REQUIRED_PKGS := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6Concurrent Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo vips" "$FM_BACKEND/Makefile"
+t_file_contains "QtDBus, GIO and libvips are checked build dependencies" \
+  "Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative" "$FM_BACKEND/Makefile"
+t_file_contains "the shared host dependency check names its packages" \
+  "gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse" "$FM_BACKEND/Makefile"
+t_file_contains "libvips is a checked build dependency" \
+  "libvips development files for the shared image library,vips,libvips" "$FM_BACKEND/Makefile"
 t_file_contains "the base package set can build the print lane" \
   "cups" "$VIBRANIUM_DIR/install/vb-base.pkgs"
 t_file_not_contains "the backend no longer links the dynamic loader" "LDLIBS += -ldl" "$FM_BACKEND/Makefile"

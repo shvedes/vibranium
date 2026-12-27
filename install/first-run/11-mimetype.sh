@@ -6,9 +6,14 @@ declare -A mime_apps=(
   [x-scheme-handler/ytmusic]=yt-music.desktop
   [text/html]=chromium.desktop
 
-  [application/pdf]=org.pwmt.zathura.desktop
-  [application/epub+zip]=org.pwmt.zathura.desktop
-  [application/postscript]=org.pwmt.zathura.desktop
+  [application/pdf]=org.vibranium.DocumentViewer.desktop
+  [application/epub+zip]=org.vibranium.DocumentViewer.desktop
+  [application/x-mobipocket-ebook]=org.vibranium.DocumentViewer.desktop
+  [application/vnd.amazon.ebook]=org.vibranium.DocumentViewer.desktop
+  [application/vnd.comicbook+zip]=org.vibranium.DocumentViewer.desktop
+  [application/vnd.ms-xpsdocument]=org.vibranium.DocumentViewer.desktop
+  [application/oxps]=org.vibranium.DocumentViewer.desktop
+  [application/x-fictionbook+xml]=org.vibranium.DocumentViewer.desktop
 
   [inode/directory]=org.vibranium.FileManager.desktop
 

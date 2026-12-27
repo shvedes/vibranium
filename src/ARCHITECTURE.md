@@ -10,6 +10,7 @@ This document describes the reported implementation and its intended contracts. 
 src/
   ARCHITECTURE.md
   build/component.mk          # Shared component metadata and fingerprint rules
+  build/deps.mk               # Build-dependency checks with install hints
   apps/
     file-manager/
       Makefile                # Component declaration and compilation rules
@@ -132,6 +133,8 @@ This is a skeleton, not a complete Makefile. Follow the existing component for a
 | `VB_FINGERPRINT_CPPFLAGS` | Select relevant preprocessor flags for fingerprinting |
 
 Discovery automates build and deployment only. QML integration, desktop entries, IPC routes and installer package provisioning remain explicit responsibilities. Use unique executable names.
+
+Component Makefiles include `src/build/deps.mk` and call its helpers for their build dependencies. The helpers run only for build goals, so `make metadata`, `make fingerprint`, `make build-fingerprint`, `make clean` and the staging goals keep working when development packages are missing. A build stops before any compiler starts and prints the missing pkg-config modules, the Arch packages that provide them and the command that installs them.
 
 ## Build and installation paths
 

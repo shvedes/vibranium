@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.vibranium.DocumentViewer
+Exec=@EXECUTABLE@ --dbus-activate
+SystemdService=app-org.vibranium.DocumentViewer.service

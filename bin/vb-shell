@@ -1427,6 +1427,10 @@ _MP_APPS = {
         "org.vibranium.Paint",
         "/org/vibranium/Paint",
     ),
+    "documentViewer": (
+        "org.vibranium.DocumentViewer",
+        "/org/vibranium/DocumentViewer",
+    ),
     "fileManager": (
         "org.vibranium.FileManager",
         "/org/vibranium/FileManager",
@@ -1470,6 +1474,11 @@ _APP_INFO = {
         "title": "Paint",
         "description": "simple raster painting with brush, shapes, fill and four image formats",
         "helpSummary": "Paint: native raster painting on a monitor-sized canvas",
+    },
+    "documentViewer": {
+        "title": "Document Viewer",
+        "description": "Document reader and editor with annotations, forms, signatures, redaction and page tools",
+        "helpSummary": "Document Viewer: native MuPDF-backed document reader and editor",
     },
     "textEditor": {
         "title": "Text Editor",
@@ -1541,6 +1550,12 @@ _APP_CALL_SPEC = {
                 "arguments": [], "examples": ["vb-shell app call paint new"]},
         "status": {"usage": "status", "description": "Paint status",
                    "arguments": [], "examples": ["vb-shell app call paint status"]},
+    },
+    "documentViewer": {
+        "new": {"usage": "new", "description": "Open Document Viewer",
+                "arguments": [], "examples": ["vb-shell app call documentViewer new"]},
+        "status": {"usage": "status", "description": "Document Viewer status",
+                   "arguments": [], "examples": ["vb-shell app call documentViewer status"]},
     },
     "textEditor": {
         "openPath": {
@@ -1617,6 +1632,10 @@ _APP_CALL_PROSE = {
     "paint": {
         "notes": ["A new drawing is sized to the largest connected monitor; Paint saves PNG, JPEG, WebP or PPM"],
         "examples": ["vb-shell app call paint new", "vb-shell app call paint status"],
+    },
+    "documentViewer": {
+        "notes": ["Document Viewer uses MuPDF on a worker thread; edits are undoable and unsaved sessions are checkpointed"],
+        "examples": ["vb-shell app call documentViewer new", "vb-shell app call documentViewer status"],
     },
     "textEditor": {
         "notes": ["Text Editor stores UTF-8 text with LF line endings and remembers its line-number, status-bar, wrap, zoom and appearance choices"],
@@ -1975,7 +1994,7 @@ def media_player_route(words: list[str], json_mode: bool) -> int | None:
             verb = "status"
         elif verb in ("openTab", "selectTab") and app_id == "audioSettings":
             verb = verb
-        elif verb == "new" and app_id in ("textEditor", "canvas", "paint"):
+        elif verb == "new" and app_id in ("textEditor", "canvas", "paint", "documentViewer"):
             verb = "new"
         elif verb == "newWindow" and app_id == "fileManager":
             verb = "newWindow"

@@ -157,6 +157,21 @@ hl.window_rule({
   dim_around = true,
 })
 
+-- The Document Viewer's missing-engine notice is a dialog, not a tiling
+-- document window: float it at its compact size and center it. The title is
+-- a stable marker set by DocumentViewerEngineError.qml.
+hl.window_rule({
+  name = "Vibranium Document Viewer Error",
+  match = {
+    class = "^org\\.vibranium\\.DocumentViewer$",
+    title = "^Document Viewer Error$",
+  },
+  float = true,
+  size = "500 240",
+  center = true,
+  dim_around = true,
+})
+
 -- Special rules for Vibranium utilities, running in a floating terminal window
 hl.window_rule({
   name = "Floating Terminal (dimmed)",

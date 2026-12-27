@@ -12,13 +12,12 @@ PKG_CONFIG ?= pkg-config
 READELF ?= readelf
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6DBus 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6DBus 2>/dev/null)
 GIO_CFLAGS := $(shell $(PKG_CONFIG) --cflags gio-2.0 gio-unix-2.0 2>/dev/null)
 GIO_LIBS := $(shell $(PKG_CONFIG) --libs gio-2.0 gio-unix-2.0 2>/dev/null)
-REQUIRED_PKGS := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6Concurrent Qt6DBus gio-2.0 gio-unix-2.0 libmediainfo vips
-$(foreach pkg,$(REQUIRED_PKGS),$(if $(shell $(PKG_CONFIG) --exists $(pkg) 2>/dev/null && echo yes),,$(error Required package $(pkg) was not found. Install its development files.)))
 CUPS_FOUND := $(shell $(PKG_CONFIG) --exists cups 2>/dev/null && echo yes)
 GIT_FOUND := $(shell $(PKG_CONFIG) --exists libgit2 2>/dev/null && echo yes)
 ARCHIVE_FOUND := $(shell $(PKG_CONFIG) --exists libarchive 2>/dev/null && echo yes)
@@ -102,6 +101,12 @@ VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS) $(THUMB_CPPFLAGS))
 LIB_DIR := $(BUILD_DIR)/static
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,Qt6 development files for the application and the shared host library,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative)
+$(call vb_require_pkg_config,GIO$(vb_comma) systemd and PulseAudio development files for the shared host library,gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse)
+$(call vb_require_pkg_config,libmediainfo development files for media metadata,libmediainfo,libmediainfo)
+$(call vb_require_pkg_config,libvips development files for the shared image library,vips,libvips)
+
 include ../../lib/ipc/build.mk
 include ../../lib/mediainfo/build.mk
 include ../../lib/image/build.mk
