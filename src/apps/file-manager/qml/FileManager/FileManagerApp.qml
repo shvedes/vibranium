@@ -1047,6 +1047,21 @@ QtObject {
         root._focusActive()
         return true
       }
+      // The active window is still loading its content. Keep the tab count
+      // on that window's pending request; its first adoptRequest adds the
+      // tabs once the startup folder is known.
+      const id = root._activeWindowId
+      if (id !== "" && root.windowIds.indexOf(id) !== -1) {
+        const pending = Object.assign({}, root._pendingByWindow)
+        const existing = pending[id] ?? {}
+        pending[id] = Object.assign({}, existing, {
+          newTabs: Math.max(0, Number(existing.newTabs ?? 0)) + 1
+        })
+        root._pendingByWindow = pending
+        root.requestSerial += 1
+        root._focusActive()
+        return true
+      }
     }
     // A cold launch keeps session restoration; a warm launch always
     // adds exactly one window, even while others are still attaching.

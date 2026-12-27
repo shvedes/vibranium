@@ -32,13 +32,13 @@ one native backend, so closing one never interrupts another's operations;
 the backend stops only when the last window closes, and a cold reopen
 restores the most recent window's tabs (subject to **Restore
 tabs**). The **Open new tabs instead of windows** setting (Settings →
-Windows) redirects external launches — `xdg-open`, "open containing
-folder", `ShowFolders`/`ShowItems` — to a new tab in the active window
-instead of a new window; `Ctrl+N` always open a
-window. A mounted network or disk row's context menu offers the same
-**Open in** group as a regular folder (New Tab, Split View, and Terminal
-for local mounts), so a drive can be opened directly in the preferred
-browsing mode. The shell also owns `org.freedesktop.FileManager1`, so
+Windows) redirects external launches — the keybind, the launcher,
+`app open`, `xdg-open`, "open containing folder",
+`ShowFolders`/`ShowItems` — to a new tab in the active window instead of a
+new window; `Ctrl+N` always opens a window. A mounted network or disk
+row's context menu offers the same **Open in** group as a regular folder
+(New Tab, Split View, and Terminal for local mounts), so a drive can be
+opened directly in the preferred browsing mode. The shell also owns `org.freedesktop.FileManager1`, so
 other applications' "Show in Folder" actions open the folder here with
 the item selected.
 

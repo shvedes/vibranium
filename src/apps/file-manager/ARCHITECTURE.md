@@ -120,7 +120,7 @@ semantics:
 
 | Operation | Behaviour |
 | --- | --- |
-| `Activate` | Raises an existing window or creates one. |
+| `Activate` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
 | `Open` | Adopts or creates a window according to the first-URI rule. |
 | `Toggle` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
 | `GracefulClose` | Closes idle windows and refuses the request while any filesystem mutation is running. |

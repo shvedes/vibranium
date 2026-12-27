@@ -392,6 +392,17 @@ int main(int argc, char **argv)
             }
             (void)invokeRootBool(rootObject, "presentWindow");
         };
+        // Launcher and keybind launches arrive as Activate. They open one
+        // more window, or one more tab in the active window when the
+        // "Open new tabs instead of windows" preference is on.
+        const auto launch = [&]() {
+            intentSeen = true;
+            if (!restored) {
+                restored = true;
+                bridge.restoreSessionIfNeeded();
+            }
+            (void)invokeRootBool(rootObject, "mpNew");
+        };
         const auto open = [&](const QStringList &uris) {
             intentSeen = true;
             restored = true;
@@ -455,7 +466,7 @@ int main(int argc, char **argv)
         } else if (intent.verb == LaunchIntent::Verb::ActivateAction) {
             runAction(intent.action, intent.parameters);
         } else {
-            present();
+            launch();
         }
 
         if (busConnected && service.isStarted()) {
@@ -495,7 +506,7 @@ int main(int argc, char **argv)
             });
             QObject::connect(service.applicationAdaptor(),
                              &vb::session::ApplicationAdaptor::activateRequested,
-                             &service, [&](const QVariantMap &) { present(); });
+                             &service, [&](const QVariantMap &) { launch(); });
             QObject::connect(service.applicationAdaptor(),
                              &vb::session::ApplicationAdaptor::openRequested,
                              &service,

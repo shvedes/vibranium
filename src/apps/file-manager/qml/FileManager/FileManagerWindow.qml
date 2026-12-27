@@ -296,6 +296,8 @@ QtObject {
   property string _pendingSelect: ""
   // ShowItems multi-selection pending the listing's settle edge.
   property var _pendingSelectPaths: []
+  // Additional tabs requested while this window was still loading.
+  property int _pendingNewTabs: 0
   property bool _firstLoad: true
   property bool _listingTracePending: false
   property int _loadGen: 0
@@ -5325,16 +5327,20 @@ QtObject {
     // request, and a fresh window with nothing addressed falls through
     // to its own startup folder.
     const request = root.controller.app.takeRequestFor(root._windowKey)
+    const newTabs = request !== null ? Math.max(0, Number(request.newTabs ?? 0)) : 0
     if (request !== null && request.path !== undefined && String(request.path) === "trash:") {
       root._openTrash(true)
+      root._queueNewTabs(newTabs)
       return
     }
     if (request !== null && request.path !== undefined && String(request.path) !== "") {
       root._openPath(String(request.path), "", "",
         Array.isArray(request.selectPaths) ? request.selectPaths : [])
+      root._queueNewTabs(newTabs)
       return
     }
     if (request !== null || root.dir === "") root._openStartupDir()
+    root._queueNewTabs(newTabs)
   }
 
   function _openPath(path, password, username, selectPaths) {
@@ -5434,6 +5440,7 @@ QtObject {
     root._syncTabLocation()
     if (!root.rootBrowseActive) root.controller.app.noteDirectory(clean)
     if (hadRoot && root._rootBrowsePath === "") root._releaseRootMountIfUnused()
+    root._flushPendingNewTabs()
     return true
   }
 
@@ -5909,6 +5916,21 @@ QtObject {
       forward: root._forward.slice()
     })
     root.tabs = next
+  }
+
+  function _queueNewTabs(count) {
+    if (count <= 0) return
+    root._pendingNewTabs += count
+    root._flushPendingNewTabs()
+  }
+
+  function _flushPendingNewTabs() {
+    if (root._pendingNewTabs <= 0) return
+    if (!root.trashOpen && root.dir === "") return
+    const count = root._pendingNewTabs
+    root._pendingNewTabs = 0
+    for (let i = 0; i < count; i++)
+      root._newTab(root.trashOpen ? "trash:" : root.dir, i === count - 1)
   }
 
   function _newTab(path, focus) {
