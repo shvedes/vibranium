@@ -38,6 +38,26 @@ QString reasonText(const QJsonObject &status)
     return reason;
 }
 
+// JavaScript truthiness, except that empty objects and arrays are false.
+bool hasContent(const QJsonValue &value)
+{
+    switch (value.type()) {
+    case QJsonValue::Null:
+    case QJsonValue::Undefined:
+        return false;
+    case QJsonValue::Bool:
+        return value.toBool();
+    case QJsonValue::Double:
+        return value.toDouble() != 0;
+    case QJsonValue::String:
+        return !value.toString().isEmpty();
+    case QJsonValue::Array:
+        return !value.toArray().isEmpty();
+    case QJsonValue::Object:
+        return !value.toObject().isEmpty();
+    }
+    return false;
+}
 
 QString codecOf(const QString &mimeType)
 {
@@ -158,15 +178,7 @@ ProviderError playabilityError(const QJsonObject &status)
             return ProviderError::make(QStringLiteral("provider-verification-required"),
                                        with("YouTube requires a verification this client does not perform."),
                                        QStringLiteral("provider"), false);
-        const QJsonValue legacy = status.value(QStringLiteral("desktopLegacyAgeGateReason"));
-        const bool legacyPresent = legacy.type() != QJsonValue::Undefined
-            && !legacy.isNull()
-            && !(legacy.isDouble() && legacy.toDouble() == 0)
-            && !(legacy.isBool() && !legacy.toBool())
-            && !(legacy.isString() && legacy.toString().isEmpty())
-            && !(legacy.isObject() && legacy.toObject().isEmpty())
-            && !(legacy.isArray() && legacy.toArray().isEmpty());
-        if (legacyPresent
+        if (hasContent(status.value(QStringLiteral("desktopLegacyAgeGateReason")))
             || reason.contains(QLatin1String("age"), Qt::CaseInsensitive)
             || reason.contains(QLatin1String("inappropriate"), Qt::CaseInsensitive))
             return trackError("age-restricted", with("This track is age-restricted and requires sign-in."));

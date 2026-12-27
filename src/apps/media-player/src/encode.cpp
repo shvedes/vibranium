@@ -23,14 +23,10 @@ extern "C" {
 
 namespace {
 
-struct InterruptData {
-    const CancelToken *cancel = nullptr;
-};
-
 int interruptCallback(void *opaque)
 {
-    const auto *data = static_cast<const InterruptData *>(opaque);
-    return data && data->cancel && data->cancel->cancelled() ? 1 : 0;
+    const auto *cancel = static_cast<const CancelToken *>(opaque);
+    return cancel && cancel->cancelled() ? 1 : 0;
 }
 
 struct InputFormatDeleter {
@@ -180,14 +176,14 @@ EncodeOutcome encodeRange(const EncodeRequest &request, const CancelToken &cance
     const QByteArray source = request.sourcePath.toUtf8();
     const QByteArray outputPath = request.outputPath.toUtf8();
 
-    InterruptData interrupt{&cancel};
     AVFormatContext *rawInput = avformat_alloc_context();
     if (!rawInput) {
         outcome.error = QStringLiteral("Could not open the source video.");
         return outcome;
     }
     rawInput->interrupt_callback.callback = interruptCallback;
-    rawInput->interrupt_callback.opaque = &interrupt;
+    // The caller's token outlives the input; the callback only reads it.
+    rawInput->interrupt_callback.opaque = const_cast<CancelToken *>(&cancel);
     AVDictionary *inputOptions = nullptr;
     av_dict_set(&inputOptions, "protocol_whitelist", "file", 0);
     const int openRc = avformat_open_input(&rawInput, source.constData(), nullptr,

@@ -954,7 +954,7 @@ bool renderTemplates(const Substitutions &subs, const std::vector<TemplateJob> &
             int fd = -1;
             const auto fdIt = outputFds.find(job.outputPath);
             if (fdIt == outputFds.end()) {
-                fd = ::open(job.outputPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+                fd = ::open(job.outputPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
                 if (fd < 0)
                     return fail("cannot open output " + job.outputPath + ": " + std::strerror(errno));
                 outputFds[job.outputPath] = fd;

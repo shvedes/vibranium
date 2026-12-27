@@ -1991,7 +1991,7 @@ void InnerTubeProvider::requestPlayer(quint64 resolution)
 }
 
 void InnerTubeProvider::finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
-                                           innertube::AudioFormat format, const QString &userAgent)
+                                           const innertube::AudioFormat &format, const QString &userAgent)
 {
     auto it = _resolutions.find(resolution);
     if (it == _resolutions.end())
@@ -2145,7 +2145,7 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
     if (it == _resolutions.end())
         return;
     if (!format.ciphered && format.nChallenge.isEmpty()) {
-        finishPlayerSource(resolution, parsed, std::move(format),
+        finishPlayerSource(resolution, parsed, format,
                            innertube::signedPlaybackProfile().userAgent);
         return;
     }
@@ -2181,7 +2181,7 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
                                                  QStringLiteral("track"), false));
                 return;
             }
-            self->finishPlayerSource(resolution, parsed, std::move(format),
+            self->finishPlayerSource(resolution, parsed, format,
                                      innertube::signedPlaybackProfile().userAgent);
         });
     if (job && _resolutions.contains(resolution))

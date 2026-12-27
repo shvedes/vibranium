@@ -590,7 +590,7 @@ struct Service {
             ::close(fd);
             return false;
         }
-        std::strcpy(addr.sun_path, path.c_str());
+        std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
         // The umask covers the bind-to-chmod window.
         const mode_t old = ::umask(0177);
         const bool bound = ::bind(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0;
