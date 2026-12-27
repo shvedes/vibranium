@@ -1191,7 +1191,6 @@ PanelCard {
 
       chipText: AppLauncher.chipLabel
       chipIcon: AppLauncher.chipIcon
-      chipIconSource: AppLauncher.chipIconSource
       chipColorKey: AppLauncher.chipColorKey
       chipBoxed: AppLauncher.chipBoxed
       prefixes: AppLauncher.enabledPrefixes

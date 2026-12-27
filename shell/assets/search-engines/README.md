@@ -1,7 +1,7 @@
 # Search engine logos
 
-Colored logos shown in the App Launcher search field and web-search result rows
-for the configured web search engine. They live outside `../icons/` because that
+Colored logos shown in App Launcher web-search result rows for the configured
+web search engine. They live outside `../icons/` because that
 directory is the shell's monochrome themed icon set, which `Icons.qml` recolors
 to the active palette.
 

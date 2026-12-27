@@ -5612,7 +5612,8 @@ group('fx: the row carries the same icon calc and unit carry', () => {
   // The search field keeps the default magnifier for every non-web row. The
   // roleIconOverride that briefly swapped it for arbitrary rows is gone, and
   // this pins the reason: a row icon name is not a search-field icon name.
-  // Web-search rows use their own colored engine logo via chipIconSource.
+  // Web-search rows keep the themed webapp glyph; the colored engine logo is
+  // painted only on the result row.
   const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
   notContains('the panel does not override the field icon', panel, 'roleIconOverride')
   const field = fs.readFileSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/InputField.qml'), 'utf8')
@@ -5855,14 +5856,19 @@ group('search engine logos: shipped, chosen by setting, and licensed', () => {
     fs.readFileSync(path.join(LOGO_DIR, 'duckduckgo.svg'), 'utf8'), 'fill:#fff')
   contains('Brave keeps its white details filled',
     fs.readFileSync(path.join(LOGO_DIR, 'brave.svg'), 'utf8'), 'fill:#fff')
-  // The search field chip binds the logo to the setting-backed helper, and
-  // only for web-search rows/mode rather than every engine row.
+  // The result row binds the logo to the setting-backed helper, and only for
+  // web-search rows rather than every engine row. The search field keeps the
+  // themed webapp glyph.
   const facade = fs.readFileSync(path.join(LAUNCHER, 'AppLauncher.qml'), 'utf8')
   contains('the launcher reads the search engine setting', facade,
     'Settings.value("shell.launcher.searchEngine")')
-  contains('the search chip uses the engine logo', facade, 'root.searchEngineIconSource')
+  contains('the launcher defines the engine logo for result rows', facade,
+    'readonly property string searchEngineIconSource')
+  contains('the search field keeps the themed webapp glyph', facade,
+    'if (root.mode === "websearch") return "webapp"')
+  notContains('the search field has no colored logo port', facade, 'chipIconSource')
   const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
-  contains('the panel forwards the colored logo', panel, 'chipIconSource: AppLauncher.chipIconSource')
+  notContains('the panel forwards no colored field logo', panel, 'chipIconSource')
   contains('the panel supplies the row logo', panel,
     'webSearchIconSource: AppLauncher.searchEngineIconSource')
   const entry = fs.readFileSync(path.join(LAUNCHER, 'LauncherEntry.qml'), 'utf8')
