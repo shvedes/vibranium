@@ -85,7 +85,7 @@ else
 fi
 
 log Info "Installing wshift"
-if ! make -C "$SRC_DIR" PREFIX="$HOME/.local" install; then
+if ! make -C "$SRC_DIR" -j"$(nproc)" PREFIX="$HOME/.local" install; then
   log Error "wshift failed to build or install"
   log Error "Check that json-c and wayland are installed"
   exit 1

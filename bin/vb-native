@@ -320,7 +320,7 @@ Environment:
   VIBRANIUM_NATIVE_CACHE   Build cache
   VIBRANIUM_NATIVE_STATE   Lifecycle metadata (default: $state_default)
   VB_NATIVE_LOCK_FD        Inherited native lock file descriptor
-  VB_NATIVE_JOBS           Parallel make jobs
+  VB_NATIVE_JOBS           Parallel make jobs (default: every online CPU)
   VB_LOCK_TIMEOUT          Seconds to wait for a lock (default 300)
 EOF
 }

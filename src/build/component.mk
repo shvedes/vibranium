@@ -66,6 +66,13 @@ COMPONENT_SOURCE_PATHS ?= .
 PKG_DEPS ?=
 PKG_DEPS_OPTIONAL ?=
 VB_CXX_STD ?= c++23
+
+# A plain `make` uses every available CPU. An explicit -j wins, and a sub-make
+# keeps sharing its parent's job slots.
+ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
+MAKEFLAGS += -j$(shell nproc 2>/dev/null || echo 1)
+endif
+
 VB_FINGERPRINT_CPPFLAGS ?= $(CPPFLAGS)
 
 PKG_CONFIG ?= pkg-config
