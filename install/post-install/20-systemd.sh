@@ -12,8 +12,10 @@ user_services=(
 	"vibranium-equalizer"
 	"vibranium-audio"
 	"vibranium-audio.path"
-	"vibranium-clipboard"
 )
+
+# vibranium-clipboard is not listed: its unit ships with the native generation,
+# which 43-native.sh builds later. The migration that script runs enables it.
 
 if [[ "$CHASSIS_TYPE" != vm ]]; then
 	system_services+=("bluetooth")

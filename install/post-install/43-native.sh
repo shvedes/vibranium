@@ -11,8 +11,8 @@ fi
 
 # Fresh installs mark every migration done without running it (40-migrations),
 # so run the consolidated standalone data migration explicitly here. The
-# activation files and units are linked by vb-native reconcile and enabled by
-# 20-systemd. Existing installs get all migrations on update. A failed run
+# activation files and units are linked by vb-native reconcile, and the
+# migration enables vibranium-clipboard, which 20-systemd runs too early for. Existing installs get all migrations on update. A failed run
 # removes its pre-seeded marker, so the next vb-update retries it instead of
 # skipping data that never landed.
 MIGRATION_STATE="${VIBRANIUM_STATE:-$HOME/.local/state/vibranium}/migrations"

@@ -448,13 +448,17 @@ done
 
 t_section "the base packages match the native File Manager backends"
 BASE_PACKAGES="$(grep -v '^[[:space:]]*#' "$VIBRANIUM_DIR/install/vb-base.pkgs")"
-for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz; do
+for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz libgit2; do
   t_contains "the base list includes $package" "$package" "$BASE_PACKAGES"
 done
 for package in lrzip unrar unzip lhasa lzip lzop 7zip arj zip; do
   t_eq "the base list no longer installs $package" "" \
     "$(printf '%s\n' "$BASE_PACKAGES" | grep -x -- "$package")"
 done
+
+t_section "a fresh install leaves the clipboard unit to the native build"
+t_eq "20-systemd does not enable a unit that is not installed yet" "" \
+  "$(grep -E '^[[:space:]]*"vibranium-clipboard"' "$VIBRANIUM_DIR/install/post-install/20-systemd.sh")"
 
 t_section "the native migration removes the retired file managers"
 mkdir -p "$TMP/pkg-home/.config/bash/conf.d" "$TMP/pkg-home/.local/share/applications"

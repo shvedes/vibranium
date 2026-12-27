@@ -63,6 +63,9 @@ libmediainfo
 libarchive
 libzip
 xz
+# The clipboard service requires libgit2; the File Manager uses it for
+# repository details.
+libgit2
 # GVfs itself plus the backends the File Manager advertises: SMB/Samba,
 # MTP and iOS/AFC phones, gphoto2 cameras, NFS exports and DNS-SD discovery.
 # SFTP, FTP/FTPS and WebDAV are part of gvfs core.
