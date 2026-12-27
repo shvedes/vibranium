@@ -63,6 +63,24 @@ function gridLabelLineHeight(fontSize, zoom) {
   return Math.ceil(gridLabelFont(fontSize, zoom) * 1.35)
 }
 
+// Group section header typography and height follow the same zoom step as
+// the file rows, so headers grow and shrink with the pane's file view zoom.
+function groupHeaderFont(fontSize, zoom) {
+  return Math.max(11, (Number(fontSize) || 0) + 1 + _step(zoom))
+}
+
+function groupHeaderHeight(fontSize, zoom) {
+  return Math.max(28, groupHeaderFont(fontSize, zoom) + 16)
+}
+
+// Balanced top-to-bottom columns for a compact-list group chunk: rows are
+// distributed as evenly as possible across the available columns.
+function balancedRowsPerCol(count, columns) {
+  const total = Math.max(0, Math.floor(Number(count) || 0))
+  const cols = Math.max(1, Math.floor(Number(columns) || 1))
+  return Math.max(1, Math.ceil(total / cols))
+}
+
 // ------------------------------------------------- details column fallbacks
 
 // The width a details column starts at before either surface's

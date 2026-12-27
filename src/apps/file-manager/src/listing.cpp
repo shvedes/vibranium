@@ -125,7 +125,7 @@ ListingOrder parseOrder(Get get, Has has)
     order.active = true;
     const QString key = get("sortKey").toString();
     if (key == QLatin1String("size") || key == QLatin1String("modified")
-        || key == QLatin1String("type"))
+        || key == QLatin1String("created") || key == QLatin1String("type"))
         order.key = key;
     order.descending = get("sortDescending").toBool();
     order.foldersFirst = get("foldersFirst").toBool(true);

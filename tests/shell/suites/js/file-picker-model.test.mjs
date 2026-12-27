@@ -121,6 +121,12 @@ group('folders first, then the key', () => {
   eq('descending reverses files but not folders', bySize, ['a-dir', 'b.txt', 'a.txt'])
   const byModified = M.sortRows(rows, 'modified', false).map(r => r.name)
   eq('modified sorts oldest first', byModified, ['a-dir', 'a.txt', 'b.txt'])
+  eq('created sorts oldest first and breaks ties by name',
+    M.sortRows([
+      { name: 'z.txt', isDir: false, created: 7 },
+      { name: 'a.txt', isDir: false, created: 7 },
+      { name: 'b.txt', isDir: false, created: 3 }
+    ], 'created', false).map(r => r.name), ['b.txt', 'a.txt', 'z.txt'])
   eq('equal timestamps fall back to the name',
     M.sortRows([
       { name: 'z.txt', isDir: false, modified: 7, size: 1 },
@@ -222,10 +228,11 @@ group('large unordered batches agree with direct row comparison', () => {
     typeLabel: ['Text', 'PNG', 'text', 'Folder'][id % 4],
     size: id % 9,
     modified: 13 - id % 7,
+    created: 21 - id % 5,
     isDir: id % 5 === 0
   }))
   const ids = result => result.map(row => row?.id)
-  for (const key of ['name', 'size', 'modified', 'type']) {
+  for (const key of ['name', 'size', 'modified', 'created', 'type']) {
     for (const descending of [false, true]) {
       for (const options of [{}, { foldersFirst: false, hiddenLast: true }, { hiddenLast: true }]) {
         const label = `${key} ${descending ? 'descending' : 'ascending'} ${JSON.stringify(options)}`

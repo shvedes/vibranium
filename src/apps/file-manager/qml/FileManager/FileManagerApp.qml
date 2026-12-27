@@ -7,6 +7,7 @@ import Vibranium.Common.Io 1.0
 import Vibranium.Common.Ui 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
+import "FileManagerGrouping.js" as Grouping
 
 // The File Manager's resident facade. It owns the open-window list, the
 // per-window request queue and the presentation preferences. Each window
@@ -62,6 +63,8 @@ QtObject {
     view: "details",
     sortKey: "name",
     sortDescending: false,
+    groupKey: "none",
+    splitGroupKey: "none",
     showHidden: false,
     splitShowHidden: false,
     hiddenLast: false,
@@ -411,12 +414,15 @@ QtObject {
     const storedPreviewWidth = Number(s.previewWidth)
     const view = ["icons", "list", "details"].includes(String(s.view))
       ? String(s.view) : "details"
-    const sortKey = ["name", "size", "modified", "type"].includes(String(s.sortKey))
-      ? String(s.sortKey) : "name"
+    const sortKey = ["name", "size", "modified", "type", "created"].includes(
+      String(s.sortKey)) ? String(s.sortKey) : "name"
     const sortDescending = s.sortDescending === true
+    const groupKey = Grouping.normalizeGroupKey(s.groupKey)
+    const splitGroupKey = Grouping.KEYS.includes(String(s.splitGroupKey))
+      ? String(s.splitGroupKey) : groupKey
     const splitView = ["icons", "list", "details"].includes(String(s.splitView))
       ? String(s.splitView) : view
-    const splitSortKey = ["name", "size", "modified", "type"].includes(
+    const splitSortKey = ["name", "size", "modified", "type", "created"].includes(
       String(s.splitSortKey)) ? String(s.splitSortKey) : sortKey
     const splitSortDescending = s.splitSortKey === undefined
       ? sortDescending : s.splitSortDescending === true
@@ -460,6 +466,8 @@ QtObject {
       view: view,
       sortKey: sortKey,
       sortDescending: sortDescending,
+      groupKey: groupKey,
+      splitGroupKey: splitGroupKey,
       showHidden: s.showHidden === true,
       splitShowHidden: splitShowHidden,
       hiddenLast: s.hiddenLast === true,
@@ -607,9 +615,13 @@ QtObject {
       if (!["icons", "list", "details"].includes(String(value))) return false
       next[key] = String(value)
     } else if (key === "sortKey" || key === "splitSortKey") {
-      if (!["name", "size", "modified", "type"].includes(String(value))) return false
+      if (!["name", "size", "modified", "type", "created"].includes(String(value)))
+        return false
       next[key] = String(value)
-          } else if (key === "sortDescending" || key === "splitSortDescending"
+    } else if (key === "groupKey" || key === "splitGroupKey") {
+      if (!Grouping.KEYS.includes(String(value))) return false
+      next[key] = String(value)
+    } else if (key === "sortDescending" || key === "splitSortDescending"
       || key === "showHidden" || key === "splitShowHidden" || key === "preview"
       || key === "thumbnailImages" || key === "thumbnailVideos" || key === "thumbnailAudio"
       || key === "thumbnailIcons" || key === "thumbnailList" || key === "thumbnailDetails"

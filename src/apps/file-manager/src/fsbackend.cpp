@@ -253,6 +253,8 @@ int listOrderCompare(const EntryFacts &a, const EntryFacts &b, const ListingOrde
         result = a.size < b.size ? -1 : a.size > b.size ? 1 : 0;
     else if (order.key == QLatin1String("modified"))
         result = a.modified < b.modified ? -1 : a.modified > b.modified ? 1 : 0;
+    else if (order.key == QLatin1String("created"))
+        result = a.created < b.created ? -1 : a.created > b.created ? 1 : 0;
     else if (order.key == QLatin1String("type")) {
         const int typeOrder = byName(a.typeLabel, b.typeLabel);
         if (typeOrder != 0)
@@ -262,7 +264,8 @@ int listOrderCompare(const EntryFacts &a, const EntryFacts &b, const ListingOrde
         result = byName(a.name, b.name);
     }
     if (result == 0 && (order.key == QLatin1String("size")
-                        || order.key == QLatin1String("modified")))
+                        || order.key == QLatin1String("modified")
+                        || order.key == QLatin1String("created")))
         result = byName(a.name, b.name);
     return order.descending ? -result : result;
 }

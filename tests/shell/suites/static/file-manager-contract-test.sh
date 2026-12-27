@@ -798,6 +798,61 @@ t_file_contains "column order is persisted" 'setPref("columnOrder"' "$WINDOW"
 t_file_contains "the preview width is persisted" 'setPref("previewWidth"' "$WINDOW"
 t_contains "the split pane persists its view mode" 'splitView: "details"' "$(<"$APP")"
 t_contains "the split pane persists its sort key" 'splitSortKey: "name"' "$(<"$APP")"
+t_contains "grouping defaults to off" 'groupKey: "none"' "$(<"$APP")"
+t_contains "the split pane persists its group key" 'splitGroupKey: "none"' "$(<"$APP")"
+t_file_contains "group preferences validate against the shared key list" \
+  'Grouping.KEYS.includes(String(value))' "$APP"
+t_file_contains "grouping is projected in the display layer" 'Grouping.projectDisplay' "$WINDOW"
+t_file_contains "the runtime group setter validates its key" \
+  'const clean = Grouping.normalizeGroupKey(key)' "$WINDOW"
+t_file_contains "empty menus offer a Sort by cascade" \
+  '{ label: "Sort by", icon: "sort", cascade: root._sortCascadeEntries("main") }' "$WINDOW"
+t_file_contains "empty menus offer a Group by cascade" \
+  '{ label: "Group by", icon: "group", cascade: root._groupCascadeEntries("main") }' "$WINDOW"
+t_file_contains "split empty menus scope grouping to the split pane" \
+  '{ label: "Group by", icon: "group", cascade: root._groupCascadeEntries("split") }' "$WINDOW"
+t_file_contains "group chrome is not an interactive row" \
+  'if (row.groupHeader === true) return -2' "$WINDOW"
+t_file_contains "details grouping uses native ListView sections" \
+  'section.property: "section"' "$WINDOW"
+t_file_contains "details sections project rows and labels" \
+  'Grouping.projectSections' "$WINDOW"
+t_file_not_contains "resizing never reprojects the grouped model" \
+  '_scheduleGroupReproject' "$WINDOW"
+t_file_not_contains "geometry-dependent filler cells are gone" \
+  'FillerCell' "$WINDOW"
+t_file_not_contains "group projection emits no filler entries" \
+  'fillerEntry' "$FM/FileManagerGrouping.js"
+t_file_contains "group headers toggle collapse from the shared hit test" \
+  'function _toggleGroupCollapsed' "$WINDOW"
+t_file_contains "group headers draw a chevron" \
+  'name: "chevron-right"' "$WINDOW"
+t_file_contains "collapsed groups keep a section placeholder" \
+  'collapsedPlaceholder' "$FM/FileManagerGrouping.js"
+t_file_contains "group entry transitions are animated" \
+  'component GroupAddTransition: Transition {' "$WINDOW"
+t_file_contains "grouped grid views project into chunks" \
+  'Grouping.projectChunks' "$WINDOW"
+t_file_contains "group header typography scales with the pane zoom" \
+  'FileListLayout.groupHeaderFont' "$WINDOW"
+t_file_contains "grouped grid resize never reprojects the model" \
+  'function _scheduleGroupedRelayout' "$WINDOW"
+t_file_contains "grouped views virtualize chunks in a dedicated flickable" \
+  'component GroupedChunkView: Flickable {' "$WINDOW"
+t_file_contains "group chunk metrics read the pane zoom explicitly" \
+  'return groupView.splitPane ? root.splitCellWidth : root.cellWidth' "$WINDOW"
+t_file_contains "group chunk delegates qualify their pane state" \
+  'readonly property real cellW: chunkIcons.splitPane' "$WINDOW"
+t_file_contains "group headers qualify their pane state" \
+  'readonly property int headerHeightPx: headerBar.splitPane' "$WINDOW"
+t_file_contains "the shared sorter recognizes Created" \
+  '["name", "size", "modified", "created", "type"]' \
+  "$VIBRANIUM_DIR/qml/Vibranium/Common/Io/FilePickerModel.js"
+t_file_contains "group headers carry a first-group marker" \
+  'first: first === true' "$FM/FileManagerGrouping.js"
+t_file_not_contains "group headers draw no folder icons" 'folderGlyph' "$WINDOW"
+t_file_not_contains "grouping uses bucket identity without hidden/folder decoration" \
+  'hiddenClass' "$WINDOW"
 t_contains "the split pane persists its hidden-file choice" "splitShowHidden: false" "$(<"$APP")"
 t_contains "the split pane persists its zoom" "splitZoom: 0" "$(<"$APP")"
 t_contains "the preview width persists" "previewWidth: 256" "$(<"$APP")"

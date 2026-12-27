@@ -83,6 +83,21 @@ group('a non-finite zoom step reads as the zoom-0 reference', () => {
   eq('cell width', L.cellWidth(undefined), 116)
 })
 
+section('group header metrics scale with the view zoom')
+group('header font follows the row font zoom curve', () => {
+  eq('zoom floor', L.groupHeaderFont(11, -3), 11)
+  eq('zoom 0', L.groupHeaderFont(11, 0), 12)
+  eq('zoom 6', L.groupHeaderFont(11, 6), 18)
+  eq('non-finite zoom reads as 0', L.groupHeaderFont(11, NaN), 12)
+})
+group('header height stays above the font and grows with zoom', () => {
+  eq('minimum height', L.groupHeaderHeight(11, -3), 28)
+  eq('zoom 0 height', L.groupHeaderHeight(11, 0), 28)
+  eq('zoom 6 height', L.groupHeaderHeight(11, 6), 34)
+  eq('balanced rows per column', L.balancedRowsPerCol(10, 3), 4)
+  eq('empty chunk still one row', L.balancedRowsPerCol(0, 3), 1)
+})
+
 section('the details column fallbacks are the shared starting widths')
 group('every column', () => {
   eq('size', L.detailColumnWidth('size'), 84)

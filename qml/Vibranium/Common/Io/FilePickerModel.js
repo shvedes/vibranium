@@ -489,7 +489,8 @@ function isHiddenName(name) {
 // checkboxes in the picker's sort menu.
 // Normalize the order once for direct comparisons and projected sort keys.
 function rowSortOrder(key, descending, options) {
-  const field = ["name", "size", "modified", "type"].includes(key) ? key : "name"
+  const field = ["name", "size", "modified", "created", "type"].includes(key)
+    ? key : "name"
   const opts = options && typeof options === "object" ? options : {}
   return {
     field,
@@ -523,6 +524,7 @@ function compareRowsBy(order) {
     let result = 0
     if (field === "size") result = (Number(a?.size) || 0) - (Number(b?.size) || 0)
     else if (field === "modified") result = (Number(a?.modified) || 0) - (Number(b?.modified) || 0)
+    else if (field === "created") result = (Number(a?.created) || 0) - (Number(b?.created) || 0)
     else if (field === "type") {
       const typeOrder = compareText(a?.typeLabel, b?.typeLabel)
       // Direction belongs to the type grouping. Names within one type stay in
@@ -534,7 +536,8 @@ function compareRowsBy(order) {
     // Timestamps and sizes collide often (a copied folder, several files from
     // one archive). Falling back to the name makes those clicks visibly reorder
     // the listing instead of leaving the previous order untouched.
-    if (result === 0 && (field === "size" || field === "modified"))
+    if (result === 0 && (field === "size" || field === "modified"
+        || field === "created"))
       return compareText(a?.name, b?.name)
     return dir ? -result : result
   }
@@ -545,7 +548,7 @@ function compareRowsBy(order) {
 function sortProjectedRows(list, order) {
   const { field, descending, foldersFirst, hiddenLast } = order
   const byType = field === "type"
-  const numeric = field === "size" || field === "modified"
+  const numeric = field === "size" || field === "modified" || field === "created"
   const direction = descending ? -1 : 1
   const projected = list.map(row => {
     const name = text(row?.name)

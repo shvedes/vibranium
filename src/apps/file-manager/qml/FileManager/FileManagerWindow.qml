@@ -15,6 +15,7 @@ import "../Vibranium/Common/Core/text/Clock.js" as ClockFmt
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 import "../Vibranium/Common/Core/text/ImageExts.js" as ImageExts
 import Vibranium.Common.Io 1.0
+import "FileManagerGrouping.js" as Grouping
 import "FileManagerLayout.js" as Layout
 import "FileManagerListing.js" as Listing
 import "FileManagerNetworkProtocols.js" as NetworkProtocols
@@ -356,10 +357,51 @@ QtObject {
       ? String(root.prefs.splitView) : root.prefs.view)
   readonly property string splitViewMode: root.splitSearchOpen
     && root.splitQueryMode === "search" ? "details" : root.splitBaseViewMode
-  readonly property string splitSortKey: ["name", "size", "modified", "type"]
+  readonly property string splitSortKey: ["name", "size", "modified", "type", "created"]
     .includes(String(root.prefs.splitSortKey)) ? String(root.prefs.splitSortKey) : root.prefs.sortKey
   readonly property bool splitSortDescending: root.prefs.splitSortKey === undefined
     ? root.prefs.sortDescending === true : root.prefs.splitSortDescending === true
+  readonly property string mainGroupKey: Grouping.normalizeGroupKey(root.prefs.groupKey)
+  readonly property string splitGroupKey: {
+    if (root.prefs.splitGroupKey === undefined) return root.mainGroupKey
+    const raw = String(root.prefs.splitGroupKey)
+    return Grouping.KEYS.includes(raw) ? raw : root.mainGroupKey
+  }
+  readonly property int groupHeaderFont:
+    FileListLayout.groupHeaderFont(Ui.fontS, root.zoom)
+  readonly property int groupHeaderHeight:
+    FileListLayout.groupHeaderHeight(Ui.fontS, root.zoom)
+  readonly property int splitGroupHeaderFont:
+    FileListLayout.groupHeaderFont(Ui.fontS, root.splitZoom)
+  readonly property int splitGroupHeaderHeight:
+    FileListLayout.groupHeaderHeight(Ui.fontS, root.splitZoom)
+  property var _mainGroups: []
+  property var _splitGroups: []
+  property var _mainChunks: []
+  property var _splitChunks: []
+  property int _mainGroupsRevision: 0
+  property int _splitGroupsRevision: 0
+  property var _mainCollapsedGroups: ({})
+  property var _splitCollapsedGroups: ({})
+  property var _groupHeaderBands: []
+  property bool _groupAnimating: false
+  property Timer _groupAnimTimer: Timer {
+    interval: Math.max(Ui.fastMs, Ui.normalMs) + 80
+    repeat: false
+    onTriggered: {
+      root._groupAnimating = false
+      root._scheduleGroupedRelayout(false)
+      root._scheduleGroupedRelayout(true)
+    }
+  }
+  property bool _groupedRelayoutPending: false
+  property bool _splitGroupedRelayoutPending: false
+  property string _mainModelShape: "none"
+  property string _splitModelShape: "none"
+  property var _mainSectionMap: ({})
+  property var _splitSectionMap: ({})
+  property string _renderedMainGroupKey: "none"
+  property string _renderedSplitGroupKey: "none"
   // Zoom is split into an immediate display step and a deferred preference
   // write. The adjustment is relative to the stored value, so one wheel burst
   // relayouts now and stores exactly one preference at its end.
@@ -2111,6 +2153,7 @@ QtObject {
       if (!deviceHideTimer.running && !deviceRevealTimer.running)
         root.showHiddenDevices = root.prefs.showHiddenDevices === true
       Qt.callLater(root._refreshSplitOrder)
+      Qt.callLater(root._refreshGroupProjection)
       if (root.splitOpen && root.splitDir === "" && root.dir !== "" && !root.trashOpen)
         Qt.callLater(function() { root._loadSplitDir(root.dir) })
     }
@@ -2664,10 +2707,13 @@ QtObject {
   }
 
   function _inViewport(item, view) {
-    return item !== null && view !== null && item.x + item.width > view.contentX
-      && item.x < view.contentX + view.width
-      && item.y + item.height > view.contentY
-      && item.y < view.contentY + view.height
+    if (!item || !view) return false
+    // Read the scroll offsets so the binding re-evaluates as the view scrolls;
+    // mapToItem then handles nested grouped-grid delegate coordinates.
+    const scroll = Number(view.contentX) + Number(view.contentY)
+    const p = item.mapToItem(view, 0, 0)
+    return scroll > -1e12 && p.x + item.width > 0 && p.x < view.width
+      && p.y + item.height > 0 && p.y < view.height
   }
 
   // A view's content origin moves when entries outside the viewport are
@@ -2775,6 +2821,57 @@ QtObject {
     return (pane === "split" ? root.splitViewMode : root.mainViewMode) === mode
   }
 
+  function _paneGroupKey(split) {
+    return split ? root.splitGroupKey : root.mainGroupKey
+  }
+
+  function _paneGrouping(split) {
+    return root._paneGroupKey(split) !== "none"
+  }
+
+  function _paneGroupedGrid(split) {
+    return root._paneGrouping(split)
+      && (split ? root.splitViewMode : root.mainViewMode) !== "details"
+  }
+
+  function _viewForMode(mode, split) {
+    const grouped = root._paneGrouping(split) && mode !== "details"
+    if (split) {
+      if (mode === "details") return splitList
+      if (mode === "list") return grouped ? (root.splitGroupedCompactListViewRef ?? splitGroupedCompactList)
+        : splitCompactList
+      return grouped ? (root.splitGroupedGridViewRef ?? splitGroupedGrid) : splitGrid
+    }
+    if (mode === "details") return root.listViewRef ?? listView
+    if (mode === "list") return grouped ? (root.groupedCompactListViewRef ?? groupedCompactList)
+      : (root.compactListViewRef ?? compactList)
+    return grouped ? (root.groupedGridViewRef ?? groupedGrid)
+      : (root.gridViewRef ?? gridView)
+  }
+
+  function _activeIconsView(split) {
+    return root._viewForMode("icons", split)
+  }
+
+  function _activeListView(split) {
+    return root._viewForMode("list", split)
+  }
+
+  function _groupOptions(split) {
+    return {
+      descending: split ? root.splitSortDescending : root.prefs.sortDescending === true,
+      sortKey: split ? root.splitSortKey : root.prefs.sortKey
+    }
+  }
+
+  function _sectionLabelMap(rows, labels) {
+    const map = {}
+    if (!Array.isArray(rows) || !Array.isArray(labels)) return map
+    for (let i = 0; i < rows.length; i++)
+      map[root._rowIdentity(rows[i])] = String(labels[i] ?? "")
+    return map
+  }
+
   function _viewOpacity(mode, pane) {
     return 1
   }
@@ -2784,30 +2881,203 @@ QtObject {
   // streamed batch lands, instead of showing the old folder's rows.
   // The model carries structural identity; delegates read the row facts from
   // the displayed array. Keep surviving delegates across streamed inserts.
-  function _syncPathModel(model, previous, out) {
+  function _syncPathModel(model, previous, out, sections, forceReset) {
+    if (forceReset) {
+      model.clear()
+      if (out.length === 0) return
+      const added = []
+      for (let i = 0; i < out.length; i++) {
+        added.push({
+          path: String(out[i].path ?? ""),
+          section: sections ? String(sections[i] ?? "") : ""
+        })
+      }
+      model.insert(0, added)
+      return
+    }
     for (const edit of Listing.pathModelEdits(previous, out)) {
       if (edit.kind === "insert") {
         const added = []
-        for (let i = edit.index; i < edit.index + edit.count; i++)
-          added.push({ path: String(out[i].path ?? "") })
+        for (let i = edit.index; i < edit.index + edit.count; i++) {
+          added.push({
+            path: String(out[i].path ?? ""),
+            section: sections ? String(sections[i] ?? "") : ""
+          })
+        }
         model.insert(edit.index, added)
       } else if (edit.kind === "remove") model.remove(edit.index, edit.count)
       else model.move(edit.index, edit.to, 1)
     }
   }
 
+  function _sectionMapChanged(previous, next) {
+    if (!previous || !next) return false
+    for (const key in previous) {
+      if (Object.prototype.hasOwnProperty.call(next, key)
+          && next[key] !== previous[key]) return true
+    }
+    return false
+  }
+
+  function _syncPaneModel(model, rows, split) {
+    const groupKey = root._paneGroupKey(split)
+    const viewMode = split ? root.splitViewMode : root.mainViewMode
+    const details = groupKey !== "none" && viewMode === "details"
+    const shape = groupKey === "none" ? "none"
+      : (details ? "details:" + groupKey : "grid:" + groupKey)
+    const previousShape = split ? root._splitModelShape : root._mainModelShape
+    const previousRows = split ? root._splitViewModelRows : root._viewModelRows
+    const groupOptions = Object.assign({}, root._groupOptions(split), {
+      collapsed: split ? root._splitCollapsedGroups : root._mainCollapsedGroups
+    })
+    let displayRows = rows
+    let sections = null
+    let groups = []
+    if (groupKey !== "none" && details) {
+      const projected = Grouping.projectSections(rows, groupKey, groupOptions)
+      displayRows = projected.rows
+      sections = projected.labels
+      groups = projected.groups
+    } else if (groupKey !== "none") {
+      const projected = Grouping.projectDisplay(rows, groupKey, groupOptions)
+      displayRows = projected.display
+      groups = projected.groups
+    }
+    const nextSections = details ? root._sectionLabelMap(displayRows, sections) : null
+    const previousSections = split ? root._splitSectionMap : root._mainSectionMap
+    let forceReset = previousShape !== shape
+    if (!forceReset && details
+        && root._sectionMapChanged(previousSections, nextSections))
+      forceReset = true
+    if (split) {
+      root._splitGroups = groups
+      root._splitGroupsRevision = root._splitGroupsRevision + 1
+      root._splitModelShape = shape
+      root._splitSectionMap = nextSections ?? ({})
+      root._renderedSplitGroupKey = groupKey
+    } else {
+      root._mainGroups = groups
+      root._mainGroupsRevision = root._mainGroupsRevision + 1
+      root._mainModelShape = shape
+      root._mainSectionMap = nextSections ?? ({})
+      root._renderedMainGroupKey = groupKey
+    }
+    root._syncPathModel(model, previousRows, displayRows, sections, forceReset)
+    if (split) root._splitViewModelRows = displayRows
+    else root._viewModelRows = displayRows
+    const chunks = groupKey !== "none" && !details
+      ? Grouping.projectChunks(rows, groupKey, groupOptions) : []
+    if (split) root._splitChunks = chunks
+    else root._mainChunks = chunks
+    if (groupKey !== "none" && !details && !root._groupAnimating)
+      root._scheduleGroupedRelayout(split)
+  }
+
   function _syncRows() {
     const rows = root._mergeStagedRows(root.rows, root._pendingRows, false)
-    root._syncPathModel(root.viewModel, root._viewModelRows, rows)
-    root._viewModelRows = rows
+    root._syncPaneModel(root.viewModel, rows, false)
     root._startOutputFades()
   }
 
   function _syncSplitRows() {
     const rows = root._mergeStagedRows(root.splitRows, root._splitPendingRows, true)
-    root._syncPathModel(root.splitViewModel, root._splitViewModelRows, rows)
-    root._splitViewModelRows = rows
+    root._syncPaneModel(root.splitViewModel, rows, true)
     root._startOutputFades()
+  }
+
+  function _isRealDisplayRow(row) {
+    return row !== null && row !== undefined && row.pending !== true
+      && row.groupHeader !== true && row.collapsedPlaceholder !== true
+  }
+
+  function _renderEntryFor(rows, index) {
+    const row = rows?.[index]
+    if (!row || row.groupHeader === true || row.collapsedPlaceholder === true)
+      return { name: "", path: "" }
+    return row
+  }
+
+  function _toggleGroupCollapsed(split, groupId) {
+    const id = String(groupId ?? "")
+    if (id === "") return
+    if (split) {
+      const next = Object.assign({}, root._splitCollapsedGroups)
+      if (next[id] === true) delete next[id]
+      else next[id] = true
+      root._splitCollapsedGroups = next
+    } else {
+      const next = Object.assign({}, root._mainCollapsedGroups)
+      if (next[id] === true) delete next[id]
+      else next[id] = true
+      root._mainCollapsedGroups = next
+    }
+    root._groupAnimating = true
+    root._groupAnimTimer.restart()
+    if (split) root._syncSplitRows()
+    else root._syncRows()
+  }
+
+  function _registerGroupHeader(item) {
+    if (!item) return
+    root._groupHeaderBands = root._groupHeaderBands.filter(band => band !== item)
+      .concat([item])
+  }
+
+  function _unregisterGroupHeader(item) {
+    root._groupHeaderBands = root._groupHeaderBands.filter(band => band !== item)
+  }
+
+  function _groupHeaderAt(x, y, split, host) {
+    const bands = root._groupHeaderBands
+    for (let i = 0; i < bands.length; i++) {
+      const band = bands[i]
+      if (!band || !band.visible || band.splitPane !== split) continue
+      const local = band.mapFromItem(host, x, y)
+      if (local.x >= 0 && local.y >= 0
+          && local.x < band.width && local.y < band.height)
+        return band
+    }
+    return null
+  }
+
+  function _prepareDetailGroupHeader(band) {
+    if (!band) return
+    const split = band.splitPane === true
+    const groups = split ? root._splitGroups : root._mainGroups
+    const label = String(band.sectionText ?? "")
+    let found = null
+    for (let i = 0; i < groups.length; i++) {
+      if (String(groups[i].label ?? "") === label) {
+        found = groups[i]
+        break
+      }
+    }
+    band.groupId = found ? String(found.id ?? "") : ""
+    band.groupCount = found ? Number(found.count) || 0 : 0
+    band.collapsed = found ? found.collapsed === true : false
+    band.first = !found || groups.length === 0
+      || String(groups[0].label ?? "") === label
+  }
+
+  function _dataRowIndexForDisplayRow(row, split) {
+    if (!root._isRealDisplayRow(row)) return -1
+    const index = split ? root._splitRowIndex : root._rowIndex
+    return index.byKey[root._rowIdentity(row)] ?? -1
+  }
+
+  function _displayRangeRows(fromDataIndex, toDataIndex, split) {
+    const display = split ? root._splitViewModelRows : root._viewModelRows
+    const from = root._displayRowIndex(fromDataIndex, split)
+    const to = root._displayRowIndex(toDataIndex, split)
+    if (from < 0 || to < 0) return null
+    const lo = Math.min(from, to)
+    const hi = Math.max(from, to)
+    const out = []
+    for (let i = lo; i <= hi; i++) {
+      const row = display[i]
+      if (root._isRealDisplayRow(row)) out.push(row)
+    }
+    return out
   }
 
   function _stagedRows(path, showHidden, split) {
@@ -2920,6 +3190,7 @@ QtObject {
     const display = split ? root._splitViewModelRows : root._viewModelRows
     const row = display[index]
     if (!row) return -1
+    if (row.groupHeader === true) return -2
     if (row.pending === true) return null
     const rowIndex = split ? root._splitRowIndex : root._rowIndex
     return rowIndex.byKey[root._rowIdentity(row)] ?? -1
@@ -3106,8 +3377,13 @@ QtObject {
     splitWheelBoost.cancelScroll(view)
   }
 
+  function _paneViews(split) {
+    return [root._viewForMode("details", split), root._viewForMode("list", split),
+      root._viewForMode("icons", split)]
+  }
+
   function _clampScroll() {
-    const views = [root.listViewRef, root.gridViewRef, root.compactListViewRef]
+    const views = root._paneViews(false)
     for (let i = 0; i < views.length; i++) {
       const view = views[i]
       if (!view) continue
@@ -3129,7 +3405,7 @@ QtObject {
   }
 
   function _clampSplitScroll() {
-    const views = [splitList, splitGrid, splitCompactList]
+    const views = root._splitScrollViews()
     for (let i = 0; i < views.length; i++) {
       const view = views[i]
       if (!view) continue
@@ -3151,7 +3427,7 @@ QtObject {
   }
 
   function _resetScroll() {
-    const views = [root.listViewRef, root.gridViewRef, root.compactListViewRef]
+    const views = root._paneViews(false)
     for (let i = 0; i < views.length; i++) {
       const view = views[i]
       if (!view) continue
@@ -3177,7 +3453,8 @@ QtObject {
 
   function _paneScrollViews(split) {
     return split === true ? root._splitScrollViews()
-      : [root.listViewRef, root.compactListViewRef, root.gridViewRef]
+      : [root._viewForMode("details", false), root._viewForMode("list", false),
+        root._viewForMode("icons", false)]
   }
 
   function _rememberScroll(split, location) {
@@ -3249,14 +3526,17 @@ QtObject {
   property var gridViewRef: null
   property var compactListViewRef: null
   property var splitCompactListViewRef: null
+  property var groupedGridViewRef: null
+  property var groupedCompactListViewRef: null
+  property var splitGroupedGridViewRef: null
+  property var splitGroupedCompactListViewRef: null
   // A promoted split pane restores its scroll offset on the first main pane
   // row set after the handoff; there is no timer and no guessed delay.
   property real _pendingMainScrollY: -1
 
   function _applyPendingMainScroll() {
     if (root._pendingMainScrollY < 0) return
-    const view = root.mainViewMode === "icons" ? root.gridViewRef
-      : root.listActive ? root.compactListViewRef : root.listViewRef
+    const view = root._viewForMode(root.mainViewMode, false)
     if (!view) return
     const y = root._pendingMainScrollY
     root._pendingMainScrollY = -1
@@ -3282,10 +3562,55 @@ QtObject {
     if (root.splitRows !== root._streamRowsAdopting) root._rememberRows(root.splitRows)
   }
 
+  function _groupedChunkForDisplay(displayIndex, split) {
+    const chunks = split ? root._splitChunks : root._mainChunks
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i]
+      if (chunk.chunkCount > 0 && displayIndex >= chunk.firstDisplayIndex
+          && displayIndex < chunk.firstDisplayIndex + chunk.chunkCount) return i
+    }
+    return -1
+  }
+
+  function _groupedReveal(displayIndex, split, center) {
+    if (displayIndex < 0) return
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    const view = root._viewForMode(mode, split)
+    const chunkIndex = root._groupedChunkForDisplay(displayIndex, split)
+    if (!view || chunkIndex < 0) return
+    view.positionViewAtIndex(chunkIndex, center === true ? ListView.Center : ListView.Contain)
+    const item = view.itemAtIndex(chunkIndex)
+    const chunk = (split ? root._splitChunks : root._mainChunks)[chunkIndex]
+    if (!item || !chunk) return
+    const local = displayIndex - chunk.firstDisplayIndex
+    const headerH = chunk.showHeader
+      ? (split ? root.splitGroupHeaderHeight : root.groupHeaderHeight) : 0
+    let offsetY = headerH
+    let cellH = split ? root.splitRowHeight : root.rowHeight
+    if (mode === "icons") {
+      const cellW = split ? root.splitCellWidth : root.cellWidth
+      const cols = Math.max(1, Math.floor(item.width / cellW))
+      offsetY += Math.floor(local / cols) * (split ? root.splitCellHeight : root.cellHeight)
+      cellH = split ? root.splitCellHeight : root.cellHeight
+    } else {
+      const colW = split ? root.splitListColumnWidth : root.listColumnWidth
+      const cols = Math.max(1, Math.floor(item.width / colW))
+      const rows = FileListLayout.balancedRowsPerCol(chunk.chunkCount, cols)
+      offsetY += (local % rows) * cellH
+    }
+    const top = item.y + offsetY
+    if (top < view.contentY || top + cellH > view.contentY + view.height) {
+      view.contentY = Math.max(root._viewMinScroll(view), Math.min(
+        root._viewMaxScroll(view), top - Math.max(0, (view.height - cellH) / 3)))
+    }
+  }
+
   function _reveal(index) {
     const displayIndex = root._displayRowIndex(index, false)
     if (displayIndex < 0) return
-    if (root.mainViewMode === "icons")
+    if (root._paneGroupedGrid(false)) {
+      root._groupedReveal(displayIndex, false, false)
+    } else if (root.mainViewMode === "icons")
       gridView.positionViewAtIndex(displayIndex, GridView.Contain)
     else if (root.listActive)
       compactList.positionViewAtIndex(displayIndex, GridView.Contain)
@@ -4376,10 +4701,12 @@ QtObject {
   onActiveSplitTabIdChanged: root._scheduleSessionSave()
   onDirChanged: {
     root._scheduleSessionSave()
+    root._mainCollapsedGroups = ({})
     root._loadFolderView(false, true)
   }
   onSplitDirChanged: {
     root._scheduleSessionSave()
+    root._splitCollapsedGroups = ({})
     root._loadFolderView(true, true)
   }
 
@@ -4783,7 +5110,8 @@ QtObject {
   property var _parkedSplitScroll: null
 
   function _splitScrollViews() {
-    return [splitList, splitCompactList, splitGrid]
+    return [root._viewForMode("details", true), root._viewForMode("list", true),
+      root._viewForMode("icons", true)]
   }
 
   function _evictParkedSplitListing() {
@@ -5280,15 +5608,22 @@ QtObject {
     const shift = (modifiers & Qt.ShiftModifier) !== 0
     root.activePane = "split"
     if (shift && root.splitAnchorIndex >= 0) {
-      const from = Math.min(root.splitAnchorIndex, index)
-      const to = Math.max(root.splitAnchorIndex, index)
-      const next = []
-      const keys = []
-      for (let i = from; i <= to; i++) {
-        next.push(rows[i].path)
-        keys.push(root._rowIdentity(rows[i]))
+      const grouped = root.splitGroupKey !== "none"
+        ? root._displayRangeRows(root.splitAnchorIndex, index, true) : null
+      if (grouped !== null) {
+        root._setSplitSelection(grouped.map(item => root._rowIdentity(item)),
+          grouped.map(item => item.path), key, path)
+      } else {
+        const from = Math.min(root.splitAnchorIndex, index)
+        const to = Math.max(root.splitAnchorIndex, index)
+        const next = []
+        const keys = []
+        for (let i = from; i <= to; i++) {
+          next.push(rows[i].path)
+          keys.push(root._rowIdentity(rows[i]))
+        }
+        root._setSplitSelection(keys, next, key, path)
       }
-      root._setSplitSelection(keys, next, key, path)
     } else if (ctrl) {
       const next = root.splitSelectedPaths.slice()
       const keys = root.splitSelectedKeys.slice()
@@ -5319,11 +5654,15 @@ QtObject {
   }
 
   function _revealSplit(index) {
-    const view = root.splitViewMode === "icons" ? splitGrid
-      : root.splitListActive ? splitCompactList : splitList
-    if (!view || index < 0 || index >= root.splitRows.length) return
+    if (index < 0 || index >= root.splitRows.length) return
     const displayIndex = root._displayRowIndex(index, true)
     if (displayIndex < 0) return
+    if (root._paneGroupedGrid(true)) {
+      root._groupedReveal(displayIndex, true, false)
+      return
+    }
+    const view = root._viewForMode(root.splitViewMode, true)
+    if (!view) return
     view.positionViewAtIndex(displayIndex, root.splitViewMode === "details"
       ? ListView.Contain : GridView.Contain)
   }
@@ -6397,6 +6736,19 @@ QtObject {
     root.activePane = pane === "split" && root.splitOpen ? "split" : "main"
   }
 
+  onMainViewModeChanged: if (root.viewModel && root.rows && root.rows.length > 0
+    && root._pendingRows !== undefined) root._syncRows()
+  onSplitViewModeChanged: if (root.splitViewModel && root.splitRows
+    && root.splitRows.length > 0 && root._splitPendingRows !== undefined)
+    root._syncSplitRows()
+  function _refreshGroupProjection() {
+    if (root.mainGroupKey !== root._renderedMainGroupKey && root.rows
+        && root.rows.length > 0 && root._pendingRows !== undefined) root._syncRows()
+    if (root.splitGroupKey !== root._renderedSplitGroupKey && root.splitRows
+        && root.splitRows.length > 0
+        && root._splitPendingRows !== undefined) root._syncSplitRows()
+  }
+
   // ---------------------------------------------------------------- selection
 
   function _setSelection(keys, paths, currentKey, currentPath) {
@@ -6423,15 +6775,22 @@ QtObject {
     const ctrl = (modifiers & Qt.ControlModifier) !== 0
     const shift = (modifiers & Qt.ShiftModifier) !== 0
     if (shift && root.anchorIndex >= 0) {
-      const from = Math.min(root.anchorIndex, index)
-      const to = Math.max(root.anchorIndex, index)
-      const nextPaths = []
-      const nextKeys = []
-      for (let i = from; i <= to; i++) {
-        nextPaths.push(rows[i].path)
-        nextKeys.push(root._rowIdentity(rows[i]))
+      const grouped = root.mainGroupKey !== "none"
+        ? root._displayRangeRows(root.anchorIndex, index, false) : null
+      if (grouped !== null) {
+        root._setSelection(grouped.map(item => root._rowIdentity(item)),
+          grouped.map(item => item.path), key, row.path)
+      } else {
+        const from = Math.min(root.anchorIndex, index)
+        const to = Math.max(root.anchorIndex, index)
+        const nextPaths = []
+        const nextKeys = []
+        for (let i = from; i <= to; i++) {
+          nextPaths.push(rows[i].path)
+          nextKeys.push(root._rowIdentity(rows[i]))
+        }
+        root._setSelection(nextKeys, nextPaths, key, row.path)
       }
-      root._setSelection(nextKeys, nextPaths, key, row.path)
     } else if (ctrl) {
       const nextPaths = root.selectedPaths.slice()
       const nextKeys = root.selectedKeys.slice()
@@ -6495,7 +6854,9 @@ QtObject {
   }
 
   function _gridColumns() {
-    return Math.max(1, Math.floor(gridView.width / root.cellWidth))
+    const view = root._viewForMode("icons", false)
+    const width = view ? view.width : 0
+    return Math.max(1, Math.floor(width / root.cellWidth))
   }
 
   // A zoom change gives the icon grid a new cell size while the live
@@ -6567,8 +6928,54 @@ QtObject {
     })
   }
 
-  onRowHeightChanged: root._scheduleDetailsRelayout(false)
-  onSplitRowHeightChanged: root._scheduleDetailsRelayout(true)
+  onRowHeightChanged: {
+    root._scheduleDetailsRelayout(false)
+    root._scheduleGroupedRelayout(false)
+  }
+  onSplitRowHeightChanged: {
+    root._scheduleDetailsRelayout(true)
+    root._scheduleGroupedRelayout(true)
+  }
+  onCellWidthChanged: root._scheduleGroupedRelayout(false)
+  onCellHeightChanged: root._scheduleGroupedRelayout(false)
+  onSplitCellWidthChanged: root._scheduleGroupedRelayout(true)
+  onSplitCellHeightChanged: root._scheduleGroupedRelayout(true)
+
+  function _scheduleGroupedRelayout(split) {
+    if (!root._paneGroupedGrid(split)) return
+    if (split) {
+      if (root._splitGroupedRelayoutPending) return
+      root._splitGroupedRelayoutPending = true
+    } else {
+      if (root._groupedRelayoutPending) return
+      root._groupedRelayoutPending = true
+    }
+    Qt.callLater(function() {
+      if (split) root._splitGroupedRelayoutPending = false
+      else root._groupedRelayoutPending = false
+      root._relayoutGroupedView(split)
+    })
+  }
+
+  function _relayoutGroupedView(split) {
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    if (mode === "details") return
+    const view = root._viewForMode(mode, split)
+    if (!view || typeof view.forceLayout !== "function") return
+    const index = view.indexAt(view.contentX + 2, view.contentY + 2)
+    const item = index >= 0 ? view.itemAtIndex(index) : null
+    const fraction = item && item.height > 0
+      ? Math.max(0, Math.min(1, (view.contentY - item.y) / item.height)) : 0
+    view.forceLayout()
+    if (index >= 0) {
+      view.positionViewAtIndex(index, 0)
+      const again = view.itemAtIndex(index)
+      if (again) {
+        view.contentY = Math.max(root._viewMinScroll(view), Math.min(
+          root._viewMaxScroll(view), again.y + fraction * again.height))
+      }
+    }
+  }
 
   // cellWidth and cellHeight change together on a zoom, so both handlers
   // would re-anchor and the second call would read the scroll position the
@@ -6592,7 +6999,27 @@ QtObject {
   }
 
   function _splitGridColumns() {
-    return Math.max(1, Math.floor(splitGrid.width / root.splitCellWidth))
+    const view = root._viewForMode("icons", true)
+    const width = view ? view.width : 0
+    return Math.max(1, Math.floor(width / root.splitCellWidth))
+  }
+
+  function _groupedListRowsPerCol(displayIndex, split) {
+    const chunks = split ? root._splitChunks : root._mainChunks
+    let chunk = null
+    for (let i = 0; i < chunks.length; i++) {
+      const candidate = chunks[i]
+      if (candidate.chunkCount > 0 && displayIndex >= candidate.firstDisplayIndex
+          && displayIndex < candidate.firstDisplayIndex + candidate.chunkCount) {
+        chunk = candidate
+        break
+      }
+    }
+    if (!chunk) return 1
+    const view = root._viewForMode("list", split)
+    const colW = split ? root.splitListColumnWidth : root.listColumnWidth
+    const cols = Math.max(1, Math.floor((view ? view.width : 0) / colW))
+    return FileListLayout.balancedRowsPerCol(chunk.chunkCount, cols)
   }
 
   function _moveSelection(offset, modifiers) {
@@ -6609,15 +7036,64 @@ QtObject {
     else root._selectIndex(at, Number(modifiers) || 0, false)
   }
 
+  // Grouped keyboard stepping works on the display projection: group headers
+  // are skipped while the arrow stride stays one view step.
+  function _moveGroupedSelection(cellDelta, modifiers) {
+    const split = root.splitFocused
+    const display = split ? root._splitViewModelRows : root._viewModelRows
+    const rows = split ? root.splitRows : root.rows
+    if (display.length === 0 || rows.length === 0 || cellDelta === 0) return
+    const rowIndex = split ? root._splitRowIndex : root._rowIndex
+    const key = root.focusSelectedKey
+    const current = key === "" ? root._pathRowIndex(root.focusSelectedPath, split)
+      : rowIndex.byKey[key] ?? -1
+    const at = current >= 0 ? root._displayRowIndex(current, split) : -1
+    const step = cellDelta > 0 ? 1 : -1
+    let pos = at
+    if (at < 0) pos = step > 0 ? -1 : display.length
+    let remaining = Math.max(1, Math.abs(cellDelta))
+    while (remaining > 0) {
+      pos += step
+      if (pos < 0 || pos >= display.length) return
+      const row = display[pos]
+      if (!root._isRealDisplayRow(row)) continue
+      remaining--
+    }
+    const target = root._dataRowIndexForDisplayRow(display[pos], split)
+    if (target < 0) return
+    if (split) root._selectSplitIndex(target, Number(modifiers) || 0, false)
+    else root._selectIndex(target, Number(modifiers) || 0, false)
+  }
+
   function _step(delta, modifiers) {
     const stride = root.focusViewMode === "icons"
       ? (root.splitFocused ? root._splitGridColumns() : root._gridColumns()) : 1
+    if (root._paneGrouping(root.splitFocused)) {
+      root._moveGroupedSelection(delta * stride, modifiers)
+      return
+    }
     root._moveSelection(delta * stride, modifiers)
   }
 
   // A conventional list walks one row with Up/Down and a whole column with
   // Left/Right. The icon grid keeps its row-major steps instead.
   function _horizontalStep(delta, modifiers) {
+    if (root._paneGrouping(root.splitFocused)) {
+      const split = root.splitFocused
+      let stride = 1
+      if (root.focusViewMode === "list") {
+        const key = root.focusSelectedKey
+        const rowIndex = split ? root._splitRowIndex : root._rowIndex
+        const dataIndex = key === "" ? root._pathRowIndex(root.focusSelectedPath, split)
+          : rowIndex.byKey[key] ?? -1
+        const displayIndex = dataIndex >= 0 ? root._displayRowIndex(dataIndex, split) : -1
+        stride = displayIndex >= 0
+          ? root._groupedListRowsPerCol(displayIndex, split)
+          : root._listRowsPerColumn(split)
+      }
+      root._moveGroupedSelection(delta * stride, modifiers)
+      return
+    }
     if (root.focusViewMode === "list") {
       root._moveSelection(delta * root._listRowsPerColumn(root.splitFocused), modifiers)
       return
@@ -7931,22 +8407,19 @@ QtObject {
     if (index < 0) return
     const displayIndex = root._displayRowIndex(index, split)
     if (displayIndex < 0) return
+    if (root._paneGroupedGrid(split)) {
+      root._groupedReveal(displayIndex, split, true)
+      return
+    }
     const mode = split ? root.splitViewMode : root.mainViewMode
-    const view = split
-      ? (mode === "icons" ? splitGrid : mode === "list" ? splitCompactList : splitList)
-      : (mode === "icons" ? gridView : mode === "list" ? compactList : listView)
+    const view = root._viewForMode(mode, split)
     if (!view) return
     view.positionViewAtIndex(displayIndex,
       mode === "details" ? ListView.Center : GridView.Center)
   }
 
   function _focusedScrollView() {
-    if (root.splitFocused) {
-      return root.splitViewMode === "icons" ? splitGrid
-        : root.splitListActive ? splitCompactList : splitList
-    }
-    return root.mainViewMode === "icons" ? root.gridViewRef
-      : root.listActive ? root.compactListViewRef : root.listViewRef
+    return root._viewForMode(root.focusViewMode, root.splitFocused)
   }
 
   function _scrollToY(view, target) {
@@ -7982,9 +8455,14 @@ QtObject {
   }
 
   function _revealIfNeeded(index) {
-    const view = root.mainViewMode === "icons" ? root.gridViewRef
-      : root.listActive ? root.compactListViewRef : root.listViewRef
-    const item = view ? view.itemAtIndex(root._displayRowIndex(index, false)) : null
+    const displayIndex = root._displayRowIndex(index, false)
+    if (displayIndex < 0) return
+    if (root._paneGroupedGrid(false)) {
+      root._reveal(index)
+      return
+    }
+    const view = root._viewForMode(root.mainViewMode, false)
+    const item = view ? view.itemAtIndex(displayIndex) : null
     if (!item || item.y < view.contentY
         || item.y + item.height > view.contentY + view.height)
       root._reveal(index)
@@ -9342,7 +9820,10 @@ QtObject {
         { label: "Empty Trash", icon: "trash", iconColor: "red",
           payload: "emptyTrash", enabled: root.trashHasItems },
         { separator: true },
-        { label: "Select All", icon: "selection", payload: "selectAll" }
+        { label: "Select All", icon: "selection", payload: "selectAll" },
+        { separator: true },
+        { label: "Sort by", icon: "sort", cascade: root._sortCascadeEntries("main") },
+        { label: "Group by", icon: "group", cascade: root._groupCascadeEntries("main") }
       ]
     }
     if (root.rootBrowseActive) {
@@ -9362,6 +9843,9 @@ QtObject {
         { separator: true },
         { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
         { label: "Select All", icon: "selection", payload: "selectAll" },
+        { separator: true },
+        { label: "Sort by", icon: "sort", cascade: root._sortCascadeEntries("main") },
+        { label: "Group by", icon: "group", cascade: root._groupCascadeEntries("main") },
         { separator: true },
         { label: "Properties", icon: "info", payload: "folderProperties" }
       ]
@@ -9387,6 +9871,9 @@ QtObject {
       { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
       { label: "Select All", icon: "selection", payload: "selectAll" },
       { separator: true },
+      { label: "Sort by", icon: "sort", cascade: root._sortCascadeEntries("main") },
+      { label: "Group by", icon: "group", cascade: root._groupCascadeEntries("main") },
+      { separator: true },
       { label: "Properties", icon: "info", payload: "folderProperties" }
     ]
   }
@@ -9395,10 +9882,7 @@ QtObject {
   // selected row when it is realized and on the pane otherwise.
   function _keyboardMenuPoint(split, rows, selected) {
     const mode = split ? root.splitViewMode : root.mainViewMode
-    const view = split ? (mode === "icons" ? splitGrid
-        : mode === "list" ? splitCompactList : splitList)
-      : mode === "icons" ? root.gridViewRef
-        : mode === "list" ? root.compactListViewRef : root.listViewRef
+    const view = root._viewForMode(mode, split)
     const row = selected.length > 0 ? selected[0] : null
     let index = -1
     if (row !== null) {
@@ -9406,8 +9890,16 @@ QtObject {
         if (rows[i].path === row.path) { index = i; break }
       }
     }
-    const item = view !== null && view !== undefined && index >= 0
-      ? view.itemAtIndex(root._displayRowIndex(index, split)) : null
+    const displayIndex = index >= 0 ? root._displayRowIndex(index, split) : -1
+    let item = null
+    if (view && displayIndex >= 0) {
+      if (root._paneGroupedGrid(split) && mode !== "details") {
+        const chunkIndex = root._groupedChunkForDisplay(displayIndex, split)
+        item = chunkIndex >= 0 ? view.itemAtIndex(chunkIndex) : null
+      } else {
+        item = view.itemAtIndex(displayIndex)
+      }
+    }
     const anchor = item
       ? item.mapToItem(content, item.width / 2, item.height / 2)
       : view !== null && view !== undefined
@@ -9638,6 +10130,9 @@ QtObject {
       { separator: true },
       { label: "Copy Path", icon: "text-input", payload: "splitCopyCurrentPath" },
       { label: "Select All", icon: "selection", payload: "splitSelectAll" },
+      { separator: true },
+      { label: "Sort by", icon: "sort", cascade: root._sortCascadeEntries("split") },
+      { label: "Group by", icon: "group", cascade: root._groupCascadeEntries("split") },
       { separator: true },
       { label: "Properties", icon: "info", payload: "splitFolderProperties" }
     ]
@@ -10572,7 +11067,8 @@ QtObject {
       root._toggleColumn(payload.substring(7))
       return
     }
-    if (payload.startsWith("sort:") || payload === "hiddenLast"
+    if (payload.startsWith("sort:") || payload.startsWith("group:")
+      || payload.startsWith("direction:") || payload === "hiddenLast"
       || payload === "foldersFirst" || payload === "direction") {
       root._sortMenuActivated(entry)
       return
@@ -11598,6 +12094,31 @@ QtObject {
     }
   }
 
+  function _setGroup(key, pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    const clean = Grouping.normalizeGroupKey(key)
+    root._focusPane(targetPane)
+    root._focusView()
+    root.controller.app.setPref(targetPane === "split" ? "splitGroupKey" : "groupKey", clean)
+    if (targetPane === "split") {
+      root._rebuildSplit()
+      root._pruneSplitSelection()
+    } else {
+      root._rebuild()
+      root._pruneSelection()
+    }
+  }
+
+  function _sortKeyLabel(key) {
+    if (key === "name") return "Name"
+    if (key === "size") return "Size"
+    if (key === "modified") return "Modified"
+    if (key === "created") return "Created"
+    if (key === "type") return "Type"
+    return "Name"
+  }
+
   // One sidebar toggle action for the keyboard and the settings switch. Only
   // the requested preference is written; effective visibility follows from it
   // and live geometry. A show request that geometry cannot fulfill says so
@@ -11691,11 +12212,7 @@ QtObject {
   function _zoomViewFor(pane) {
     const split = pane === "split"
     const mode = split ? root.splitViewMode : root.mainViewMode
-    if (split)
-      return mode === "icons" ? splitGrid
-        : mode === "list" ? splitCompactList : splitList
-    return mode === "icons" ? root.gridViewRef
-      : mode === "list" ? root.compactListViewRef : root.listViewRef
+    return root._viewForMode(mode, split)
   }
 
   // Remember the row under the viewport's top-left corner and how far it has
@@ -11865,7 +12382,129 @@ QtObject {
     return Math.max(1, Math.floor(view.height / rowH))
   }
 
+  function _groupedRowIndexAt(split, host, x, y) {
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    const view = root._viewForMode(mode, split)
+    if (!view) return -1
+    const p = view.mapFromItem(host, x, y)
+    if (p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height) return -1
+    const chunkIndex = view.indexAt(p.x + view.contentX, p.y + view.contentY)
+    if (chunkIndex < 0) return -1
+    const item = view.itemAtIndex(chunkIndex)
+    const meta = (split ? root._splitChunks : root._mainChunks)[chunkIndex]
+    if (!item || !meta || meta.chunkCount <= 0) return -1
+    const local = item.mapFromItem(host, x, y)
+    const headerH = meta.showHeader
+      ? (split ? root.splitGroupHeaderHeight : root.groupHeaderHeight) : 0
+    const innerY = local.y - headerH
+    if (innerY < 0 || local.x < 0 || local.x >= item.width) return -1
+    if (mode === "icons") {
+      const cellW = split ? root.splitCellWidth : root.cellWidth
+      const cellH = split ? root.splitCellHeight : root.cellHeight
+      const cols = Math.max(1, Math.floor(item.width / cellW))
+      const col = Math.floor(local.x / cellW)
+      const row = Math.floor(innerY / cellH)
+      if (col < 0 || col >= cols || row < 0) return -1
+      const localX = local.x - col * cellW
+      const localY = innerY - row * cellH
+      if (localX < 3 || localY < 3 || localX >= cellW - 3 || localY >= cellH - 3)
+        return -1
+      const idx = row * cols + col
+      if (idx >= meta.chunkCount) return -1
+      return root._interactiveRowIndex(meta.firstDisplayIndex + idx, split)
+    }
+    const colW = split ? root.splitListColumnWidth : root.listColumnWidth
+    const rowH = split ? root.splitRowHeight : root.rowHeight
+    const cols = Math.max(1, Math.floor(item.width / colW))
+    const rows = FileListLayout.balancedRowsPerCol(meta.chunkCount, cols)
+    const col = Math.floor(local.x / colW)
+    const row = Math.floor(innerY / rowH)
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return -1
+    const idx = col * rows + row
+    if (idx >= meta.chunkCount) return -1
+    return root._interactiveRowIndex(meta.firstDisplayIndex + idx, split)
+  }
+
+  function _groupedRubberRows(view, split, host, x0, y0, x1, y1, picked, pickedKeys) {
+    if (!view) return
+    const a = view.mapFromItem(host, x0, y0)
+    const b = view.mapFromItem(host, x1, y1)
+    const left = Math.min(a.x, b.x)
+    const right = Math.max(a.x, b.x)
+    const top = Math.min(a.y, b.y)
+    const bottom = Math.max(a.y, b.y)
+    const first = view.indexAt(view.contentX + 2, view.contentY + 2)
+    const last = view.indexAt(view.contentX + 2,
+      view.contentY + Math.max(1, view.height - 2))
+    if (first < 0 && last < 0) return
+    const lo = first < 0 ? last : Math.min(first, last < 0 ? first : last)
+    const hi = last < 0 ? first : Math.max(first, last)
+    const chunks = split ? root._splitChunks : root._mainChunks
+    const rowsOnScreen = split ? root._splitViewModelRows : root._viewModelRows
+    const mode = split ? root.splitViewMode : root.mainViewMode
+    const start = Math.max(0, lo - 1)
+    const end = Math.min(chunks.length - 1, hi + 1)
+    for (let ci = start; ci <= end; ci++) {
+      const item = view.itemAtIndex(ci)
+      const meta = chunks[ci]
+      if (!item || !meta || meta.chunkCount <= 0) continue
+      const itemOrigin = item.mapToItem(host, 0, 0)
+      const ix0 = Math.max(left, itemOrigin.x)
+      const ix1 = Math.min(right, itemOrigin.x + item.width)
+      const iy0 = Math.max(top, itemOrigin.y)
+      const iy1 = Math.min(bottom, itemOrigin.y + item.height)
+      if (ix0 >= ix1 || iy0 >= iy1) continue
+      const headerH = meta.showHeader
+        ? (split ? root.splitGroupHeaderHeight : root.groupHeaderHeight) : 0
+      const lx0 = ix0 - itemOrigin.x
+      const lx1 = ix1 - itemOrigin.x
+      const ly0 = Math.max(0, iy0 - itemOrigin.y - headerH)
+      const ly1 = iy1 - itemOrigin.y - headerH
+      if (ly1 <= 0) continue
+      if (mode === "icons") {
+        const cellW = split ? root.splitCellWidth : root.cellWidth
+        const cellH = split ? root.splitCellHeight : root.cellHeight
+        const cols = Math.max(1, Math.floor(item.width / cellW))
+        const firstCol = Math.max(0, Math.floor(lx0 / cellW))
+        const lastCol = Math.min(cols - 1, Math.floor((lx1 - 0.001) / cellW))
+        const firstRow = Math.max(0, Math.floor(ly0 / cellH))
+        const lastRow = Math.max(firstRow, Math.floor((ly1 - 0.001) / cellH))
+        for (let r = firstRow; r <= lastRow; r++) {
+          for (let c = firstCol; c <= lastCol; c++) {
+            const idx = r * cols + c
+            if (idx >= meta.chunkCount) continue
+            const row = rowsOnScreen[meta.firstDisplayIndex + idx]
+            if (!root._isRealDisplayRow(row)) continue
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      } else {
+        const colW = split ? root.splitListColumnWidth : root.listColumnWidth
+        const rowH = split ? root.splitRowHeight : root.rowHeight
+        const cols = Math.max(1, Math.floor(item.width / colW))
+        const rows = FileListLayout.balancedRowsPerCol(meta.chunkCount, cols)
+        const firstCol = Math.max(0, Math.floor(lx0 / colW))
+        const lastCol = Math.min(cols - 1, Math.floor((lx1 - 0.001) / colW))
+        const firstRow = Math.max(0, Math.floor(ly0 / rowH))
+        const lastRow = Math.min(rows - 1, Math.floor((ly1 - 0.001) / rowH))
+        for (let c = firstCol; c <= lastCol; c++) {
+          for (let r = firstRow; r <= lastRow; r++) {
+            const idx = c * rows + r
+            if (idx >= meta.chunkCount) continue
+            const row = rowsOnScreen[meta.firstDisplayIndex + idx]
+            if (!root._isRealDisplayRow(row)) continue
+            picked.push(row.path)
+            pickedKeys.push(root._rowIdentity(row))
+          }
+        }
+      }
+    }
+  }
+
   function _rowIndexAt(x, y) {
+    if (root._paneGroupedGrid(false) && root.mainViewMode !== "details")
+      return root._groupedRowIndexAt(false, rubberBand, x, y)
     if (root.mainViewMode === "icons") {
       const p = gridView.mapFromItem(rubberBand, x, y)
       if (p.x < 0 || p.y < 0 || p.x >= gridView.width || p.y >= gridView.height) return -1
@@ -11905,8 +12544,36 @@ QtObject {
     }
     const p = listView.mapFromItem(rubberBand, x, y)
     if (p.x < 0 || p.y < 0 || p.x >= listView.width || p.y >= listView.height) return -1
+    if (root.mainGroupKey !== "none") {
+      const index = listView.indexAt(p.x + listView.contentX,
+        p.y + listView.contentY)
+      return index < 0 ? -1 : root._interactiveRowIndex(index, false)
+    }
     const index = Math.floor((p.y + listView.contentY - listView.originY) / root.rowHeight)
     return root._interactiveRowIndex(index, false)
+  }
+
+  function _detailsRubberRows(view, rowsOnScreen, minY, maxY, picked, pickedKeys) {
+    if (!view) return
+    const contentX = view.contentX + 2
+    const first = view.indexAt(contentX, view.contentY + Math.max(1, minY))
+    const last = view.indexAt(contentX, view.contentY + Math.min(
+      Math.max(1, view.height - 1), Math.max(1, maxY)))
+    if (first < 0 && last < 0) return
+    const a = first < 0 ? last : first
+    const b = last < 0 ? first : last
+    const start = Math.max(0, Math.min(a, b) - 1)
+    const end = Math.min(rowsOnScreen.length - 1, Math.max(a, b) + 1)
+    for (let i = start; i <= end; i++) {
+      const item = view.itemAtIndex(i)
+      if (!item || item.height <= 0) continue
+      const top = item.mapToItem(view, 0, 0).y
+      if (top + item.height <= minY || top >= maxY) continue
+      const row = rowsOnScreen[i]
+      if (!root._isRealDisplayRow(row)) continue
+      picked.push(row.path)
+      pickedKeys.push(root._rowIdentity(row))
+    }
   }
 
   function _rubberBegin(x, y) {
@@ -11923,7 +12590,11 @@ QtObject {
     const picked = []
     const pickedKeys = []
     const rowsOnScreen = root._viewModelRows
-    if (root.mainViewMode === "icons") {
+    if (root._paneGroupedGrid(false) && root.mainViewMode !== "details") {
+      root._groupedRubberRows(root._viewForMode(root.mainViewMode, false), false,
+        rubberBand, root._rubberStartX, root._rubberStartY, root._rubberX, root._rubberY,
+        picked, pickedKeys)
+    } else if (root.mainViewMode === "icons") {
       const a = gridView.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
       const b = gridView.mapFromItem(rubberBand, root._rubberX, root._rubberY)
       const left = Math.min(a.x, b.x)
@@ -11941,7 +12612,7 @@ QtObject {
         for (let c = firstCol; c <= lastCol && c < columns; c++) {
           const index = r * columns + c
           const row = rowsOnScreen[index]
-          if (row && row.pending !== true) {
+          if (root._isRealDisplayRow(row)) {
             picked.push(row.path)
             pickedKeys.push(root._rowIdentity(row))
           }
@@ -11966,12 +12637,17 @@ QtObject {
         for (let r = firstRow; r <= lastRow; r++) {
           const index = c * rows + r
           const row = rowsOnScreen[index]
-          if (row && row.pending !== true) {
+          if (root._isRealDisplayRow(row)) {
             picked.push(row.path)
             pickedKeys.push(root._rowIdentity(row))
           }
         }
       }
+    } else if (root.mainGroupKey !== "none") {
+      const a = listView.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
+      const b = listView.mapFromItem(rubberBand, root._rubberX, root._rubberY)
+      root._detailsRubberRows(listView, rowsOnScreen, Math.min(a.y, b.y),
+        Math.max(a.y, b.y), picked, pickedKeys)
     } else {
       const a = listView.mapFromItem(rubberBand, root._rubberStartX, root._rubberStartY)
       const b = listView.mapFromItem(rubberBand, root._rubberX, root._rubberY)
@@ -11981,7 +12657,7 @@ QtObject {
       const last = Math.min(rowsOnScreen.length - 1,
         Math.floor(bottom / root.rowHeight))
       for (let i = first; i <= last; i++) {
-        if (rowsOnScreen[i].pending !== true) {
+        if (root._isRealDisplayRow(rowsOnScreen[i])) {
           picked.push(rowsOnScreen[i].path)
           pickedKeys.push(root._rowIdentity(rowsOnScreen[i]))
         }
@@ -12009,6 +12685,8 @@ QtObject {
   }
 
   function _splitRowIndexAt(x, y) {
+    if (root._paneGroupedGrid(true) && root.splitViewMode !== "details")
+      return root._groupedRowIndexAt(true, splitRubberBand, x, y)
     if (root.splitViewMode === "icons") {
       const p = splitGrid.mapFromItem(splitRubberBand, x, y)
       if (p.x < 0 || p.y < 0 || p.x >= splitGrid.width || p.y >= splitGrid.height)
@@ -12042,6 +12720,11 @@ QtObject {
     const p = splitList.mapFromItem(splitRubberBand, x, y)
     if (p.x < 0 || p.y < 0 || p.x >= splitList.width || p.y >= splitList.height)
       return -1
+    if (root.splitGroupKey !== "none") {
+      const index = splitList.indexAt(p.x + splitList.contentX,
+        p.y + splitList.contentY)
+      return index < 0 ? -1 : root._interactiveRowIndex(index, true)
+    }
     const index = Math.floor((p.y + splitList.contentY - splitList.originY)
       / root.splitRowHeight)
     return root._interactiveRowIndex(index, true)
@@ -12062,7 +12745,11 @@ QtObject {
     const picked = []
     const pickedKeys = []
     const rowsOnScreen = root._splitViewModelRows
-    if (root.splitViewMode === "icons") {
+    if (root._paneGroupedGrid(true) && root.splitViewMode !== "details") {
+      root._groupedRubberRows(root._viewForMode(root.splitViewMode, true), true,
+        splitRubberBand, root._splitRubberStartX, root._splitRubberStartY,
+        root._splitRubberX, root._splitRubberY, picked, pickedKeys)
+    } else if (root.splitViewMode === "icons") {
       const a = splitGrid.mapFromItem(splitRubberBand,
         root._splitRubberStartX, root._splitRubberStartY)
       const b = splitGrid.mapFromItem(splitRubberBand,
@@ -12082,7 +12769,7 @@ QtObject {
         for (let c = firstCol; c <= lastCol && c < columns; c++) {
           const index = r * columns + c
           const row = rowsOnScreen[index]
-          if (row && row.pending !== true) {
+          if (root._isRealDisplayRow(row)) {
             picked.push(row.path)
             pickedKeys.push(root._rowIdentity(row))
           }
@@ -12110,12 +12797,19 @@ QtObject {
         for (let r = firstRow; r <= lastRow; r++) {
           const index = c * rows + r
           const row = rowsOnScreen[index]
-          if (row && row.pending !== true) {
+          if (root._isRealDisplayRow(row)) {
             picked.push(row.path)
             pickedKeys.push(root._rowIdentity(row))
           }
         }
       }
+    } else if (root.splitGroupKey !== "none") {
+      const a = splitList.mapFromItem(splitRubberBand,
+        root._splitRubberStartX, root._splitRubberStartY)
+      const b = splitList.mapFromItem(splitRubberBand,
+        root._splitRubberX, root._splitRubberY)
+      root._detailsRubberRows(splitList, rowsOnScreen, Math.min(a.y, b.y),
+        Math.max(a.y, b.y), picked, pickedKeys)
     } else {
       const a = splitList.mapFromItem(splitRubberBand,
         root._splitRubberStartX, root._splitRubberStartY)
@@ -12127,7 +12821,7 @@ QtObject {
       const last = Math.min(rowsOnScreen.length - 1,
         Math.floor(bottom / root.splitRowHeight))
       for (let i = first; i <= last; i++) {
-        if (rowsOnScreen[i].pending !== true) {
+        if (root._isRealDisplayRow(rowsOnScreen[i])) {
           picked.push(rowsOnScreen[i].path)
           pickedKeys.push(root._rowIdentity(rowsOnScreen[i]))
         }
@@ -13549,26 +14243,92 @@ QtObject {
       // Keep delegate geometry and the view's scroll state while releasing
       // the controls, bindings, and images belonging to inactive views.
       component FileViewSlot: Loader {
+        id: viewSlot
         required property int index
         required property string mode
         property bool secondary: false
         property bool pooled: false
+        property int indexOffset: 0
+        property var viewportOverride: null
+        readonly property int displayIndex: viewSlot.index + viewSlot.indexOffset
+        readonly property var paneRows: secondary ? root._splitViewModelRows : root._viewModelRows
+        readonly property var entry: viewSlot.index >= 0
+          ? (paneRows[viewSlot.displayIndex] ?? null) : null
+        readonly property bool groupHeader: entry?.groupHeader === true
+        readonly property bool collapsedPlaceholder: entry?.collapsedPlaceholder === true
         active: root._viewVisible(mode, secondary ? "split" : "main")
           && (!secondary || root.splitOpen || root.splitVisibleWidth > 0.001)
+      }
+
+      component CollapsedPlaceholderCell: Item {
+        objectName: "fileManagerCollapsedPlaceholder"
+      }
+
+      component GroupAddTransition: Transition {
+        enabled: root._groupAnimating
+        NumberAnimation {
+          property: "opacity"
+          from: 0
+          to: 1
+          duration: Ui.fastMs
+          easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+          property: "scale"
+          from: 0.985
+          to: 1
+          duration: Ui.fastMs
+          easing.type: Easing.OutCubic
+        }
+      }
+
+      component GroupRemoveTransition: Transition {
+        enabled: root._groupAnimating
+        NumberAnimation {
+          property: "opacity"
+          from: 1
+          to: 0
+          duration: Ui.fastMs
+          easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+          property: "scale"
+          from: 1
+          to: 0.985
+          duration: Ui.fastMs
+          easing.type: Easing.OutCubic
+        }
+      }
+
+      component GroupDisplacedTransition: Transition {
+        enabled: root._groupAnimating
+        NumberAnimation {
+          properties: "x,y"
+          duration: Ui.normalMs
+          easing.type: Easing.OutCubic
+        }
       }
 
       component DetailsSlot: FileViewSlot {
         id: detailsSlot
         mode: "details"
         width: secondary ? root.splitTableWidth : root.rowWidth
-        height: secondary ? root.splitRowHeight : root.rowHeight
+        height: detailsSlot.collapsedPlaceholder ? 0
+          : (secondary ? root.splitRowHeight : root.rowHeight)
         ListView.onPooled: detailsSlot.pooled = true
         ListView.onReused: detailsSlot.pooled = false
         readonly property ListView viewport: ListView.view
-        sourceComponent: FileRow {
-          index: detailsSlot.index
-          splitPane: detailsSlot.secondary
+        property Component rowComponent: Component {
+          FileRow {
+            index: detailsSlot.index
+            splitPane: detailsSlot.secondary
+          }
         }
+        property Component placeholderComponent: Component {
+          CollapsedPlaceholderCell {}
+        }
+        sourceComponent: detailsSlot.collapsedPlaceholder
+          ? detailsSlot.placeholderComponent : detailsSlot.rowComponent
       }
 
       component CompactSlot: FileViewSlot {
@@ -13578,7 +14338,7 @@ QtObject {
         height: secondary ? root.splitRowHeight : root.rowHeight
         GridView.onPooled: compactSlot.pooled = true
         GridView.onReused: compactSlot.pooled = false
-        readonly property GridView viewport: GridView.view
+        readonly property var viewport: viewportOverride ?? GridView.view
         sourceComponent: CompactRow {
           index: compactSlot.index
           splitPane: compactSlot.secondary
@@ -13592,10 +14352,725 @@ QtObject {
         height: secondary ? root.splitCellHeight : root.cellHeight
         GridView.onPooled: gridSlot.pooled = true
         GridView.onReused: gridSlot.pooled = false
-        readonly property GridView viewport: GridView.view
+        readonly property var viewport: viewportOverride ?? GridView.view
         sourceComponent: GridCell {
           index: gridSlot.index
           splitPane: gridSlot.secondary
+        }
+      }
+
+      component GroupHeaderBar: Item {
+        id: headerBar
+        property string label: ""
+        property int count: 0
+        property bool collapsed: false
+        property bool first: true
+        property bool splitPane: false
+        property string groupId: ""
+        readonly property int headerFontPx: headerBar.splitPane
+          ? root.splitGroupHeaderFont : root.groupHeaderFont
+        readonly property int headerHeightPx: headerBar.splitPane
+          ? root.splitGroupHeaderHeight : root.groupHeaderHeight
+        readonly property int chevronPx: Math.max(12, Math.min(20, headerFontPx + 2))
+        Component.onCompleted: root._registerGroupHeader(headerBar)
+        Component.onDestruction: root._unregisterGroupHeader(headerBar)
+
+        objectName: "fileManagerGroupHeader"
+        width: parent ? parent.width : 0
+        height: headerHeightPx
+
+        Icon {
+          id: headerChevron
+          anchors.left: parent.left
+          anchors.leftMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          width: headerBar.chevronPx
+          height: headerBar.chevronPx
+          size: headerBar.chevronPx
+          name: "chevron-right"
+          colorKey: "foreground_1"
+          opacity: 0.72
+          rotation: headerBar.collapsed ? 0 : 90
+          Behavior on rotation {
+            enabled: MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+        }
+        Text {
+          anchors.left: headerChevron.right
+          anchors.leftMargin: Math.max(4, Math.round(headerBar.headerFontPx * 0.36))
+          anchors.right: parent.right
+          anchors.rightMargin: Ui.s
+          anchors.verticalCenter: parent.verticalCenter
+          text: headerBar.label + " (" + Math.max(0, headerBar.count) + ")"
+          color: Ui.tint("foreground_1", 0.62)
+          font.family: Ui.fontFamily
+          font.pixelSize: headerBar.headerFontPx
+          font.bold: true
+          elide: Text.ElideRight
+          textFormat: Text.PlainText
+        }
+        Rectangle {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          visible: !headerBar.first
+          height: 1
+          color: Ui.solid("background_3")
+          opacity: 0.65
+        }
+      }
+
+      component DetailsGroupHeader: Item {
+        id: sectionBand
+        required property string section
+        property bool splitPane: false
+        property var owningView: null
+        property string groupId: ""
+        property int groupCount: 0
+        property bool collapsed: false
+        property bool first: true
+        readonly property string sectionText: String(section)
+        readonly property bool groupingOn: sectionText !== ""
+        function refresh() {
+          root._prepareDetailGroupHeader(sectionBand)
+        }
+        Component.onCompleted: refresh()
+        onSectionTextChanged: refresh()
+        onSplitPaneChanged: refresh()
+        Connections {
+          target: root
+          function on_MainGroupsRevisionChanged() {
+            if (!sectionBand.splitPane) sectionBand.refresh()
+          }
+          function on_SplitGroupsRevisionChanged() {
+            if (sectionBand.splitPane) sectionBand.refresh()
+          }
+        }
+
+        width: owningView ? owningView.width : 0
+        height: groupingOn
+          ? (sectionBand.splitPane ? root.splitGroupHeaderHeight : root.groupHeaderHeight) : 0
+        visible: groupingOn
+        GroupHeaderBar {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: sectionBand.sectionText !== ""
+          splitPane: sectionBand.splitPane
+          groupId: sectionBand.groupId
+          label: sectionBand.sectionText
+          count: sectionBand.groupCount
+          collapsed: sectionBand.collapsed
+          first: sectionBand.first
+        }
+      }
+
+      component GroupChunkIcons: Item {
+        id: chunkIcons
+        property int chunkIndex: -1
+        property var chunkList: []
+        property var outerView: null
+        property bool splitPane: false
+        property bool _ready: false
+        property string _registeredPath: ""
+        readonly property var meta: chunkList && chunkIndex >= 0
+          ? (chunkList[chunkIndex] ?? null) : null
+        readonly property string chunkPath: meta ? String(meta.path ?? "") : ""
+        readonly property int chunkCount: meta ? Number(meta.chunkCount) || 0 : 0
+        readonly property bool showHeader: meta ? meta.showHeader === true : false
+        readonly property int headerH: chunkIcons.splitPane
+          ? root.splitGroupHeaderHeight : root.groupHeaderHeight
+        readonly property real cellW: chunkIcons.splitPane
+          ? root.splitCellWidth : root.cellWidth
+        readonly property real cellH: chunkIcons.splitPane
+          ? root.splitCellHeight : root.cellHeight
+
+        width: outerView ? outerView.width : 0
+        height: (showHeader ? headerH : 0) + body.height
+
+        function _syncRegistration() {
+          if (!_ready || !outerView) return
+          if (_registeredPath === chunkPath) return
+          if (_registeredPath !== "")
+            outerView._unregisterChunk(_registeredPath, chunkIcons)
+          _registeredPath = chunkPath
+          if (_registeredPath !== "")
+            outerView._registerChunk(_registeredPath, chunkIcons)
+        }
+
+        Component.onCompleted: { _ready = true; _syncRegistration() }
+        Component.onDestruction: if (outerView && _registeredPath !== "")
+          outerView._unregisterChunk(_registeredPath, chunkIcons)
+        onChunkPathChanged: _syncRegistration()
+        onOuterViewChanged: _syncRegistration()
+        onHeightChanged: if (outerView && _registeredPath !== "")
+          outerView._onChunkHeightChanged(_registeredPath, chunkIcons)
+
+        GroupHeaderBar {
+          visible: chunkIcons.showHeader
+          width: parent.width
+          splitPane: chunkIcons.splitPane
+          groupId: chunkIcons.meta ? String(chunkIcons.meta.groupId ?? "") : ""
+          label: chunkIcons.meta ? String(chunkIcons.meta.label ?? "") : ""
+          count: chunkIcons.meta ? Number(chunkIcons.meta.count) || 0 : 0
+          collapsed: chunkIcons.meta ? chunkIcons.meta.collapsed === true : false
+          first: chunkIcons.meta ? chunkIcons.meta.first === true : false
+        }
+        GridView {
+          id: body
+          anchors.top: parent.top
+          anchors.topMargin: chunkIcons.showHeader ? chunkIcons.headerH : 0
+          width: parent.width
+          height: {
+            const cols = Math.max(1, Math.floor(width / chunkIcons.cellW))
+            return Math.ceil(chunkIcons.chunkCount / cols) * chunkIcons.cellH
+          }
+          Behavior on height {
+            enabled: root._groupAnimating && MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+          interactive: false
+          clip: true
+          model: chunkIcons.chunkCount
+          cellWidth: chunkIcons.cellW
+          cellHeight: chunkIcons.cellH
+          reuseItems: true
+          boundsBehavior: Flickable.StopAtBounds
+          add: GroupAddTransition {}
+          remove: GroupRemoveTransition {}
+          displaced: GroupDisplacedTransition {}
+          delegate: GridSlot {
+            secondary: chunkIcons.splitPane
+            indexOffset: chunkIcons.meta
+              ? Number(chunkIcons.meta.firstDisplayIndex) || 0 : 0
+            viewportOverride: chunkIcons.outerView
+          }
+        }
+      }
+
+      component GroupChunkList: Item {
+        id: chunkList
+        property int chunkIndex: -1
+        property var chunkListData: []
+        property var outerView: null
+        property bool splitPane: false
+        property bool _ready: false
+        property string _registeredPath: ""
+        readonly property var meta: chunkListData && chunkIndex >= 0
+          ? (chunkListData[chunkIndex] ?? null) : null
+        readonly property string chunkPath: meta ? String(meta.path ?? "") : ""
+        readonly property int chunkCount: meta ? Number(meta.chunkCount) || 0 : 0
+        readonly property bool showHeader: meta ? meta.showHeader === true : false
+        readonly property int headerH: chunkList.splitPane
+          ? root.splitGroupHeaderHeight : root.groupHeaderHeight
+        readonly property real colW: chunkList.splitPane
+          ? root.splitListColumnWidth : root.listColumnWidth
+        readonly property real rowH: chunkList.splitPane
+          ? root.splitRowHeight : root.rowHeight
+        readonly property real bodyH: {
+          if (chunkCount <= 0) return 0
+          const cols = Math.max(1, Math.floor(width / colW))
+          return FileListLayout.balancedRowsPerCol(chunkCount, cols) * rowH
+        }
+
+        width: outerView ? outerView.width : 0
+        height: (showHeader ? headerH : 0) + body.height
+
+        function _syncRegistration() {
+          if (!_ready || !outerView) return
+          if (_registeredPath === chunkPath) return
+          if (_registeredPath !== "")
+            outerView._unregisterChunk(_registeredPath, chunkList)
+          _registeredPath = chunkPath
+          if (_registeredPath !== "")
+            outerView._registerChunk(_registeredPath, chunkList)
+        }
+
+        Component.onCompleted: { _ready = true; _syncRegistration() }
+        Component.onDestruction: if (outerView && _registeredPath !== "")
+          outerView._unregisterChunk(_registeredPath, chunkList)
+        onChunkPathChanged: _syncRegistration()
+        onOuterViewChanged: _syncRegistration()
+        onHeightChanged: if (outerView && _registeredPath !== "")
+          outerView._onChunkHeightChanged(_registeredPath, chunkList)
+
+        GroupHeaderBar {
+          visible: chunkList.showHeader
+          width: parent.width
+          splitPane: chunkList.splitPane
+          groupId: chunkList.meta ? String(chunkList.meta.groupId ?? "") : ""
+          label: chunkList.meta ? String(chunkList.meta.label ?? "") : ""
+          count: chunkList.meta ? Number(chunkList.meta.count) || 0 : 0
+          collapsed: chunkList.meta ? chunkList.meta.collapsed === true : false
+          first: chunkList.meta ? chunkList.meta.first === true : false
+        }
+        GridView {
+          id: body
+          anchors.top: parent.top
+          anchors.topMargin: chunkList.showHeader ? chunkList.headerH : 0
+          width: parent.width
+          height: chunkList.bodyH
+          Behavior on height {
+            enabled: root._groupAnimating && MotionPolicy.enabled
+            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+          }
+          interactive: false
+          clip: true
+          flow: GridView.FlowTopToBottom
+          model: chunkList.chunkCount
+          cellWidth: chunkList.colW
+          cellHeight: chunkList.rowH
+          reuseItems: true
+          boundsBehavior: Flickable.StopAtBounds
+          add: GroupAddTransition {}
+          remove: GroupRemoveTransition {}
+          displaced: GroupDisplacedTransition {}
+          delegate: CompactSlot {
+            secondary: chunkList.splitPane
+            indexOffset: chunkList.meta
+              ? Number(chunkList.meta.firstDisplayIndex) || 0 : 0
+            viewportOverride: chunkList.outerView
+          }
+        }
+      }
+
+      // Virtualized chunk list: the outer Flickable owns exact chunk geometry
+      // computed from the descriptor data, while only chunks intersecting the
+      // viewport are realized. Variable-height group chunks therefore never
+      // depend on ListView's average-size estimates, and a chunk changing
+      // height (collapse/expand animation, zoom, resize) updates following
+      // chunk positions directly.
+      component GroupedChunkView: Flickable {
+        id: groupView
+        property var chunkData: []
+        property bool splitPane: false
+        property bool listMode: false
+
+        property var _prefix: []
+        property var _heights: []
+        property var _pathIndex: ({})
+        property real _blockHeight: 0
+        property var _visiblePaths: []
+        property var _items: ({})
+        property real _contentHeight: 0
+        property bool _recomputing: false
+        property bool _refreshing: false
+        property bool _ready: false
+
+        readonly property int count: Array.isArray(chunkData) ? chunkData.length : 0
+
+        contentWidth: width
+        contentHeight: _contentHeight
+        clip: true
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+
+        function _metricIconCellWidth() {
+          return groupView.splitPane ? root.splitCellWidth : root.cellWidth
+        }
+
+        function _metricIconCellHeight() {
+          return groupView.splitPane ? root.splitCellHeight : root.cellHeight
+        }
+
+        function _metricCompactColumnWidth() {
+          return groupView.splitPane ? root.splitListColumnWidth : root.listColumnWidth
+        }
+
+        function _metricCompactRowHeight() {
+          return groupView.splitPane ? root.splitRowHeight : root.rowHeight
+        }
+
+        function _metricHeaderHeight() {
+          return groupView.splitPane ? root.splitGroupHeaderHeight : root.groupHeaderHeight
+        }
+
+        function _chunkHeight(meta) {
+          if (!meta) return 0
+          const header = meta.showHeader === true ? _metricHeaderHeight() : 0
+          const chunkCount = Math.max(0, Number(meta.chunkCount) || 0)
+          if (chunkCount <= 0) return header
+          const w = Math.max(1, groupView.width)
+          if (!groupView.listMode) {
+            const cols = Math.max(1, Math.floor(w / Math.max(1, _metricIconCellWidth())))
+            return header + Math.ceil(chunkCount / cols) * _metricIconCellHeight()
+          }
+          const cols = Math.max(1, Math.floor(w / Math.max(1, _metricCompactColumnWidth())))
+          return header + FileListLayout.balancedRowsPerCol(chunkCount, cols) * _metricCompactRowHeight()
+        }
+
+        function _itemForPath(path) {
+          const item = _items[path]
+          return item !== undefined ? item : null
+        }
+
+        function _activeItem(index) {
+          const data = chunkData
+          const meta = data && index >= 0 && index < data.length ? data[index] : null
+          return meta ? _itemForPath(String(meta.path ?? "")) : null
+        }
+
+        function _liveTotal() {
+          let total = _blockHeight
+          if (!root._groupAnimating) return total
+          const keys = Object.keys(_items)
+          for (let i = 0; i < keys.length; i++) {
+            const path = keys[i]
+            const idx = Number(_pathIndex[path])
+            if (!Number.isFinite(idx) || idx < 0 || idx >= _heights.length) continue
+            const item = _items[path]
+            if (!item) continue
+            total += item.height - (Number(_heights[idx] ?? 0) || 0)
+          }
+          return total
+        }
+
+        function _syncContentHeight() {
+          _contentHeight = Math.max(0, _liveTotal())
+        }
+
+        function _liveYForIndex(index) {
+          let y = Number(_prefix[index] ?? 0) || 0
+          if (!root._groupAnimating) return y
+          const keys = Object.keys(_items)
+          for (let i = 0; i < keys.length; i++) {
+            const path = keys[i]
+            const idx = Number(_pathIndex[path])
+            if (!Number.isFinite(idx) || idx < 0 || idx >= index) continue
+            const item = _items[path]
+            if (!item) continue
+            y += item.height - (Number(_heights[idx] ?? 0) || 0)
+          }
+          return y
+        }
+
+        function _layoutItems() {
+          const keys = Object.keys(_items)
+          for (let i = 0; i < keys.length; i++) {
+            const path = keys[i]
+            const idx = Number(_pathIndex[path])
+            const item = _items[path]
+            if (!item || !Number.isFinite(idx) || idx < 0) continue
+            const y = _liveYForIndex(idx)
+            if (item.y !== y) item.y = y
+          }
+        }
+
+        function _recomputeLayout() {
+          if (_recomputing) return
+          _recomputing = true
+          const data = Array.isArray(chunkData) ? chunkData : []
+          const heights = new Array(data.length)
+          const prefix = new Array(data.length)
+          const pathIndex = {}
+          let y = 0
+          for (let i = 0; i < data.length; i++) {
+            const meta = data[i]
+            const path = meta ? String(meta.path ?? "") : ""
+            if (path !== "") pathIndex[path] = i
+            prefix[i] = y
+            const h = _chunkHeight(meta)
+            heights[i] = h
+            y += h
+          }
+          _prefix = prefix
+          _heights = heights
+          _pathIndex = pathIndex
+          _blockHeight = y
+          _recomputing = false
+          _syncContentHeight()
+        }
+
+        function _syncVisibleModel(desired) {
+          // Keep existing ListModel rows so Repeater preserves their
+          // delegates; only insert/remove rows at the range edges.
+          for (let i = _visiblePaths.length - 1; i >= 0; i--) {
+            if (desired.indexOf(_visiblePaths[i]) < 0) {
+              visibleChunksModel.remove(i)
+              _visiblePaths.splice(i, 1)
+            }
+          }
+          for (let pos = 0; pos < desired.length; pos++) {
+            const path = desired[pos]
+            if (pos < _visiblePaths.length && _visiblePaths[pos] === path) continue
+            const existing = _visiblePaths.indexOf(path, pos)
+            if (existing >= 0) {
+              visibleChunksModel.move(existing, pos)
+              const moved = _visiblePaths.splice(existing, 1)[0]
+              _visiblePaths.splice(pos, 0, moved)
+            } else {
+              visibleChunksModel.insert(pos, { chunkPath: path })
+              _visiblePaths.splice(pos, 0, path)
+            }
+          }
+          while (_visiblePaths.length > desired.length) {
+            visibleChunksModel.remove(_visiblePaths.length - 1)
+            _visiblePaths.pop()
+          }
+          _visiblePaths = desired.slice()
+        }
+
+        function _refreshVisibleRange() {
+          if (_refreshing) return
+          const total = count
+          let found = []
+          if (total > 0) {
+            const margin = Math.max(_metricHeaderHeight(), 160)
+            const top = Math.max(0, contentY - margin)
+            const bottom = contentY + Math.max(1, height) + margin
+            let lo = 0
+            let hi = total - 1
+            let first = total
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1
+              const end = (Number(_prefix[mid] ?? 0) || 0)
+                + (Number(_heights[mid] ?? 0) || 0)
+              if (end > top) {
+                first = mid
+                hi = mid - 1
+              } else {
+                lo = mid + 1
+              }
+            }
+            for (let i = first; i < total; i++) {
+              const start = Number(_prefix[i] ?? 0) || 0
+              if (start > bottom) break
+              found.push(i)
+            }
+          }
+          _refreshing = true
+          const data = Array.isArray(chunkData) ? chunkData : []
+          const pathSet = new Set()
+          for (let i = 0; i < found.length; i++) {
+            const meta = data[found[i]]
+            const path = meta ? String(meta.path ?? "") : ""
+            if (path !== "") pathSet.add(path)
+          }
+          if (root._groupAnimating && _visiblePaths.length > 0) {
+            for (let i = 0; i < _visiblePaths.length; i++) {
+              const path = _visiblePaths[i]
+              if (_pathIndex[path] !== undefined) pathSet.add(path)
+            }
+          }
+          const visibleIndices = []
+          for (const path of pathSet) {
+            const idx = Number(_pathIndex[path])
+            if (Number.isFinite(idx) && idx >= 0 && idx < total) visibleIndices.push(idx)
+          }
+          visibleIndices.sort((a, b) => a - b)
+          const desired = []
+          for (let i = 0; i < visibleIndices.length; i++) {
+            const meta = data[visibleIndices[i]]
+            const path = meta ? String(meta.path ?? "") : ""
+            if (path !== "") desired.push(path)
+          }
+          _syncVisibleModel(desired)
+          _refreshing = false
+        }
+
+        function _registerChunk(path, item) {
+          if (path === "" || !item) return
+          _items[path] = item
+          const idx = Number(_pathIndex[path])
+          if (Number.isFinite(idx) && idx >= 0) {
+            const y = _liveYForIndex(idx)
+            if (item.y !== y) item.y = y
+          }
+          _syncContentHeight()
+          _layoutItems()
+        }
+
+        function _unregisterChunk(path, item) {
+          if (_items[path] === item) delete _items[path]
+          _syncContentHeight()
+          _layoutItems()
+        }
+
+        function _onChunkHeightChanged(path, item) {
+          if (_items[path] !== item) return
+          _syncContentHeight()
+          _layoutItems()
+        }
+
+        function _anchorSnapshot() {
+          const idx = indexAt(contentX + 2, contentY + 2)
+          if (idx < 0) return null
+          const item = _activeItem(idx)
+          const y = item ? item.y : _liveYForIndex(idx)
+          const h = item ? item.height : (Number(_heights[idx] ?? 0) || 0)
+          return {
+            index: idx,
+            fraction: h > 0 ? Math.max(0, Math.min(1, (contentY - y) / h)) : 0
+          }
+        }
+
+        function _restoreAnchor(anchor) {
+          if (!anchor || anchor.index < 0 || anchor.index >= count) return
+          const idx = anchor.index
+          const item = _activeItem(idx)
+          const y = _liveYForIndex(idx)
+          const h = root._groupAnimating && item
+            ? item.height : (Number(_heights[idx] ?? 0) || 0)
+          const maxY = Math.max(0, _contentHeight - height)
+          contentY = Math.max(0, Math.min(maxY,
+            y + anchor.fraction * Math.max(0, h)))
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        function _metricsChanged() {
+          if (!_ready) return
+          const anchor = _anchorSnapshot()
+          _recomputeLayout()
+          _refreshVisibleRange()
+          _layoutItems()
+          _restoreAnchor(anchor)
+        }
+
+        function _initialLayout() {
+          _ready = true
+          _recomputeLayout()
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        function forceLayout() {
+          _recomputeLayout()
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        function itemAtIndex(index) {
+          return _activeItem(index)
+        }
+
+        function indexAt(x, y) {
+          if (count <= 0 || x < 0 || x > width || y < 0) return -1
+          const keys = Object.keys(_items)
+          for (let i = 0; i < keys.length; i++) {
+            const path = keys[i]
+            const idx = Number(_pathIndex[path])
+            const item = _items[path]
+            if (!item || !Number.isFinite(idx) || idx < 0 || item.height <= 0) continue
+            if (y >= item.y && y < item.y + item.height) return idx
+          }
+          let lo = 0
+          let hi = count - 1
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1
+            const start = Number(_prefix[mid] ?? 0) || 0
+            const end = start + (Number(_heights[mid] ?? 0) || 0)
+            if (y < start) hi = mid - 1
+            else if (y >= end) lo = mid + 1
+            else return mid
+          }
+          return -1
+        }
+
+        function positionViewAtIndex(index, mode) {
+          if (index < 0 || index >= count) return
+          const start = _liveYForIndex(index)
+          const item = _activeItem(index)
+          const size = item ? item.height : (Number(_heights[index] ?? 0) || 0)
+          let target = contentY
+          if (mode === ListView.Center) {
+            target = start + size / 2 - height / 2
+          } else if (mode === ListView.End) {
+            target = start + size - height
+          } else if (mode === ListView.Contain || mode === ListView.Visible) {
+            if (start < contentY) target = start
+            else if (start + size > contentY + height) target = start + size - height
+          } else {
+            target = start
+          }
+          const maxY = Math.max(0, _contentHeight - height)
+          contentY = Math.max(0, Math.min(maxY, target))
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        function positionViewAtBeginning() {
+          contentY = 0
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        function positionViewAtEnd() {
+          contentY = Math.max(0, _contentHeight - height)
+          _refreshVisibleRange()
+          _layoutItems()
+        }
+
+        Connections {
+          target: groupView
+          function onChunkDataChanged() {
+            if (!groupView._ready) return
+            groupView._recomputeLayout()
+            groupView._refreshVisibleRange()
+            groupView._layoutItems()
+          }
+          function onWidthChanged() {
+            groupView._metricsChanged()
+          }
+          function onHeightChanged() {
+            if (!groupView._ready) return
+            groupView._refreshVisibleRange()
+            groupView._layoutItems()
+          }
+          function onContentYChanged() {
+            if (!groupView._ready) return
+            groupView._refreshVisibleRange()
+            groupView._layoutItems()
+          }
+          function onSplitPaneChanged() {
+            groupView._metricsChanged()
+          }
+          function onListModeChanged() {
+            groupView._metricsChanged()
+          }
+        }
+
+        Connections {
+          target: root
+          function onZoomChanged() { groupView._metricsChanged() }
+          function onSplitZoomChanged() { groupView._metricsChanged() }
+          function onRowHeightChanged() { groupView._metricsChanged() }
+          function onSplitRowHeightChanged() { groupView._metricsChanged() }
+          function onListColumnWidthChanged() { groupView._metricsChanged() }
+          function onSplitListColumnWidthChanged() { groupView._metricsChanged() }
+          function onGroupHeaderHeightChanged() { groupView._metricsChanged() }
+          function onSplitGroupHeaderHeightChanged() { groupView._metricsChanged() }
+        }
+
+        QtObject {
+          Component.onCompleted: groupView._initialLayout()
+        }
+
+        ListModel {
+          id: visibleChunksModel
+        }
+
+        Repeater {
+          model: groupView.listMode ? [] : visibleChunksModel
+          delegate: GroupChunkIcons {
+            required property string chunkPath
+            chunkIndex: Number(groupView._pathIndex[chunkPath] ?? -1)
+            chunkList: groupView.chunkData
+            outerView: groupView
+            splitPane: groupView.splitPane
+          }
+        }
+
+        Repeater {
+          model: groupView.listMode ? visibleChunksModel : []
+          delegate: GroupChunkList {
+            required property string chunkPath
+            chunkIndex: Number(groupView._pathIndex[chunkPath] ?? -1)
+            chunkListData: groupView.chunkData
+            outerView: groupView
+            splitPane: groupView.splitPane
+          }
         }
       }
 
@@ -13611,7 +15086,10 @@ QtObject {
         readonly property DetailsSlot slot: parent
         readonly property bool pooled: slot?.pooled ?? false
         readonly property var paneRows: row.splitPane ? root._splitViewModelRows : root._viewModelRows
-        readonly property var entry: row.paneRows[index] ?? { name: "", path: "" }
+        readonly property var entry: root._renderEntryFor(row.paneRows, index)
+        readonly property int stripeIndex: (row.splitPane
+          ? root._splitRowIndex : root._rowIndex).byKey[root._rowIdentity(row.entry)]
+          ?? row.index
         // Recycled delegates are parked at index -1. Folding the index into
         // this property makes reuse invalidate it, so the rename field cannot
         // keep a stale `visible` value from the pool.
@@ -13662,7 +15140,7 @@ QtObject {
           : rowHover.containsMouse
             || (!row.splitPane && root._hoverPathIndex === row.index)
             ? Ui.tint("accent", 0.07)
-          : row.index % 2 === 1 ? Ui.tint("foreground_1", 0.035) : "transparent"
+          : row.stripeIndex % 2 === 1 ? Ui.tint("foreground_1", 0.035) : "transparent"
         Row {
           anchors.left: parent.left
           anchors.leftMargin: Ui.s
@@ -13919,11 +15397,14 @@ QtObject {
         readonly property bool pooled: slot?.pooled ?? false
         readonly property bool inViewport:
           root?._inViewport(cell.slot, cell.slot?.viewport ?? null) ?? false
+        // Nested grouped cells map through the outer viewport override; the
+        // flat path keeps the same behavior through the same coordinate map.
         readonly property var paneRows: cell.splitPane ? root._splitViewModelRows : root._viewModelRows
-        readonly property var entry: cell.paneRows[index] ?? { name: "", path: "" }
+        readonly property int paneIndex: cell.slot?.displayIndex ?? index
+        readonly property var entry: root._renderEntryFor(cell.paneRows, cell.paneIndex)
         readonly property real outputOpacity: root._outputInkOpacity(cell.entry)
         readonly property real inkOpacity: cell.entry.hidden === true ? 1 : cell.outputOpacity
-        readonly property bool renaming: !cell.splitPane && cell.index >= 0
+        readonly property bool renaming: !cell.splitPane && cell.paneIndex >= 0
           && root.renamingPath !== ""
           && root.renamingPath === String(cell.entry.path ?? "")
         readonly property bool picked: cell.splitPane
@@ -14112,8 +15593,8 @@ QtObject {
           acceptedButtons: cell.splitPane
             ? Qt.LeftButton | Qt.MiddleButton : Qt.RightButton
           cursorShape: Qt.ArrowCursor
-          onEntered: if (!cell.splitPane) root._hoverPathIndex = cell.index
-          onExited: if (!cell.splitPane && root._hoverPathIndex === cell.index)
+          onEntered: if (!cell.splitPane) root._hoverPathIndex = cell.paneIndex
+          onExited: if (!cell.splitPane && root._hoverPathIndex === cell.paneIndex)
             root._hoverPathIndex = -1
           onClicked: (mouse) => {
             if (cell.splitPane) {
@@ -14162,7 +15643,8 @@ QtObject {
         readonly property bool pooled: slot?.pooled ?? false
         readonly property var paneRows: compact.splitPane
           ? root._splitViewModelRows : root._viewModelRows
-        readonly property bool renaming: !compact.splitPane && compact.index >= 0
+        readonly property int paneIndex: compact.slot?.displayIndex ?? index
+        readonly property bool renaming: !compact.splitPane && compact.paneIndex >= 0
           && root.renamingPath !== ""
           && root.renamingPath === String(compact.entry.path ?? "")
         readonly property bool cutPending:
@@ -14182,7 +15664,7 @@ QtObject {
         readonly property int paneFont: compact.splitPane ? root.splitViewFont : root.viewFont
         readonly property int paneIconSize: compact.splitPane ? root.splitRowIconSize : root.rowIconSize
 
-        entry: compact.paneRows[index] ?? { name: "", path: "" }
+        entry: root._renderEntryFor(compact.paneRows, compact.paneIndex)
         engine: FileManagerBackend
         iconSize: compact.paneIconSize
         fontSize: compact.paneFont
@@ -15051,9 +16533,7 @@ QtObject {
           ToolbarButton {
             id: sortButton
             iconName: "sort"
-            tip: "Sort: " + (root.focusSortKey === "name" ? "Name"
-              : root.focusSortKey === "size" ? "Size"
-              : root.focusSortKey === "modified" ? "Modified" : "Type")
+            tip: "Sort: " + root._sortKeyLabel(root.focusSortKey)
             onClicked: root._openSortMenu()
           }
           ToolbarSeparator {}
@@ -15765,12 +17245,18 @@ QtObject {
             property int selectionPressModifiers: 0
             onPressed: (mouse) => {
               root._dismissClickPending = false
+              const header = root._groupHeaderAt(mouse.x, mouse.y, false, rubberBand)
+              if (header !== null) {
+                root._focusPane("main")
+                if (root._queryFieldFocused()) root._focusView()
+                return
+              }
               if (mouse.button !== Qt.LeftButton) return
               root._focusPane("main")
               if (root._queryFieldFocused()) root._focusView()
               root._dragReset()
               const index = root._rowIndexAt(mouse.x, mouse.y)
-              if (index === null) return
+              if (index === null || index === -2) return
               if (index >= 0) {
                 const row = root.rows[index]
                 const already = root._selectedLookup[root._rowIdentity(row)] === true
@@ -15794,6 +17280,17 @@ QtObject {
             }
             onClicked: (mouse) => {
               root._focusPane("main")
+              const header = root._groupHeaderAt(mouse.x, mouse.y, false, rubberBand)
+              if (header !== null) {
+                if (mouse.button === Qt.LeftButton) {
+                  root._focusView()
+                  root._toggleGroupCollapsed(false, String(header.groupId ?? ""))
+                } else if (mouse.button === Qt.RightButton) {
+                  root._focusView()
+                  root._openEmptyMenu(mapToItem(content, mouse.x, mouse.y))
+                }
+                return
+              }
               const index = root._rowIndexAt(mouse.x, mouse.y)
               if (index === null) return
               if (mouse.button === Qt.MiddleButton) {
@@ -15808,6 +17305,10 @@ QtObject {
               root._focusView()
               if (index >= 0) {
                 root._openRowMenu(root.rows[index], mapToItem(content, mouse.x, mouse.y))
+                return
+              }
+              if (index === -2) {
+                root._openEmptyMenu(mapToItem(content, mouse.x, mouse.y))
                 return
               }
               if (root.detailsActive && mouse.y < detailsHeader.height) return
@@ -15831,6 +17332,7 @@ QtObject {
               // whole group only until release. Delaying the collapse lets a
               // press that turns into a group drag keep every dragged path.
               if (mouse.button === Qt.LeftButton
+                  && root._groupHeaderAt(mouse.x, mouse.y, false, rubberBand) === null
                   && rubberBand.selectionPressOnSelected
                   && (rubberBand.selectionPressModifiers
                     & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
@@ -15862,8 +17364,10 @@ QtObject {
                 root._dismissClickPending = false
                 return
               }
+              if (root._groupHeaderAt(mouse.x, mouse.y, false, rubberBand) !== null)
+                return
               const index = root._rowIndexAt(mouse.x, mouse.y)
-              if (index === null) return
+              if (index === null || index === -2) return
               if (index < 0) {
                 if (!root.detailsActive || mouse.y >= detailsHeader.height)
                   root._runEmptyDoubleClick("main")
@@ -15903,7 +17407,8 @@ QtObject {
             readonly property real tailY: listView.originY
               + listView.contentHeight - listView.contentY
             readonly property int baseRow: Math.round(listView.contentHeight / root.rowHeight)
-            visible: root.detailsActive && tailY > -0.5 && tailY < listView.height - 0.5
+            visible: root.detailsActive && root.mainGroupKey === "none"
+              && tailY > -0.5 && tailY < listView.height - 0.5
             x: listView.x
             y: listView.y + Math.max(0, tailY)
             width: listView.width
@@ -15955,6 +17460,16 @@ QtObject {
             interactive: false
             flickableDirection: Flickable.HorizontalAndVerticalFlick
             contentWidth: Math.max(width, root.rowWidth)
+            section.property: "section"
+            section.criteria: ViewSection.FullString
+            section.delegate: Component {
+              DetailsGroupHeader {
+                owningView: listView
+              }
+            }
+            add: GroupAddTransition {}
+            remove: GroupRemoveTransition {}
+            displaced: GroupDisplacedTransition {}
             delegate: DetailsSlot {}
           }
 
@@ -15976,7 +17491,7 @@ QtObject {
               root._clampScroll()
             onHeightChanged: root._clampScroll()
             onWidthChanged: root._clampScroll()
-            visible: root._viewVisible("list", "main")
+            visible: root._viewVisible("list", "main") && root.mainGroupKey === "none"
             opacity: root._viewOpacity("list", "main")
             anchors.fill: parent
             anchors.leftMargin: root.leftMargin
@@ -15984,13 +17499,16 @@ QtObject {
             anchors.topMargin: Ui.s
             anchors.bottomMargin: Ui.s
             clip: true
-            model: root.viewModel
+            model: root.mainGroupKey === "none" ? root.viewModel : []
             flow: GridView.FlowTopToBottom
             cellWidth: root.listColumnWidth
             cellHeight: root.rowHeight
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
+            add: GroupAddTransition {}
+            remove: GroupRemoveTransition {}
+            displaced: GroupDisplacedTransition {}
             delegate: CompactSlot {}
           }
 
@@ -16011,7 +17529,7 @@ QtObject {
             onCellWidthChanged: root._scheduleGridReanchor(false)
             onCellHeightChanged: root._scheduleGridReanchor(false)
             onVisibleChanged: if (visible) root._scheduleGridReanchor(false)
-            visible: root._viewVisible("icons", "main")
+            visible: root._viewVisible("icons", "main") && root.mainGroupKey === "none"
             opacity: root._viewOpacity("icons", "main")
             anchors.fill: parent
             anchors.leftMargin: root.leftMargin
@@ -16019,13 +17537,68 @@ QtObject {
             anchors.topMargin: Ui.s
             anchors.bottomMargin: Ui.s
             clip: true
-            model: root.viewModel
+            model: root.mainGroupKey === "none" ? root.viewModel : []
             cellWidth: root.cellWidth
             cellHeight: root.cellHeight
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
+            add: GroupAddTransition {}
+            remove: GroupRemoveTransition {}
+            displaced: GroupDisplacedTransition {}
             delegate: GridSlot {}
+          }
+
+          GroupedChunkView {
+            id: groupedCompactList
+            objectName: "fileManagerGroupedCompactList"
+            Component.onCompleted: root.groupedCompactListViewRef = groupedCompactList
+            anchors.fill: parent
+            anchors.leftMargin: root.leftMargin
+            anchors.rightMargin: root.rightMargin
+            anchors.topMargin: Ui.s
+            anchors.bottomMargin: Ui.s
+            visible: root._viewVisible("list", "main") && root.mainGroupKey !== "none"
+            opacity: root._viewOpacity("list", "main")
+            listMode: true
+            chunkData: root._mainChunks
+            splitPane: false
+            onContentHeightChanged: root._clampScroll()
+            onContentWidthChanged: root._clampScroll()
+            onContentYChanged: if (contentY < originY
+              || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+              root._clampScroll()
+            onHeightChanged: root._clampScroll()
+            onWidthChanged: {
+              root._clampScroll()
+              root._scheduleGroupedRelayout(false)
+            }
+          }
+
+          GroupedChunkView {
+            id: groupedGrid
+            objectName: "fileManagerGroupedGrid"
+            Component.onCompleted: root.groupedGridViewRef = groupedGrid
+            anchors.fill: parent
+            anchors.leftMargin: root.leftMargin
+            anchors.rightMargin: root.rightMargin
+            anchors.topMargin: Ui.s
+            anchors.bottomMargin: Ui.s
+            visible: root._viewVisible("icons", "main") && root.mainGroupKey !== "none"
+            opacity: root._viewOpacity("icons", "main")
+            listMode: false
+            chunkData: root._mainChunks
+            splitPane: false
+            onContentHeightChanged: root._clampScroll()
+            onContentWidthChanged: root._clampScroll()
+            onContentYChanged: if (contentY < originY
+              || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+              root._clampScroll()
+            onHeightChanged: root._clampScroll()
+            onWidthChanged: {
+              root._clampScroll()
+              root._scheduleGroupedRelayout(false)
+            }
           }
 
           // Declared after the views but below the z:2 rubber-band in
@@ -16036,14 +17609,16 @@ QtObject {
           WheelBoost {
             id: mainWheelBoost
 
-            scrollTarget: root.mainViewMode === "icons" ? gridView
-              : root.mainViewMode === "list" ? compactList : listView
+            scrollTarget: root._viewForMode(root.mainViewMode, false)
             step: root.mainViewMode === "icons"
               ? Math.max(48, root.cellHeight * 0.6)
               : root.mainViewMode === "list"
-                ? Math.max(48, root.listColumnWidth * 0.5)
+                ? (root._paneGroupedGrid(false)
+                  ? Math.max(48, root.rowHeight * 3)
+                  : Math.max(48, root.listColumnWidth * 0.5))
                 : Math.max(48, root.rowHeight * 3)
             verticalToHorizontal: root.mainViewMode === "list"
+              && !root._paneGroupedGrid(false)
             ignoreModifiers: Qt.ControlModifier
           }
 
@@ -16066,19 +17641,22 @@ QtObject {
             }
           }
           Item {
+            readonly property var scrollView: root._viewVisible("list", "main")
+              && root._paneGroupedGrid(false)
+              ? root._viewForMode("list", false) : root._viewForMode("icons", false)
             anchors.right: parent.right
             anchors.rightMargin: 1
-            anchors.top: parent.top
+            anchors.top: root._viewVisible("list", "main") ? parent.top : listView.top
             anchors.topMargin: 4
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 4
             width: 3
             z: 4
-            visible: gridView.visible
+            visible: scrollView ? scrollView.visible : false
             ScrollBar {
               objectName: "fileManagerVerticalScroll"
               anchors.fill: parent
-              flickable: gridView
+              flickable: parent ? parent.scrollView : null
               thickness: 3
               restingOpacity: 0.38
             }
@@ -16092,7 +17670,9 @@ QtObject {
             objectName: "fileManagerHorizontalScroll"
             // Details rows and conventional-list columns both overflow
             // horizontally, so one hairline bar serves whichever is visible.
-            readonly property var targetView: root.listActive ? compactList : listView
+            readonly property var targetView: root.listActive
+              ? (root._paneGroupedGrid(false) ? root._viewForMode("list", false) : compactList)
+              : listView
             visible: root.mainViewMode !== "icons"
               && targetView.contentWidth > targetView.width + 0.5
             anchors.left: targetView.left
@@ -16384,8 +17964,8 @@ QtObject {
                   + splitList.contentHeight - splitList.contentY
                 readonly property int baseRow: Math.round(splitList.contentHeight
                   / root.splitRowHeight)
-                visible: root.splitDetailsActive && tailY > -0.5
-                  && tailY < splitList.height - 0.5
+                visible: root.splitDetailsActive && root.splitGroupKey === "none"
+                  && tailY > -0.5 && tailY < splitList.height - 0.5
                 x: splitList.x
                 y: splitList.y + Math.max(0, tailY)
                 width: splitList.width
@@ -16434,6 +18014,17 @@ QtObject {
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: false
                 contentWidth: Math.max(width, root.splitTableWidth)
+                section.property: "section"
+                section.criteria: ViewSection.FullString
+                section.delegate: Component {
+                  DetailsGroupHeader {
+                    splitPane: true
+                    owningView: splitList
+                  }
+                }
+                add: GroupAddTransition {}
+                remove: GroupRemoveTransition {}
+                displaced: GroupDisplacedTransition {}
                 delegate: DetailsSlot { secondary: true }
               }
 
@@ -16452,7 +18043,7 @@ QtObject {
                   root._clampSplitScroll()
                 onHeightChanged: root._clampSplitScroll()
                 onWidthChanged: root._clampSplitScroll()
-                visible: root._viewVisible("list", "split")
+                visible: root._viewVisible("list", "split") && root.splitGroupKey === "none"
                 opacity: root._viewOpacity("list", "split")
                 anchors.fill: parent
                 anchors.leftMargin: root.leftMargin
@@ -16460,13 +18051,16 @@ QtObject {
                 anchors.topMargin: Ui.s
                 anchors.bottomMargin: Ui.s
                 clip: true
-                model: root.splitViewModel
+                model: root.splitGroupKey === "none" ? root.splitViewModel : []
                 flow: GridView.FlowTopToBottom
                 cellWidth: root.splitListColumnWidth
                 cellHeight: root.splitRowHeight
                 reuseItems: true
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: false
+                add: GroupAddTransition {}
+                remove: GroupRemoveTransition {}
+                displaced: GroupDisplacedTransition {}
                 delegate: CompactSlot { secondary: true }
               }
 
@@ -16478,7 +18072,7 @@ QtObject {
                 anchors.rightMargin: root.rightMargin
                 anchors.topMargin: Ui.s
                 anchors.bottomMargin: Ui.s
-                visible: root._viewVisible("icons", "split")
+                visible: root._viewVisible("icons", "split") && root.splitGroupKey === "none"
                 opacity: root._viewOpacity("icons", "split")
                 clip: true
                 onContentHeightChanged: root._clampSplitScroll()
@@ -16498,21 +18092,78 @@ QtObject {
                 reuseItems: true
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: false
-                model: root.splitViewModel
+                model: root.splitGroupKey === "none" ? root.splitViewModel : []
+                add: GroupAddTransition {}
+                remove: GroupRemoveTransition {}
+                displaced: GroupDisplacedTransition {}
                 delegate: GridSlot { secondary: true }
+              }
+
+              GroupedChunkView {
+                id: splitGroupedCompactList
+                objectName: "fileManagerGroupedSplitCompactList"
+                Component.onCompleted: root.splitGroupedCompactListViewRef = splitGroupedCompactList
+                anchors.fill: parent
+                anchors.leftMargin: root.leftMargin
+                anchors.rightMargin: root.rightMargin
+                anchors.topMargin: Ui.s
+                anchors.bottomMargin: Ui.s
+                visible: root._viewVisible("list", "split") && root.splitGroupKey !== "none"
+                opacity: root._viewOpacity("list", "split")
+                listMode: true
+                chunkData: root._splitChunks
+                splitPane: true
+                onContentHeightChanged: root._clampSplitScroll()
+                onContentWidthChanged: root._clampSplitScroll()
+                onContentYChanged: if (contentY < originY
+                  || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+                  root._clampSplitScroll()
+                onHeightChanged: root._clampSplitScroll()
+                onWidthChanged: {
+                  root._clampSplitScroll()
+                  root._scheduleGroupedRelayout(true)
+                }
+              }
+
+              GroupedChunkView {
+                id: splitGroupedGrid
+                objectName: "fileManagerGroupedSplitGrid"
+                Component.onCompleted: root.splitGroupedGridViewRef = splitGroupedGrid
+                anchors.fill: parent
+                anchors.leftMargin: root.leftMargin
+                anchors.rightMargin: root.rightMargin
+                anchors.topMargin: Ui.s
+                anchors.bottomMargin: Ui.s
+                visible: root._viewVisible("icons", "split") && root.splitGroupKey !== "none"
+                opacity: root._viewOpacity("icons", "split")
+                listMode: false
+                chunkData: root._splitChunks
+                splitPane: true
+                onContentHeightChanged: root._clampSplitScroll()
+                onContentWidthChanged: root._clampSplitScroll()
+                onContentYChanged: if (contentY < originY
+                  || contentY > originY + Math.max(0, contentHeight - height) + 0.5)
+                  root._clampSplitScroll()
+                onHeightChanged: root._clampSplitScroll()
+                onWidthChanged: {
+                  root._clampSplitScroll()
+                  root._scheduleGroupedRelayout(true)
+                }
               }
 
               WheelBoost {
                 id: splitWheelBoost
 
-                scrollTarget: root.splitViewMode === "icons" ? splitGrid
-                  : root.splitViewMode === "list" ? splitCompactList : splitList
+                scrollTarget: root._viewForMode(root.splitViewMode, true)
                 step: root.splitViewMode === "icons"
                   ? Math.max(48, root.splitCellHeight * 0.6)
                   : root.splitViewMode === "list"
-                    ? Math.max(48, root.splitListColumnWidth * 0.5)
+                    ? (root._paneGroupedGrid(true)
+                      ? Math.max(48, root.splitRowHeight * 3)
+                      : Math.max(48, root.splitListColumnWidth * 0.5))
                     : Math.max(48, root.splitRowHeight * 3)
                 verticalToHorizontal: root.splitViewMode === "list"
+                  && !root._paneGroupedGrid(true)
                 ignoreModifiers: Qt.ControlModifier
               }
 
@@ -16530,12 +18181,19 @@ QtObject {
                 property int selectionPressModifiers: 0
                 onPressed: (mouse) => {
                   root._dismissClickPending = false
+                  const header = root._groupHeaderAt(mouse.x, mouse.y, true,
+                    splitRubberBand)
+                  if (header !== null) {
+                    root._focusPane("split")
+                    if (root._queryFieldFocused()) root._focusView()
+                    return
+                  }
                   if (mouse.button !== Qt.LeftButton) return
                   root._focusPane("split")
                   if (root._queryFieldFocused()) root._focusView()
                   root._dragReset()
                   const index = root._splitRowIndexAt(mouse.x, mouse.y)
-                  if (index === null) return
+                  if (index === null || index === -2) return
                   if (index >= 0) {
                     const row = root.splitRows[index]
                     const already = root._splitSelectedLookup[root._rowIdentity(row)] === true
@@ -16559,6 +18217,18 @@ QtObject {
                 }
                 onClicked: (mouse) => {
                   root._focusPane("split")
+                  const header = root._groupHeaderAt(mouse.x, mouse.y, true,
+                    splitRubberBand)
+                  if (header !== null) {
+                    if (mouse.button === Qt.LeftButton) {
+                      root._focusView()
+                      root._toggleGroupCollapsed(true, String(header.groupId ?? ""))
+                    } else if (mouse.button === Qt.RightButton) {
+                      root._focusView()
+                      root._openSplitEmptyMenu(mapToItem(content, mouse.x, mouse.y))
+                    }
+                    return
+                  }
                   const index = root._splitRowIndexAt(mouse.x, mouse.y)
                   if (index === null) return
                   if (mouse.button === Qt.MiddleButton) {
@@ -16572,6 +18242,10 @@ QtObject {
                   if (index >= 0) {
                     root._openSplitRowMenu(root.splitRows[index],
                       mapToItem(content, mouse.x, mouse.y))
+                    return
+                  }
+                  if (index === -2) {
+                    root._openSplitEmptyMenu(mapToItem(content, mouse.x, mouse.y))
                     return
                   }
                   if (root.splitDetailsActive && mouse.y < splitDetailsHeader.height) return
@@ -16592,6 +18266,8 @@ QtObject {
                     return
                   }
                   if (mouse.button === Qt.LeftButton
+                      && root._groupHeaderAt(mouse.x, mouse.y, true, splitRubberBand)
+                        === null
                       && splitRubberBand.selectionPressOnSelected
                       && (splitRubberBand.selectionPressModifiers
                         & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
@@ -16621,8 +18297,10 @@ QtObject {
                     root._dismissClickPending = false
                     return
                   }
+                  if (root._groupHeaderAt(mouse.x, mouse.y, true, splitRubberBand)
+                      !== null) return
                   const index = root._splitRowIndexAt(mouse.x, mouse.y)
-                  if (index === null) return
+                  if (index === null || index === -2) return
                   if (index < 0) {
                     if (!root.splitDetailsActive || mouse.y >= splitDetailsHeader.height)
                       root._runEmptyDoubleClick("split")
@@ -16663,19 +18341,22 @@ QtObject {
                 }
               }
               Item {
+                readonly property var scrollView: root._viewVisible("list", "split")
+                  && root._paneGroupedGrid(true)
+                  ? root._viewForMode("list", true) : root._viewForMode("icons", true)
                 anchors.right: parent.right
                 anchors.rightMargin: 1
-                anchors.top: parent.top
+                anchors.top: root._viewVisible("list", "split") ? parent.top : splitList.top
                 anchors.topMargin: 4
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 4
                 width: 3
                 z: 4
-                visible: splitGrid.visible
+                visible: scrollView ? scrollView.visible : false
                 ScrollBar {
                   objectName: "fileManagerSplitVerticalScroll"
                   anchors.fill: parent
-                  flickable: splitGrid
+                  flickable: parent ? parent.scrollView : null
                   thickness: 3
                   restingOpacity: 0.38
                 }
@@ -16685,7 +18366,9 @@ QtObject {
                 id: splitHScroll
                 objectName: "fileManagerSplitHorizontalScroll"
                 readonly property var targetView: root.splitListActive
-                  ? splitCompactList : splitList
+                  ? (root._paneGroupedGrid(true)
+                    ? root._viewForMode("list", true) : splitCompactList)
+                  : splitList
                 visible: root.splitViewMode !== "icons"
                   && targetView.contentWidth > targetView.width + 0.5
                 anchors.left: targetView.left
@@ -20067,27 +21750,48 @@ QtObject {
     }
 
   // -------------------------------------------------------------- sort menu
-  function _openSortMenu(pane) {
-    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
-      ? "split" : "main"
-    root._menuTarget = { kind: "sort", pane: targetPane }
+  function _sortCascadeEntries(pane) {
+    const targetPane = pane === "split" ? "split" : "main"
     const key = targetPane === "split" ? root.splitSortKey : root.prefs.sortKey
     const descending = targetPane === "split"
       ? root.splitSortDescending : root.prefs.sortDescending === true
-    root._menuEntries = [
+    return [
       { label: "Name", indicator: "radio", checked: key === "name", payload: "sort:name" },
       { label: "Size", indicator: "radio", checked: key === "size", payload: "sort:size" },
       { label: "Modified", indicator: "radio", checked: key === "modified", payload: "sort:modified" },
       { label: "Type", indicator: "radio", checked: key === "type", payload: "sort:type" },
+      { label: "Created", indicator: "radio", checked: key === "created", payload: "sort:created" },
+      { separator: true },
+      { label: "Ascending", indicator: "radio", checked: !descending, payload: "direction:asc" },
+      { label: "Descending", indicator: "radio", checked: descending, payload: "direction:desc" },
       { separator: true },
       { label: "Hidden files last", indicator: "check", checked: root.prefs.hiddenLast === true, payload: "hiddenLast" },
-      { label: "Folders first", indicator: "check", checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" },
-      { separator: true },
-      { label: descending ? "Ascending" : "Descending",
-        icon: "chevron-right",
-        iconRotation: descending ? -90 : 90,
-        payload: "direction" }
+      { label: "Folders first", indicator: "check", checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" }
     ]
+  }
+
+  function _groupCascadeEntries(pane) {
+    const targetPane = pane === "split" ? "split" : "main"
+    const key = targetPane === "split" ? root.splitGroupKey : root.mainGroupKey
+    return [
+      { label: "Don't group", indicator: "radio", checked: key === "none", payload: "group:none" },
+      { separator: true },
+      { label: "Name", indicator: "radio", checked: key === "name", payload: "group:name" },
+      { label: "Type", indicator: "radio", checked: key === "type", payload: "group:type" },
+      { label: "Size", indicator: "radio", checked: key === "size", payload: "group:size" },
+      { label: "Date modified", indicator: "radio", checked: key === "modified", payload: "group:modified" },
+      { label: "Date created", indicator: "radio", checked: key === "created", payload: "group:created" }
+    ]
+  }
+
+  function _openSortMenu(pane) {
+    const targetPane = pane === "split" || (pane === undefined && root.splitFocused)
+      ? "split" : "main"
+    root._menuTarget = { kind: "sort", pane: targetPane }
+    root._menuEntries = root._sortCascadeEntries(targetPane).concat([
+      { separator: true },
+      { label: "Group by", icon: "group", cascade: root._groupCascadeEntries(targetPane) }
+    ])
     root.menuOpen = true
     contextMenu.openFor(sortButton.mapToItem(content, 0, 0, sortButton.width, sortButton.height))
   }
@@ -20102,6 +21806,10 @@ QtObject {
       root._setSort(payload.substring(5), pane)
       return
     }
+    if (payload.startsWith("group:")) {
+      root._setGroup(payload.substring(6), pane)
+      return
+    }
     if (payload === "hiddenLast") {
       root.controller.app.setPref("hiddenLast", root.prefs.hiddenLast !== true)
       root._rebuild()
@@ -20114,11 +21822,14 @@ QtObject {
       root._rebuildSplit()
       return
     }
-    if (payload === "direction") {
-      root.controller.app.setPref(pane === "split"
-        ? "splitSortDescending" : "sortDescending",
-        pane === "split" ? root.splitSortDescending !== true
+    if (payload === "direction" || payload === "direction:asc"
+        || payload === "direction:desc") {
+      const next = payload === "direction:desc" ? true
+        : payload === "direction:asc" ? false
+        : (pane === "split" ? root.splitSortDescending !== true
           : root.prefs.sortDescending !== true)
+      root.controller.app.setPref(pane === "split"
+        ? "splitSortDescending" : "sortDescending", next)
       if (pane === "split") root._rebuildSplit()
       else root._rebuild()
     }
