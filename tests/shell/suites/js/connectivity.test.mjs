@@ -606,8 +606,11 @@ group('every export is covered above', () => {
     'openUrlArgv', 'PORTAL_FALLBACK_URL', 'PORTAL_TAG', 'METERED_TAG', 'OFFLINE_TAG', 'ONLINE_TAG',
     'anyLinkUp', 'wifiUp', 'wifiSsid', 'isSettingUp']
   // Vars are not functions, so they ride module.exports directly; the
-  // count below fails if an export is added without a group above.
-  eq('the export count', Object.keys(CL).length, names.length)
+  // count below fails if an export is added without a group above. The
+  // loader also surfaces top-level declarations, so private helpers
+  // (leading underscore) are left out of the public count.
+  const exported = Object.keys(CL).filter((name) => !name.startsWith('_'))
+  eq('the export count', exported.length, names.length)
   for (const name of names) {
     eq(`export ${name} exists`, CL[name] !== undefined, true)
   }

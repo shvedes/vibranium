@@ -395,8 +395,8 @@ cases) yields `MALFORMED`/`EMPTY`, never a silent pass.
 
 `menu-nested-live`, `menu-result-fade`, `menu-result-geometry`,
 `menu-dropdown-scrolloff`, `menu-lib-live`, `launcher-keys-live`,
-`menu-dynamic-flow-live` are registered under the `compositor`
-profile. The headless profile reports them `SKIP` with the reason.
+`menu-dynamic-flow-live` and `clipboard-service` (which starts its own nested
+Hyprland) are registered under the `compositor` profile. The headless profile reports them `SKIP` with the reason.
 Explicitly selecting them (or `--profile compositor`/`--ui`) reports
 `BLOCK`: the isolated runner has no private compositor automation
 (deferred to a separate assignment) and never attaches to the user's

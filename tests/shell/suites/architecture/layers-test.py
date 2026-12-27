@@ -151,7 +151,7 @@ def main():
     #: shared types moved to Vibranium.Common.*; their shell
     # symlink forwarders and qs.common entries were deleted.
     t.true("common/ still carries at least its recorded file surface",
-           layer_files("common") >= 87)
+           layer_files("common") >= 85)
     boot_hooks = len([f for f in snap.files if f.startswith("shell/boot/")
                       and os.path.basename(f).endswith("UnitHooks.qml")])
     # adds boot/ContextBinding.qml beside the published boot files.

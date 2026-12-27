@@ -81,8 +81,8 @@ def main():
     ext_bad = [e for e in edges if e.kind == "module" and e.how == "external"
                and not re.match(r"^Qt[.A-Z]", e.detail)
                and not re.match(r"^Quickshell([.]|$)", e.detail)
-               and not re.match(r"^Vibranium\.Common([.]|$)", e.detail)]
-    t.eq("every module edge is either a declared qs.* module or a Qt/Quickshell/Vibranium.Common module",
+               and not re.match(r"^Vibranium\.(Common|Host)([.]|$)", e.detail)]
+    t.eq("every module edge is either a declared qs.* module or a Qt/Quickshell/Vibranium.Common/Vibranium.Host module",
          "0", str(len(ext_bad)))
     declared = [mod for _d, mod, _ln in snap.qmldir_mods]
     declared_set = set(declared)

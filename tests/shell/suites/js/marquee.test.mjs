@@ -18,7 +18,7 @@ const NI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
   'NowPlaying', 'NowPlayingIsland.qml'), 'utf8')
 const LE = fs.readFileSync(path.join(SHELL, 'features', 'launcher',
   'LauncherEntry.qml'), 'utf8')
-const CE = fs.readFileSync(path.join(SHELL, '../src/services/clipboard/qml/ClipboardEntry.qml'), 'utf8')
+const CE = fs.readFileSync(path.join(SHELL, 'features', 'clipboard', 'ClipboardEntry.qml'), 'utf8')
 const SL = fs.readFileSync(path.join(SHELL, '../qml/Vibranium/Common/Ui/ScrollLabel.qml'), 'utf8')
 
 suite('marquee', 'the shared text-scroll overflow gate')

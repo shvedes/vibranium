@@ -32,7 +32,8 @@ class CatalogCase(unittest.TestCase):
             if t.category == "compositor":
                 self.assertNotIn("headless", t.profiles, tid)
                 self.assertIn("compositor", t.profiles, tid)
-            if not t.manual and t.category != "compositor":
+            # Benchmarks measure, they are never regression coverage.
+            if not t.manual and t.category not in ("compositor", "benchmark"):
                 self.assertIn("headless", t.profiles, tid)
         ids = set(cat.targets)
         for must in ("qml/ui", "js/appearance", "static/template-engine",

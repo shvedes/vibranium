@@ -792,13 +792,15 @@ if state_observed true false 0; then
 else
   t_no "a missing manifest keeps the last coherent loopback intent" "$(get_state_json)"
 fi
+# The clock starts at the write: the poll below can notice the change late,
+# which would make the 5 s idle exit look short.
+T0="$(date +%s%N)"
 write_pub false
 if wait_observed false false 0; then
   t_ok "a valid publication updates the desired loopback state" ""
 else
   t_no "a valid publication updates the desired loopback state" "$(get_state_json)"
 fi
-T0="$(date +%s%N)"
 if wait_exit "$COORD_PID" 180; then
   T1="$(date +%s%N)"
   wait "$COORD_PID" 2>/dev/null
@@ -860,9 +862,9 @@ else
 fi
 # 50 rapid replacements inside 2 s; the last valid intent wins.
 TOGGLE_START="$(date +%s%N)"
-for i in $(seq 0 49); do
-  if (( i % 2 == 0 )); then write_pub false; else write_pub true; fi
-done
+# One writer process: a Python start per write would make this measure the
+# test host's process start time instead of the publications.
+python3 "$FIX" toggle-publication "$PUB" 50
 TOGGLE_END="$(date +%s%N)"
 if (( (TOGGLE_END - TOGGLE_START) < 2000000000 )); then
   t_ok "50 rapid publication replacements complete within 2 s" ""

@@ -78,9 +78,9 @@ export VIBRANIUM="$VIBRANIUM_DIR"
 daemon_cli 0 "60" -- settings set RECORDING_FPS
 daemon_cli 0 "" -- settings toggle shell.idle.enabled
 daemon_cli 0 "" -- env ensure
-daemon_cli 0 "" -- settings get RECORDING_FPS
+daemon_cli 0 "" -- --json settings get RECORDING_FPS
 FPS_WANT="$(jget "d['result']['value']")"
-daemon_cli 0 "" -- settings get shell.idle.enabled
+daemon_cli 0 "" -- --json settings get shell.idle.enabled
 IDLE_WANT="$(jget "str(d['result']['value']).lower()")"
 t_eq "daemon recorded RECORDING_FPS" "60" "$FPS_WANT"
 t_file "daemon wrote settings.json" "$SETTINGS_FILE"
@@ -129,7 +129,9 @@ Item {
     repeat: true
     running: true
     onTriggered: {
-      if (!Settings.ready)
+      // ready arrives with the catalog defaults; the daemon's values follow
+      // when the publication is adopted.
+      if (!Settings.ready || !Settings._pubMode)
         return
       poll.stop()
       kv("ready", String(Settings.ready))

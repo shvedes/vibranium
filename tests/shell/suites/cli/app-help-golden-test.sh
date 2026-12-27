@@ -15,12 +15,25 @@ export PATH="$TESTS_SHELL_DIR/suites/cli/fixtures:$PATH"
 export VIBRANIUM="$VIBRANIUM_DIR"
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/opencode/vb-app-help-pycache"
 
-export FAKE_QS_MODE=""
+# The client talks to shell.sock. The fake server reads its mode from a file,
+# so one resident server answers every case.
+export VIBRANIUM_RUNTIME="$WORK/runtime"
+export FAKE_QS_MODE_FILE="$WORK/mode"
+mkdir -p "$VIBRANIUM_RUNTIME"
+echo ok >"$FAKE_QS_MODE_FILE"
+python3 -B "$TESTS_SHELL_DIR/suites/cli/fixtures/shell_socket.py" "$VIBRANIUM_RUNTIME/shell.sock" \
+  "$FAKE_QS_MODE_FILE" "" "$VIBRANIUM_DIR" &
+SOCKET_PID=$!
+trap_add 'kill "$SOCKET_PID" 2>/dev/null || true; wait "$SOCKET_PID" 2>/dev/null || true'
+for _ in $(seq 1 100); do
+  [[ -S "$VIBRANIUM_RUNTIME/shell.sock" ]] && break
+  sleep 0.05
+done
 
 check_page() {
   local label="$1" mode="$2" golden="$3"
   shift 3
-  FAKE_QS_MODE="$mode"
+  echo "$mode" >"$FAKE_QS_MODE_FILE"
   python3 -B "$CLIENT" "$@" >"$WORK/out" 2>"$WORK/err"
   t_status "$label exits 0" 0 python3 -B "$CLIENT" "$@"
   t_eq "$label has no stderr" "" "$(cat "$WORK/err")"
@@ -272,7 +285,7 @@ t_eq "no angle-bracket placeholders in root bar help" "0" \
   "$(grep -c '[<[]' "$WORK/out")"
 
 t_section "bare bar position set is a one-line usage"
-FAKE_QS_MODE=bar-position-usage
+echo bar-position-usage >"$FAKE_QS_MODE_FILE"
 python3 -B "$CLIENT" bar position set >"$WORK/out" 2>"$WORK/err"
 t_eq "only the usage line is printed" "Usage: vb-shell bar position set top|bottom|toggle" \
   "$(cat "$WORK/out")"
@@ -307,7 +320,7 @@ t_contains "stream help quotes the list command" "'vb-shell audio stream list'" 
 
 t_section "a missing id teaches before showing a minimal help page"
 for verb in open toggle; do
-  FAKE_QS_MODE="app-${verb}-help"
+  echo "app-${verb}-help" >"$FAKE_QS_MODE_FILE"
   python3 -B "$CLIENT" app "$verb" >"$WORK/out" 2>"$WORK/err"
   t_status "app $verb with no id succeeds" 0 python3 -B "$CLIENT" app "$verb"
   t_eq "app $verb starts with the teaching line" \

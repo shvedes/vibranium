@@ -1,8 +1,8 @@
 #!/bin/bash
 # Suite: the client-owned `clipboard copy` routes.
 #
-# Nothing here starts the desktop shell. A fake `qs` confirms `clipboard ping`
-# with the existing transport fixture; a fake `wl-copy` is the only external
+# Nothing here starts the desktop shell. A fake shell socket confirms
+# `clipboard ping`; a fake `wl-copy` is the only external
 # boundary and records its argv and raw stdin. The payload must never appear
 # in the qs envelope, the client's streams, a temp file or an error message.
 
@@ -38,12 +38,28 @@ export WL_IN="$WORK/wl.stdin"
 : >"$WL_LOG"
 : >"$WL_IN"
 
+# The client talks to shell.sock. The fake server reads its mode from a file,
+# so one resident server answers every case.
+export VIBRANIUM_RUNTIME="$WORK/runtime"
+export FAKE_QS_MODE_FILE="$WORK/mode"
+mkdir -p "$VIBRANIUM_RUNTIME"
+echo ok >"$FAKE_QS_MODE_FILE"
+python3 -B "$TESTS_SHELL_DIR/suites/cli/fixtures/shell_socket.py" "$VIBRANIUM_RUNTIME/shell.sock" \
+  "$FAKE_QS_MODE_FILE" "$FAKE_QS_LOG" "$VIBRANIUM_DIR" &
+SOCKET_PID=$!
+trap_add 'kill "$SOCKET_PID" 2>/dev/null || true; wait "$SOCKET_PID" 2>/dev/null || true'
+for _ in $(seq 1 100); do
+  [[ -S "$VIBRANIUM_RUNTIME/shell.sock" ]] && break
+  sleep 0.05
+done
+
 copy() {
   local out="$1" err="$2" mode="${3:-ok}"
   shift 3
   : >"$WL_LOG"
   : >"$WL_IN"
-  FAKE_QS_MODE="$mode" python3 -B "$CLIENT" "$@" >"$out" 2>"$err"
+  echo "$mode" >"$FAKE_QS_MODE_FILE"
+  python3 -B "$CLIENT" "$@" >"$out" 2>"$err"
   return $?
 }
 
@@ -64,14 +80,14 @@ PY
 )"
 
 t_section "stdin, literal dash and text validation"
-t_status "stdin text is accepted" 0 bash -c "printf 'from stdin' | FAKE_QS_MODE=ok python3 -B '$CLIENT' clipboard copy text -"
+t_status "stdin text is accepted" 0 bash -c "printf 'from stdin' | python3 -B '$CLIENT' clipboard copy text -"
 t_eq "stdin bytes reach wl-copy" "from stdin" "$(cat "$WL_IN")"
 : >"$WL_LOG"; : >"$WL_IN"
 t_status "an empty literal is allowed" 0 copy "$WORK/out" "$WORK/err" ok clipboard copy text ''
 t_empty "empty text writes nothing" "$(cat "$WL_IN")"
 t_status "-- makes a dash literal" 0 copy "$WORK/out" "$WORK/err" ok clipboard copy text -- -
 t_eq "the literal dash is not stdin" "-" "$(cat "$WL_IN")"
-t_status "invalid UTF-8 on stdin is refused" 2 bash -c "printf '\\377' | FAKE_QS_MODE=ok python3 -B '$CLIENT' clipboard copy text -"
+t_status "invalid UTF-8 on stdin is refused" 2 bash -c "printf '\\377' | python3 -B '$CLIENT' clipboard copy text -"
 
 t_section "URI and file routes"
 t_status "an absolute URI is accepted" 0 copy "$WORK/out" "$WORK/err" ok clipboard copy uri 'https://example.org/a'
@@ -96,14 +112,14 @@ python3 - "$WORK/ok.png" <<'PY'
 import sys
 open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + b'X' * 64)
 PY
-t_status "a matching PNG is accepted" 0 bash -c "cat '$WORK/ok.png' | FAKE_QS_MODE=ok python3 -B '$CLIENT' clipboard copy image image/png -"
+t_status "a matching PNG is accepted" 0 bash -c "cat '$WORK/ok.png' | python3 -B '$CLIENT' clipboard copy image image/png -"
 t_eq "the declared MIME is used verbatim" "--type image/png" "$(cat "$WL_LOG")"
 t_eq "bytes are unchanged" "$(cat "$WORK/ok.png" | base64 -w0)" "$(cat "$WL_IN" | base64 -w0)"
 : >"$WL_LOG"
-t_status "mismatched magic is refused" 2 bash -c "printf 'not a png' | FAKE_QS_MODE=ok python3 -B '$CLIENT' clipboard copy image image/png -"
+t_status "mismatched magic is refused" 2 bash -c "printf 'not a png' | python3 -B '$CLIENT' clipboard copy image image/png -"
 t_eq "no writer started for bad magic" "" "$(cat "$WL_LOG")"
 t_status "an unsupported MIME is a usage error" 2 copy "$WORK/out" "$WORK/err" ok clipboard copy image image/svg+xml -
-t_status "an oversized image is refused" 1 bash -c "python3 -c 'import sys; sys.stdout.buffer.write(b\"x\" * (32 * 1024 * 1024 + 1))' | FAKE_QS_MODE=ok python3 -B '$CLIENT' clipboard copy image image/png -"
+t_status "an oversized image is refused" 1 bash -c "python3 -c 'import sys; sys.stdout.buffer.write(b\"x\" * (32 * 1024 * 1024 + 1))' | python3 -B '$CLIENT' clipboard copy image image/png -"
 
 t_section "generic failures, no payload echoes"
 t_status "an unavailable clipboard is reported" 1 copy "$WORK/out" "$WORK/err" unavailable clipboard copy text 'secret text'

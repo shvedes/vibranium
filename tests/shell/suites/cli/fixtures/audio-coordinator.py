@@ -4,6 +4,7 @@
 Subcommands:
   write-state <path> <true|false> <output>
   write-publication <pubdir> <true|false>
+  toggle-publication <pubdir> <count>    (alternating false/true, one process)
   write-torn <pubdir> <true|false>       (settings.pub.json only, stale manifest)
   remove-publication <pubdir> <manifest|settings>
   snapshot <dir>
@@ -302,6 +303,9 @@ def main():
         write_state(sys.argv[2], sys.argv[3] == "true", sys.argv[4])
     elif cmd == "write-publication":
         write_publication(sys.argv[2], sys.argv[3] == "true")
+    elif cmd == "toggle-publication":
+        for i in range(int(sys.argv[3])):
+            write_publication(sys.argv[2], i % 2 == 1)
     elif cmd == "write-torn":
         write_torn(sys.argv[2], sys.argv[3] == "true")
     elif cmd == "remove-publication":

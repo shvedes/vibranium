@@ -122,9 +122,9 @@ for c in "${CARDS[@]}"; do
   t_contains "$(basename "$c") reads the list's spacing" "rowSpacing: list.spacing" "$src"
   BOUND=$((BOUND + 1))
 done
-# The clipboard card lives with its service now (layer-shell overlay).
+# The clipboard card is a shell feature; its service only owns the data.
 t_contains "ClipboardPanel reads the list's spacing" "rowSpacing: list.spacing" \
-  "$(<"$VIBRANIUM_DIR/src/services/clipboard/qml/ClipboardPanel.qml")"
+  "$(<"$SHELL_DIR/features/clipboard/ClipboardPanel.qml")"
 BOUND=$((BOUND + 1))
 t_eq "and the scan cannot shrink: three cards are pinned" "3" "$BOUND"
 t_contains "and the menu reads its own" "readonly property real rowSpacing: list.spacing" "$MENU_SRC"
@@ -147,7 +147,7 @@ t_contains "and consults it before the vocabulary" "if (typeof root.rowHeightFn 
 # so the shared estimator read them as empty rows - and a static-size window
 # is by design there, so nothing about the card's height was ever going to
 # reveal it.
-CLIP="$VIBRANIUM_DIR/src/services/clipboard/qml/ClipboardPanel.qml"
+CLIP="$SHELL_DIR/features/clipboard/ClipboardPanel.qml"
 CLIP_SRC="$(<"$CLIP")"
 t_contains "the clipboard states its own row height" "rowHeightFn: (row) => panel.rowH" "$CLIP_SRC"
 

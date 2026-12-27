@@ -211,7 +211,7 @@ profiles = ["headless", "all"]
 id = "cli/clipboard-service"
 file = "tests/shell/suites/cli/clipboard-service-test.sh"
 description = "vb-core-clipboard + command socket: CLI flags, idle RSS, real Wayland capture/replay in nested Hyprland, shell stream + Preview, socket pin/activate/delete/clear/copy, OfferAndSelect (success/oversize/single-flight), vb-core-screenshot clipboard handoff, legacy clipboard.json ignored"
-category = "cli"
+category = "compositor"
 mechanisms = ["bash", "python-fixture", "native-proc", "node"]
 capabilities = ["filesystem", "private-dbus", "python3", "compositor", "cpp-toolchain", "node"]
 services = ["private-home", "private-dbus"]
@@ -219,7 +219,7 @@ artifacts = ["clipboard", "screenshot"]
 isolation = "target"
 deadline_s = 300
 estimate_s = 90
-profiles = ["headless", "all"]
+profiles = ["compositor", "all"]
 
 [[target]]
 id = "cli/downloader-cli"

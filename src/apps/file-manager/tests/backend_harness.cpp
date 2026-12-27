@@ -44,7 +44,11 @@ QString canonicalJson(const QJsonValue &value, bool statOps = false)
             const QString &key = keys.at(i);
             out += canonicalJson(QJsonValue(key), statOps);
             out += QLatin1Char(':');
-            if (statOps
+            // Free space belongs to the whole disk: anything else writing to
+            // it between the two passes changes the value.
+            if (key == QLatin1String("freeBytes"))
+                out += QLatin1Char('0');
+            else if (statOps
                 && (key == QLatin1String("durationMs")
                     || key == QLatin1String("averageBytesPerSecond")
                     || key == QLatin1String("elapsedMs")

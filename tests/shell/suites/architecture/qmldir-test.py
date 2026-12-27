@@ -546,7 +546,7 @@ def main():
     # Four picker/wallpaper files alias qs.common as QSCommon so their
     # PathPolicy calls reach the shell facade instead of the same-named
     # helper in the shared core module.
-    t.count("the authored tree has 36 aliased `import qs.* as Alias` lines", "36",
+    t.count("the authored tree has 37 aliased `import qs.* as Alias` lines", "37",
             str(authored_alias_imports))
     t.note(f"{generated_alias_imports} aliased imports come from the five generated provider types; "
            "all resolve through the module table below")
@@ -636,13 +636,13 @@ def main():
     # registry, so this set cannot simply be asserted empty. It can be pinned: the
     # only name in it is the QtQuick Timer, so a new one is a bare read that no
     # module provides - a missing import - and fails here rather than in a note.
-    #: Clock, NowPlaying and Privacy are bare reads of
+    #: Clock and NowPlaying are bare reads of
     # Vibranium.Common types (Core/Ui, imported unqualified) that this
     # qs-only resolver does not table; the construction suite is the
     # runtime backstop for them. Timer is the QtQuick type.
     t.eq("the only bare uses no qs module and no sibling declares are the "
          "Vibranium-provided names and the QtQuick Timer",
-         "Clock NowPlaying Privacy Timer ", unprovided_names)
+         "Clock NowPlaying Timer ", unprovided_names)
     t.note(f"{len(unprovided)} bare `Timer` uses, in files that import neither qs.services "
            "nor qs.features.bar.modules.Timer unaliased, so the bare name is the QtQuick one")
 
