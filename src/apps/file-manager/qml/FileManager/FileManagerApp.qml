@@ -96,6 +96,10 @@ QtObject {
     splitOpen: false,
     splitWidth: 0,
     splitView: "details",
+    // Per-folder view memory. When enabled, each local folder's view is
+    // read from and written to its `.directory` file, the same metadata
+    // KDE Dolphin uses (`[Dolphin] ViewMode`); see FileManagerWindow.
+    rememberIconViewPerFolder: false,
     splitSortKey: "name",
     splitSortDescending: false,
     splitZoom: 0,
@@ -476,6 +480,7 @@ QtObject {
       startupPath: startupPath,
       restoreTabs: s.restoreTabs !== false,
       openNewTabInstead: s.openNewTabInstead === true,
+      rememberIconViewPerFolder: s.rememberIconViewPerFolder === true,
       emptyDoubleClick: emptyDoubleClick,
       executableWarning: s.executableWarning !== false,
       thumbnailRemote: s.thumbnailRemote === true,
@@ -609,6 +614,7 @@ QtObject {
       || key === "thumbnailImages" || key === "thumbnailVideos" || key === "thumbnailAudio"
       || key === "thumbnailIcons" || key === "thumbnailList" || key === "thumbnailDetails"
       || key === "thumbnailRemote" || key === "restoreTabs" || key === "openNewTabInstead"
+      || key === "rememberIconViewPerFolder"
       || key === "executableWarning"
       || key === "sidebarOpen" || key === "sidebarPlaces" || key === "sidebarBookmarks"
       || key === "sidebarNetworks" || key === "sidebarDisks"
@@ -1317,7 +1323,7 @@ QtObject {
       trash: root.controller?.window?.trashOpen === true,
       selected: root.selectedCount,
       selectedPath: String(root.controller?.window?.selectedPath ?? ""),
-      view: root.prefs.view,
+      view: root.controller?.window?.mainViewMode ?? root.prefs.view,
       sort: root.prefs.sortKey,
       descending: root.prefs.sortDescending,
       hidden: root.prefs.showHidden,
@@ -1589,7 +1595,8 @@ QtObject {
       windows: st.windows,
       busy: st.busy,
       dirty: st.dirty,
-      path: st.path
+      path: st.path,
+      view: root.controller?.window?.mainViewMode ?? ""
     }))
   }
 

@@ -130,6 +130,7 @@ semantics:
 | State | Location or owner |
 | --- | --- |
 | Application state | `apps/org.vibranium.FileManager/state.json` |
+| Per-folder view memory | `.directory` in each local folder (`[Dolphin] ViewMode`, KDE Dolphin compatible), only while Remember icon view per folder is on |
 | Saved network locations | `apps/org.vibranium.FileManager/networks.json` |
 | Session state | `session.json` |
 | GTK bookmarks | `Vibranium.Common.Io.GtkBookmarkStore` |

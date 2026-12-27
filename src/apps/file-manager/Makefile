@@ -120,7 +120,8 @@ SOURCES := src/backend_main.cpp src/cancel.cpp src/dispatcher.cpp src/fsbackend.
            src/templateservice.cpp \
            src/remoteservice.cpp src/thumbnails.cpp src/thumbnaildecoder.cpp \
            src/thumbnailrunner.cpp src/bulkrename.cpp src/fileaccess.cpp \
-           src/protectednames.cpp src/cupservice.cpp src/udiskswatcher.cpp
+           src/protectednames.cpp src/cupservice.cpp src/udiskswatcher.cpp \
+           src/viewproperties.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/fm/%.o,$(SOURCES))
 DEPS := $(OBJECTS:.o=.d)
 THUMB_FLAGS_FILE := $(OBJ_DIR)/fm/thumbnail-codecs.flags

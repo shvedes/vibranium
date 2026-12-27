@@ -1,4 +1,5 @@
 #include "fsbackend.h"
+#include "viewproperties.h"
 #include "operationsummary.h"
 #include "operationprogress.h"
 #include "applicationservice.h"
@@ -1415,6 +1416,41 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         return Reply::ok(_templates.list());
     if (command == QLatin1String("newFromTemplate"))
         return _newFromTemplate(request);
+    if (command == QLatin1String("readFolderView")) {
+        if (RemoteService::isRemoteUri(requestFieldText(request, QStringLiteral("path"))))
+            return Reply::ok(QJsonObject{{
+                {QStringLiteral("mode"), QString()},
+            }});
+        QByteArray folder;
+        Reply failure;
+        if (!requestPath(request, "path", "pathKey", &folder, &failure))
+            return failure;
+        if (DeviceService::isAdminPath(displayPathText(folder)))
+            return Reply::ok(QJsonObject{{
+                {QStringLiteral("mode"), QString()},
+            }});
+        return Reply::ok(QJsonObject{{
+            {QStringLiteral("mode"), ViewProperties::readMode(folder)},
+        }});
+    }
+    if (command == QLatin1String("writeFolderView")) {
+        if (RemoteService::isRemoteUri(requestFieldText(request, QStringLiteral("path"))))
+            return Reply::fail(QStringLiteral("unsupported"),
+                               QStringLiteral("View properties are stored in local folders only"));
+        QByteArray folder;
+        Reply failure;
+        if (!requestPath(request, "path", "pathKey", &folder, &failure))
+            return failure;
+        if (DeviceService::isAdminPath(displayPathText(folder)))
+            return Reply::fail(QStringLiteral("unsupported"),
+                               QStringLiteral("View properties are stored in local folders only"));
+        QString code;
+        QString message;
+        if (!ViewProperties::writeMode(folder,
+                request.value(QStringLiteral("mode")).toString(), &code, &message))
+            return Reply::fail(code, message);
+        return Reply::ok();
+    }
     return Reply::fail(QStringLiteral("unknown-command"),
                        QStringLiteral("Unknown command: %1").arg(command));
 }

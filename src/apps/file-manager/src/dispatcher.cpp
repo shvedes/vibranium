@@ -274,6 +274,13 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         || command == QLatin1String("printJobs")
         || command == QLatin1String("printCancel"))
         return Print;
+    // Per-folder `.directory` reads and writes are small metadata work.
+    // Keep them off the Files lane so a long copy or archive operation does
+    // not hold up a folder's remembered view; sharing Browse also preserves
+    // their order with each other.
+    if (command == QLatin1String("readFolderView")
+        || command == QLatin1String("writeFolderView"))
+        return Browse;
     if (command == QLatin1String("list") || command == QLatin1String("stat")
         || command == QLatin1String("capabilities")
         || command == QLatin1String("trashList") || command == QLatin1String("unwatch"))

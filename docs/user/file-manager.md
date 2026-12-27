@@ -273,8 +273,17 @@ saved with the other preferences. A BEHAVIOR section holds the Warn before
 running executables switch. It is on by default: activating an executable file
 opens a warning popup with Open as text, Execute and Cancel, or Execute and
 Close for a binary. With the switch off, activation runs the executable file
-directly. The VIEW section also holds the Show bookmarks panel and Show preview
-panel switches. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
+directly. The same section holds Remember icon view per folder. When it is on, the File
+Manager uses KDE Dolphin's per-folder metadata: each local folder's Icons, List
+or Details view is stored in that folder's `.directory` file as `[Dolphin]`
+`ViewMode` (`0` Icons, `1` Details, `2` Compact/List), and reopening the folder
+restores that view. Other entries in `.directory` are preserved. The main and
+split panes both use the folder's saved view; a local folder without a
+`ViewMode` entry uses the shared default. Remote locations, Trash and elevated
+root browsing do not read or write `.directory`. When the setting is off, one
+shared view applies to every folder and `.directory` files are not read or
+written. The VIEW section
+also holds the Show bookmarks panel and Show preview panel switches. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
 beside it is not a second hit target. Startup folder chooses Last used folder, Home folder, or Predefined path.
 Last used returns to the folder visited earlier in this shell session. A
 smaller Restore tabs switch stays under it and controls whether the previous
@@ -349,8 +358,10 @@ so every chip and its position stay contiguous on every animation frame,
 including while the pane is being resized. With animations off, the strip takes
 the new share immediately. Returning to a warm tab repaints the rows it already
 had and refreshes them quietly afterward, instead of sorting the folder again before
-the click is drawn. All tabs share the same backend and view preferences but
-keep their own history, folder, Trash state and selection. With Startup folder
+the click is drawn. All tabs share the same backend and view preferences,
+except that each local folder keeps its own view in its `.directory` file when
+Remember icon view per folder is on; tabs keep their own history, folder,
+Trash state and selection. With Startup folder
 set to Last used folder, the subordinate Restore tabs switch reopens the
 previous session's tab order, selected tab and folders; the right pane's tabs
 and the Split View state return with them, and each pane restores its tabs

@@ -235,15 +235,125 @@ QtObject {
   // hides the parent-path column its results depend on.
   // Search is a details result set. Filter is a query over the folder's own
   // entries, so it keeps whichever view the user chose.
+  // Per-folder view memory mirrors KDE Dolphin's local `.directory` metadata.
+  // The backend owns the file I/O; these maps only cache values read from or
+  // written to this window's folders, and never enter application state.
+  property var _folderViews: ({})
+  property var _folderViewKnown: ({})
+  property var _folderViewLocal: ({})
+  property var _folderViewPending: ({})
+  property int _folderViewReadGen: 0
+  readonly property bool folderViewMemoryActive: root.prefs.rememberIconViewPerFolder === true
+  onFolderViewMemoryActiveChanged: {
+    if (!root.folderViewMemoryActive) {
+      root._folderViews = ({})
+      root._folderViewKnown = ({})
+      root._folderViewLocal = ({})
+      root._folderViewPending = ({})
+      return
+    }
+    root._loadFolderView(false)
+    if (root.splitOpen) root._loadFolderView(true)
+  }
+
+  // `.directory` applies only to ordinary local folders. Trash, remote URIs
+  // and elevated root browsing have no folder metadata to read or write.
+  function _viewLocation(split) {
+    if (split === true) {
+      if (root.splitRootBrowseActive) return ""
+      const splitPath = String(root.splitDir ?? "")
+      return splitPath.startsWith("/") && !root._isRemoteUri(splitPath) ? splitPath : ""
+    }
+    if (root.trashOpen || root.rootBrowseActive) return ""
+    const where = String(root.dir ?? "")
+    return where.startsWith("/") && !root._isRemoteUri(where) ? where : ""
+  }
+
+  function _loadFolderView(split, force) {
+    if (!root.folderViewMemoryActive) return
+    const where = root._viewLocation(split)
+    if (where === "") return
+    if (root._folderViewLocal[where] === true) return
+    if (root._folderViewPending[where] !== undefined) return
+    if (force !== true && root._folderViewKnown[where] === true) return
+    const token = ++root._folderViewReadGen
+    const pending = Object.assign({}, root._folderViewPending)
+    pending[where] = token
+    root._folderViewPending = pending
+    root._request("readFolderView", { path: where }, result => {
+      if (root._folderViewPending[where] !== token) return
+      const nextPending = Object.assign({}, root._folderViewPending)
+      delete nextPending[where]
+      root._folderViewPending = nextPending
+      if (!root.folderViewMemoryActive) return
+      if (root._folderViewLocal[where] === true) return
+      const mode = String(result?.mode ?? "")
+      const views = Object.assign({}, root._folderViews)
+      if (["icons", "list", "details"].includes(mode)) views[where] = mode
+      else delete views[where]
+      root._folderViews = views
+      const known = Object.assign({}, root._folderViewKnown)
+      known[where] = true
+      root._folderViewKnown = known
+    }, () => {
+      if (root._folderViewPending[where] !== token) return
+      const nextPending = Object.assign({}, root._folderViewPending)
+      delete nextPending[where]
+      root._folderViewPending = nextPending
+      if (!root.folderViewMemoryActive) return
+      const known = Object.assign({}, root._folderViewKnown)
+      known[where] = true
+      root._folderViewKnown = known
+    })
+  }
+
+  // When the option is on, a folder uses the ViewMode in its `.directory`
+  // file and falls back to the shared default until that file has an entry.
+  function _effectiveView(split, fallback) {
+    const base = ["icons", "list", "details"].includes(String(fallback))
+      ? String(fallback) : "details"
+    if (!root.folderViewMemoryActive) return base
+    const where = root._viewLocation(split)
+    if (where === "") return base
+    const stored = String(root._folderViews[where] ?? "")
+    return ["icons", "list", "details"].includes(stored) ? stored : base
+  }
+
+  function _chooseView(view, split) {
+    const clean = String(view ?? "")
+    if (!["icons", "list", "details"].includes(clean)) return false
+    const where = root._viewLocation(split)
+    if (root.folderViewMemoryActive && where !== "") {
+      // Keep the choice for this session even if the folder is read-only.
+      const local = Object.assign({}, root._folderViewLocal)
+      local[where] = true
+      root._folderViewLocal = local
+      const views = Object.assign({}, root._folderViews)
+      views[where] = clean
+      root._folderViews = views
+      const known = Object.assign({}, root._folderViewKnown)
+      known[where] = true
+      root._folderViewKnown = known
+      const pending = Object.assign({}, root._folderViewPending)
+      delete pending[where]
+      root._folderViewPending = pending
+      root._request("writeFolderView", { path: where, mode: clean })
+      return true
+    }
+    return root.controller.app.setPref(split === true ? "splitView" : "view", clean)
+  }
+
   readonly property string mainViewMode: root.searchOpen
-    && root.queryMode === "search" ? "details" : root.prefs.view
+    && root.queryMode === "search" ? "details"
+    : root._effectiveView(false, root.prefs.view)
   property real mainTabsReveal: root.tabsShown && root.tabs.length > 1 ? 1 : 0
   Behavior on mainTabsReveal {
     enabled: MotionPolicy.enabled
     NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
   }
-  readonly property string splitBaseViewMode: ["icons", "list", "details"]
-    .includes(String(root.prefs.splitView)) ? String(root.prefs.splitView) : root.prefs.view
+  readonly property string splitBaseViewMode: root._effectiveView(true,
+    ["icons", "list", "details"].includes(String(root.prefs.splitView))
+      ? String(root.prefs.splitView) : root.prefs.view)
   readonly property string splitViewMode: root.splitSearchOpen
     && root.splitQueryMode === "search" ? "details" : root.splitBaseViewMode
   readonly property string splitSortKey: ["name", "size", "modified", "type"]
@@ -4264,8 +4374,14 @@ QtObject {
   onActiveTabIdChanged: root._scheduleSessionSave()
   onSplitTabsChanged: root._scheduleSessionSave()
   onActiveSplitTabIdChanged: root._scheduleSessionSave()
-  onDirChanged: root._scheduleSessionSave()
-  onSplitDirChanged: root._scheduleSessionSave()
+  onDirChanged: {
+    root._scheduleSessionSave()
+    root._loadFolderView(false, true)
+  }
+  onSplitDirChanged: {
+    root._scheduleSessionSave()
+    root._loadFolderView(true, true)
+  }
 
   function _replacePathProbe(remoteKey) {
     const previous = root._remotePathProbe
@@ -5115,6 +5231,7 @@ QtObject {
       Qt.callLater(root._evictParkedSplitListing)
       return
     }
+    root._loadFolderView(true)
     const resumeWatch = root._parkedSplitGen === root._splitGen && root.splitDir !== ""
     root._ensureSplitView()
     if (resumeWatch && root._parkedSplitGen === root._splitGen) {
@@ -6135,7 +6252,7 @@ QtObject {
 
     // The promoted pane's view state becomes the main pane's settings, so the
     // rows keep the mode, sort, hidden-file rule and zoom they were shown in.
-    root.controller.app.setPref("view", String(root.prefs.splitView ?? root.prefs.view))
+    root._chooseView(String(root.prefs.splitView ?? root.prefs.view), false)
     root.controller.app.setPref("sortKey", root.splitSortKey)
     root.controller.app.setPref("sortDescending", root.splitSortDescending)
     root.controller.app.setPref("showHidden", root.splitShowHidden)
@@ -11383,10 +11500,10 @@ QtObject {
         ? (root.splitSearchOpen && root.splitQueryMode === "search")
         : (root.searchOpen && root.queryMode === "search")) return
     const order = ["icons", "list", "details"]
-    const current = targetPane === "split" ? root.splitBaseViewMode : root.prefs.view
+    const current = targetPane === "split" ? root.splitBaseViewMode : root.mainViewMode
     const at = Math.max(0, order.indexOf(String(current)))
     const next = order[(at + delta + order.length) % order.length]
-    root.controller.app.setPref(targetPane === "split" ? "splitView" : "view", next)
+    root._chooseView(next, targetPane === "split")
   }
 
   function _setView(view, pane) {
@@ -11397,7 +11514,7 @@ QtObject {
     if (targetPane === "split"
         ? (root.splitSearchOpen && root.splitQueryMode === "search")
         : (root.searchOpen && root.queryMode === "search")) return
-    root.controller.app.setPref(targetPane === "split" ? "splitView" : "view", view)
+    root._chooseView(view, targetPane === "split")
   }
 
   function _openColumnsMenu(point) {
@@ -18886,6 +19003,17 @@ QtObject {
           toggleObjectName: "fileManagerSettingsExecutableWarningToggle"
           animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
           onToggled: checked => root.controller.app.setPref("executableWarning", checked)
+        }
+
+        SettingsToggleRow {
+          objectName: "fileManagerSettingsRememberIconViewRow"
+          checkedValue: root.prefs.rememberIconViewPerFolder === true
+          title: "Remember icon view per folder"
+          subtext: "Keep each folder's last Icons, List or Details view"
+          subtextObjectName: "fileManagerSettingsRememberIconViewSubtext"
+          toggleObjectName: "fileManagerSettingsRememberIconViewToggle"
+          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+          onToggled: checked => root.controller.app.setPref("rememberIconViewPerFolder", checked)
         }
 
         SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "THUMBNAILS" }
