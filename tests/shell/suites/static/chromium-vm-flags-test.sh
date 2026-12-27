@@ -1,6 +1,6 @@
 #!/bin/bash
 # Suite: chromium-vm-flags - --ignore-gpu-blocklist crashes Chromium on virtual
-# GPUs, so the installer, migration 1799000000 and vb-refresh-config all drop it
+# GPUs, so the installer, migration 1799100000 and vb-refresh-config all drop it
 # in a VM and leave real hardware alone.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/lib.sh"
@@ -38,7 +38,7 @@ for chassis in vm desktop; do
     case "$way" in
       migration)
         cp "$SHIPPED" "$flags"
-        run "$home" "$chassis" "$VIBRANIUM_DIR/migrations/1799000000.sh"
+        run "$home" "$chassis" "$VIBRANIUM_DIR/migrations/1799100000.sh"
         ;;
       refresh)
         run "$home" "$chassis" "$VIBRANIUM_DIR/bin/vb-refresh-config" chromium-flags.conf
@@ -57,10 +57,10 @@ done
 
 t_section "migration edge cases"
 home="$ROOT/vm-migration"
-run "$home" vm "$VIBRANIUM_DIR/migrations/1799000000.sh"
+run "$home" vm "$VIBRANIUM_DIR/migrations/1799100000.sh"
 t_eq "a second run changes nothing" "$WITHOUT" "$(<"$home/.config/chromium-flags.conf")"
 mkdir -p "$ROOT/none"
-run "$ROOT/none" vm "$VIBRANIUM_DIR/migrations/1799000000.sh"
+run "$ROOT/none" vm "$VIBRANIUM_DIR/migrations/1799100000.sh"
 t_eq "a missing flags file is fine" 0 "$?"
 
 t_summary
