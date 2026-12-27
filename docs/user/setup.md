@@ -203,3 +203,4 @@ From there, you can create a virtual machine, select an ISO image, and configure
 
 !!! note
     For better graphics performance inside virtual machines, use a virtio GPU and enable 3D acceleration in the VM display settings.
+    On VMware, **Accelerate 3D graphics** is required: Hyprland does not start without it.
