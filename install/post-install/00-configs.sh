@@ -47,3 +47,9 @@ for entry in "$VIBRANIUM"/applications/hidden/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$apps_dir/${entry##*/}"
 done
+
+# Virtual GPUs are on Chromium's blocklist for a reason: forced onto vmwgfx it
+# submits a buffer Hyprland rejects, and crashes at startup.
+if [[ "$CHASSIS_TYPE" == vm ]]; then
+	sed -i '/^--ignore-gpu-blocklist$/d' "$HOME/.config/chromium-flags.conf"
+fi

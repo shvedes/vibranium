@@ -123,6 +123,14 @@ if [[ -d $SRC_FILE ]]; then
   fi
   copy_dir "$SRC_FILE" "$USER_FILE" "$BAK_FILE"
 elif [[ -f $SRC_FILE ]]; then
+  # Chromium crashes at startup in a VM when it is forced onto the virtual GPU,
+  # so restore its flags the way the installer writes them.
+  if [[ "${CHASSIS_TYPE:-}" == vm && $CONFIG_REL == chromium-flags.conf ]]; then
+    vm_flags="$(mktemp)" || exit 1
+    trap 'rm -f "$vm_flags"' EXIT
+    sed '/^--ignore-gpu-blocklist$/d' "$SRC_FILE" > "$vm_flags"
+    SRC_FILE="$vm_flags"
+  fi
   DIR=${USER_FILE%/*}
   if ! [[ -d $DIR ]]; then
     mkdir -p "$DIR"
