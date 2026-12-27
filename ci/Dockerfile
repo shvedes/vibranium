@@ -60,6 +60,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       noto-fonts \
       pkgconf \
       python \
+      python-dbus \
       python-gobject \
       qt6-base \
       qt6-declarative \
@@ -70,6 +71,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       qt6-svg \
       qt6-wayland \
       quickshell \
+      ripgrep \
       tar \
       udisks2 \
       util-linux \

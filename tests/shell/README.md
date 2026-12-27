@@ -26,10 +26,10 @@ supervision, isolation, artifacts, exit codes). `--list` and
 execution. An invalid `--only` selection is an error before anything
 runs — it never falls back to the whole suite.
 
-The default profile is `headless`: the seven compositor-dependent
+The default profile is `headless`: the eight compositor-dependent
 suites (`menu-nested-live`, `menu-result-fade`, `menu-result-geometry`,
 `menu-dropdown-scrolloff`, `menu-lib-live`, `launcher-keys-live`,
-`menu-dynamic-flow-live`) are reported `SKIP` with the reason, and the
+`menu-dynamic-flow-live`, `clipboard-service`) are reported `SKIP` with the reason, and the
 two manual benchmark/demo targets likewise. They are never counted as
 passed. Explicitly selecting a compositor suite (or `--profile
 compositor` / `--ui`) reports `BLOCK` and exits 2: the isolated runner
@@ -405,8 +405,9 @@ profile in the new image before committing.
 | Quickshell 0.3.2 + Qt 6.12.1 (`qt6-multimedia`, `qt6-imageformats`, …), `qmllint` at `/usr/lib/qt6/bin/qmllint` | platform gate (`lib/lib.sh`) |
 | `clang`/`clang++`, `make`, `pkg-config`, headers per `PKG_DEPS` in each `src/apps/*/Makefile`, optional features included (gio, libmediainfo, libarchive/liblzma/libzip, vips, cups incl. `cups.pc`, libpipewire/libspa/wireplumber, libpulse, libavformat/codec/util/swscale, ffmpegthumbnailer) | native artifacts build with the same optional features as a development machine |
 | `dbus`, `glib2` (`gdbus`), `gvfs`/`gvfs-mtp`, `udisks2` | private buses, portal and File Manager remote layers |
-| `xdg-desktop-portal` + `-gtk` (frontend `/usr/lib/xdg-desktop-portal`), `python-gobject` | `static/file-picker-portal` fixture |
+| `xdg-desktop-portal` + `-gtk` (frontend `/usr/lib/xdg-desktop-portal`), `python-gobject`, `python-dbus` | `static/file-picker-portal` fixture, D-Bus clients in `cli/vibranium-race`, `qml/media-player-standalone` and `native/host-unit` |
 | `wayland-protocols` | the `file-picker-portal` and `screenshot` artifacts |
+| `ripgrep` | `static/no-workarounds` source scan |
 | `ffmpeg`/`ffprobe`, `gpu-screen-recorder` (`gsr-cli`), `mediainfo`, `lua`, `jq`, `git`, `file`, `tar` | assorted suites and fixtures |
 | `fontconfig`, `noto-fonts` | deterministic effective font (`fc-match` recorded in CI diagnostics) |
 
