@@ -2139,7 +2139,7 @@ void InnerTubeProvider::requestSignedPlayer(quint64 resolution)
 }
 
 void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::PlayerResult &parsed,
-                                          innertube::AudioFormat format)
+                                          const innertube::AudioFormat &format)
 {
     auto it = _resolutions.find(resolution);
     if (it == _resolutions.end())
@@ -2158,7 +2158,7 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
     }
     const QPointer<InnerTubeProvider> self(this);
     const quint64 job = _decipher->decipher(format.cipherSignature, format.nChallenge,
-        [self, resolution, parsed, format](const DecipherResult &result) mutable {
+        [self, resolution, parsed, format = format](const DecipherResult &result) mutable {
             if (!self || !self->_resolutions.contains(resolution))
                 return;
             auto rit = self->_resolutions.find(resolution);
