@@ -50,6 +50,10 @@ struct EntryFacts {
     // deep, never a parent repository). The window paints file-folder-git
     // and Properties reads the repository details.
     bool isGitRepo = false;
+    // True for an existing folder with no entries at all. Tree mode disables
+    // its disclosure chevron up front instead of making the user expand it
+    // and discover an empty branch.
+    bool isEmpty = false;
     // Whether this process's credentials can change the mode bits (chmod is
     // owner-or-root, not file-write). The window disables the Properties
     // checkbox when false instead of offering a write the backend must refuse.

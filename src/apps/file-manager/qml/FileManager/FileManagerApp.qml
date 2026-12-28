@@ -69,6 +69,7 @@ QtObject {
     splitShowHidden: false,
     hiddenLast: false,
     foldersFirst: true,
+    tree: false,
     preview: true,
     thumbnailImages: true,
     thumbnailVideos: true,
@@ -472,6 +473,7 @@ QtObject {
       splitShowHidden: splitShowHidden,
       hiddenLast: s.hiddenLast === true,
       foldersFirst: s.foldersFirst !== false,
+      tree: s.tree === true || s.treeMode === true,
       preview: s.preview !== false,
       thumbnailImages: s.thumbnailImages !== false,
       thumbnailVideos: s.thumbnailVideos !== false,
@@ -610,6 +612,7 @@ QtObject {
   }
 
   function setPref(key, value) {
+    if (key === "treeMode") key = "tree"
     const next = Object.assign({}, root.prefs)
     if (key === "view" || key === "splitView") {
       if (!["icons", "list", "details"].includes(String(value))) return false
@@ -630,7 +633,7 @@ QtObject {
       || key === "executableWarning"
       || key === "sidebarOpen" || key === "sidebarPlaces" || key === "sidebarBookmarks"
       || key === "sidebarNetworks" || key === "sidebarDisks"
-      || key === "hiddenLast" || key === "foldersFirst"
+      || key === "hiddenLast" || key === "foldersFirst" || key === "tree"
       || key === "showHiddenDevices" || key === "splitOpen") {
       next[key] = value === true
     } else if (key === "emptyDoubleClick") {

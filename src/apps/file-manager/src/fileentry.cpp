@@ -10,6 +10,7 @@
 
 #include <cerrno>
 #include <charconv>
+#include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
@@ -337,6 +338,43 @@ bool directGitFolderPath(const QByteArray &path)
         && gitStat.isDir();
 }
 
+bool directoryEmptyFd(int fd)
+{
+    DIR *dir = ::fdopendir(fd);
+    if (dir == nullptr) {
+        ::close(fd);
+        return false;
+    }
+    bool empty = true;
+    while (dirent *entry = ::readdir(dir)) {
+        const char *name = entry->d_name;
+        if (name[0] == '.' && (name[1] == '\0'
+            || (name[1] == '.' && name[2] == '\0')))
+            continue;
+        empty = false;
+        break;
+    }
+    ::closedir(dir);
+    return empty;
+}
+
+bool directoryEmptyAt(int parentFd, const QByteArray &name)
+{
+    const int fd = ::openat(parentFd, name.constData(),
+                            O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    return directoryEmptyFd(fd);
+}
+
+bool directoryEmptyPath(const QByteArray &path)
+{
+    const int fd = ::open(path.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    return directoryEmptyFd(fd);
+}
+
 void populate(EntryFacts *facts, const QByteArray &path, const QByteArray &rawName,
               const FileStat &stat, bool isSymlink, bool broken,
               const QString &target, bool inspectExecutable)
@@ -358,6 +396,7 @@ void populate(EntryFacts *facts, const QByteArray &path, const QByteArray &rawNa
     facts->isDir = stat.isDir();
     facts->isRegular = stat.isRegular();
     facts->isGitRepo = false;
+    facts->isEmpty = false;
     facts->isSymlink = isSymlink;
     facts->broken = broken;
     facts->hidden = rawName.startsWith('.');
@@ -487,6 +526,7 @@ bool describeAt(int parentFd, const QByteArray &parentPath, const QByteArray &na
     populate(facts, path, name, effective, link.isSymlink(), broken, target,
              inspectExecutable);
     facts->isGitRepo = effective.isDir() && directGitFolderAt(parentFd, name);
+    facts->isEmpty = effective.isDir() && directoryEmptyAt(parentFd, name);
     return true;
 }
 
@@ -511,6 +551,7 @@ bool describePath(const QByteArray &path, EntryFacts *facts, int *error)
     }
     populate(facts, path, nameRawPath(path), effective, link.isSymlink(), broken, target, true);
     facts->isGitRepo = effective.isDir() && directGitFolderPath(path);
+    facts->isEmpty = effective.isDir() && directoryEmptyPath(path);
     return true;
 }
 
@@ -614,6 +655,8 @@ void appendEntryBody(QByteArray &out, const EntryFacts &facts)
     appendJsonString(out, facts.target);
     out += ",\"isGitRepo\":";
     out += facts.isGitRepo ? "true" : "false";
+    out += ",\"isEmpty\":";
+    out += facts.isEmpty ? "true" : "false";
 }
 
 void appendEntry(QByteArray &out, const EntryFacts &facts)

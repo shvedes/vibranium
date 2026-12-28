@@ -159,6 +159,7 @@ QJSValue listingEntryToJsValue(QQmlEngine *engine, const ListingEntry &entry)
     object.setProperty(QStringLiteral("executableEditable"),
                        QJSValue(facts.executableEditable));
     object.setProperty(QStringLiteral("isGitRepo"), QJSValue(facts.isGitRepo));
+    object.setProperty(QStringLiteral("isEmpty"), QJSValue(facts.isEmpty));
     object.setProperty(QStringLiteral("target"), QJSValue(facts.target));
     if (entry.hasPending)
         object.setProperty(QStringLiteral("pending"), QJSValue(entry.pending));
