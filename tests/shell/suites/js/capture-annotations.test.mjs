@@ -1344,6 +1344,14 @@ group('the frozen frame is held across the picker', () => {
     'picker._frozenWindowChoices = WindowChoices.windowChoices(picker.screen)')
   contains('the crop is cut from the frozen frame', CAPTURE_PICKER_QML,
     'exportCanvas.toDataURL("image/png")')
+  contains('the crop export scales by the selector window ratio', CAPTURE_PICKER_QML,
+    'const dpr = Math.max(0.01, Number(regionSelection.reportedDpr) || 1)')
+  contains('the crop export sizes the canvas in logical pixels', CAPTURE_PICKER_QML,
+    'exportCanvas.width = w / dpr')
+  contains('the crop export height uses the same logical scale', CAPTURE_PICKER_QML,
+    'exportCanvas.height = h / dpr')
+  contains('the crop export backing stays in frame pixels', CAPTURE_PICKER_QML,
+    'exportCanvas.canvasSize = Qt.size(w, h)')
   contains('the picker shot signals carry the final PNG', CAPTURE_PICKER_QML,
     'signal regionShot(real x, real y, real w, real h, var grab, int grabFrameW, int grabFrameH, string png)')
   contains('window crops map the logical rect onto the frame', CAPTURE_PICKER_QML,
