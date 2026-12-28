@@ -1226,16 +1226,20 @@ Singleton {
   // recolored to the live palette (see common/theme/Icons). Unknown names
   // resolve to nothing - never the XDG theme, so a missing asset shows
   // as a gap instead of an unthemed icon. Desktop-entry/app icons use
-  // resolveAppIcon, which keeps the platform lookup as fallback.
+  // resolveAppIcon (AppIcons' three legs; "" on a genuine miss).
 
   function resolveAppIcon(name) {
     if (!name) return ""
-    // The one place the two-step lookup lives (shipped asset, then the
-    // platform theme, with path passthrough and memoization) - see
-    // common/theme/AppIcons.
-    const hit = AppIcons.url(name)
-    if (hit !== "") return hit
-    return String(Quickshell.iconPath(name))
+    // The one place the lookup lives (shipped asset, then the platform
+    // theme, then the live filesystem for icons Qt's cached theme list
+    // cannot see yet, with path passthrough and memoization) - see
+    // common/theme/AppIcons. No unchecked Quickshell.iconPath fallthrough
+    // here: on a miss that overload answers an image://icon URL whose
+    // provider paints Qt's purple checkerboard, so a genuinely missing
+    // icon showed as a broken texture instead of no icon at all - and a
+    // newly installed app, invisible to Qt's theme list until restart,
+    // always missed.
+    return AppIcons.url(name)
   }
 
   // Search state resets together everywhere: navigation, close, reload.
