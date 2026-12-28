@@ -396,6 +396,12 @@ void populate(EntryFacts *facts, const QByteArray &path, const QByteArray &rawNa
     facts->isDir = stat.isDir();
     facts->isRegular = stat.isRegular();
     facts->isGitRepo = false;
+    facts->gitStatus = 0;
+    facts->gitStaged = 0;
+    facts->gitUnstaged = 0;
+    facts->gitCounts.clear();
+    facts->gitStagedCounts.clear();
+    facts->gitUnstagedCounts.clear();
     facts->isEmpty = false;
     facts->isSymlink = isSymlink;
     facts->broken = broken;
@@ -655,6 +661,24 @@ void appendEntryBody(QByteArray &out, const EntryFacts &facts)
     appendJsonString(out, facts.target);
     out += ",\"isGitRepo\":";
     out += facts.isGitRepo ? "true" : "false";
+    out += ",\"gitStatus\":";
+    appendNumber(out, facts.gitStatus);
+    out += ",\"gitStaged\":";
+    appendNumber(out, facts.gitStaged);
+    out += ",\"gitUnstaged\":";
+    appendNumber(out, facts.gitUnstaged);
+    if (!facts.gitCounts.isEmpty()) {
+        out += ",\"gitCounts\":";
+        appendJsonString(out, facts.gitCounts);
+    }
+    if (!facts.gitStagedCounts.isEmpty()) {
+        out += ",\"gitStagedCounts\":";
+        appendJsonString(out, facts.gitStagedCounts);
+    }
+    if (!facts.gitUnstagedCounts.isEmpty()) {
+        out += ",\"gitUnstagedCounts\":";
+        appendJsonString(out, facts.gitUnstagedCounts);
+    }
     out += ",\"isEmpty\":";
     out += facts.isEmpty ? "true" : "false";
 }

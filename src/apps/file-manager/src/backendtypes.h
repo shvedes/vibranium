@@ -123,6 +123,7 @@ struct ListingResult {
     bool filtered = false;
     bool showHidden = false;
     bool writable = false;
+    bool inGitRepo = false;
     QString writableReason;
     QString writableState;
     qint64 freeBytes = -1;

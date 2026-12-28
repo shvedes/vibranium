@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/nativebuild.sh"
 
 t_init "file-manager-backend" "the native File Manager protocol and its runtime guarantees"
 
-require_tools awk c++ cc dbus-daemon grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
+require_tools awk c++ cc dbus-daemon git grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
 
 FM_BACKEND="$VIBRANIUM_DIR/src/apps/file-manager"
 BUILD="$VIBRANIUM_DIR/bin/vb-native"
@@ -199,6 +199,62 @@ t_eq "hidden entries stay out when hidden is off" "0" \
   "$(jq -r 'select(.id == "s2" and has("ok")) | .result.count' "$TMP/search-replies")"
 t_eq "hidden entries arrive when hidden is on" "1" \
   "$(jq -r 'select(.id == "s3" and has("ok")) | .result.count' "$TMP/search-replies")"
+
+
+t_section "git signs resolve by raw path for listings and search"
+GIT_SIGNS="$TMP/git-signs"
+mkdir -p "$GIT_SIGNS/sub/deep" "$TMP/git-home"
+git -C "$GIT_SIGNS" init -q
+printf 'one\n' > "$GIT_SIGNS/a.txt"
+printf 'two\n' > "$GIT_SIGNS/b.txt"
+printf 'sub\n' > "$GIT_SIGNS/sub/c.txt"
+printf 'deep\n' > "$GIT_SIGNS/sub/deep/d.txt"
+git -C "$GIT_SIGNS" add .
+git -C "$GIT_SIGNS" -c user.name=Test -c user.email=test@example.com commit -qm initial
+printf 'changed\n' >> "$GIT_SIGNS/a.txt"
+rm "$GIT_SIGNS/b.txt"
+printf 'new\n' > "$GIT_SIGNS/untracked.txt"
+printf 'added\n' > "$GIT_SIGNS/added.txt"
+git -C "$GIT_SIGNS" add added.txt
+printf 'changed\n' >> "$GIT_SIGNS/sub/c.txt"
+git -C "$GIT_SIGNS" add sub/c.txt
+printf 'nested\n' > "$GIT_SIGNS/sub/deep/nested.txt"
+rm "$GIT_SIGNS/sub/deep/d.txt"
+printf '%s\n' \
+  '{"id":"g1","cmd":"list","path":"'"$GIT_SIGNS"'","showHidden":true}' \
+  '{"id":"g1s","cmd":"gitSigns","root":"'"$GIT_SIGNS"'"}' \
+  '{"id":"g2","cmd":"list","path":"'"$GIT_SIGNS"'/sub"}' \
+  '{"id":"g2s","cmd":"gitSigns","root":"'"$GIT_SIGNS"'/sub"}' \
+  '{"id":"g3","cmd":"search","root":"'"$GIT_SIGNS"'","query":"a.txt"}' \
+  '{"id":"g4","cmd":"search","root":"'"$GIT_SIGNS"'","query":"nested.txt"}' \
+  > "$TMP/git-requests"
+HOME="$TMP/git-home" XDG_DATA_HOME="$TMP/data" "$BIN" --vb-backend \
+  < "$TMP/git-requests" > "$TMP/git-replies" 2>"$TMP/git-errors"
+t_empty "the git signs listings write no stderr" "$(<"$TMP/git-errors")"
+t_eq "worktree modification carries the modified bit" "4" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "a.txt") | .gitStatus' "$TMP/git-replies")"
+t_eq "staged addition carries the added bit" "16" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "added.txt") | .gitStatus' "$TMP/git-replies")"
+t_eq "untracked file carries the untracked bit" "32" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "untracked.txt") | .gitStatus' "$TMP/git-replies")"
+t_eq "folders aggregate deleted, modified and untracked descendants" "38" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "sub") | .gitStatus' "$TMP/git-replies")"
+t_eq "folders carry per-category descendant counts" "0,1,1,0,0,1" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "sub") | .gitCounts' "$TMP/git-replies")"
+t_eq "a file counts as one in its category" "0,0,1,0,0,0" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "a.txt") | .gitCounts' "$TMP/git-replies")"
+t_eq "a local repository listing reports its repository context" "true" \
+  "$(jq -r 'select(.id == "g1") | .result.inGitRepo' "$TMP/git-replies")"
+t_eq "staged and unstaged masks are carried on entries" "16 0" \
+  "$(jq -r 'select(.id == "g1s") | .result.entries[] | select(.name == "added.txt") | "\(.gitStaged) \(.gitUnstaged)"' "$TMP/git-replies")"
+t_eq "the repository metadata folder stays clean" "0" \
+  "$(jq -r 'select(.id == "g1") | .result.entries[] | select(.name == ".git") | .gitStatus' "$TMP/git-replies")"
+t_eq "a deleted tracked file is not synthesized as a ghost row" "0" \
+  "$(jq -r 'select(.id == "g1") | [.result.entries[] | select(.name == "b.txt")] | length' "$TMP/git-replies")"
+t_eq "a subfolder listing carries scoped exact and aggregate bits" "4 34" \
+  "$(jq -r 'select(.id == "g2s") | .result.entries[] | select(.name == "c.txt" or .name == "deep") | .gitStatus' "$TMP/git-replies" | sort -n | paste -sd' ' -)"
+t_eq "search results carry the entry bits" "4 32" \
+  "$(jq -r 'select(.id == "g3" or .id == "g4") | .result.entries[] | .gitStatus' "$TMP/git-replies" | paste -sd' ' -)"
 
 # Private bus fixture for the network/diagnostics reads. These two
 # commands instantiate the GIO volume monitor, whose unix monitor
@@ -646,6 +702,18 @@ if timeout 15s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-wat
   t_ok "watcher create, rename and delete report entries and raw removed keys" "protocol fixture passed"
 else
   t_no "watcher create, rename and delete report entries and raw removed keys" "protocol fixture failed"
+fi
+
+if timeout 20s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-git-watch.py" "$BIN"; then
+  t_ok "git signs refresh live on worktree edits and repository metadata changes" "protocol fixture passed"
+else
+  t_no "git signs refresh live on worktree edits and repository metadata changes" "protocol fixture failed"
+fi
+
+if timeout 20s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-git-actions.py" "$BIN"; then
+  t_ok "git stage, unstage, restore and discard follow staged/unstaged status and repository roots" "protocol fixture passed"
+else
+  t_no "git stage, unstage, restore and discard follow staged/unstaged status and repository roots" "protocol fixture failed"
 fi
 
 if pkg-config --exists gio-2.0 gio-unix-2.0; then

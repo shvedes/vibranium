@@ -5,6 +5,7 @@ import { loadLib } from '../../lib/qmlloader.mjs'
 import { suite, section, eq, finish, SHELL_DIR } from '../../lib/assert.mjs'
 
 const Listing = loadLib(path.join(SHELL_DIR, '../src/apps/file-manager/qml/FileManager/FileManagerListing.js'))
+const Git = loadLib(path.join(SHELL_DIR, '../src/apps/file-manager/qml/FileManager/FileManagerGit.js'))
 const rows = (...paths) => paths.map(path => ({ path }))
 const insert = (index, count) => ({ kind: 'insert', index, count })
 const remove = (index, count) => ({ kind: 'remove', index, count })
@@ -91,5 +92,77 @@ eq('crumbs keep remote path bytes and use the device label',
 eq('the containing directory highlights and escapes the matched text',
   Listing.searchPathHtml('/tmp/<Query>/file.txt', '<query>', 'yellow'),
   '/tmp/<span style="background-color: yellow">&lt;Query&gt;</span>')
+
+section('git signs')
+const GIT_CONFLICT = 1
+const GIT_DELETED = 2
+const GIT_MODIFIED = 4
+const GIT_RENAMED = 8
+const GIT_ADDED = 16
+const GIT_UNTRACKED = 32
+eq('a clean entry has no sign', [Git.segments(0), Git.colors(0), Git.summary(0), Git.tooltip(0)],
+  [[], [], '', ''])
+eq('modified reads as one yellow segment', Git.segments(GIT_MODIFIED), [
+  { key: 'modified', label: 'Modified', colorKey: 'yellow' }
+])
+eq('folders keep the canonical status order', Git.segments(
+  GIT_UNTRACKED | GIT_ADDED | GIT_RENAMED | GIT_MODIFIED | GIT_DELETED | GIT_CONFLICT
+).map(entry => entry.label),
+  ['Conflict', 'Deleted', 'Modified', 'Renamed', 'Added', 'Untracked'])
+eq('colors match the segment order', Git.colors(
+  GIT_DELETED | GIT_MODIFIED | GIT_UNTRACKED), ['red', 'yellow', 'foreground_1'])
+eq('a clean primary falls back to secondary ink', Git.primaryColorKey(0), 'foreground_1')
+eq('a status primary uses its own color', Git.primaryColorKey(GIT_UNTRACKED), 'foreground_1')
+eq('untracked uses the dim gray alpha while other colors stay solid',
+  [Git.colorAlpha('foreground_1'), Git.colorAlpha('green'), Git.colorAlpha('red')],
+  [0.65, 1, 1])
+eq('details tokens use conventional counters',
+  Git.summary(GIT_DELETED | GIT_MODIFIED | GIT_UNTRACKED), '-1 ~1 +1')
+eq('folder counts feed the per-category counters',
+  Git.summary(GIT_DELETED | GIT_MODIFIED | GIT_ADDED | GIT_UNTRACKED,
+    '0,1,2,0,3,4'), '-1 ~2 +3 +4')
+eq('a single status token is the conventional glyph plus one',
+  Git.summary(GIT_MODIFIED), '~1')
+eq('the tooltip keeps readable labels with entry counts',
+  Git.tooltip(GIT_ADDED | GIT_UNTRACKED, '0,0,0,0,2,3'),
+  '2 Added · 3 Untracked')
+eq('tokens keep per-category colors and counts',
+  Git.tokens(GIT_DELETED | GIT_MODIFIED | GIT_UNTRACKED, '0,2,1,0,0,3').map(token =>
+    [token.text, token.colorKey]),
+  [['-2', 'red'], ['~1', 'yellow'], ['+3', 'foreground_1']])
+eq('malformed counts fall back to one per category',
+  Git.summary(GIT_ADDED | GIT_UNTRACKED, 'bad'), '+1 +1')
+eq('staged additions are green while untracked stays gray',
+  [Git.segments(GIT_ADDED), Git.segments(GIT_UNTRACKED)], [
+    [{ key: 'added', label: 'Added', colorKey: 'green' }],
+    [{ key: 'untracked', label: 'Untracked', colorKey: 'foreground_1' }]
+  ])
+eq('unknown, negative and non-finite masks are clean', [
+  Git.segments(64), Git.bits(-1), Git.bits('x'), Git.summary(NaN)
+], [[], 0, 0, ''])
+
+eq('side tokens group staged before unstaged',
+  Git.sideTokens(GIT_MODIFIED, GIT_DELETED | GIT_UNTRACKED,
+    '0,0,2,0,0,0', '0,1,0,0,0,3', 0, '').map(token =>
+    [token.text, token.staged, token.colorKey]),
+  [['~2', true, 'yellow'], ['-1', false, 'red'], ['+3', false, 'foreground_1']])
+eq('side summary joins both groups',
+  Git.sideSummary(GIT_MODIFIED, GIT_DELETED | GIT_UNTRACKED,
+    '0,0,2,0,0,0', '0,1,0,0,0,3', 0, ''), '~2 -1 +3')
+eq('side tooltip names staged and unstaged entries',
+  Git.sideTooltip(GIT_MODIFIED, GIT_DELETED | GIT_UNTRACKED,
+    '0,0,2,0,0,0', '0,1,0,0,0,3', 0, ''),
+  '2 Modified (staged) · 1 Deleted (unstaged) · 3 Untracked (unstaged)')
+eq('side colors split a category present on both sides',
+  Git.sideColors(GIT_MODIFIED, GIT_MODIFIED, GIT_MODIFIED),
+  [{ colorKey: 'yellow', alpha: 0.45 }, { colorKey: 'yellow', alpha: 1 }])
+eq('staged-only segments use a quieter alpha',
+  Git.sideColors(GIT_ADDED, GIT_ADDED, 0),
+  [{ colorKey: 'green', alpha: 0.45 }])
+eq('side colors fall back to the combined status without side masks',
+  Git.sideColors(GIT_DELETED | GIT_UNTRACKED, 0, 0),
+  [{ colorKey: 'red', alpha: 1 }, { colorKey: 'foreground_1', alpha: 1 }])
+eq('side summary falls back to combined tokens without side masks',
+  Git.sideSummary(0, 0, '', '', GIT_MODIFIED, '0,0,1,0,0,0'), '~1')
 
 finish()

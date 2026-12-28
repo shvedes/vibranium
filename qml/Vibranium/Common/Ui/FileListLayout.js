@@ -88,7 +88,7 @@ function balancedRowsPerCol(count, columns) {
 // starting widths; an unknown key keeps the generic column width.
 function detailColumnWidth(key) {
   const fallback = { size: 84, type: 140, path: 220, modified: 150,
-    permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }
+    git: 132, permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }
   const width = fallback[String(key ?? "")]
   return width !== undefined ? width : 100
 }

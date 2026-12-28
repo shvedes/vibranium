@@ -176,6 +176,28 @@ group('type sorting ignores folders-first', () => {
     ['a-dir', 'b.txt', 'c.png'])
 })
 
+group('git status sorting ignores folders-first', () => {
+  const rows = [
+    { name: 'clean.txt', isDir: false, gitStatus: 0 },
+    { name: 'untracked.txt', isDir: false, gitStatus: 32 },
+    { name: 'added-dir', isDir: true, gitStatus: 16 },
+    { name: 'modified.txt', isDir: false, gitStatus: 4 },
+    { name: 'deleted.txt', isDir: false, gitStatus: 2 },
+    { name: 'conflict.txt', isDir: false, gitStatus: 1 }
+  ]
+  eq('severity leads and clean entries trail',
+    M.sortRows(rows, 'git', false, { foldersFirst: true }).map(r => r.name),
+    ['conflict.txt', 'deleted.txt', 'modified.txt', 'added-dir', 'untracked.txt', 'clean.txt'])
+  eq('descending reverses statuses while ties stay by name',
+    M.sortRows(rows, 'git', true, { foldersFirst: true }).map(r => r.name),
+    ['clean.txt', 'untracked.txt', 'added-dir', 'modified.txt', 'deleted.txt', 'conflict.txt'])
+  eq('equal statuses break ties by name',
+    M.sortRows([
+      { name: 'z.txt', isDir: false, gitStatus: 4 },
+      { name: 'a.txt', isDir: false, gitStatus: 4 }
+    ], 'git', false).map(r => r.name), ['a.txt', 'z.txt'])
+})
+
 group('streamed batches merge in place', () => {
   const existing = M.sortRows([
     { name: 'b.txt', isDir: false, size: 2, modified: 20, typeLabel: 'TXT file' },

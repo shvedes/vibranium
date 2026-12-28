@@ -61,6 +61,24 @@
 
 namespace {
 
+constexpr int kGitSignsDeadlineMs = 2000;
+
+void applyGitSigns(const GitSignProbe &probe, const QByteArray &relativePath,
+                   EntryFacts *facts)
+{
+    if (facts == nullptr || !probe.available)
+        return;
+    facts->gitStatus = gitSignsForRelative(probe, relativePath, facts->isDir);
+    facts->gitStaged = gitStagedForRelative(probe, relativePath, facts->isDir);
+    facts->gitUnstaged = gitUnstagedForRelative(probe, relativePath, facts->isDir);
+    facts->gitCounts = gitSignCountsText(probe, relativePath, facts->isDir,
+                                         facts->gitStatus);
+    facts->gitStagedCounts = gitStagedCountsText(probe, relativePath, facts->isDir,
+                                                 facts->gitStaged);
+    facts->gitUnstagedCounts = gitUnstagedCountsText(probe, relativePath, facts->isDir,
+                                                     facts->gitUnstaged);
+}
+
 // Read one scalar request field. A key, when present, is authoritative: a
 // malformed key fails the request and never falls back to the display string.
 bool requestPath(const QJsonObject &request, const char *field, const char *keyField,
@@ -660,6 +678,7 @@ struct SearchResult {
     bool streaming = false;
     FsBackend::ChunkSink sink;
     QElapsedTimer clock;
+    GitSignProbe gitSigns;
 
     void publish(bool flush)
     {
@@ -678,9 +697,9 @@ struct SearchResult {
 };
 
 void searchDirectory(Directory &directory, const QByteArray &path,
-                     const QString &relative, int depth, const QString &query,
-                     bool showHidden, int limit, SearchResult &result,
-                     const CancelToken &cancel)
+                     const QByteArray &relativeRaw, const QString &relative,
+                     int depth, const QString &query, bool showHidden, int limit,
+                     SearchResult &result, const CancelToken &cancel)
 {
     constexpr qint64 visitLimit = 250000;
     if (cancel.cancelled())
@@ -714,6 +733,8 @@ void searchDirectory(Directory &directory, const QByteArray &path,
         const QString entryRelative = relative.isEmpty()
             ? entryName
             : relative + QLatin1Char('/') + entryName;
+        const QByteArray entryRaw = relativeRaw.isEmpty()
+            ? name : relativeRaw + '/' + name;
         if (entryRelative.contains(query, Qt::CaseInsensitive)) {
             EntryFacts facts;
             if (describeAt(directory.fd(), path, name, &facts, nullptr)) {
@@ -721,6 +742,7 @@ void searchDirectory(Directory &directory, const QByteArray &path,
                 // dotfile folder inherits that subtree's hidden state so the
                 // window's local filter hides both.
                 facts.hidden = facts.hidden || hiddenPath(entryRelative);
+                applyGitSigns(result.gitSigns, entryRaw, &facts);
                 if (result.streaming) {
                     result.pending.append(facts);
                     ++result.count;
@@ -747,7 +769,7 @@ void searchDirectory(Directory &directory, const QByteArray &path,
         }
         Directory child = Directory::openAt(directory.fd(), name, nullptr, false);
         if (child.isOpen())
-            searchDirectory(child, joinRawPath(path, name), entryRelative,
+            searchDirectory(child, joinRawPath(path, name), entryRaw, entryRelative,
                             depth + 1, query, showHidden, limit, result, cancel);
         else
             result.truncated = true;
@@ -980,12 +1002,18 @@ public:
         }
         if (path.isEmpty()) {
             _slots.remove(key);
+            syncGitWatches();
             return;
         }
         const QByteArray canonical = slot.path == path && slot.descriptor == descriptor
             ? slot.canonical
             : StagedOutput::canonicalRawPath(path);
-        slot = {path, canonical, descriptor};
+        QVector<QByteArray> gitDirs;
+        QByteArray gitKey;
+        if (gitSignWatchDirs(path, &gitDirs) && !gitDirs.isEmpty())
+            gitKey = gitDirs.first();
+        slot = {path, canonical, descriptor, gitKey, gitDirs};
+        syncGitWatches();
         if (!_sampleOutputs.isActive())
             _sampleOutputs.start();
     }
@@ -995,6 +1023,9 @@ private:
         QByteArray path;
         QByteArray canonical;
         int descriptor = -1;
+        // Repository metadata watched for live git signs, keyed by gitdir.
+        QByteArray gitKey;
+        QVector<QByteArray> gitDirs;
     };
 
     struct Changes {
@@ -1015,6 +1046,8 @@ private:
     QTimer _flush{this};
     QTimer _sampleOutputs{this};
     QHash<QString, Slot> _slots;
+    QHash<QByteArray, int> _gitDirWatch;
+    QHash<int, QByteArray> _gitDescriptorKeys;
     QHash<QByteArray, Changes> _pending;
     QHash<QByteArray, QVector<ListingEntry>> _publishedOutputs;
     QHash<QString, StagedSample> _stagedSamples;
@@ -1121,6 +1154,55 @@ private:
             _sampleOutputs.start();
     }
 
+    bool descriptorInUseBySlot(int descriptor) const
+    {
+        for (auto it = _slots.cbegin(); it != _slots.cend(); ++it) {
+            if (it.value().descriptor == descriptor)
+                return true;
+        }
+        return false;
+    }
+
+    void syncGitWatches()
+    {
+        QHash<QByteArray, QByteArray> desired;
+        for (auto it = _slots.cbegin(); it != _slots.cend(); ++it) {
+            const Slot &slot = it.value();
+            if (slot.gitKey.isEmpty())
+                continue;
+            for (const QByteArray &dir : slot.gitDirs)
+                desired.insert(dir, slot.gitKey);
+        }
+        for (auto it = _gitDirWatch.begin(); it != _gitDirWatch.end();) {
+            if (!desired.contains(it.key())) {
+                const int descriptor = it.value();
+                _gitDescriptorKeys.remove(descriptor);
+                if (_fd >= 0 && descriptor >= 0 && !descriptorInUseBySlot(descriptor))
+                    ::inotify_rm_watch(_fd, descriptor);
+                it = _gitDirWatch.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        constexpr uint32_t gitMask = IN_ONLYDIR | IN_CREATE | IN_DELETE
+            | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_MODIFY
+            | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF;
+        for (auto it = desired.cbegin(); it != desired.cend(); ++it) {
+            const auto existing = _gitDirWatch.constFind(it.key());
+            if (existing != _gitDirWatch.cend()) {
+                _gitDescriptorKeys.insert(existing.value(), it.value());
+                continue;
+            }
+            if (_fd < 0)
+                continue;
+            const int descriptor = ::inotify_add_watch(_fd, it.key().constData(), gitMask);
+            if (descriptor < 0)
+                continue;
+            _gitDirWatch.insert(it.key(), descriptor);
+            _gitDescriptorKeys.insert(descriptor, it.value());
+        }
+    }
+
     void readChanges()
     {
         alignas(inotify_event) char buffer[16 * 1024];
@@ -1131,6 +1213,27 @@ private:
             const bool overflow = event.mask & IN_Q_OVERFLOW;
             const bool retired = event.mask & (IN_MOVE_SELF | IN_DELETE_SELF | IN_UNMOUNT | IN_IGNORED);
             const bool relist = overflow || retired || !event.len;
+            const auto gitKey = !overflow && event.wd >= 0
+                ? _gitDescriptorKeys.constFind(event.wd)
+                : _gitDescriptorKeys.cend();
+            if (gitKey != _gitDescriptorKeys.cend()) {
+                for (auto slotIt = _slots.begin(); slotIt != _slots.end(); ++slotIt) {
+                    if (slotIt.value().gitKey != gitKey.value())
+                        continue;
+                    Changes &changes = _pending[slotIt.value().path];
+                    changes.relist = true;
+                    changes.names.clear();
+                }
+                if (event.mask & IN_IGNORED) {
+                    _gitDescriptorKeys.remove(event.wd);
+                    for (auto watchIt = _gitDirWatch.begin(); watchIt != _gitDirWatch.end();) {
+                        if (watchIt.value() == event.wd)
+                            watchIt = _gitDirWatch.erase(watchIt);
+                        else
+                            ++watchIt;
+                    }
+                }
+            }
             for (auto slotIt = _slots.begin(); slotIt != _slots.end(); ++slotIt) {
                 Slot &slot = slotIt.value();
                 if (slot.descriptor < 0 || (!overflow && slot.descriptor != event.wd))
@@ -1273,6 +1376,141 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
         if (command == QLatin1String("bulkRenameUndo"))
             return _bulkRename.undo(request, cancel);
         return _bulkRename.execute(request, cancel);
+    }
+    if (command == QLatin1String("gitSigns")) {
+        QByteArray root;
+        Reply failure;
+        if (!requestPath(request, "root", "rootKey", &root, &failure))
+            return failure;
+        if (RemoteService::isRemoteUri(displayPathText(root))
+            || DeviceService::isAdminPath(displayPathText(root))) {
+            return Reply::ok(QJsonObject{{QStringLiteral("available"), false},
+                                         {QStringLiteral("entries"), QJsonObject{}}});
+        }
+        GitSignProbe probe;
+        probeGitSigns(root, cancel, kGitSignsDeadlineMs, &probe);
+        QJsonObject entries;
+        if (probe.available) {
+            QSet<QByteArray> paths;
+            auto addPaths = [&paths](const QHash<QByteArray, quint16> &map) {
+                for (auto it = map.cbegin(); it != map.cend(); ++it)
+                    paths.insert(it.key());
+            };
+            addPaths(probe.exact);
+            addPaths(probe.aggregate);
+            addPaths(probe.staged.exact);
+            addPaths(probe.staged.aggregate);
+            addPaths(probe.unstaged.exact);
+            addPaths(probe.unstaged.aggregate);
+            for (const QByteArray &key : paths) {
+                if (!probe.relPrefix.isEmpty()
+                    && key != probe.relPrefix
+                    && !key.startsWith(probe.relPrefix + '/'))
+                    continue;
+                QByteArray relative = key;
+                if (!probe.relPrefix.isEmpty()) {
+                    if (key == probe.relPrefix)
+                        continue;
+                    relative = key.mid(probe.relPrefix.size() + 1);
+                }
+                if (relative.isEmpty())
+                    continue;
+                const bool isDir = probe.aggregate.contains(key)
+                    || probe.staged.aggregate.contains(key)
+                    || probe.unstaged.aggregate.contains(key);
+                const quint16 status = quint16(probe.exact.value(key, GitSignNone)
+                    | probe.aggregate.value(key, GitSignNone));
+                const quint16 staged = quint16(
+                    probe.staged.exact.value(key, GitSignNone)
+                    | probe.staged.aggregate.value(key, GitSignNone));
+                const quint16 unstaged = quint16(
+                    probe.unstaged.exact.value(key, GitSignNone)
+                    | probe.unstaged.aggregate.value(key, GitSignNone));
+                if (status == GitSignNone && staged == GitSignNone
+                    && unstaged == GitSignNone)
+                    continue;
+                const QByteArray absolute = probe.workdir == "/"
+                    ? QByteArrayLiteral("/") + key
+                    : probe.workdir + '/' + key;
+                QJsonObject item;
+                item.insert(QStringLiteral("path"), displayPathText(absolute));
+                item.insert(QStringLiteral("name"), displayNameText(nameRawPath(absolute)));
+                item.insert(QStringLiteral("gitStatus"), int(status));
+                item.insert(QStringLiteral("gitStaged"), int(staged));
+                item.insert(QStringLiteral("gitUnstaged"), int(unstaged));
+                item.insert(QStringLiteral("gitCounts"),
+                            gitSignCountsText(probe, relative, isDir, status));
+                item.insert(QStringLiteral("gitStagedCounts"),
+                            gitStagedCountsText(probe, relative, isDir, staged));
+                item.insert(QStringLiteral("gitUnstagedCounts"),
+                            gitUnstagedCountsText(probe, relative, isDir, unstaged));
+                entries.insert(QString::fromLatin1(pathKeyOf(absolute)), item);
+            }
+        }
+        return Reply::ok(QJsonObject{{QStringLiteral("available"), probe.available},
+                                     {QStringLiteral("entries"), entries}});
+    }
+    if (command == QLatin1String("gitStage")
+        || command == QLatin1String("gitUnstage")
+        || command == QLatin1String("gitDiscard")
+        || command == QLatin1String("gitRestore")
+        || command == QLatin1String("gitStageAll")
+        || command == QLatin1String("gitUnstageAll")
+        || command == QLatin1String("gitDiscardAll")
+        || command == QLatin1String("gitRestoreAll")) {
+        QByteArray root;
+        Reply failure;
+        if (!requestPath(request, "root", "rootKey", &root, &failure))
+            return failure;
+        const QString rootText = displayPathText(root);
+        if (RemoteService::isRemoteUri(rootText) || DeviceService::isAdminPath(rootText))
+            return Reply::fail(QStringLiteral("unavailable"),
+                               QStringLiteral("Git actions are available for local folders only"));
+        if (command == QLatin1String("gitStageAll")
+            || command == QLatin1String("gitUnstageAll")
+            || command == QLatin1String("gitDiscardAll")
+            || command == QLatin1String("gitRestoreAll")) {
+            const GitActionResult whole = command == QLatin1String("gitStageAll")
+                ? gitStageAll(root)
+                : command == QLatin1String("gitUnstageAll")
+                    ? gitUnstageAll(root)
+                    : command == QLatin1String("gitDiscardAll")
+                        ? gitDiscardAll(root)
+                        : gitRestoreAll(root);
+            if (!whole.ok)
+                return Reply::fail(whole.code.isEmpty() ? QStringLiteral("git-failed")
+                                                       : whole.code,
+                                   whole.message.isEmpty()
+                                       ? QStringLiteral("Could not complete the Git action")
+                                       : whole.message);
+            return Reply::ok(QJsonObject{{QStringLiteral("count"), 1}});
+        }
+        const QJsonValue values = request.value(QStringLiteral("paths"));
+        if (!values.isArray() || values.toArray().isEmpty())
+            return Reply::fail(QStringLiteral("invalid-argument"),
+                               QStringLiteral("No files are selected"));
+        QVector<QByteArray> paths;
+        for (const QJsonValue &value : values.toArray()) {
+            QByteArray raw;
+            if (!decodeRequestPath(value, &raw))
+                return Reply::fail(QStringLiteral("invalid-path"),
+                                   QStringLiteral("A selected path identity is malformed"));
+            paths.append(std::move(raw));
+        }
+        const GitActionResult result = command == QLatin1String("gitStage")
+            ? gitStagePaths(root, paths)
+            : command == QLatin1String("gitUnstage")
+                ? gitUnstagePaths(root, paths)
+                : command == QLatin1String("gitDiscard")
+                    ? gitDiscardPaths(root, paths)
+                    : gitRestorePaths(root, paths);
+        if (!result.ok)
+            return Reply::fail(result.code.isEmpty() ? QStringLiteral("git-failed")
+                                                    : result.code,
+                               result.message.isEmpty()
+                                   ? QStringLiteral("Could not complete the Git action")
+                                   : result.message);
+        return Reply::ok(QJsonObject{{QStringLiteral("count"), double(paths.size())}});
     }
     if (command == QLatin1String("archiveCompress") || command == QLatin1String("archiveExtract")) {
         OperationProgress progress(_emitter, request);
@@ -1809,6 +2047,7 @@ vb::Result<ListingResult> FsBackend::handleListing(const ListingRequest &request
 
     ListingResult result;
     result.source = ListingSource::Local;
+    result.inGitRepo = gitSignsRepoAvailable(path);
     result.hasEntries = !streamed;
     result.streamed = streamed;
     result.truncated = truncated;
@@ -2232,7 +2471,10 @@ Reply FsBackend::_search(const QJsonObject &request, const CancelToken &cancel,
     if (!directory.isOpen())
         return Reply::fail(QStringLiteral("unreadable"),
                            QStringLiteral("Could not read the search root"));
-    searchDirectory(directory, root, QString(), 0, query, showHidden, limit, search, cancel);
+    if (!cancel.cancelled())
+        probeGitSigns(root, cancel, kGitSignsDeadlineMs, &search.gitSigns);
+    searchDirectory(directory, root, QByteArray(), QString(), 0, query, showHidden,
+                    limit, search, cancel);
     search.publish(true);
 
     QJsonArray entries;

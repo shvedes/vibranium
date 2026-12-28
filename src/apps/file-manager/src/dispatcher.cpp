@@ -246,6 +246,8 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         return Devices;
     if (command == QLatin1String("search"))
         return Search;
+    if (command == QLatin1String("gitSigns"))
+        return Metadata;
     if (command == QLatin1String("usage"))
         return Usage;
     if (command == QLatin1String("mediaInfo"))
@@ -464,6 +466,7 @@ void Dispatcher::submit(QJsonObject request, qsizetype wireBytes)
                         || command == QLatin1String("archiveAccess")
                         || command == QLatin1String("thumbnail")
                         || command == QLatin1String("bulkRenamePreview")
+                        || command == QLatin1String("gitSigns")
                         || command == QLatin1String("trashList"))) {
         key = request.value(QStringLiteral("replaceKey")).toString();
         if (!key.isEmpty())

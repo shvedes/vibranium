@@ -67,6 +67,7 @@ QtObject {
     splitGroupKey: "none",
     showHidden: false,
     splitShowHidden: false,
+    gitSigns: false,
     hiddenLast: false,
     foldersFirst: true,
     tree: false,
@@ -110,13 +111,14 @@ QtObject {
     hiddenDevices: [],
     deviceOrder: [],
     networks: [],
-    columnOrder: ["size", "type", "path", "modified", "permissions",
+    columnOrder: ["size", "type", "path", "modified", "git", "permissions",
       "octal", "owner", "group", "created"],
     zoom: 0,
     columns: ({ name: 120, size: 84, type: 140, path: 220, modified: 150,
-      permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }),
+      git: 132, permissions: 110, octal: 74, owner: 110, group: 110, created: 150 }),
     columnVisible: ({ size: true, type: true, path: true, modified: true,
-      permissions: false, octal: false, owner: false, group: false, created: false }),
+      git: true, permissions: false, octal: false, owner: false, group: false,
+      created: false }),
     // The compress dialog resumes the format last picked and the level last
     // set for each format; an empty map means every format starts at its own
     // default.
@@ -400,7 +402,7 @@ QtObject {
     const hiddenDevices = root._stringList(s.hiddenDevices)
     const deviceOrder = root._stringList(s.deviceOrder)
     const networks = root._networkList(s.networks)
-    const allColumns = ["size", "type", "path", "modified", "permissions",
+    const allColumns = ["size", "type", "path", "modified", "git", "permissions",
       "octal", "owner", "group", "created"]
     const columnOrder = []
     const storedOrder = root._stringList(s.columnOrder)
@@ -415,7 +417,7 @@ QtObject {
     const storedPreviewWidth = Number(s.previewWidth)
     const view = ["icons", "list", "details"].includes(String(s.view))
       ? String(s.view) : "details"
-    const sortKey = ["name", "size", "modified", "type", "created"].includes(
+    const sortKey = ["name", "size", "modified", "type", "created", "git"].includes(
       String(s.sortKey)) ? String(s.sortKey) : "name"
     const sortDescending = s.sortDescending === true
     const groupKey = Grouping.normalizeGroupKey(s.groupKey)
@@ -423,7 +425,7 @@ QtObject {
       ? String(s.splitGroupKey) : groupKey
     const splitView = ["icons", "list", "details"].includes(String(s.splitView))
       ? String(s.splitView) : view
-    const splitSortKey = ["name", "size", "modified", "type", "created"].includes(
+    const splitSortKey = ["name", "size", "modified", "type", "created", "git"].includes(
       String(s.splitSortKey)) ? String(s.splitSortKey) : sortKey
     const splitSortDescending = s.splitSortKey === undefined
       ? sortDescending : s.splitSortDescending === true
@@ -471,6 +473,7 @@ QtObject {
       splitGroupKey: splitGroupKey,
       showHidden: s.showHidden === true,
       splitShowHidden: splitShowHidden,
+      gitSigns: s.gitSigns === true,
       hiddenLast: s.hiddenLast === true,
       foldersFirst: s.foldersFirst !== false,
       tree: s.tree === true || s.treeMode === true,
@@ -524,6 +527,7 @@ QtObject {
         type: column("type", 140),
         path: column("path", 220),
         modified: column("modified", 150),
+        git: column("git", 132),
         permissions: column("permissions", 110),
         octal: column("octal", 74),
         owner: column("owner", 110),
@@ -535,6 +539,7 @@ QtObject {
         type: visible("type", true),
         path: visible("path", true),
         modified: visible("modified", true),
+        git: visible("git", true),
         permissions: visible("permissions", false),
         octal: visible("octal", false),
         owner: visible("owner", false),
@@ -618,7 +623,7 @@ QtObject {
       if (!["icons", "list", "details"].includes(String(value))) return false
       next[key] = String(value)
     } else if (key === "sortKey" || key === "splitSortKey") {
-      if (!["name", "size", "modified", "type", "created"].includes(String(value)))
+      if (!["name", "size", "modified", "type", "created", "git"].includes(String(value)))
         return false
       next[key] = String(value)
     } else if (key === "groupKey" || key === "splitGroupKey") {
@@ -634,6 +639,7 @@ QtObject {
       || key === "sidebarOpen" || key === "sidebarPlaces" || key === "sidebarBookmarks"
       || key === "sidebarNetworks" || key === "sidebarDisks"
       || key === "hiddenLast" || key === "foldersFirst" || key === "tree"
+      || key === "gitSigns"
       || key === "showHiddenDevices" || key === "splitOpen") {
       next[key] = value === true
     } else if (key === "emptyDoubleClick") {
@@ -682,6 +688,7 @@ QtObject {
         type: read(value.type, base.type),
         path: read(value.path, base.path),
         modified: read(value.modified, base.modified),
+        git: read(value.git, base.git),
         permissions: read(value.permissions, base.permissions),
         octal: read(value.octal, base.octal),
         owner: read(value.owner, base.owner),
@@ -697,6 +704,7 @@ QtObject {
         type: read(value.type, base.type),
         path: read(value.path, base.path),
         modified: read(value.modified, base.modified),
+        git: read(value.git, base.git),
         permissions: read(value.permissions, base.permissions),
         octal: read(value.octal, base.octal),
         owner: read(value.owner, base.owner),
@@ -2100,6 +2108,128 @@ QtObject {
       wait = true
     } else if (doWhat === "mountPointState") {
       root._probeMountPointSnapshot(String(step.tag ?? ("step" + root._driveIndex)))
+    } else if (doWhat === "grabWindow") {
+      const win = root._activeWindow()
+      const surface = win?.window ?? null
+      const content = surface?.contentItem ?? null
+      if (content) {
+        const path = String(step.path ?? "")
+        const width = Number(step.width ?? surface.width ?? 0)
+        const height = Number(step.height ?? surface.height ?? 0)
+        content.grabToImage(function(result) {
+          const saved = path !== "" && result.saveToFile(path)
+          console.log("KV step" + root._driveIndex + "_grab=" + JSON.stringify({
+            saved: saved === true, path: path, width: width, height: height }))
+        }, Qt.size(width, height))
+        wait = true
+      } else {
+        console.log("KV step" + root._driveIndex + "_grab=no-window")
+      }
+    } else if (doWhat === "gitUi") {
+      const win = root._activeWindow()
+      if (win) {
+        const columns = (win.visibleDetailColumns ?? []).map(column => String(column.key))
+        console.log("KV step" + root._driveIndex + "_git_ui=" + JSON.stringify({
+          signs: win.prefs?.gitSigns === true,
+          in_repo: win.dirInGitRepo === true,
+          allowed: win.gitColumnAllowed === true,
+          column_visible: win.gitColumnVisible === true,
+          columns: columns,
+          sort: String(win.prefs?.sortKey ?? ""),
+          row_count: (win._viewModelRows ?? win.rows ?? []).length
+        }))
+      } else {
+        console.log("KV step" + root._driveIndex + "_git_ui=no-window")
+      }
+    } else if (doWhat === "gitEmptyMenu") {
+      const win = root._activeWindow()
+      if (win && typeof win._openEmptyMenu === "function") {
+        win._openEmptyMenu({ x: Number(step.x ?? 200), y: Number(step.y ?? 200) })
+        const describe = list => (list ?? []).map(entry => entry.separator === true
+          ? { separator: true }
+          : { label: String(entry.label ?? ""), payload: String(entry.payload ?? ""),
+              enabled: entry.enabled !== false,
+              children: entry.cascade ? describe(entry.cascade) : undefined })
+        console.log("KV step" + root._driveIndex + "_git_empty_menu="
+          + JSON.stringify(describe(win._menuEntries)))
+      }
+      wait = true
+    } else if (doWhat === "gitMenu") {
+      const win = root._activeWindow()
+      if (win) {
+        const name = String(step.name ?? "")
+        const rows = win._viewModelRows ?? win.rows ?? []
+        const row = rows.find(item => String(item?.name ?? "") === name) ?? null
+        if (row) {
+          win._openRowMenu(row, { x: Number(step.x ?? 200), y: Number(step.y ?? 200) })
+          const describe = list => (list ?? []).map(entry => entry.separator === true
+            ? { separator: true }
+            : { label: String(entry.label ?? ""), payload: String(entry.payload ?? ""),
+                children: entry.cascade ? describe(entry.cascade) : undefined })
+          console.log("KV step" + root._driveIndex + "_git_menu="
+            + JSON.stringify(describe(win._menuEntries)))
+        } else {
+          console.log("KV step" + root._driveIndex + "_git_menu=row-not-found")
+        }
+      }
+      wait = true
+    } else if (doWhat === "gitMenuActivate") {
+      const win = root._activeWindow()
+      if (win) {
+        win._menuActivated({ payload: String(step.payload ?? "") })
+        console.log("KV step" + root._driveIndex + "_git_activate="
+          + String(win.prompt?.kind ?? ""))
+      }
+      wait = true
+    } else if (doWhat === "gitNotice") {
+      const win = root._activeWindow()
+      if (win) {
+        console.log("KV step" + root._driveIndex + "_git_notice=" + JSON.stringify({
+          text: String(win.notice ?? ""),
+          error: win.noticeError === true
+        }))
+      }
+      wait = true
+    } else if (doWhat === "gitPrompt") {
+      const win = root._activeWindow()
+      if (win) {
+        const prompt = win.prompt ?? {}
+        console.log("KV step" + root._driveIndex + "_git_prompt=" + JSON.stringify({
+          open: win.promptOpen === true,
+          kind: String(prompt.kind ?? ""),
+          title: String(prompt.title ?? ""),
+          message: String(prompt.message ?? ""),
+          lines: prompt.lines ?? [],
+          danger: prompt.danger === true,
+          accept: String(prompt.accept ?? "")
+        }))
+      }
+      wait = true
+    } else if (doWhat === "gitPromptAccept") {
+      const win = root._activeWindow()
+      if (win && typeof win._promptAccept === "function")
+        win._promptAccept()
+      wait = true
+    } else if (doWhat === "gitSnapshot") {
+      const win = root._activeWindow()
+      if (win) {
+        const rows = (win._viewModelRows ?? win.rows ?? []).map(row => ({
+          name: String(row?.name ?? ""),
+          isDir: row?.isDir === true,
+          status: Number(row?.gitStatus ?? 0),
+          staged: Number(row?.gitStaged ?? 0),
+          unstaged: Number(row?.gitUnstaged ?? 0),
+          staged_counts: String(row?.gitStagedCounts ?? ""),
+          unstaged_counts: String(row?.gitUnstagedCounts ?? "")
+        }))
+        console.log("KV step" + root._driveIndex + "_git_rows=" + JSON.stringify(rows))
+      }
+      wait = true
+    } else if (doWhat === "gitCloseMenu") {
+      const win = root._activeWindow()
+      if (win && typeof win._closeMenus === "function")
+        win._closeMenus()
+      wait = true
     } else if (doWhat === "resize") {
       const win = root._activeWindow()
       const surface = win ? win.window : null

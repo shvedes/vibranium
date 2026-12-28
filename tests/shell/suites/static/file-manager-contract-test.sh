@@ -845,8 +845,8 @@ t_file_contains "group chunk delegates qualify their pane state" \
   'readonly property real cellW: chunkIcons.splitPane' "$WINDOW"
 t_file_contains "group headers qualify their pane state" \
   'readonly property int headerHeightPx: headerBar.splitPane' "$WINDOW"
-t_file_contains "the shared sorter recognizes Created" \
-  '["name", "size", "modified", "created", "type"]' \
+t_file_contains "the shared sorter recognizes Created and Git" \
+  '["name", "size", "modified", "created", "type", "git"]' \
   "$VIBRANIUM_DIR/qml/Vibranium/Common/Io/FilePickerModel.js"
 t_file_contains "group headers carry a first-group marker" \
   'first: first === true' "$FM/FileManagerGrouping.js"

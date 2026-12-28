@@ -478,6 +478,19 @@ function isHiddenName(name) {
   return text(name).startsWith(".")
 }
 
+// Git sign bit severity: conflict, deleted, modified, renamed, added,
+// untracked, then clean entries. Keep in lockstep with FileManagerGit.js.
+function gitStatusRank(status) {
+  const mask = Number(status) || 0
+  if ((mask & 1) !== 0) return 0
+  if ((mask & 2) !== 0) return 1
+  if ((mask & 4) !== 0) return 2
+  if ((mask & 8) !== 0) return 3
+  if ((mask & 16) !== 0) return 4
+  if ((mask & 32) !== 0) return 5
+  return 6
+}
+
 // Directories first, then the requested column. `descending` reverses only
 // the rows inside each group, so a descending sort never buries folders under
 // files. Equal keys retain input order. Numeric and type ties use ascending
@@ -489,14 +502,15 @@ function isHiddenName(name) {
 // checkboxes in the picker's sort menu.
 // Normalize the order once for direct comparisons and projected sort keys.
 function rowSortOrder(key, descending, options) {
-  const field = ["name", "size", "modified", "created", "type"].includes(key)
+  const field = ["name", "size", "modified", "created", "type", "git"].includes(key)
     ? key : "name"
   const opts = options && typeof options === "object" ? options : {}
   return {
     field,
     descending: descending === true,
-    // Type sorting groups all entries by type, regardless of foldersFirst.
-    foldersFirst: field !== "type" && opts.foldersFirst !== false,
+    // Type and Git sorting group every entry regardless of foldersFirst.
+    foldersFirst: field !== "type" && field !== "git"
+      && opts.foldersFirst !== false,
     hiddenLast: opts.hiddenLast === true
   }
 }
@@ -525,6 +539,7 @@ function compareRowsBy(order) {
     if (field === "size") result = (Number(a?.size) || 0) - (Number(b?.size) || 0)
     else if (field === "modified") result = (Number(a?.modified) || 0) - (Number(b?.modified) || 0)
     else if (field === "created") result = (Number(a?.created) || 0) - (Number(b?.created) || 0)
+    else if (field === "git") result = gitStatusRank(a?.gitStatus) - gitStatusRank(b?.gitStatus)
     else if (field === "type") {
       const typeOrder = compareText(a?.typeLabel, b?.typeLabel)
       // Direction belongs to the type grouping. Names within one type stay in
@@ -537,7 +552,7 @@ function compareRowsBy(order) {
     // one archive). Falling back to the name makes those clicks visibly reorder
     // the listing instead of leaving the previous order untouched.
     if (result === 0 && (field === "size" || field === "modified"
-        || field === "created"))
+        || field === "created" || field === "git"))
       return compareText(a?.name, b?.name)
     return dir ? -result : result
   }
@@ -548,6 +563,7 @@ function compareRowsBy(order) {
 function sortProjectedRows(list, order) {
   const { field, descending, foldersFirst, hiddenLast } = order
   const byType = field === "type"
+  const byGit = field === "git"
   const numeric = field === "size" || field === "modified" || field === "created"
   const direction = descending ? -1 : 1
   const projected = list.map(row => {
@@ -557,6 +573,7 @@ function sortProjectedRows(list, order) {
     return {
       row, group, name: name.toLowerCase(),
       primary: numeric ? Number(row?.[field]) || 0
+        : byGit ? gitStatusRank(row?.gitStatus)
         : byType ? text(row?.typeLabel).toLowerCase() : ""
     }
   })
@@ -567,7 +584,7 @@ function sortProjectedRows(list, order) {
       const type = compareFoldedText(a.primary, b.primary)
       return type !== 0 ? direction * type : compareFoldedText(a.name, b.name)
     }
-    if (numeric) {
+    if (numeric || byGit) {
       const value = a.primary - b.primary
       return value === 0 ? compareFoldedText(a.name, b.name) : direction * value
     }
