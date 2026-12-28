@@ -62,7 +62,7 @@ CORE_SOURCES := \
 	src/core/sha256.cpp src/core/text.cpp \
 	src/store/paths.cpp src/store/publication.cpp src/store/reply.cpp src/store/store.cpp \
 	src/domains/settings/settingslib.cpp src/domains/settings/settings_domain.cpp \
-	src/domains/hypr/hypreditor.cpp src/domains/hypr/hypr_domain.cpp \
+	src/domains/hypr/hypreditor.cpp src/domains/hypr/desktop_motion.cpp src/domains/hypr/hypr_domain.cpp \
 	src/domains/misc/cursor.cpp src/domains/misc/fonts.cpp src/domains/misc/misc_domain.cpp \
 	src/domains/theme/theme_domain.cpp src/domains/theme/template.cpp src/domains/wallpaper/wallpaper_domain.cpp \
 	src/transport/loop.cpp src/transport/socket_server.cpp src/transport/dbus_service.cpp \

@@ -6,6 +6,7 @@
 #include "core/hypr_ipc.h"
 #include "core/sha256.h"
 #include "core/text.h"
+#include "domains/hypr/desktop_motion.h"
 #include "domains/hypr/hypreditor.h"
 #include "store/publication.h"
 #include "store/store.h"
@@ -515,6 +516,8 @@ Reply HyprDomain::transactLocked(uint64_t expectedRevision, const json::Value &o
         contents[file] = fs::readFile(file);
     const json::Value hashesFresh = freshHashes();
     const json::Value desiredFresh = resolveDesired(contents);
+    const bool animationsBefore = desiredFresh["hypr.animations.enabled"].toBool(true);
+    bool animationsTouched = false;
 
     struct Action {
         const Option *opt = nullptr;
@@ -579,6 +582,8 @@ Reply HyprDomain::transactLocked(uint64_t expectedRevision, const json::Value &o
         } else {
             return store_.fail("invalid", "unsupported hypr kind", key);
         }
+        if (action.opt->key == "hypr.animations.enabled")
+            animationsTouched = true;
         actions.push_back(std::move(action));
     }
 
@@ -667,7 +672,11 @@ Reply HyprDomain::transactLocked(uint64_t expectedRevision, const json::Value &o
     result.set("values", desired_);
     result.set("desired", desired_);
     result.set("changed", std::move(changed));
-    return store_.finishCommitLocked("hypr", std::move(result));
+    const bool animationsAfter = newDesired["hypr.animations.enabled"].toBool(true);
+    Reply reply = store_.finishCommitLocked("hypr", std::move(result));
+    if (reply.ok && animationsTouched && animationsAfter != animationsBefore && !store_.isShadow())
+        motion::syncDesktopMotion(paths, animationsAfter);
+    return reply;
 }
 
 Reply HyprDomain::observeLocked(const json::Value &body)
@@ -1060,6 +1069,9 @@ void HyprDomain::adopt(AdoptOutcome &outcome)
         if (store_.publishLocked(false))
             outcome.committedDomains.push_back("hypr");
     }
+    if (fresh.ok && !store_.isShadow() && !before.empty()
+        && !json::equal(before["hypr.animations.enabled"], desired_["hypr.animations.enabled"]))
+        motion::syncDesktopMotion(store_.paths(), desired_["hypr.animations.enabled"].toBool(true));
 }
 
 } // namespace vb

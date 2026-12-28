@@ -78,6 +78,8 @@ The active preset is represented by a symbolic link named `animations.lua` insid
 If this symbolic link is missing or broken, Hyprland falls back to its built-in default animations.  
 Preset names are derived from their filenames.
 
+The **Enabled** switch is the session-wide motion preference. When you turn it off, Vibranium also turns off animations for third-party GTK and KDE/Qt apps through their desktop settings (`gtk-3.0/settings.ini`, `gtk-4.0/settings.ini`, GNOME GSettings, and `kdeglobals`).
+
 ### Adding custom animation presets
 
 Custom animation presets can be added by creating the following directory if it does not already exist:

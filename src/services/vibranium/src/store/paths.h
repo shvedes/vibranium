@@ -39,6 +39,7 @@ struct Paths {
     std::string userAnimationsDir;
     std::string gtk3SettingsIni;
     std::string gtk4SettingsIni;
+    std::string kdeglobalsFile;
 
     // Shadow mode: every durable input above is virtualized under
     // shadowDir; the durable* fields keep the production locations that

@@ -4814,7 +4814,7 @@
                     "default": true,
                     "label": "Enabled",
                     "sub": "Window and workspace motion",
-                    "desc": "Enables the animation engine for windows, workspaces and layers.",
+                    "desc": "Enables the animation engine for windows, workspaces and layers. Also sets the reduced-motion preference for GTK and KDE/Qt apps.",
                     "hypr": {
                         "file": "$XDG_CONFIG_HOME/hypr/hyprland.conf.d/look-and-feel.lua",
                         "ctl": "animations.enabled"

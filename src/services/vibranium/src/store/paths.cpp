@@ -53,6 +53,7 @@ Paths resolvePaths(bool shadow)
     p.userAnimationsDir = p.configHome + "/hypr/animations";
     p.gtk3SettingsIni = p.configHome + "/gtk-3.0/settings.ini";
     p.gtk4SettingsIni = p.configHome + "/gtk-4.0/settings.ini";
+    p.kdeglobalsFile = p.configHome + "/kdeglobals";
 
     if (shadow) {
         p.shadow = true;
