@@ -142,7 +142,8 @@ their `*All` folder-wide variants) are local-only JSON commands on the Files lan
 libgit2: stage uses `git_index_add_all` plus `git_index_update_all` with
 escaped literal pathspecs (`\[`, `\]`, `\*`, `\?`, `\\` and leading `\!`),
 including both a folder's literal path and `/*`, and include the old path of
-detected renames; unstage calls `git_reset_default` against HEAD (or clears
+detected renames only when that path is still absent in the worktree; unstage
+calls `git_reset_default` against HEAD (or clears
 the index on an unborn branch); discard resets the index to HEAD then
 force-checks out the index with `REMOVE_UNTRACKED`, so ignored files survive.
 Paths are validated as children of the request's root folder and converted to

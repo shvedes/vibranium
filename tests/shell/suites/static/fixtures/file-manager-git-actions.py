@@ -456,6 +456,18 @@ def check_edge_cases(binary):
             git(repo, "reset", "--hard", "-q")
             git(repo, "clean", "-fdq")
 
+            # A new untracked file at the old name of a rename must survive
+            # Discard on the new name.
+            git(repo, "mv", "rename-old.txt", "rename-new.txt")
+            with open(old_path, "w", encoding="utf-8") as handle:
+                handle.write("NEWWORK\n")
+            guarded_rename = action("gitDiscard", [new_path])
+            assert guarded_rename["ok"] is True, guarded_rename
+            assert not os.path.exists(new_path)
+            assert open(old_path, encoding="utf-8").read() == "NEWWORK\n"
+            git(repo, "reset", "--hard", "-q")
+            git(repo, "clean", "-fdq")
+
             # Whole-folder summary counts hidden and deleted entries that have
             # no visible row in the listing.
             with open(os.path.join(summary, "visible.txt"), "a", encoding="utf-8") as handle:

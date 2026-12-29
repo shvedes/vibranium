@@ -905,14 +905,28 @@ QHash<QByteArray, QByteArray> gitRenameOrigins(git_repository *repo)
     }
     GitStatusList statuses;
     statuses.reset(rawStatuses);
-    const auto addDelta = [&origins](const git_diff_delta *delta) {
+    const char *rawWorkdir = git_repository_workdir(repo);
+    QByteArray workdir = rawWorkdir != nullptr ? QByteArray(rawWorkdir) : QByteArray();
+    while (workdir.size() > 1 && workdir.endsWith('/'))
+        workdir.chop(1);
+    const auto addDelta = [&origins, &workdir](const git_diff_delta *delta) {
         if (delta == nullptr || delta->old_file.path == nullptr
             || delta->new_file.path == nullptr)
             return;
         const QByteArray oldPath(delta->old_file.path);
         const QByteArray newPath(delta->new_file.path);
-        if (!oldPath.isEmpty() && !newPath.isEmpty() && oldPath != newPath)
-            origins.insert(newPath, oldPath);
+        if (oldPath.isEmpty() || newPath.isEmpty() || oldPath == newPath)
+            return;
+        // Never overwrite a new untracked file the user created at the old
+        // name after renaming the old one away.
+        if (!workdir.isEmpty()) {
+            const QByteArray oldAbsolute = workdir == "/"
+                ? QByteArrayLiteral("/") + oldPath : workdir + '/' + oldPath;
+            struct stat info;
+            if (::lstat(oldAbsolute.constData(), &info) == 0)
+                return;
+        }
+        origins.insert(newPath, oldPath);
     };
     const std::size_t count = git_status_list_entrycount(statuses.get());
     for (std::size_t i = 0; i < count; ++i) {
