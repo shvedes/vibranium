@@ -796,8 +796,7 @@ jobs:
     name: Update test-history orphan branch (master/nightly only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly') \
-        && needs.aggregate.result == 'success'
+    if: (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly') && needs.aggregate.result == 'success'
     needs: [checks, prepare-image, aggregate]
     permissions:
       contents: write
