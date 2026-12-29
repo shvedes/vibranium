@@ -55,9 +55,6 @@ function braceBody(src, signature) {
   throw new Error(`unterminated function ${signature}`)
 }
 
-function casesOf(body) {
-  return [...body.matchAll(/case "([^"]+)":/g)].map(m => m[1])
-}
 
 // The published digest hashes rows under the data module's `provider` key;
 // the golden calls the same field `owner`.

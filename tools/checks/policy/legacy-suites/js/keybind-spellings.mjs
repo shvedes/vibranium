@@ -5,7 +5,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 // audio verbs left in either binding file or its comments.
 import fs from 'node:fs'
 import path from 'node:path'
-import { suite, section, group, eq, contains, notContains, finish, SHELL_DIR } from '../../../../../tests/shell/lib/assert.mjs'
+import { suite, section, group, contains, notContains, SHELL_DIR } from '../../../../../tests/shell/lib/assert.mjs'
 
 const ROOT_DIR = path.dirname(SHELL_DIR)
 const read = (...parts) => fs.readFileSync(path.join(ROOT_DIR, ...parts), 'utf8')

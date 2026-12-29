@@ -542,6 +542,10 @@ QVariantList collectOutline(fz_context *ctx, fz_document *doc, fz_outline *node)
 
 QVariantMap annotToVariant(fz_context *ctx, pdf_annot *a, const fz_rect &bound)
 {
+    // Convert one MuPDF annotation into the QML-facing map. Geometry is
+    // translated into the page's bound coordinate space and normalized;
+    // type-specific fields (appearance, contents, colours, vertices) are
+    // included only for annotation kinds that own them.
     QVariantMap m;
     enum pdf_annot_type t = pdf_annot_type(ctx, a);
     m.insert(QStringLiteral("type"), annotTypeName(ctx, t));
@@ -1004,6 +1008,7 @@ void storeOriginalImage(fz_context *ctx, pdf_document *doc, pdf_obj *annotObj,
     }
     fz_catch(ctx)
     {
+        (void)ctx;
         // Storing the source PNG is best effort; shadow compositing still
         // works for the current stamp image via the fallback extraction.
     }
@@ -1811,6 +1816,7 @@ QVector<DocumentViewerPageSize> DocumentViewerDoc::pageSizes()
         }
         fz_catch(ctx_)
         {
+            (void)ctx_;
             // Leave default size for unreadable pages so page count stays stable.
         }
         out.append(size);
@@ -1992,6 +1998,11 @@ QVariantList pageLinkOverlays(fz_context *ctx, fz_document *doc, fz_page *pg,
 QImage DocumentViewerDoc::renderPage(int page, int pixelWidth, int viewRotation, bool invert,
                           QVariantMap *overlays, QString *error)
 {
+    // Render a page at the requested pixel width and view rotation.
+    // Page bounds determine the rotated aspect ratio; text/image/form
+    // overlays are optionally collected for the QML editor while pixels
+    // are drawn into an ARGB image. Errors are reported through error_ and
+    // the optional out-parameter.
     error_.clear();
     if (error)
         error->clear();
@@ -3611,6 +3622,9 @@ static void shapeStar(fz_context *ctx, fz_path *path, float cx, float cy, float 
 
 static void buildShapePath(fz_context *ctx, fz_path *path, const QString &geo, float w, float h)
 {
+    // Populate a MuPDF path for a shape annotation. The geometry name
+    // selects rectangle/ellipse/triangle/diamond/polygon variants; paths
+    // are built in the annotation's local bounds and closed for filling.
     const float cx = w * 0.5f;
     const float cy = h * 0.5f;
     if (geo == QStringLiteral("ellipse") || geo == QStringLiteral("oval") || geo == QStringLiteral("circle")) {
@@ -4161,7 +4175,7 @@ bool DocumentViewerDoc::addDigitalSignature(int page, double x, double y, double
         pdf_set_annot_rect(ctx_, widget, rect);
 
         const int64_t now = QDateTime::currentSecsSinceEpoch();
-        auto *dn = signer->base.get_signing_name(ctx_, &signer->base);
+        dn = signer->base.get_signing_name(ctx_, &signer->base);
         const char *cn = (dn && dn->cn && *dn->cn) ? dn->cn : "Signature";
         nameStr = fz_strdup(ctx_, cn);
         infoStr = pdf_signature_info(ctx_, nameStr, dn,
@@ -4262,6 +4276,10 @@ bool DocumentViewerDoc::addDigitalSignature(int page, double x, double y, double
 
 QVariantList DocumentViewerDoc::signatures(QString *error)
 {
+    // Inspect all PDF signature fields and return the verified status,
+    // signer, timestamp and coverage summary for each one. Verification is
+    // best effort and only available for PDF documents with OpenSSL; errors
+    // are kept on the document and copied to the optional error string.
     error_.clear();
     if (error)
         error->clear();
@@ -4864,6 +4882,11 @@ bool DocumentViewerDoc::setAnnotationColor(int page, int index, const QColor &co
 bool DocumentViewerDoc::resizeAnnotation(int page, int index, double x0, double y0, double x1, double y1,
                               bool proportional, QString *error)
 {
+    // Resize an existing annotation to the supplied rectangle. The edit is
+    // recorded on the document's undo/revision state and MuPDF's annotation
+    // appearance is rebuilt so the change is visible immediately. When
+    // proportional is set, the original aspect ratio is preserved around
+    // the rectangle's centre.
     if (!beginEdit(error))
         return false;
     bool ok = false;
@@ -5543,9 +5566,8 @@ bool DocumentViewerDoc::restoreSnapshot(const QByteArray &bytes, QString *error)
             *error = error_;
         return false;
     }
-    if (!doc_ && path_.isEmpty()) {
-        // restore is only meaningful while a document is open; allow if snapshot data exists.
-    }
+    // restore is only meaningful while a document is open; snapshot data is
+    // still accepted when the document is closed.
     fz_buffer *buf = nullptr;
     fz_document *newDoc = nullptr;
     fz_var(buf);
@@ -5748,7 +5770,7 @@ bool DocumentViewerDoc::exportPageImage(int page, const QString &path, double zo
                 }
             }
         }
-        fz_catch(ctx_) {}
+        fz_catch(ctx_) { (void)ctx_; }
         int rot = ((viewRotation % 360) + 360) % 360;
         if (rot == 90 || rot == 270) {
             // bound width already includes doc rotation; viewRotation additionally swaps.

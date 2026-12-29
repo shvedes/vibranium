@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from qemu import SESSION_HOOKS, VMProfile, check_provider, make_record, run_profile
+from qemu import SESSION_HOOKS, VMProfile, make_record, run_profile
 
 
 def main(argv: list[str] | None = None) -> int:

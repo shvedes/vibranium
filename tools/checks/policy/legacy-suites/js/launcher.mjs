@@ -2021,7 +2021,6 @@ group('firstFallbackClaiming asks the types in FALLBACK_ORDER, not discovery ord
   // it, and one that declines hands it on. The difference from the engine path
   // is that the order is by TYPE, which is what lets a user plugin join the
   // chain - an id-keyed order would be a closed list of folder names.
-  const live = { _impl: true, enabled: true, broken: false }
   const reg = (id, type, extra) => Object.assign({ id, type, enabled: true, broken: false, _impl: true }, extra)
   const one = (label) => [{ label, data: {} }]
   const rowsFor = (p) => (p.id === 'bin' ? [] : one(p.id))
@@ -4665,7 +4664,7 @@ group('the binary plugin holds the shipped table plus the PATH scan, and nothing
 })
 
 group('calc: a valid expression is one copy row, an open one is a hint row', () => {
-  const { api, rec } = shippedApi()
+  const { api } = shippedApi()
   const impl = loadPlugin(path.join(PLUGIN_ROOT, 'calc', 'main.js'), api)
   eq('a complete expression', impl.items('2+2'), [{
     kind: 'calc', uid: 'calc', label: '2+2 = 4', sub: 'Copy 4 to clipboard', desc: '',

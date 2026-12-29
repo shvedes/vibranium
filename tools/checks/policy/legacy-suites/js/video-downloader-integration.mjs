@@ -15,7 +15,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 import path from 'node:path'
 import fs from 'node:fs'
 import { loadLib } from '../../../../../tests/shell/lib/qmlloader.mjs'
-import { suite, section, group, eq, ne, is, noThrow, finish } from '../../../../../tests/shell/lib/assert.mjs'
+import { suite, section, group, eq, is, noThrow, finish } from '../../../../../tests/shell/lib/assert.mjs'
 
 const SHELL = path.resolve(__VB_LEGACY_DIR__, '..', '..', '..', '..', 'shell')
 const DL = loadLib(path.join(SHELL, 'features/bar/modules/Downloader/DownloadsLib.js'))

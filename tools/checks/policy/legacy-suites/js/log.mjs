@@ -848,7 +848,7 @@ group('at() claims a scope and is memoised, so nothing is allocated per message'
   eq('the claimed scope, not a derived one', emitted('info'), ['custom.scope: claimed'])
 })
 group('a scope is printed before the message, and never as a dangling colon', () => {
-  const out = captureConsole(() => {
+  captureConsole(() => {
     Core.configure('*')
     Core.at('').info('derived')
   })
@@ -857,7 +857,7 @@ group('a scope is printed before the message, and never as a dangling colon', ()
   is('and the scope prefix is the last thing before the message', emitted('info')[0], (t) => t.endsWith(': derived'), 'a scope and a message')
 })
 group('a silenced scope silences an explicit claim too', () => {
-  const out = captureConsole(() => {
+  captureConsole(() => {
     Core.configure('*,-test.scope')
     eq('the gate agrees', Core.allows('error', 'test.scope'), false)
     eq('and emit reports that it printed nothing', claim.info('nope'), false)
@@ -959,7 +959,7 @@ group('the memo is dropped on every reconfigure, so a changed rule is a changed 
   eq('and reaches the subtree', Core.allows('error', 'clipboard.clipboardLib'), false)
 })
 group('the startup line reports what the spec resolved to, once, and only for a spec', () => {
-  const out = captureConsole(() => {
+  captureConsole(() => {
     Core.configure('debug,-bar.systemUpdates,bar.clock=trace')
   })
   const lines = printedAt('info')

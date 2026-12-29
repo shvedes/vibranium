@@ -188,6 +188,7 @@ def main(argv=None):
             try:
                 os.unlink(p)
             except OSError:
+                # Best-effort removal of private scratch files.
                 pass
 
 

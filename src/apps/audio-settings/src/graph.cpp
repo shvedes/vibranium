@@ -662,6 +662,9 @@ void nodeInfo(void *data, const pw_node_info *info)
 
 void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t next, const spa_pod *param)
 {
+    // PipeWire callback for a node's parameter pods. Only Props updates
+    // reach the graph model; each update is merged into the cached node
+    // and published as a single NodeChanged event after the initial sync.
     Q_UNUSED(seq)
     Q_UNUSED(index)
     Q_UNUSED(next)

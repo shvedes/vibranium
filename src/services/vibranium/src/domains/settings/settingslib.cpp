@@ -160,6 +160,8 @@ bool idleRowSeconds(const Value &row, double *out)
     if (hasSeconds == hasMinutes)
         return false;
     const Value *rawPtr = row.find(hasSeconds ? "seconds" : "minutes");
+    if (rawPtr == nullptr)
+        return false;
     const double raw = rawPtr->isNumber() ? rawPtr->number() : std::nan("");
     if (!std::isfinite(raw) || raw <= 0 || std::floor(raw) != raw)
         return false;

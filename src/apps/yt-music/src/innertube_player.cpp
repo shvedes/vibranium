@@ -143,6 +143,26 @@ double prerollWindow(const QJsonObject &response)
 // playabilityStatus -> typed, track-scoped verdict. Classification uses
 // the status enum first; reason text only refines LOGIN_REQUIRED and
 // UNPLAYABLE where YouTube states the cause itself.
+bool hasLegacyAgeGateReason(const QJsonValue &legacy)
+{
+    if (legacy.isUndefined() || legacy.isNull())
+        return false;
+    switch (legacy.type()) {
+    case QJsonValue::Bool:
+        return legacy.toBool();
+    case QJsonValue::Double:
+        return legacy.toDouble() != 0;
+    case QJsonValue::String:
+        return !legacy.toString().isEmpty();
+    case QJsonValue::Object:
+        return !legacy.toObject().isEmpty();
+    case QJsonValue::Array:
+        return !legacy.toArray().isEmpty();
+    default:
+        return false;
+    }
+}
+
 ProviderError playabilityError(const QJsonObject &status)
 {
     const QString code = status.value(QStringLiteral("status")).toString();
@@ -159,13 +179,7 @@ ProviderError playabilityError(const QJsonObject &status)
                                        with("YouTube requires a verification this client does not perform."),
                                        QStringLiteral("provider"), false);
         const QJsonValue legacy = status.value(QStringLiteral("desktopLegacyAgeGateReason"));
-        const bool legacyPresent = legacy.type() != QJsonValue::Undefined
-            && !legacy.isNull()
-            && !(legacy.isDouble() && legacy.toDouble() == 0)
-            && !(legacy.isBool() && !legacy.toBool())
-            && !(legacy.isString() && legacy.toString().isEmpty())
-            && !(legacy.isObject() && legacy.toObject().isEmpty())
-            && !(legacy.isArray() && legacy.toArray().isEmpty());
+        const bool legacyPresent = hasLegacyAgeGateReason(legacy);
         if (legacyPresent
             || reason.contains(QLatin1String("age"), Qt::CaseInsensitive)
             || reason.contains(QLatin1String("inappropriate"), Qt::CaseInsensitive))

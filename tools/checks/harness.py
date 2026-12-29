@@ -14,6 +14,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import re
 import subprocess
@@ -24,7 +25,7 @@ try:
     import manifest as manifest_mod
 except ImportError:  # pragma: no cover - package import path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test-runner"))
-    import manifest as manifest_mod
+    manifest_mod = importlib.import_module("manifest")
 
 CHECK_FIELDS = {"id", "owner", "scope", "entrypoint", "args", "description", "non_vacuity"}
 CHECK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*$")

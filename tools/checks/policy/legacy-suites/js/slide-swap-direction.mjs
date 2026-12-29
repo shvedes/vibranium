@@ -11,7 +11,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  suite, section, group, eq, is, match, finish, SHELL_DIR,
+  suite, group, eq, is, match, finish, SHELL_DIR,
 } from '../../../../../tests/shell/lib/assert.mjs'
 
 const SRC = fs.readFileSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/SlideSwap.qml'), 'utf8')

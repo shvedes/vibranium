@@ -1991,7 +1991,7 @@ void InnerTubeProvider::requestPlayer(quint64 resolution)
 }
 
 void InnerTubeProvider::finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
-                                           innertube::AudioFormat format, const QString &userAgent)
+                                           const innertube::AudioFormat &format, const QString &userAgent)
 {
     auto it = _resolutions.find(resolution);
     if (it == _resolutions.end())

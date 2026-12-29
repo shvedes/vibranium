@@ -116,6 +116,14 @@ void invokeRootVoid(QObject *root, const char *method, const QVariant &arg)
 
 int main(int argc, char **argv)
 {
+    // Standalone Document Viewer entry point.
+    // Parse modes/flags, resolve the session service identity, forward an
+    // intent to an existing owner, or start the GUI in server mode. The QML
+    // engine installs the bridge and presentation context before the D-Bus
+    // service is started; handlers are registered before name acquisition so
+    // activation never races an unconstructed window or missing adaptor.
+    // Probes and import-only modes exit without creating a window or service.
+    // The final event loop runs until the accepted close path quits it.
     vb::host::trace("entry");
     const QStringList args = [&] {
         QStringList out;

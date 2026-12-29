@@ -489,6 +489,7 @@ def bg_files(theme_dir):
                         if entry.is_file(follow_symlinks=False):
                             names.append(entry.name)
                     except OSError:
+                        # A disappearing entry is simply omitted from the listing.
                         pass
         except OSError:
             names = []
@@ -579,6 +580,7 @@ def theme_dirs():
                     if entry.is_dir(follow_symlinks=False):
                         names.append(entry.name)
                 except OSError:
+                    # A disappearing entry is simply omitted from the listing.
                     pass
     except OSError:
         names = []
@@ -1172,7 +1174,6 @@ for theme in THEMES:
     file = os.path.join(THEMES_DIR, theme, "theme.info")
     family = info_or(file, "FAMILY", "")
     variant = info_or(file, "VARIANT", "")
-    _light = info_or(file, "LIGHT", "false")  # read by the.sh, then unused
     if not re.sub(r"[ \t\r\n\v\f]", "", family):
         key = variant
     else:
@@ -1259,6 +1260,7 @@ for _root in (os.path.join(VIBRANIUM_DIR, "default"), os.path.join(VIBRANIUM_DIR
                 if b"catppuccin-frappe" in fh.read():
                     _manifest_hits += 1
         except OSError:
+            # Unreadable candidate files cannot be theme manifests.
             pass
 t.eq("no manifest or index file names the shipped themes", "0", str(_manifest_hits))
 t.contains("so the bash tool's index is a directory scan",

@@ -8,7 +8,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadLib } from '../../../../../tests/shell/lib/qmlloader.mjs'
-import { suite, section, group, eq, is, contains, notContains, finish, SHELL_DIR } from '../../../../../tests/shell/lib/assert.mjs'
+import { suite, section, group, eq, contains, notContains, finish, SHELL_DIR } from '../../../../../tests/shell/lib/assert.mjs'
 
 const C = loadLib(path.join(SHELL_DIR, 'common/text/IpcCatalog.js'))
 const P = loadLib(path.join(SHELL_DIR, 'common/text/IpcProtocol.js'))

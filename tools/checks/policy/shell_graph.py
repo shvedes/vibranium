@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from source_analysis import PIN, Snapshot, layer_of, norm, sublayer_of  # noqa: E402,F401
+from source_analysis import PIN, Snapshot  # noqa: E402
+
+__all__ = ["PIN", "Snapshot", "shell_snapshot"]
 
 
 def augment_common_symlinks(snap: Snapshot) -> Snapshot:

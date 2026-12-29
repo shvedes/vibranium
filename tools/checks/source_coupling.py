@@ -238,11 +238,6 @@ def _shell_source_path_vars(lines: list[str]) -> set[str]:
 _SHELL_READERS = re.compile(
     r"(?:\$\(<|\b(?:cat|sed|awk|grep|egrep|fgrep|head|tail|cut|tr|sort|uniq|wc|jq|python3?|node)\b)"
 )
-_SHELL_PRODUCT_REF = re.compile(
-    r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(?:/[^\s\"'`)]*)?"
-)
-
-
 def _shell_findings(rel: str, text: str, target: str,
                     occurrence_map: dict) -> list[Finding]:
     lines = text.splitlines()
@@ -291,10 +286,6 @@ def _shell_findings(rel: str, text: str, target: str,
     return out
 
 
-_JS_SOURCE_VARS = re.compile(
-    r"\b(?:SHELL_DIR|SHELL|ROOT|ROOT_DIR|REPO|LAUNCHER|PRODUCT|SRC|SOURCE|"
-    r"BAR|MENU|PANEL|WIDGET)\b"
-)
 _JS_READ_CALL = re.compile(
     r"(?:\bfs\s*\.\s*)?(?:readFileSync|readFile)\s*\(|\bread\s*\("
 )

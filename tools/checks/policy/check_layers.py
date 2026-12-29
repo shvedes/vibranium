@@ -12,7 +12,6 @@ two documented boot URLs are checked as literal relational contracts.
 """
 from __future__ import annotations
 
-import os
 import re
 import sys
 from pathlib import Path

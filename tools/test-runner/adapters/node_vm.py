@@ -128,6 +128,7 @@ def run_host(config: dict, node: str) -> dict:
         try:
             os.unlink(cfg_path)
         except OSError:
+            # Best-effort removal of the private adapter config.
             pass
     line = next((ln for ln in proc.stdout.splitlines() if ln.startswith(RESULT_PREFIX)), "")
     if line:

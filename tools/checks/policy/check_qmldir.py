@@ -92,7 +92,6 @@ def strip_line(s: str) -> str:
 def check(root: Path, shell_dir: str | None = None) -> Report:
     rep = Report(CHECK, "qmldir table and every qualified member read through a declaration")
     snap = shell_snapshot(root, shell_dir)
-    shell = Path(snap.shell_dir)
     qmldir_files = list(snap.qmldir_files)
     qml_files = list(snap.qml_files)
 
@@ -270,6 +269,7 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
                 if parts:
                     last_tokens.add(parts[-1])
         except OSError:
+            # Missing qmldir contributes no declared last tokens.
             pass
         for nm in sorted(os.listdir(directory)):
             if not nm.endswith(".qml"):
@@ -286,7 +286,6 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
     for path in qml_files:
         lines = [strip_line(ln) for ln in snap.texts[path].splitlines()]
         selfdir = os.path.dirname(path)
-        sib = {base for (fd, base) in stems if fd == selfdir}
         pathalias, aliasmod, aliasline, baremod = set(), {}, {}, set()
         for n, s in enumerate(lines, 1):
             if not IMPORT_WORDS_RE.match(s):

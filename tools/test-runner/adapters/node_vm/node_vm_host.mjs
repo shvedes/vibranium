@@ -15,7 +15,6 @@
 // passed into the VM, and VM results are read back as plain JSON-safe values.
 
 import fs from 'node:fs'
-import path from 'node:path'
 import vm from 'node:vm'
 
 const CONFIG_ENV = 'VB_NODE_VM_CONFIG'

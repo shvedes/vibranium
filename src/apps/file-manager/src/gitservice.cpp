@@ -832,6 +832,10 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
                      PreparedGitPaths *prepared, GitActionResult *error,
                      bool allowFolder = false)
 {
+    // Validate and canonicalize the requested folder plus each selection
+    // path before handing them to libgit2. Relative paths and paths outside
+    // the folder are rejected; the resulting UTF-8 strings are owned by the
+    // returned PreparedGitPaths value.
     initGit();
     QByteArray cleanFolder;
     if (!cleanRawPath(folder, &cleanFolder)) {

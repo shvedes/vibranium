@@ -113,4 +113,5 @@ def main(argv=None, *, adapter: str, default_runner: str) -> int:
             try:
                 os.unlink(p)
             except OSError:
+                # Best-effort removal of private scratch files.
                 pass

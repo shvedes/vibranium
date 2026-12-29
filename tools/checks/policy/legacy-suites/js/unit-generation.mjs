@@ -15,7 +15,7 @@ import {
 } from '../../../../../tests/shell/lib/assert.mjs'
 import {
   DECLARATION_FIELDS, PROVIDERS, HEAD, outputPaths, validateDeclaration,
-  insertDeclarations, effectiveDigest, effectiveRows, compareGolden,
+  insertDeclarations, effectiveDigest, compareGolden,
   emitCatalog, emitHandlers, assertDisjointOwnership
 } from '../../../../../shell/scripts/lib/unit-manifest.mjs'
 
