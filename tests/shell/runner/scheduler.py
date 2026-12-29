@@ -567,9 +567,9 @@ class Scheduler:
                            "finished_at": collector_mod.iso_now(),
                            "wait_ms": (int((task.t0 - task.ready_since) * 1000)
                                        if task.t0 and task.ready_since else 0)}
+            self.artifact_results[task.artifact.name] = task.result
             if ok:
                 self.artifact_entries[task.artifact.name] = parsed["entry"]
-                self.artifact_results[task.artifact.name] = task.result
                 if parsed.get("key") and self.cache_mode == "reuse":
                     self.leases.append(artifacts_mod.lease_key(
                         self.cache_dir, self.run_id, parsed["key"]))

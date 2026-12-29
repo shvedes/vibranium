@@ -130,7 +130,7 @@ def stage_mirror(root: Path, mode: str, imports: Path) -> Path:
 
 
 def run_probe(mode: str, probe: Path, timeout: int = 25) -> tuple[dict[str, str], str]:
-    with tempfile.TemporaryDirectory(prefix='vb-seam-', dir='/tmp/opencode') as d:
+    with tempfile.TemporaryDirectory(prefix='vb-seam-') as d:
         root = Path(d)
         imports = root / 'imports'
         imports.mkdir()

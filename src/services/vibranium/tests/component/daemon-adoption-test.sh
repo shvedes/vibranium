@@ -23,8 +23,7 @@ FIXTURE="$TESTS_SHELL_DIR/fixtures/daemon/run-adoption.sh"
 t_file "the adoption fixture runner exists" "$FIXTURE"
 t_file "the adoption probe exists" "$TESTS_SHELL_DIR/fixtures/daemon/AdoptionProbe.qml"
 
-mkdir -p /tmp/opencode
-WORK="$(mktemp -d /tmp/opencode/vb-daemon-adoption.XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-daemon-adoption.XXXXXX")"
 cleanup() {
   chmod -R u+w "$WORK" 2> /dev/null || true
   rm -rf "$WORK"

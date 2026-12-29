@@ -188,7 +188,8 @@ Window {
       else if (root.phase === 3) onThirdTurn()
       else if (root.phase === 4) onFourthTurn()
       else if (root.phase === 5) onFifthTurn()
-      else if (root.phase === 6) finish()
+      else if (root.phase === 6) onSixthTurn()
+      else if (root.phase === 7) finish()
     }
   }
 
@@ -267,10 +268,15 @@ Window {
   }
 
   // 5: and back to the shipped row's unit, to show the arrangement is a
-  // function of the unit rather than a one-off placement.
+  // function of the unit rather than a one-off placement. Reading the
+  // geometry waits one turn so the Text delegate has re-laid out "min"
+  // before it is measured (the same settle the first turn had).
   function onFifthTurn() {
     root.picker.unitSuffix = "min"
     kv("np.back.unit", root.picker.unitSuffix)
+  }
+
+  function onSixthTurn() {
     kv("np.back.gap", (root.suffix.x - (digitsLeft() + digits.width)).toFixed(2))
     kv("np.back.roomAtRight", ((root.input.x + root.input.width)
       - (root.suffix.x + root.suffix.width)).toFixed(2))

@@ -117,7 +117,7 @@ def isolated_env(root: Path) -> dict[str, str]:
     }
 
 def run_probe(mode: str, probe: Path, timeout: int = 30) -> tuple[dict[str, str], str]:
-    with tempfile.TemporaryDirectory(prefix="vb-pass-seam-", dir="/tmp/opencode") as d:
+    with tempfile.TemporaryDirectory(prefix="vb-pass-seam-") as d:
         root = Path(d)
         imports = root / "imports"
         imports.mkdir()

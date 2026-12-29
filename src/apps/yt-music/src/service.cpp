@@ -758,6 +758,13 @@ DownloadJoin Service::downloadJoin() const
 // online for action availability).
 QString Service::networkState() const
 {
+    // Deterministic test seam: fixture-driven suites run in an offline
+    // container where QNetworkInformation reports Offline even though the
+    // provider talks to local fixture servers. Production leaves this unset.
+    const QString forced = qEnvironmentVariable("VB_YT_MUSIC_NETWORK");
+    if (forced == QLatin1String("online") || forced == QLatin1String("offline")
+        || forced == QLatin1String("unknown"))
+        return forced;
     const QNetworkInformation *net = QNetworkInformation::instance();
     if (!net || net->reachability() == QNetworkInformation::Reachability::Unknown)
         return QStringLiteral("unknown");

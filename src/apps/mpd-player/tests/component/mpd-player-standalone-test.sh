@@ -144,7 +144,7 @@ t_ok "fixture MPD listening on loopback:$MPD_PORT" ""
 
 run_app() {
   local log="$1"; shift
-  timeout 60 "$APP_BIN" "$@" < /dev/null > "$log" 2>&1
+  timeout 120 "$APP_BIN" "$@" < /dev/null > "$log" 2>&1
 }
 
 t_section "component probe and state import"

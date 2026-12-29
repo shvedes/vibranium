@@ -19,6 +19,45 @@ ROOT="$VIBRANIUM_DIR"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-no-checkout-at-runtime.XXXXXX")"
 trap_add 'chmod -R u+w "$TMP" 2>/dev/null || true; rm -rf "$TMP"'
 
+# The MPD player's --probe-open waits for a connected backend. In an empty
+# environment its default endpoint is localhost:6600; provide a tiny MPD
+# greeting fixture when nothing already listens there (the host may run mpd).
+MPD_FIX_PID=""
+if ! (exec 3<>/dev/tcp/127.0.0.1/6600) 2>/dev/null; then
+  cat > "$TMP/fake-mpd.py" <<'PYEOF'
+import socket, sys, threading, time
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", 6600))
+srv.listen(16)
+
+def handle(conn):
+    f = conn.makefile("rwb", buffering=0)
+    f.write(b"OK MPD 0.23.5\n")
+    while True:
+        line = f.readline()
+        if not line:
+            return
+        f.write(b"OK\n")
+
+def accept_loop():
+    while True:
+        conn, _ = srv.accept()
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+threading.Thread(target=accept_loop, daemon=True).start()
+while True:
+    time.sleep(3600)
+PYEOF
+  python3 "$TMP/fake-mpd.py" > "$TMP/fake-mpd.log" 2>&1 &
+  MPD_FIX_PID=$!
+  for _ in $(seq 1 50); do
+    (exec 3<>/dev/tcp/127.0.0.1/6600) 2>/dev/null && break
+    sleep 0.1
+  done
+fi
+trap_add 'if [[ -n ${MPD_FIX_PID:-} ]]; then kill "$MPD_FIX_PID" 2>/dev/null || true; wait "$MPD_FIX_PID" 2>/dev/null || true; fi'
+
 kv() {
   local file="$1" key="$2" line
   line="$(grep -a "KV ${key}=" "$file" 2>/dev/null | tail -n 1)"

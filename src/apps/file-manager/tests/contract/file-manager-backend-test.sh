@@ -870,6 +870,7 @@ printf '{"id":"6","cmd":"places"}\n' >> "$TMP/device-requests"
 printf '{"id":"7","cmd":"lock","device":"/dev/fake1"}\n' >> "$TMP/device-requests"
 printf '{"id":"8","cmd":"powerOff","device":"/dev/fake0"}\n' >> "$TMP/device-requests"
 printf '{"id":"9","cmd":"places"}\n' >> "$TMP/device-requests"
+GIO_USE_VFS=local GIO_USE_VOLUME_MONITOR=unix \
 DBUS_SYSTEM_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
 DBUS_SESSION_BUS_ADDRESS="$UDISKS_BUS_ADDR" \
 HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \

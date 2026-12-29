@@ -45,6 +45,7 @@ file = "src/services/vibranium/tests/component/daemon-adoption-test.sh"
 level = "component"
 plane = "behavior"
 adapter = "bash-contract"
+artifacts = ["service/vibranium"]
 deadline_s = 240
 initial_estimate_s = 6
 

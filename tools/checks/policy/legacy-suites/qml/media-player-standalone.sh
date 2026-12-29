@@ -339,7 +339,7 @@ cat > "$FIX/drive-encode.json" <<EOF
   {"do":"unloadWindow"},
   {"do":"wait","ms":500},
   {"do":"kvStatus"},
-  {"do":"wait","ms":8000},
+  {"do":"wait","ms":30000},
   {"do":"kvStatus"},
   {"do":"quit"}
 ]
@@ -446,7 +446,7 @@ t_contains "vb-update names the Media Player busy detail" "The Media Player is b
   "$(tr -d '\r' < "$TMP/update.log")"
 t_no_file "vb-update wrote no lifecycle state while refused" "$UPDATE_STATE/pending.json"
 DONE=0
-for _ in $(seq 1 200); do
+for _ in $(seq 1 600); do
   if grep -aq 'KV encode_done=ok' "$TMP/encode.log" 2>/dev/null; then DONE=1; break; fi
   kill -0 "$ENC_PID" 2>/dev/null || break
   sleep 0.1

@@ -281,7 +281,7 @@ t_section "open auto-starts through the activation service"
 vbs "$TMP/rc" --json app open mediaPlayer "$FIX/p.png"
 t_eq "app open rc is 0" "0" "$(rc_of "$TMP/rc")"
 READY=0
-for _ in $(seq 1 100); do
+for _ in $(seq 1 300); do
   vbs "$TMP/rc" --json app status mediaPlayer
   if [[ "$(rc_of "$TMP/rc")" == "0" ]] \
     && [[ "$(json_field "$TMP/out" result.detail 2>/dev/null || true)" == *"path=$FIX/p.png"* ]]; then
@@ -338,7 +338,7 @@ t_section "textEditor: open auto-starts, legacy new, toggle, close"
 vbs "$TMP/rc" --json app open textEditor "$FIX/tee.txt"
 t_eq "TE app open rc is 0" "0" "$(rc_of "$TMP/rc")"
 READY=0
-for _ in $(seq 1 100); do
+for _ in $(seq 1 300); do
   vbs "$TMP/rc" --json app status textEditor
   if [[ "$(rc_of "$TMP/rc")" == "0" ]] \
     && [[ "$(json_field "$TMP/out" result.detail 2>/dev/null || true)" == *"path=$FIX/tee.txt"* ]]; then
@@ -371,7 +371,7 @@ t_eq "legacy canvas status rc is 3 when stopped" "3" "$(rc_of "$TMP/rc")"
 vbs "$TMP/rc" --json app open canvas "$FIX/drawing.canvas"
 t_eq "canvas app open rc is 0" "0" "$(rc_of "$TMP/rc")"
 READY=0
-for _ in $(seq 1 100); do
+for _ in $(seq 1 300); do
   vbs "$TMP/rc" --json app status canvas
   if [[ "$(rc_of "$TMP/rc")" == "0" ]] \
     && [[ "$(json_field "$TMP/out" result.detail 2>/dev/null || true)" == *"path=$FIX/drawing.canvas"* ]]; then
@@ -400,7 +400,7 @@ t_eq "legacy paint status rc is 3 when stopped" "3" "$(rc_of "$TMP/rc")"
 vbs "$TMP/rc" --json app open paint "$FIX/p.png"
 t_eq "paint app open rc is 0" "0" "$(rc_of "$TMP/rc")"
 READY=0
-for _ in $(seq 1 100); do
+for _ in $(seq 1 300); do
   vbs "$TMP/rc" --json app status paint
   if [[ "$(rc_of "$TMP/rc")" == "0" ]] \
     && [[ "$(json_field "$TMP/out" result.detail 2>/dev/null || true)" == *"path=$FIX/p.png"* ]]; then

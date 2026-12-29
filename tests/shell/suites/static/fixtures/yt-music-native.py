@@ -337,6 +337,7 @@ def env_for(runtime, audio="null-fast", extra=None):
         "PULSE_RUNTIME_PATH": runtime,
         "PULSE_SERVER": f"unix:{runtime}/no-pulse",
         "VB_YT_MUSIC_AUDIO": audio,
+        "VB_YT_MUSIC_NETWORK": "online",
         "VB_YT_MUSIC_NO_TRAY": "1",
         "VB_YT_MUSIC_PROVIDER": "fixture",
         "VB_YT_MUSIC_FIXTURE_MEDIA_DIR": os.path.join(ROOT, "media"),
