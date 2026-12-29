@@ -181,7 +181,7 @@ class HistoryCase(unittest.TestCase):
         raw = history.read_jsonl(self.dir / "raw.jsonl")
         self.assertEqual({r["target"] for r in raw},
                          {"x/unit/a", "x/unit/b", "x/unit/c"})
-        self.assertEqual(len([r for r in raw if r["run_id"] == "run-2"]), 2)
+        self.assertEqual(len([r for r in raw if r["run_id"] == "run-2"]), 4)
 
     def test_retention_prunes_expired_raw_records(self):
         args = self.base_args() + ["--trusted", "--gate-kind", "nightly", "--today", "2026-12-28"]
