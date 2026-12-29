@@ -117,6 +117,7 @@ QtObject {
   property string splitAnchorPath: ""
   property string splitDirOwner: ""
   property bool splitDirInGitRepo: false
+  property var splitDirGitSummary: null
   property bool splitDirWritable: false
   property string splitDirWritableReason: ""
   property real splitFreeBytes: -1
@@ -543,6 +544,9 @@ QtObject {
   property string _renderedSplitOrder: ""
   property string dirOwner: ""
   property bool dirInGitRepo: false
+  // Whole-folder Git totals from the latest gitSigns reply, including entries
+  // hidden or filtered out of the visible rows. Null until the reply lands.
+  property var dirGitSummary: null
   property bool dirWritable: false
   // The backend's own reason when this directory refuses creation; feeds
   // menu disabledTips and the create/paste notices so a greyed action
@@ -3034,6 +3038,11 @@ QtObject {
       + (tree === true ? ":tree:" + clean : "")
     root._request("gitSigns", { root: clean, replaceKey: replaceKey }, result => {
       if (typeof onResult === "function") onResult(result)
+      const paneDir = targetSplit ? root.splitDir : root.dir
+      if (tree !== true && clean === paneDir) {
+        if (targetSplit) root.splitDirGitSummary = root._gitSummaryFromResult(result)
+        else root.dirGitSummary = root._gitSummaryFromResult(result)
+      }
       const entries = result?.entries && typeof result.entries === "object"
         ? result.entries : ({})
       if (tree === true) {
@@ -4776,6 +4785,7 @@ QtObject {
     root.rows = []
     root.dirOwner = ""
     root.dirInGitRepo = false
+    root.dirGitSummary = null
     root.dirWritable = false
     root.dirWritableReason = ""
     root.freeBytes = -1
@@ -6644,6 +6654,7 @@ QtObject {
     root.splitBaseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.splitDirOwner = String(listing.owner ?? "")
     root.splitDirInGitRepo = listing.inGitRepo === true
+    root.splitDirGitSummary = null
     root.splitDirWritable = listing.writable === true
     root.splitDirWritableReason = String(listing.writableReason ?? "")
     root.splitFreeBytes = Number(listing.freeBytes ?? -1)
@@ -6803,6 +6814,7 @@ QtObject {
       root.splitAnchorPath = ""
       root.splitDirOwner = ""
       root.splitDirInGitRepo = false
+      root.splitDirGitSummary = null
       root.splitDirWritable = false
       root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
@@ -6930,6 +6942,7 @@ QtObject {
       root.splitDirKey = String(result.rootKey ?? "")
       root.splitDirOwner = String(result.owner ?? "")
       root.splitDirInGitRepo = result.inGitRepo === true
+      root.splitDirGitSummary = null
       root.splitDirWritable = result.writable === true
       root.splitDirWritableReason = String(result.writableReason ?? "")
       root.splitFreeBytes = Number(result.freeBytes)
@@ -6959,6 +6972,7 @@ QtObject {
       root._syncSplitRows()
       root.splitDirOwner = ""
       root.splitDirInGitRepo = false
+      root.splitDirGitSummary = null
       root.splitDirWritable = false
       root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
@@ -7455,6 +7469,7 @@ QtObject {
       root.baseEntries = Array.isArray(result.entries) ? result.entries : []
       root.dirOwner = ""
       root.dirInGitRepo = false
+      root.dirGitSummary = null
       root.dirWritable = false
       root.dirWritableReason = ""
       root.freeBytes = -1
@@ -7518,6 +7533,7 @@ QtObject {
       root.dirKey = String(result.rootKey ?? "")
       root.dirOwner = String(result.owner ?? "")
       root.dirInGitRepo = result.inGitRepo === true
+      root.dirGitSummary = null
       root.dirWritable = result.writable === true
       root.dirWritableReason = String(result.writableReason ?? "")
       root.freeBytes = Number(result.freeBytes)
@@ -7566,6 +7582,7 @@ QtObject {
       root.baseEntries = []
       root.rows = []
       root.dirInGitRepo = false
+      root.dirGitSummary = null
       root._syncRows()
       root.loading = false
       root.loadError = String(error.message ?? "Could not read this folder")
@@ -7793,6 +7810,7 @@ QtObject {
     root.baseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.dirOwner = String(listing.owner ?? "")
     root.dirInGitRepo = listing.inGitRepo === true
+    root.dirGitSummary = null
     root.dirWritable = listing.writable === true
     root.dirWritableReason = String(listing.writableReason ?? "")
     root.freeBytes = Number(listing.freeBytes ?? -1)
@@ -8131,6 +8149,7 @@ QtObject {
     root.splitAnchorPath = ""
     root.splitDirOwner = ""
     root.splitDirInGitRepo = false
+    root.splitDirGitSummary = null
     root.splitDirWritable = false
     root.splitDirWritableReason = ""
     root.splitFreeBytes = -1
@@ -9143,6 +9162,7 @@ QtObject {
       // an in-flight batch, but negative hidden traversal is not performed.
       showHidden: split ? root.splitShowHidden : root.prefs.showHidden === true,
       stream: true,
+      gitSigns: root.prefs.gitSigns === true,
       limit: 800
     }, result => {
       if (generation !== (split ? root._splitSearchGen : root._searchGen)
@@ -9216,14 +9236,19 @@ QtObject {
   }
 
   // In tree mode the pane still lists its root folder after a branch is opened.
-  // Paste targets the most recently opened branch that is still expanded, so
-  // opening a folder in the tree behaves like entering it for transfers. A
-  // single selected folder covers a folder whose branch was collapsed or whose
-  // row was chosen directly.
+  // An explicitly selected folder wins; otherwise paste follows the most
+  // recently opened branch still expanded, matching the folder the user just
+  // opened instead of the view's root.
   function _treePasteTarget(split) {
     const targetSplit = split === true
     if (!(targetSplit ? root.splitTreeActive : root.treeActive)) return null
     const base = targetSplit ? root.splitDir : root.dir
+    const selected = targetSplit ? root.splitSelectedRows : root._selectedRows
+    if (selected.length === 1) {
+      const row = selected[0]
+      const path = String(row?.path ?? "")
+      if (row && row.isDir === true && path !== "" && path !== base) return row
+    }
     const expanded = root._treeExpandedFor(targetSplit)
     const paths = Object.keys(expanded)
     for (let i = paths.length - 1; i >= 0; i--) {
@@ -9233,13 +9258,36 @@ QtObject {
       const row = root._rowForPathIn(path, targetSplit)
       if (row && row.isDir === true) return row
     }
-    const selected = targetSplit ? root.splitSelectedRows : root._selectedRows
-    if (selected.length !== 1) return null
-    const row = selected[0]
-    if (!row || row.isDir !== true) return null
-    const path = String(row.path ?? "")
-    if (path === "" || path === base) return null
-    return row
+    return null
+  }
+
+  function _pasteDestinationInfo(split) {
+    const targetSplit = split === true
+    const targetRow = root._treePasteTarget(targetSplit)
+    if (targetRow) {
+      const path = String(targetRow.path ?? "")
+      const writable = targetRow.writable !== false
+      return { path: path, writable: writable,
+        reason: writable ? "" : "This folder is read-only" }
+    }
+    const base = targetSplit ? root.splitDir : root.dir
+    if (targetSplit) {
+      return { path: base, writable: root.splitDirWritable === true,
+        reason: root.splitDirWritable ? "" : root.splitCreateBlockReason }
+    }
+    return { path: base, writable: root.canCreateHere === true,
+      reason: root.canCreateHere ? "" : root.createBlockReason }
+  }
+
+  function _pasteMenuEntry(split) {
+    const target = root._pasteDestinationInfo(split === true)
+    return {
+      label: "Paste",
+      icon: "clipboard",
+      payload: split === true ? "splitPaste" : "paste",
+      enabled: root.canPaste && target.writable,
+      disabledTip: target.writable ? "" : target.reason
+    }
   }
 
   function _paste() {
@@ -9251,16 +9299,11 @@ QtObject {
       root._showNotice("Paste is not available in the Trash")
       return
     }
-    const targetRow = root._treePasteTarget(false)
-    const destination = targetRow ? String(targetRow.path ?? "") : root.dir
+    const target = root._pasteDestinationInfo(false)
+    const destination = target.path
     if (!root.canPaste || destination === "") return
-    if (targetRow) {
-      if (targetRow.writable === false) {
-        root._showNotice("This folder is read-only", true)
-        return
-      }
-    } else if (!root.canCreateHere) {
-      root._showNotice(root.createBlockReason, true)
+    if (!target.writable) {
+      root._showNotice(target.reason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
@@ -11381,12 +11424,10 @@ QtObject {
       if ((unstaged & (2 | 4 | 8)) !== 0) canRestore = true
       if ((staged | unstaged) !== 0) canDiscard = true
     }
-    const folderRows = split ? root._splitViewModelRows : root._viewModelRows
-    const summary = root._gitSummary(folderRows)
+    const summary = root._gitFolderSummary(split)
     const folderHasStaged = summary.staged > 0
     const folderHasUnstaged = summary.unstaged > 0 || summary.untracked > 0
-    const folderHasRestorable = Array.isArray(folderRows) && folderRows.some(row =>
-      (Number(row?.gitUnstaged ?? 0) & (2 | 4 | 8)) !== 0)
+    const folderHasRestorable = summary.restorable > 0
     const folderHasChanges = folderHasStaged || folderHasUnstaged || summary.conflicts > 0
     const entries = []
     if (canStage)
@@ -11422,13 +11463,26 @@ QtObject {
     return { label: "Git", icon: "git-branch", cascade: entries }
   }
 
+  function _gitSummaryFromResult(result) {
+    const source = result?.summary && typeof result.summary === "object"
+      ? result.summary : ({})
+    return {
+      staged: Number(source.staged) || 0,
+      unstaged: Number(source.unstaged) || 0,
+      untracked: Number(source.untracked) || 0,
+      conflicts: Number(source.conflicts) || 0,
+      restorable: Number(source.restorable) || 0
+    }
+  }
+
   function _gitSummary(rows) {
     let staged = 0
     let unstaged = 0
     let untracked = 0
     let conflicts = 0
+    let restorable = 0
     if (!Array.isArray(rows)) return { staged: staged, unstaged: unstaged,
-      untracked: untracked, conflicts: conflicts }
+      untracked: untracked, conflicts: conflicts, restorable: restorable }
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]
       if (!row) continue
@@ -11438,9 +11492,19 @@ QtObject {
       if ((unstagedMask & ~32) !== 0 || (unstagedMask & 1) !== 0) unstaged++
       if ((unstagedMask & 32) !== 0) untracked++
       if ((unstagedMask & 1) !== 0) conflicts++
+      if ((unstagedMask & (2 | 4 | 8)) !== 0) restorable++
     }
     return { staged: staged, unstaged: unstaged, untracked: untracked,
-      conflicts: conflicts }
+      conflicts: conflicts, restorable: restorable }
+  }
+
+  // Whole-folder totals come from the probe because deleted, hidden and
+  // filtered-out entries have no visible row. Before that reply lands, the
+  // visible rows remain the fallback.
+  function _gitFolderSummary(split) {
+    const stored = split ? root.splitDirGitSummary : root.dirGitSummary
+    if (stored && typeof stored === "object") return stored
+    return root._gitSummary(split ? root._splitViewModelRows : root._viewModelRows)
   }
 
   function _refreshGitPanes(pane) {
@@ -11494,10 +11558,9 @@ QtObject {
       ? Listing.escapeHtml(FilePickerModel.basename(directory) || directory)
       : one ? Listing.escapeHtml(String(selected[0].name ?? ""))
       : selected.length + " selected items"
-    const summaryRows = all
-      ? (pane === "split" ? root._splitViewModelRows : root._viewModelRows)
-      : selected
-    const summary = root._gitSummary(summaryRows)
+    const summary = all
+      ? root._gitFolderSummary(pane === "split")
+      : root._gitSummary(selected)
     const lines = []
     if (summary.staged > 0) lines.push({ label: "Staged", value: String(summary.staged) })
     if (summary.unstaged > 0) lines.push({ label: "Unstaged", value: String(summary.unstaged) })
@@ -11532,10 +11595,9 @@ QtObject {
       ? Listing.escapeHtml(FilePickerModel.basename(directory) || directory)
       : one ? Listing.escapeHtml(String(selected[0].name ?? ""))
       : selected.length + " selected items"
-    const summaryRows = all
-      ? (pane === "split" ? root._splitViewModelRows : root._viewModelRows)
-      : selected
-    const summary = root._gitSummary(summaryRows)
+    const summary = all
+      ? root._gitFolderSummary(pane === "split")
+      : root._gitSummary(selected)
     root.prompt = {
       kind: "gitRestore",
       title: "Restore Git changes",
@@ -11701,9 +11763,7 @@ QtObject {
     if (entries.length > 0) entries.push({ separator: true })
     entries.push({ label: "Cut", icon: "scissors", payload: "cut" })
     entries.push({ label: "Copy", icon: "copy", payload: "copy" })
-    entries.push({ label: "Paste", icon: "clipboard", payload: "paste",
-      enabled: root.canCreateHere && root.canPaste,
-      disabledTip: root.canCreateHere ? "" : root.createBlockReason })
+    entries.push(root._pasteMenuEntry(false))
     if (root.splitOpen && !root.trashOpen && !root.rootBrowseActive) {
       entries.push({ separator: true })
       entries.push({ label: "Copy to Right Pane", icon: "copy",
@@ -11825,9 +11885,7 @@ QtObject {
     if (root.rootBrowseActive) {
       return [
         root._createMenuEntries(false),
-        { label: "Paste", icon: "clipboard", payload: "paste",
-          enabled: root.canCreateHere && root.canPaste,
-          disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+        root._pasteMenuEntry(false),
         { label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
           enabled: root._bulkRenameAllowed("main", false) },
         { separator: true },
@@ -11848,9 +11906,7 @@ QtObject {
     }
     return [
       root._createMenuEntries(false),
-      { label: "Paste", icon: "clipboard", payload: "paste",
-        enabled: root.canCreateHere && root.canPaste,
-        disabledTip: root.canCreateHere ? "" : root.createBlockReason },
+      root._pasteMenuEntry(false),
       { label: "Bulk Rename\u2026", icon: "pencil", payload: "bulkRename",
         enabled: root._bulkRenameAllowed("main", false) },
       { separator: true },
@@ -12079,9 +12135,7 @@ QtObject {
     entries.push({ separator: true })
     entries.push({ label: "Cut", icon: "scissors", payload: "splitCut" })
     entries.push({ label: "Copy", icon: "copy", payload: "splitCopy" })
-    entries.push({ label: "Paste", icon: "clipboard", payload: "splitPaste",
-      enabled: root.canPaste && root.splitDirWritable,
-      disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason })
+    entries.push(root._pasteMenuEntry(true))
     entries.push({ separator: true })
     entries.push({ label: selected.length > 1 ? "Copy All Paths" : "Copy Path",
       icon: "text-input", payload: "splitCopyPath" })
@@ -12120,9 +12174,7 @@ QtObject {
     const elevated = root.splitRootBrowseActive
     const entries = [
       root._createMenuEntries(true),
-      { label: "Paste", icon: "clipboard", payload: "splitPaste",
-        enabled: root.splitDirWritable && root.canPaste,
-        disabledTip: root.splitDirWritable ? "" : root.splitCreateBlockReason },
+      root._pasteMenuEntry(true),
       { label: "Bulk Rename\u2026", icon: "pencil", payload: "splitBulkRename",
         enabled: root._bulkRenameAllowed("split", false) },
       { separator: true },
@@ -12222,16 +12274,11 @@ QtObject {
   }
 
   function _splitPaste() {
-    const targetRow = root._treePasteTarget(true)
-    const destination = targetRow ? String(targetRow.path ?? "") : root.splitDir
+    const target = root._pasteDestinationInfo(true)
+    const destination = target.path
     if (!root.canPaste || destination === "") return
-    if (targetRow) {
-      if (targetRow.writable === false) {
-        root._showNotice("This folder is read-only", true)
-        return
-      }
-    } else if (!root.splitDirWritable) {
-      root._showNotice(root.splitCreateBlockReason, true)
+    if (!target.writable) {
+      root._showNotice(target.reason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
@@ -15730,9 +15777,12 @@ QtObject {
       if (!root.window || !root.window.active || !root._shownBefore) return
       if (root.modalActive || root.renamingPath !== "" || root.pathEditing
           || root.closePrompt !== null) return
-      if (!root.trashOpen && root.dir !== "")
+      // Focus refresh exists to re-read Git status after edits made in other
+      // applications; leaving local non-repository or remote folders alone
+      // avoids a full network read just from switching windows.
+      if (!root.trashOpen && root.dir !== "" && root.dirInGitRepo)
         root._loadDir(false, true)
-      if (root.splitOpen && root.splitDir !== "")
+      if (root.splitOpen && root.splitDir !== "" && root.splitDirInGitRepo)
         root._loadSplitDir(root.splitDir, false, undefined, true)
     }
   }

@@ -100,19 +100,23 @@ and a parent repository never marks a plain child folder.
 Entries inside a repository also carry `gitStatus`, a `GitSignBit` mask
 defined in `gitservice.h`: Conflict, Deleted, Modified, Renamed, Added and
 Untracked. `probeGitSigns` opens the repository containing the listed folder
-(searching upward through canonical raw paths), runs
-`git_status_foreach_ext` with a pathspec scoped to that folder and a 2-second
-deadline, and fills exact file bits plus per-folder aggregate bits for
-changed descendants. The callback aborts on cancellation or deadline; a
-failed, cancelled, non-repository or no-libgit2 probe leaves every entry clean
-and never fails a listing. `handleListing` no longer blocks on the status scan; it reports `inGitRepo`
-from the cheap repository membership probe and leaves entry status fields
-zero. The window then requests the `gitSigns` command on the Metadata lane
-(replace-key superseded per pane), which returns a pathKey-keyed map of
-status/staged/unstaged fields and counts; QML patches base, search and
-tree-cache rows and re-sorts when Git is the active sort. Watcher events
-similarly patch membership first and trigger the async status refresh.
-`_search` still annotates streamed results using a raw-byte relative path.
+(searching upward through canonical raw paths), builds a libgit2 status list
+with a pathspec scoped to that folder and a 2-second deadline, and fills exact
+file bits plus per-folder aggregate bits for changed descendants. Renames use
+the new visible path, and the probe also returns whole-folder totals including
+deleted, hidden and filtered-out entries. The loop aborts on cancellation or
+deadline; a failed, cancelled, non-repository or no-libgit2 probe leaves every
+entry clean and never fails a listing. `handleListing` no longer blocks on the
+status scan; it reports `inGitRepo` from the cheap repository membership probe
+and leaves entry status fields zero. The window then requests the `gitSigns`
+command on the Metadata lane (replace-key superseded per pane), which returns
+a pathKey-keyed map of status/staged/unstaged fields and counts plus the
+folder summary; QML patches base, search and tree-cache rows and re-sorts when
+Git is the active sort. Watcher events similarly patch membership first and
+trigger the async status refresh. `_search` still annotates streamed results
+using a raw-byte relative path; the QML search request sets `gitSigns` from the
+signs preference so an interactive search does not wait on the probe when signs
+are off, and callers that omit the flag keep the probe.
 The probe also counts changed entries per category for every folder
 (`gitCounts`, a comma-separated six-counter string in the same category order;
 a file counts as one in each category it carries) plus staged and unstaged
@@ -136,7 +140,8 @@ admin and remote entries default them to zero/empty.
 Git write actions (`gitStage`, `gitUnstage`, `gitRestore`, `gitDiscard` and
 their `*All` folder-wide variants) are local-only JSON commands on the Files lane, implemented in `gitservice.cpp` with
 libgit2: stage uses `git_index_add_all` plus `git_index_update_all` with
-literal pathspecs and writes the index; unstage calls `git_reset_default`
+escaped literal pathspecs (`\[`, `\]`, `\*`, `\?`, `\\` and leading `\!`,
+and `/*` for folders) and writes the index; unstage calls `git_reset_default`
 against HEAD (or clears the index on an unborn branch); discard resets the
 index to HEAD then force-checks out the index with `REMOVE_UNTRACKED`, so
 ignored files survive. Paths are validated as children of the request's root

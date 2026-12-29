@@ -225,3 +225,215 @@ with tempfile.TemporaryDirectory(prefix="vb-fm-git-actions-") as directory:
     with open(os.path.join(sub, "ignored.log"), "w", encoding="utf-8") as handle:
         handle.write("ignored\n")
     check(sys.argv[1], repo)
+
+
+def check_edge_cases(binary):
+    with tempfile.TemporaryDirectory(prefix="vb-fm-git-edge-") as directory:
+        repo = os.path.realpath(directory)
+        folder = os.path.join(repo, "app", "[id]")
+        nested = os.path.join(folder, "nested")
+        summary = os.path.join(repo, "summary")
+        os.makedirs(nested)
+        os.makedirs(summary)
+        git(repo, "init", "-q")
+        names = ["a[1].txt", "a1.txt", "s*.txt", "sX.txt", "q?.txt", "qX.txt",
+                 "!bang.txt", "bang.txt", "back\\slash.txt", "backslash.txt",
+                 "rename-old.txt"]
+        for name in names:
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as handle:
+                handle.write("base\n")
+        with open(os.path.join(folder, "file.txt"), "w", encoding="utf-8") as handle:
+            handle.write("folder base\n")
+        with open(os.path.join(nested, "deep.txt"), "w", encoding="utf-8") as handle:
+            handle.write("deep base\n")
+        for name in ["visible.txt", ".hidden.txt", "deleted.txt"]:
+            with open(os.path.join(summary, name), "w", encoding="utf-8") as handle:
+                handle.write(name + "\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "initial")
+
+        proc = subprocess.Popen(
+            [binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True)
+        lines = queue.Queue()
+
+        def collect():
+            for line in proc.stdout:
+                lines.put(json.loads(line))
+            lines.put(None)
+
+        threading.Thread(target=collect, daemon=True).start()
+        serial = [0]
+
+        def receive():
+            try:
+                message = lines.get(timeout=5)
+            except queue.Empty:
+                raise AssertionError("backend did not answer") from None
+            assert message is not None, "backend exited early"
+            return message
+
+        def request(command, **fields):
+            serial[0] += 1
+            identifier = "e%d" % serial[0]
+            proc.stdin.write(json.dumps({"id": identifier, "cmd": command, **fields}) + "\n")
+            proc.stdin.flush()
+            while True:
+                message = receive()
+                if message.get("id") == identifier:
+                    return message
+
+        def signs(root=repo):
+            message = request("gitSigns", root=root)
+            assert message["ok"], message
+            return (message["result"],
+                    {row["path"]: row for row in message["result"]["entries"].values()})
+
+        def action(command, paths, root=repo):
+            return request(command, root=root, paths=[{"path": path} for path in paths])
+
+        try:
+            assert receive().get("event") == "ready"
+            targets = ["a[1].txt", "s*.txt", "q?.txt", "!bang.txt", "back\\slash.txt"]
+            siblings = {
+                "a[1].txt": "a1.txt",
+                "s*.txt": "sX.txt",
+                "q?.txt": "qX.txt",
+                "!bang.txt": "bang.txt",
+                "back\\slash.txt": "backslash.txt",
+            }
+            for name in targets + list(siblings.values()):
+                with open(os.path.join(repo, name), "a", encoding="utf-8") as handle:
+                    handle.write("edit\n")
+            for name in targets:
+                path = os.path.join(repo, name)
+                sibling = os.path.join(repo, siblings[name])
+                staged = action("gitStage", [path])
+                assert staged["ok"] is True, (name, staged)
+                _, state = signs()
+                assert state[path]["gitStaged"] == 4, (name, state.get(path))
+                assert state[sibling]["gitStaged"] == 0, (name, state.get(sibling))
+                assert state[sibling]["gitUnstaged"] == 4, (name, state.get(sibling))
+                unstaged = action("gitUnstage", [path])
+                assert unstaged["ok"] is True, (name, unstaged)
+                _, state = signs()
+                assert state[path]["gitStaged"] == 0, (name, state.get(path))
+                assert state[path]["gitUnstaged"] == 4, (name, state.get(path))
+
+            # A literal directory with glob metacharacters stages and unstages
+            # its children for selected and folder-wide actions.
+            folder_file = os.path.join(folder, "file.txt")
+            deep_file = os.path.join(nested, "deep.txt")
+            for path in (folder_file, deep_file):
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write("edit\n")
+            staged_folder = action("gitStage", [folder])
+            assert staged_folder["ok"] is True, staged_folder
+            _, state = signs()
+            assert state[folder_file]["gitStaged"] == 4, state.get(folder_file)
+            assert state[deep_file]["gitStaged"] == 4, state.get(deep_file)
+            unstaged_folder = action("gitUnstage", [folder])
+            assert unstaged_folder["ok"] is True, unstaged_folder
+            _, state = signs()
+            assert state[folder_file]["gitStaged"] == 0, state.get(folder_file)
+            assert state[deep_file]["gitStaged"] == 0, state.get(deep_file)
+            staged_all = request("gitStageAll", root=folder)
+            assert staged_all["ok"] is True, staged_all
+            _, state = signs()
+            assert state[folder_file]["gitStaged"] == 4, state.get(folder_file)
+            assert state[deep_file]["gitStaged"] == 4, state.get(deep_file)
+            unstaged_all = request("gitUnstageAll", root=folder)
+            assert unstaged_all["ok"] is True, unstaged_all
+            _, state = signs()
+            assert state[folder_file]["gitStaged"] == 0, state.get(folder_file)
+            assert state[deep_file]["gitStaged"] == 0, state.get(deep_file)
+            with open(os.path.join(nested, "extra.txt"), "w", encoding="utf-8") as handle:
+                handle.write("extra\n")
+            discard_all = request("gitDiscardAll", root=folder)
+            assert discard_all["ok"] is True, discard_all
+            _, state = signs()
+            assert state.get(folder_file, {}).get("gitStatus", 0) == 0, state.get(folder_file)
+            assert state.get(deep_file, {}).get("gitStatus", 0) == 0, state.get(deep_file)
+            assert not os.path.exists(os.path.join(nested, "extra.txt"))
+            assert open(folder_file, encoding="utf-8").read() == "folder base\n"
+            assert open(deep_file, encoding="utf-8").read() == "deep base\n"
+
+            # Discarding a literal special-character path touches only it.
+            for name in targets:
+                path = os.path.join(repo, name)
+                sibling = os.path.join(repo, siblings[name])
+                discarded = action("gitDiscard", [path])
+                assert discarded["ok"] is True, (name, discarded)
+                _, state = signs()
+                assert state.get(path, {}).get("gitStatus", 0) == 0, (name, state)
+                assert state[sibling]["gitUnstaged"] == 4, (name, state.get(sibling))
+
+            # Restoring the same literal paths leaves unrelated siblings alone.
+            for name in targets:
+                with open(os.path.join(repo, name), "a", encoding="utf-8") as handle:
+                    handle.write("restore edit\n")
+            restored = action("gitRestore", [os.path.join(repo, name) for name in targets])
+            assert restored["ok"] is True, restored
+            _, state = signs()
+            for name in targets:
+                assert state.get(os.path.join(repo, name), {}).get("gitStatus", 0) == 0, (name, state)
+                assert state[os.path.join(repo, siblings[name])]["gitUnstaged"] == 4, (name, state)
+
+            # Renames report the new visible path, not the absent old path.
+            git(repo, "reset", "--hard", "-q")
+            git(repo, "mv", "rename-old.txt", "rename-new.txt")
+            _, state = signs()
+            new_path = os.path.join(repo, "rename-new.txt")
+            old_path = os.path.join(repo, "rename-old.txt")
+            assert old_path not in state, state
+            assert state[new_path]["gitStaged"] & 8, state.get(new_path)
+            git(repo, "reset", "--hard", "-q")
+
+            # Whole-folder summary counts hidden and deleted entries that have
+            # no visible row in the listing.
+            with open(os.path.join(summary, "visible.txt"), "a", encoding="utf-8") as handle:
+                handle.write("edit\n")
+            with open(os.path.join(summary, ".hidden.txt"), "a", encoding="utf-8") as handle:
+                handle.write("edit\n")
+            os.unlink(os.path.join(summary, "deleted.txt"))
+            with open(os.path.join(summary, ".env"), "w", encoding="utf-8") as handle:
+                handle.write("secret\n")
+            result, state = signs(summary)
+            expected = {"staged": 0, "unstaged": 3, "untracked": 1,
+                        "conflicts": 0, "restorable": 3}
+            actual = {key: result["summary"].get(key) for key in expected}
+            assert actual == expected, (actual, result)
+
+            # Search skips the Git probe when the signs preference is off.
+            off = request("search", root=repo, query="visible", showHidden=True,
+                          limit=100, gitSigns=False)
+            assert off["ok"], off
+            visible = next(row for row in off["result"]["entries"]
+                           if row["name"] == "visible.txt")
+            assert visible["gitStatus"] == 0, visible
+            on = request("search", root=repo, query="visible", showHidden=True,
+                         limit=100, gitSigns=True)
+            assert on["ok"], on
+            visible = next(row for row in on["result"]["entries"]
+                           if row["name"] == "visible.txt")
+            assert visible["gitStatus"] & 4, visible
+
+            # A repository opened through a symlink keeps the visible path
+            # identity the rows and selection already use.
+            with tempfile.TemporaryDirectory(prefix="vb-fm-git-link-") as outer:
+                link = os.path.join(outer, "link")
+                os.symlink(repo, link)
+                linked_result, linked_state = signs(link)
+                linked_file = os.path.join(link, "summary", "visible.txt")
+                assert linked_result["available"] is True, linked_result
+                assert linked_file in linked_state, (linked_file, linked_state.keys())
+                assert linked_state[linked_file]["gitUnstaged"] == 4, linked_state[linked_file]
+        finally:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+check_edge_cases(sys.argv[1])

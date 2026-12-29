@@ -693,7 +693,9 @@ extension keeps its normal colour. Symlink names are italic in every view, and a
 in dimmed red. Delete moves to the freedesktop trash and
 Shift+Delete asks before deleting permanently. Ctrl+D has the same behavior as
 Delete, including the permanent-delete confirmation inside the Trash. Ctrl+C,
-Ctrl+X and Ctrl+V copy, cut and paste. When a paste would land on a name that
+Ctrl+X and Ctrl+V copy, cut and paste. In Details tree mode a single selected
+folder is the paste destination; with no folder selected, paste follows the
+last opened branch that is still expanded. When a paste would land on a name that
 already exists, a prompt appears before anything is written: the conflicting
 name is shown in full with its file or folder icon inside the input, only the
 base name is selected so typing replaces it without losing the extension, and

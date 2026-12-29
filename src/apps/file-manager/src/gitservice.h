@@ -67,6 +67,16 @@ struct GitSideStatus {
     QHash<QByteArray, std::array<quint32, 6>> aggregateCounts;
 };
 
+// Whole-folder totals from every status entry under the listed folder,
+// including deleted, hidden and filtered-out paths that have no visible row.
+struct GitFolderSummary {
+    quint32 staged = 0;
+    quint32 unstaged = 0;
+    quint32 untracked = 0;
+    quint32 conflicts = 0;
+    quint32 restorable = 0;
+};
+
 struct GitSignProbe {
     bool available = false;
     QByteArray workdir;
@@ -76,10 +86,11 @@ struct GitSignProbe {
     QHash<QByteArray, std::array<quint32, 6>> aggregateCounts;
     GitSideStatus staged;
     GitSideStatus unstaged;
+    GitFolderSummary summary;
 };
 
-// Probes the repository containing `folder` with libgit2's status foreach
-// callback so a large dirty tree can be aborted on cancellation or deadline.
+// Probes the repository containing `folder` with a libgit2 status list so a
+// large dirty tree can be aborted on cancellation or deadline.
 // Never fails a listing: a non-repository, timeout, cancellation or a build
 // without libgit2 leaves the probe unavailable and every entry clean.
 bool probeGitSigns(const QByteArray &folder, const CancelToken &cancel,
@@ -119,9 +130,9 @@ QString gitUnstagedCountsText(const GitSignProbe &probe,
                               quint16 bits);
 
 // One Git write action over the raw paths selected in `folder`. The selected
-// paths must be inside the folder; literal pathspecs preserve names with glob
-// characters. Failures carry a stable protocol code and a message for the
-// shared notice stack.
+// paths must be inside the folder; escaped literal pathspecs preserve names
+// with glob characters. Failures carry a stable protocol code and a message
+// for the shared notice stack.
 struct GitActionResult {
     bool ok = false;
     QString code;

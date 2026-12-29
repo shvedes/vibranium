@@ -301,6 +301,16 @@ int collectGitSigns(const char *rawPath, unsigned int status, void *rawState)
         return 0;
 
     GitSignProbe *probe = state->probe;
+    if (stagedBits != GitSignNone)
+        ++probe->summary.staged;
+    if ((unstagedBits & quint16(~GitSignUntracked)) != 0)
+        ++probe->summary.unstaged;
+    if ((unstagedBits & GitSignUntracked) != 0)
+        ++probe->summary.untracked;
+    if ((unstagedBits & GitSignConflict) != 0)
+        ++probe->summary.conflicts;
+    if ((unstagedBits & (GitSignDeleted | GitSignModified | GitSignRenamed)) != 0)
+        ++probe->summary.restorable;
     addSignBits(&probe->exact, &probe->aggregate, &probe->aggregateCounts,
                 full, prefix, bits);
     addSignBits(&probe->staged.exact, &probe->staged.aggregate,
@@ -308,6 +318,23 @@ int collectGitSigns(const char *rawPath, unsigned int status, void *rawState)
     addSignBits(&probe->unstaged.exact, &probe->unstaged.aggregate,
                 &probe->unstaged.aggregateCounts, full, prefix, unstagedBits);
     return 0;
+}
+
+QByteArray statusEntryPath(const git_status_entry *entry)
+{
+    if (entry == nullptr)
+        return {};
+    const git_diff_delta *delta = entry->head_to_index != nullptr
+        ? entry->head_to_index : entry->index_to_workdir;
+    if (delta == nullptr)
+        return {};
+    // A rename's visible path is the new path; the old path may belong to a
+    // different folder and has no row in the current listing.
+    if (delta->new_file.path != nullptr && delta->new_file.path[0] != '\0')
+        return QByteArray(delta->new_file.path);
+    if (delta->old_file.path != nullptr)
+        return QByteArray(delta->old_file.path);
+    return {};
 }
 
 #endif // HAVE_LIBGIT2
@@ -588,13 +615,34 @@ bool probeGitSigns(const QByteArray &folder, const CancelToken &cancel,
         options.flags |= GIT_STATUS_OPT_DISABLE_PATHSPEC_MATCH;
     }
 
+    git_status_list *rawStatuses = nullptr;
+    if (git_status_list_new(&rawStatuses, repo.get(), &options) != 0) {
+        if (rawStatuses != nullptr)
+            git_status_list_free(rawStatuses);
+        return false;
+    }
+    GitStatusList statuses;
+    statuses.reset(rawStatuses);
     SignForeachState state;
     state.cancel = &cancel;
     state.deadline = deadline;
     state.relPrefix = &result.relPrefix;
     state.probe = &result;
-    const int rc = git_status_foreach_ext(repo.get(), &options, collectGitSigns, &state);
-    if (rc != 0 || state.aborted || cancel.cancelled() || Clock::now() >= deadline)
+    const std::size_t statusCount = git_status_list_entrycount(statuses.get());
+    for (std::size_t i = 0; i < statusCount; ++i) {
+        if (stopped(cancel, deadline))
+            return false;
+        const git_status_entry *entry = git_status_byindex(statuses.get(), i);
+        if (entry == nullptr)
+            continue;
+        const QByteArray path = statusEntryPath(entry);
+        if (path.isEmpty())
+            continue;
+        if (collectGitSigns(path.constData(), static_cast<unsigned>(entry->status),
+                            &state) != 0 && state.aborted)
+            return false;
+    }
+    if (state.aborted || cancel.cancelled() || Clock::now() >= deadline)
         return false;
     *probe = std::move(result);
     return true;
@@ -812,9 +860,14 @@ namespace {
 
 #ifdef HAVE_LIBGIT2
 
+struct PreparedGitPath {
+    QByteArray relative;
+    bool isDir = false;
+};
+
 struct PreparedGitPaths {
     GitRepository repo;
-    QVector<QByteArray> relative;
+    QVector<PreparedGitPath> relative;
     bool wholeRepository = false;
 };
 
@@ -822,6 +875,12 @@ struct GitPathspec {
     QVector<char *> pointers;
     git_strarray array{};
 };
+
+bool pathIsDirectory(const QByteArray &path)
+{
+    struct stat info;
+    return ::stat(path.constData(), &info) == 0 && S_ISDIR(info.st_mode);
+}
 
 GitActionResult gitActionFailure(const char *code, const char *message)
 {
@@ -913,7 +972,7 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
             if (baseRelative.isEmpty())
                 prepared->wholeRepository = true;
             else
-                prepared->relative.append(baseRelative);
+                prepared->relative.append({baseRelative, true});
             continue;
         }
         QByteArray suffix;
@@ -938,9 +997,39 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
         }
         const QByteArray relative = baseRelative.isEmpty()
             ? suffix : baseRelative + '/' + suffix;
-        prepared->relative.append(relative);
+        prepared->relative.append({relative, pathIsDirectory(cleanPath)});
     }
     return true;
+}
+
+// libgit2's index and reset pathspecs use glob matching by default. Escape
+// every glob metacharacter so a literal file or folder name such as app/[id]
+// or a* cannot select a sibling, and expand directories to their children.
+QByteArray escapedGitPathspec(const QByteArray &path, bool isDir)
+{
+    QByteArray out;
+    out.reserve(path.size() * 2 + 2);
+    for (int i = 0; i < path.size(); ++i) {
+        const char c = path.at(i);
+        if (c == '\\' || c == '*' || c == '?' || c == '[' || c == ']'
+            || (i == 0 && c == '!'))
+            out += '\\';
+        out += c;
+    }
+    if (isDir)
+        out += "/*";
+    return out;
+}
+
+QVector<QByteArray> globGitPathspecs(const PreparedGitPaths &prepared)
+{
+    if (prepared.wholeRepository && prepared.relative.isEmpty())
+        return {QByteArrayLiteral("*")};
+    QVector<QByteArray> out;
+    out.reserve(prepared.relative.size());
+    for (const PreparedGitPath &path : prepared.relative)
+        out.append(escapedGitPathspec(path.relative, path.isDir));
+    return out;
 }
 
 GitPathspec makeGitPathspec(QVector<QByteArray> &relative)
@@ -974,14 +1063,13 @@ static GitActionResult gitStageImpl(const QByteArray &folder,
         return gitActionFailure("git-failed", "Could not open the Git index");
     }
     std::unique_ptr<git_index, GitDeleter<git_index, git_index_free>> index(rawIndex);
-    if (prepared.relative.isEmpty())
-        prepared.relative.append(QByteArrayLiteral("*"));
-    GitPathspec pathspec = makeGitPathspec(prepared.relative);
+    QVector<QByteArray> patterns = globGitPathspecs(prepared);
+    GitPathspec pathspec = makeGitPathspec(patterns);
     // add_all stages new and modified entries (and resolves conflicts);
     // update_all stages deletions and refreshes tracked content. Together they
     // match `git add -A -- <paths>`.
     if (git_index_add_all(index.get(), &pathspec.array,
-                          GIT_INDEX_ADD_DISABLE_PATHSPEC_MATCH, nullptr, nullptr) != 0)
+                          GIT_INDEX_ADD_DEFAULT, nullptr, nullptr) != 0)
         return gitActionFailure("git-failed", "Could not stage the selected paths");
     if (git_index_update_all(index.get(), &pathspec.array, nullptr, nullptr) != 0)
         return gitActionFailure("git-failed", "Could not stage the selected paths");
@@ -1022,9 +1110,8 @@ static GitActionResult gitUnstageImpl(const QByteArray &folder,
         rawHead = nullptr; // unborn branch: clearing the index matches HEAD
     GitObject head;
     head.reset(rawHead);
-    if (prepared.relative.isEmpty())
-        prepared.relative.append(QByteArrayLiteral("*"));
-    GitPathspec pathspec = makeGitPathspec(prepared.relative);
+    QVector<QByteArray> patterns = globGitPathspecs(prepared);
+    GitPathspec pathspec = makeGitPathspec(patterns);
     if (git_reset_default(prepared.repo.get(), head.get(), &pathspec.array) != 0)
         return gitActionFailure("git-failed", "Could not unstage the selected paths");
     return {true, {}, {}};
@@ -1071,10 +1158,9 @@ static GitActionResult gitDiscardImpl(const QByteArray &folder,
             return gitActionFailure("git-failed", "Could not discard the selected changes");
         return {true, {}, {}};
     }
-    if (prepared.relative.isEmpty())
-        prepared.relative.append(QByteArrayLiteral("*"));
-    GitPathspec pathspec = makeGitPathspec(prepared.relative);
-    if (git_reset_default(prepared.repo.get(), head.get(), &pathspec.array) != 0)
+    QVector<QByteArray> resetPaths = globGitPathspecs(prepared);
+    GitPathspec resetSpec = makeGitPathspec(resetPaths);
+    if (git_reset_default(prepared.repo.get(), head.get(), &resetSpec.array) != 0)
         return gitActionFailure("git-failed", "Could not reset the selected index entries");
     git_index *rawIndex = nullptr;
     if (git_repository_index(&rawIndex, prepared.repo.get()) != 0) {
@@ -1086,8 +1172,10 @@ static GitActionResult gitDiscardImpl(const QByteArray &folder,
     git_checkout_options checkout = {};
     git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION);
     checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING
-        | GIT_CHECKOUT_REMOVE_UNTRACKED | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
-    checkout.paths = pathspec.array;
+        | GIT_CHECKOUT_REMOVE_UNTRACKED;
+    // Use the escaped pathspec for checkout too: libgit2's literal pathspec
+    // list still consumes backslash escapes even with the disable-match flag.
+    checkout.paths = resetSpec.array;
     if (git_checkout_index(prepared.repo.get(), index.get(), &checkout) != 0)
         return gitActionFailure("git-failed", "Could not discard the selected changes");
     return {true, {}, {}};
@@ -1129,13 +1217,12 @@ static GitActionResult gitRestoreImpl(const QByteArray &folder,
     std::unique_ptr<git_index, GitDeleter<git_index, git_index_free>> index(rawIndex);
     git_checkout_options checkout = {};
     git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION);
-    checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING
-        | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
+    checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING;
+    QVector<QByteArray> checkoutPaths;
     GitPathspec pathspec;
     if (!prepared.wholeRepository) {
-        if (prepared.relative.isEmpty())
-            prepared.relative.append(QByteArrayLiteral("*"));
-        pathspec = makeGitPathspec(prepared.relative);
+        checkoutPaths = globGitPathspecs(prepared);
+        pathspec = makeGitPathspec(checkoutPaths);
         checkout.paths = pathspec.array;
     }
     if (git_checkout_index(prepared.repo.get(), index.get(), &checkout) != 0)
