@@ -1,12 +1,68 @@
 root = true
 
 [*]
-indent_style = space
-indent_size = 2
+charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
-insert_final_newline = true
+indent_style = space
+indent_size = 2
+# shfmt-only properties; other EditorConfig consumers ignore unknown keys.
+case_indent = true
+space_redirects = true
 
-[*.md]
+# Markdown: trailing spaces may be hard line breaks.
+[*.{md,markdown}]
+indent_style = space
+indent_size = 2
 trim_trailing_whitespace = unset
+
+# Shell
+[*.{sh,bash,zsh}]
+indent_style = space
+indent_size = 2
+
+# Python
+[*.py]
+indent_style = space
+indent_size = 4
+
+# Extensionless Python commands in bin/
+[bin/{vb-core-shift,vb-emoji-gen,vb-shell}]
+indent_style = space
+indent_size = 4
+
+# Fish
+[*.fish]
+indent_style = space
+indent_size = 4
+
+# QML, JS, JSON, YAML, TOML, CSS, XML and Lua
+[*.{qml,qmltypes,js,mjs,cjs,json,jsonc,yml,yaml,toml,css,xml,lua}]
+indent_style = space
+indent_size = 2
+
+# C / C++
+[*.{c,cc,cpp,cxx,h,hh,hpp}]
+indent_style = space
+indent_size = 4
+
+# Make
+[Makefile]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
+[*.mk]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
+# CMake
+[CMakeLists.txt]
+indent_style = space
+indent_size = 2
+
+[*.cmake]
+indent_style = space
+indent_size = 2
