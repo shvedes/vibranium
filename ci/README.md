@@ -43,17 +43,23 @@ container from `ci/Dockerfile` or inside a disposable QEMU VM.
   SSH port-forward and real hook execution over SSH (`boot`,
   `install-packages`, `run-compositor`, `collect-evidence`, `shutdown`).
   Missing image/KVM reports `BLOCK`, never `SKIP` or pass.
-* `ci/setup_github.sh` — idempotently creates the test-history branch and
-  configures `master` protection/merge queue with the aggregate gate.
+* `ci/setup_github.sh` — idempotently creates the orphan `test-history`
+  branch with its initial history files and configures the `master` ruleset
+  requiring the aggregate gate. When the repository plan does not support
+  merge queues, the script records the proposal-v5 fallback: the full
+  required gate runs on every PR (never affected-only).
 
-## test-history orphan branch
+## test-history orphan branch and quarantine
 
 `ci/test_history.py` maintains schema v1 raw per-target timing/flakiness
 records (90-day retention), rolling 12-month p50/p95 aggregates and
 consecutive full-gate pass streaks for N=5 quarantine recovery. Only
 trusted `master`/`nightly` workflows may call `update --trusted`;
 PRs read the branch read-only for scheduling hints. History is never
-embedded in manifests.
+embedded in manifests. `tests/shell/quarantine.toml` is the separate,
+environment-scoped (platform/adapter/image) quarantine registry; active
+quarantined results are visible non-blocking `QUARANTINED_FAIL`/
+`QUARANTINED_PASS`, and expiry fails the runner before execution.
 
 ## Security boundaries
 
