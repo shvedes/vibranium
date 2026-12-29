@@ -86,6 +86,7 @@ jobs:
       merge_group_sha: ${{ steps.identity.outputs.merge_group_sha }}
       source_sha: ${{ steps.identity.outputs.source_sha }}
       dockerfile_digest: ${{ steps.identity.outputs.dockerfile_digest }}
+      manifest_digest: ${{ steps.checks.outputs.manifest_digest }}
     steps:
       # actions/checkout v7.0.1
       - name: Checkout (no persisted credentials)
@@ -155,6 +156,7 @@ jobs:
       # and run directly on the trusted checkout (read-only repository
       # source; no test execution, no secrets, no PR-supplied binaries).
       - name: Policy checks, manifest validation and digest
+        id: checks
         run: |
           set -euo pipefail
           python3 tools/checks/harness.py --root .
@@ -163,7 +165,7 @@ jobs:
           # tests/shell/catalog.toml is generated from manifests; drift is a gate failure.
           python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
           python3 tools/test-runner/manifest.py --root . --digest > "$RUNNER_TEMP/manifest-digest.txt"
-          echo "manifest_digest=$(cat "$RUNNER_TEMP/manifest-digest.txt")" >> "$GITHUB_ENV"
+          echo "manifest_digest=$(cat "$RUNNER_TEMP/manifest-digest.txt")" >> "$GITHUB_OUTPUT"
 
       # actions/upload-artifact v7.0.2
       - name: Upload checks provenance
