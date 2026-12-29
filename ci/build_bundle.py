@@ -62,7 +62,11 @@ def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
     modes: list[tuple[str, str]] = []
     # The runner writes prepared artifacts under its results/work roots.
     # Copy regular files only; skip lock/lease/staging internals so the
-    # bundle carries just published artifact entries.
+    # bundle carries just published artifact entries. Artifact trees may
+    # contain symlinks (asset aliases): dereference them into regular files
+    # after proving the target stays inside the results root, and never
+    # mutate the read-only cache (it is part of the hashed bundle input).
+    results_root = results_dir.resolve()
     candidates: list[Path] = []
     for sub in ("artifacts", "work", "build"):
         base = results_dir / sub
@@ -72,7 +76,17 @@ def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
                 if any(part.startswith(".") for part in relparts):
                     continue
                 if p.is_symlink():
-                    p.unlink()
+                    try:
+                        target = p.resolve(strict=True)
+                    except OSError:
+                        continue
+                    try:
+                        target.relative_to(results_root)
+                    except ValueError:
+                        raise RuntimeError(
+                            f"artifact symlink escapes results root: {p}") from None
+                    if target.is_file():
+                        candidates.append(p)
                 elif p.is_file():
                     candidates.append(p)
     for p in sorted(candidates):
