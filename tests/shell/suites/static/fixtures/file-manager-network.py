@@ -115,6 +115,7 @@ def exercise(binary, shim, root):
                 if first_ms is None:
                     first_ms = (time.monotonic() - started) * 1000
                 count += len(message["entries"])
+                assert all("pathKey" not in entry for entry in message["entries"]), message["entries"][:1]
                 names.update(entry["name"] for entry in message["entries"])
             result = message["result"]
             assert result["streamed"] and not result["truncated"], result

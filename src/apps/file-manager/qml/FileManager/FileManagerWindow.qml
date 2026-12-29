@@ -629,7 +629,7 @@ QtObject {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]
       if (!row) continue
-      const key = String(row.pathKey ?? row.path ?? "")
+      const key = String(row.pathKey || row.path || "")
       if (key === "") continue
       row.key = key
       const path = String(row.path ?? "")
@@ -649,7 +649,7 @@ QtObject {
     const keep = Object.create(null)
     const addRows = rows => {
       for (let i = 0; i < rows.length; i++) {
-        const key = String(rows[i]?.pathKey ?? "")
+        const key = root._rowIdentity(rows[i])
         if (key !== "") keep[key] = true
       }
     }
@@ -691,7 +691,7 @@ QtObject {
   }
   function _identityArg(row) {
     if (row === null || row === undefined) return ""
-    const key = String(row.pathKey ?? row.key ?? "")
+    const key = String(row.pathKey || row.key || "")
     const path = String(row.path ?? "")
     if (key === "" || key === path) return path
     const arg = { path: path, pathKey: key }
@@ -868,6 +868,27 @@ QtObject {
   function _selectionIdentities(split) {
     const keys = split ? root.splitSelectedKeys : root.selectedKeys
     return Array.isArray(keys) ? keys.slice() : []
+  }
+
+  function _selectionRows(split) {
+    return root._rowsForKeys(root._selectionIdentities(split), split === true)
+  }
+
+  function _selectionContainsRow(row, split) {
+    if (!row) return false
+    const lookup = split === true ? root._splitSelectedLookup : root._selectedLookup
+    const identity = root._rowIdentity(row)
+    if (identity !== "" && lookup[identity] === true) return true
+    // Tree rows can be rebuilt by a sheet load or Git refresh while keeping
+    // the same path. Preserve the multi-selection when the clicked row is
+    // still one of the selected paths even if its row object changed.
+    const path = String(row.path ?? "")
+    if (path === "") return false
+    const paths = split === true ? root.splitSelectedPaths : root.selectedPaths
+    for (let i = 0; i < paths.length; i++) {
+      if (String(paths[i] ?? "") === path) return true
+    }
+    return false
   }
 
   function _pathRowIndex(path, split) {
@@ -2973,7 +2994,7 @@ QtObject {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]
       if (!row) { out[i] = row; continue }
-      const key = String(row.pathKey ?? row.key ?? "")
+      const key = String(row.pathKey || row.key || "")
       const info = key !== "" && entries && typeof entries === "object"
         ? entries[key] ?? null : null
       const status = Number(info?.gitStatus ?? 0)
@@ -9194,6 +9215,33 @@ QtObject {
       root._offerFilesToSystemClipboard(root.clipboardPaths)
   }
 
+  // In tree mode the pane still lists its root folder after a branch is opened.
+  // Paste targets the most recently opened branch that is still expanded, so
+  // opening a folder in the tree behaves like entering it for transfers. A
+  // single selected folder covers a folder whose branch was collapsed or whose
+  // row was chosen directly.
+  function _treePasteTarget(split) {
+    const targetSplit = split === true
+    if (!(targetSplit ? root.splitTreeActive : root.treeActive)) return null
+    const base = targetSplit ? root.splitDir : root.dir
+    const expanded = root._treeExpandedFor(targetSplit)
+    const paths = Object.keys(expanded)
+    for (let i = paths.length - 1; i >= 0; i--) {
+      if (expanded[paths[i]] !== true) continue
+      const path = String(paths[i] ?? "")
+      if (path === "" || path === base) continue
+      const row = root._rowForPathIn(path, targetSplit)
+      if (row && row.isDir === true) return row
+    }
+    const selected = targetSplit ? root.splitSelectedRows : root._selectedRows
+    if (selected.length !== 1) return null
+    const row = selected[0]
+    if (!row || row.isDir !== true) return null
+    const path = String(row.path ?? "")
+    if (path === "" || path === base) return null
+    return row
+  }
+
   function _paste() {
     if (root.splitFocused) {
       root._splitPaste()
@@ -9203,14 +9251,20 @@ QtObject {
       root._showNotice("Paste is not available in the Trash")
       return
     }
-    if (!root.canPaste || root.dir === "") return
-    if (!root.canCreateHere) {
+    const targetRow = root._treePasteTarget(false)
+    const destination = targetRow ? String(targetRow.path ?? "") : root.dir
+    if (!root.canPaste || destination === "") return
+    if (targetRow) {
+      if (targetRow.writable === false) {
+        root._showNotice("This folder is read-only", true)
+        return
+      }
+    } else if (!root.canCreateHere) {
       root._showNotice(root.createBlockReason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
       ? root.clipboardKeys : root.clipboardPaths).slice()
-    const destination = root.dir
     const cut = root.clipboardCut
     // Root browsing paths live behind a private GVfs mount; another target
     // name or an overwrite there is still handled by the admin copy path.
@@ -9251,7 +9305,7 @@ QtObject {
     const overwritePaths = []
     const skipPaths = []
     const renames = {}
-    const identifier = item => String(item?.pathKey ?? item?.path ?? "")
+    const identifier = item => String(item?.pathKey || item?.path || "")
     const ask = () => {
       const current = queue.shift()
       if (!current) {
@@ -10070,11 +10124,11 @@ QtObject {
     if (main) {
       root._setSelection(pickedKeys, picked, pickedKeys[0], picked[0])
       root.anchorPath = picked[0]
-      root.anchorIndex = root._rowIndex.byKey[pickedKeys[0]] ?? -1
+      root.anchorIndex = root._anchorIndexForPath(picked[0], false)
     } else {
       root._setSplitSelection(pickedKeys, picked, pickedKeys[0], picked[0])
       root.splitAnchorPath = picked[0]
-      root.splitAnchorIndex = root._splitRowIndex.byKey[pickedKeys[0]] ?? -1
+      root.splitAnchorIndex = root._anchorIndexForPath(picked[0], true)
     }
     root._transferSelectTimer.stop()
     root._transferSelectPaths = []
@@ -11403,7 +11457,7 @@ QtObject {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]
       if (!row) continue
-      const identity = String(row.pathKey ?? row.path ?? "")
+      const identity = String(row.pathKey || row.path || "")
       if (identity !== "") paths.push(root._keyedArg(identity))
     }
     return paths
@@ -11854,7 +11908,7 @@ QtObject {
     if (root.modalActive || root.renamingPath !== "" || root.pathEditing) return false
     const split = root.splitFocused
     const rows = split ? root.splitRows : root.rows
-    const selected = split ? root.splitSelectedRows : root._selectedRows
+    const selected = root._selectionRows(split)
     const point = root._keyboardMenuPoint(split, rows, selected)
     if (selected.length === 0) {
       if (split) root._openSplitEmptyMenu(point)
@@ -11869,8 +11923,7 @@ QtObject {
   function _openRowMenu(row, point) {
     if (!row) return
     root._refreshPrintStatus()
-    const selected = root._selectedRows
-    if (selected.length === 0 || root._selectedLookup[root._rowIdentity(row)] !== true) {
+    if (!root._selectionContainsRow(row, false)) {
       if (root.treeActive) {
         root._selectRowObject(row, false)
       } else {
@@ -11882,7 +11935,7 @@ QtObject {
         }
       }
     }
-    root._menuTarget = { kind: "rows", rows: root._selectedRows.slice(), row: row }
+    root._menuTarget = { kind: "rows", rows: root._selectionRows(false), row: row }
     root._menuEntries = root.trashOpen ? root._trashRowEntry() : root._rowEntry()
     root.menuOpen = true
     contextMenu.openAt(point.x, point.y)
@@ -11904,7 +11957,7 @@ QtObject {
     if (!row) return
     root._refreshPrintStatus()
     root.activePane = "split"
-    if (root._splitSelectedLookup[root._rowIdentity(row)] !== true) {
+    if (!root._selectionContainsRow(row, true)) {
       if (root.splitTreeActive) {
         root._selectRowObject(row, true)
       } else {
@@ -11916,7 +11969,7 @@ QtObject {
         }
       }
     }
-    root._menuTarget = { kind: "splitRows", rows: root.splitSelectedRows.slice(),
+    root._menuTarget = { kind: "splitRows", rows: root._selectionRows(true),
       row: row, pane: "split" }
     root._menuEntries = root._splitRowEntry()
     root.menuOpen = true
@@ -12169,14 +12222,20 @@ QtObject {
   }
 
   function _splitPaste() {
-    if (!root.canPaste || root.splitDir === "") return
-    if (!root.splitDirWritable) {
+    const targetRow = root._treePasteTarget(true)
+    const destination = targetRow ? String(targetRow.path ?? "") : root.splitDir
+    if (!root.canPaste || destination === "") return
+    if (targetRow) {
+      if (targetRow.writable === false) {
+        root._showNotice("This folder is read-only", true)
+        return
+      }
+    } else if (!root.splitDirWritable) {
       root._showNotice(root.splitCreateBlockReason, true)
       return
     }
     const sources = (root.clipboardKeys.length > 0
       ? root.clipboardKeys : root.clipboardPaths).slice()
-    const destination = root.splitDir
     const cut = root.clipboardCut
     // The admin copy path already resolves conflicts and names its targets;
     // asking the normal conflict probe about a private virtual path fails.
@@ -14676,10 +14735,9 @@ QtObject {
     root._setSelection(pickedKeys, picked,
       pickedKeys.length > 0 ? pickedKeys[pickedKeys.length - 1] : "",
       picked.length > 0 ? picked[picked.length - 1] : "")
-    const anchorKey = pickedKeys.length > 0 ? pickedKeys[0] : ""
-    root.anchorIndex = anchorKey !== ""
-      ? root._rowIndex.byKey[anchorKey] ?? -1 : -1
     root.anchorPath = picked.length > 0 ? picked[0] : ""
+    root.anchorIndex = root.anchorPath !== ""
+      ? root._anchorIndexForPath(root.anchorPath, false) : -1
   }
 
   function _rubberMove(x, y) {
@@ -14852,10 +14910,9 @@ QtObject {
     root._setSplitSelection(pickedKeys, picked,
       pickedKeys.length > 0 ? pickedKeys[pickedKeys.length - 1] : "",
       picked.length > 0 ? picked[picked.length - 1] : "")
-    const anchorKey = pickedKeys.length > 0 ? pickedKeys[0] : ""
-    root.splitAnchorIndex = anchorKey !== ""
-      ? root._splitRowIndex.byKey[anchorKey] ?? -1 : -1
     root.splitAnchorPath = picked.length > 0 ? picked[0] : ""
+    root.splitAnchorIndex = root.splitAnchorPath !== ""
+      ? root._anchorIndexForPath(root.splitAnchorPath, true) : -1
   }
 
   function _splitRubberMove(x, y) {

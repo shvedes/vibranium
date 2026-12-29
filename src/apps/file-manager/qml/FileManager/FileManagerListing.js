@@ -154,7 +154,14 @@ function fitCrumbs(items, fullWidth, availableWidth) {
 }
 
 function rowIdentity(row) {
-  return String(row?.key ?? row?.pathKey ?? row?.path ?? "")
+  // An explicit key or local path key wins; remote and admin rows have no
+  // local key and fall back to their path/URI instead of an empty identity.
+  const key = row?.key
+  if (key !== undefined && key !== null && String(key) !== "") return String(key)
+  const pathKey = row?.pathKey
+  if (pathKey !== undefined && pathKey !== null && String(pathKey) !== "")
+    return String(pathKey)
+  return String(row?.path ?? "")
 }
 
 function indexRows(rows) {
