@@ -140,14 +140,15 @@ admin and remote entries default them to zero/empty.
 Git write actions (`gitStage`, `gitUnstage`, `gitRestore`, `gitDiscard` and
 their `*All` folder-wide variants) are local-only JSON commands on the Files lane, implemented in `gitservice.cpp` with
 libgit2: stage uses `git_index_add_all` plus `git_index_update_all` with
-escaped literal pathspecs (`\[`, `\]`, `\*`, `\?`, `\\` and leading `\!`,
-and `/*` for folders) and writes the index; unstage calls `git_reset_default`
-against HEAD (or clears the index on an unborn branch); discard resets the
-index to HEAD then force-checks out the index with `REMOVE_UNTRACKED`, so
-ignored files survive. Paths are validated as children of the request's root
-folder and converted to raw repo-relative paths. Restore checks out the
-index into the worktree with `GIT_CHECKOUT_FORCE | RECREATE_MISSING`, leaving
-staged content and untracked files alone. Discard is guarded in QML by the
+escaped literal pathspecs (`\[`, `\]`, `\*`, `\?`, `\\` and leading `\!`),
+including both a folder's literal path and `/*`, and include the old path of
+detected renames; unstage calls `git_reset_default` against HEAD (or clears
+the index on an unborn branch); discard resets the index to HEAD then
+force-checks out the index with `REMOVE_UNTRACKED`, so ignored files survive.
+Paths are validated as children of the request's root folder and converted to
+raw repo-relative paths. Restore checks out the index into the worktree with
+`GIT_CHECKOUT_FORCE | RECREATE_MISSING`, leaving staged content and untracked
+files alone. Discard is guarded in QML by the
 shared danger prompt with staged/unstaged/untracked summary lines; Restore
 uses its own two-sentence danger prompt.
 The context-menu actions read the per-entry status fields directly and are

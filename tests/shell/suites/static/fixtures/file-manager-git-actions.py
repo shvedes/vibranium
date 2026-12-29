@@ -233,8 +233,12 @@ def check_edge_cases(binary):
         folder = os.path.join(repo, "app", "[id]")
         nested = os.path.join(folder, "nested")
         summary = os.path.join(repo, "summary")
+        d1 = os.path.join(repo, "d1")
+        d2 = os.path.join(repo, "d2")
         os.makedirs(nested)
         os.makedirs(summary)
+        os.makedirs(d1)
+        os.makedirs(d2)
         git(repo, "init", "-q")
         names = ["a[1].txt", "a1.txt", "s*.txt", "sX.txt", "q?.txt", "qX.txt",
                  "!bang.txt", "bang.txt", "back\\slash.txt", "backslash.txt",
@@ -246,6 +250,13 @@ def check_edge_cases(binary):
             handle.write("folder base\n")
         with open(os.path.join(nested, "deep.txt"), "w", encoding="utf-8") as handle:
             handle.write("deep base\n")
+        with open(os.path.join(repo, "replace.txt"), "w", encoding="utf-8") as handle:
+            handle.write("replace base\n")
+        with open(os.path.join(d1, "inside.txt"), "w", encoding="utf-8") as handle:
+            handle.write("inside\n")
+        with open(os.path.join(d2, "other.txt"), "w", encoding="utf-8") as handle:
+            handle.write("other\n")
+        os.symlink("d1", os.path.join(repo, "linkdir"))
         for name in ["visible.txt", ".hidden.txt", "deleted.txt"]:
             with open(os.path.join(summary, name), "w", encoding="utf-8") as handle:
                 handle.write(name + "\n")
@@ -379,15 +390,71 @@ def check_edge_cases(binary):
                 assert state.get(os.path.join(repo, name), {}).get("gitStatus", 0) == 0, (name, state)
                 assert state[os.path.join(repo, siblings[name])]["gitUnstaged"] == 4, (name, state)
 
-            # Renames report the new visible path, not the absent old path.
+            # Symlinks to folders and files replaced by folders still act on
+            # the literal path, not just its children.
             git(repo, "reset", "--hard", "-q")
+            linkdir = os.path.join(repo, "linkdir")
+            os.unlink(linkdir)
+            os.symlink("d2", linkdir)
+            staged_link = action("gitStage", [linkdir])
+            assert staged_link["ok"] is True, staged_link
+            _, state = signs()
+            assert state[linkdir]["gitStaged"] & 4, state.get(linkdir)
+            unstaged_link = action("gitUnstage", [linkdir])
+            assert unstaged_link["ok"] is True, unstaged_link
+            _, state = signs()
+            assert state[linkdir]["gitStaged"] == 0, state.get(linkdir)
+            assert state[linkdir]["gitUnstaged"] & 4, state.get(linkdir)
+            discarded_link = action("gitDiscard", [linkdir])
+            assert discarded_link["ok"] is True, discarded_link
+            assert os.readlink(linkdir) == "d1"
+            os.unlink(linkdir)
+            os.symlink("d2", linkdir)
+            restored_link = action("gitRestore", [linkdir])
+            assert restored_link["ok"] is True, restored_link
+            assert os.readlink(linkdir) == "d1"
+            newlink = os.path.join(repo, "newlink")
+            os.symlink("d1", newlink)
+            new_link = action("gitStage", [newlink])
+            assert new_link["ok"] is True, new_link
+            _, state = signs()
+            assert state[newlink]["gitStaged"] & 16, state.get(newlink)
+            assert action("gitUnstage", [newlink])["ok"] is True
+            assert action("gitDiscard", [newlink])["ok"] is True
+            assert not os.path.lexists(newlink)
+
+            replace_path = os.path.join(repo, "replace.txt")
+            os.unlink(replace_path)
+            os.makedirs(replace_path)
+            with open(os.path.join(replace_path, "new.txt"), "w", encoding="utf-8") as handle:
+                handle.write("new\n")
+            discarded_replace = action("gitDiscard", [replace_path])
+            assert discarded_replace["ok"] is True, discarded_replace
+            assert os.path.isfile(replace_path)
+            assert open(replace_path, encoding="utf-8").read() == "replace base\n"
+
+            # Renames report the new visible path, and discarding or restoring
+            # one addresses both the old and new path so the old file returns.
             git(repo, "mv", "rename-old.txt", "rename-new.txt")
             _, state = signs()
             new_path = os.path.join(repo, "rename-new.txt")
             old_path = os.path.join(repo, "rename-old.txt")
             assert old_path not in state, state
             assert state[new_path]["gitStaged"] & 8, state.get(new_path)
+            discarded_rename = action("gitDiscard", [new_path])
+            assert discarded_rename["ok"] is True, discarded_rename
+            assert os.path.isfile(old_path) and not os.path.exists(new_path)
+            os.rename(old_path, new_path)
+            restored_rename = action("gitRestore", [new_path])
+            assert restored_rename["ok"] is True, restored_rename
+            assert os.path.isfile(old_path)
+            os.unlink(new_path)
+            os.rename(old_path, new_path)
+            discarded_move = action("gitDiscard", [new_path])
+            assert discarded_move["ok"] is True, discarded_move
+            assert os.path.isfile(old_path) and not os.path.exists(new_path)
             git(repo, "reset", "--hard", "-q")
+            git(repo, "clean", "-fdq")
 
             # Whole-folder summary counts hidden and deleted entries that have
             # no visible row in the listing.

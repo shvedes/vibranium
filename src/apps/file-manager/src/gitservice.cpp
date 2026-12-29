@@ -882,6 +882,51 @@ bool pathIsDirectory(const QByteArray &path)
     return ::stat(path.constData(), &info) == 0 && S_ISDIR(info.st_mode);
 }
 
+// Renames expose the new path in status, but undoing one needs the old path
+// in the pathspec as well. Map every detected rename's new path to its old.
+QHash<QByteArray, QByteArray> gitRenameOrigins(git_repository *repo)
+{
+    QHash<QByteArray, QByteArray> origins;
+    if (repo == nullptr)
+        return origins;
+    git_status_options options = {};
+    git_status_options_init(&options, GIT_STATUS_OPTIONS_VERSION);
+    options.show = GIT_STATUS_SHOW_INDEX_AND_WORKDIR;
+    options.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED
+        | GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS
+        | GIT_STATUS_OPT_EXCLUDE_SUBMODULES
+        | GIT_STATUS_OPT_RENAMES_HEAD_TO_INDEX
+        | GIT_STATUS_OPT_RENAMES_INDEX_TO_WORKDIR;
+    git_status_list *rawStatuses = nullptr;
+    if (git_status_list_new(&rawStatuses, repo, &options) != 0) {
+        if (rawStatuses != nullptr)
+            git_status_list_free(rawStatuses);
+        return origins;
+    }
+    GitStatusList statuses;
+    statuses.reset(rawStatuses);
+    const auto addDelta = [&origins](const git_diff_delta *delta) {
+        if (delta == nullptr || delta->old_file.path == nullptr
+            || delta->new_file.path == nullptr)
+            return;
+        const QByteArray oldPath(delta->old_file.path);
+        const QByteArray newPath(delta->new_file.path);
+        if (!oldPath.isEmpty() && !newPath.isEmpty() && oldPath != newPath)
+            origins.insert(newPath, oldPath);
+    };
+    const std::size_t count = git_status_list_entrycount(statuses.get());
+    for (std::size_t i = 0; i < count; ++i) {
+        const git_status_entry *entry = git_status_byindex(statuses.get(), i);
+        if (entry == nullptr)
+            continue;
+        if ((entry->status & GIT_STATUS_INDEX_RENAMED) != 0)
+            addDelta(entry->head_to_index);
+        if ((entry->status & GIT_STATUS_WT_RENAMED) != 0)
+            addDelta(entry->index_to_workdir);
+    }
+    return origins;
+}
+
 GitActionResult gitActionFailure(const char *code, const char *message)
 {
     return {false, QString::fromLatin1(code), QString::fromLatin1(message)};
@@ -956,6 +1001,15 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
         *error = gitActionFailure("invalid-argument", "No files are selected");
         return false;
     }
+    const QHash<QByteArray, QByteArray> renameOrigins
+        = gitRenameOrigins(prepared->repo.get());
+    const auto appendPath = [prepared](const QByteArray &relative, bool isDir) {
+        for (const PreparedGitPath &existing : prepared->relative) {
+            if (existing.relative == relative)
+                return;
+        }
+        prepared->relative.append({relative, isDir});
+    };
     for (const QByteArray &rawPath : paths) {
         QByteArray cleanPath;
         if (!cleanRawPath(rawPath, &cleanPath)) {
@@ -969,10 +1023,14 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
                     "The current folder cannot be changed");
                 return false;
             }
-            if (baseRelative.isEmpty())
+            if (baseRelative.isEmpty()) {
                 prepared->wholeRepository = true;
-            else
-                prepared->relative.append({baseRelative, true});
+            } else {
+                appendPath(baseRelative, true);
+                const QByteArray origin = renameOrigins.value(baseRelative);
+                if (!origin.isEmpty())
+                    appendPath(origin, false);
+            }
             continue;
         }
         QByteArray suffix;
@@ -997,7 +1055,10 @@ bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
         }
         const QByteArray relative = baseRelative.isEmpty()
             ? suffix : baseRelative + '/' + suffix;
-        prepared->relative.append({relative, pathIsDirectory(cleanPath)});
+        appendPath(relative, pathIsDirectory(cleanPath));
+        const QByteArray origin = renameOrigins.value(relative);
+        if (!origin.isEmpty())
+            appendPath(origin, false);
     }
     return true;
 }
@@ -1026,9 +1087,16 @@ QVector<QByteArray> globGitPathspecs(const PreparedGitPaths &prepared)
     if (prepared.wholeRepository && prepared.relative.isEmpty())
         return {QByteArrayLiteral("*")};
     QVector<QByteArray> out;
-    out.reserve(prepared.relative.size());
-    for (const PreparedGitPath &path : prepared.relative)
-        out.append(escapedGitPathspec(path.relative, path.isDir));
+    out.reserve(prepared.relative.size() * 2);
+    for (const PreparedGitPath &path : prepared.relative) {
+        // A folder can be a real directory, a symlink to a directory, or a
+        // tracked file replaced by a directory. Include both the literal path
+        // and its children so every form is matched without selecting a
+        // sibling.
+        out.append(escapedGitPathspec(path.relative, false));
+        if (path.isDir)
+            out.append(escapedGitPathspec(path.relative, true));
+    }
     return out;
 }
 
