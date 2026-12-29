@@ -973,12 +973,20 @@ jobs:
           run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # actions/checkout v7.0.1 — orchestration helper only, never PR code.
+      # actions/checkout v7.0.1 — trusted master/nightly repository checkout
+      # provides the ci/test_history.py helper itself.
+      - name: Checkout repository (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # actions/checkout v7.0.1 — history branch lives inside the workspace
+      # (actions/checkout rejects paths outside GITHUB_WORKSPACE).
       - name: Checkout test-history orphan branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: test-history
-          path: ${{ runner.temp }}/ci/history-checkout
+          path: ci-history
           persist-credentials: true
 
       - name: Prepare timing export, pruning and N=5 recovery state
@@ -990,19 +998,19 @@ jobs:
             find "$RUNNER_TEMP/ci/history-results" -type f -name 'results.jsonl' -print0)
           python3 ci/test_history.py update \
             --trusted --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
-            --history-dir "$RUNNER_TEMP/ci/history-checkout" \
+            --history-dir "$GITHUB_WORKSPACE/ci-history" \
             "${results[@]}" \
             --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
             --source-sha "${{ needs.checks.outputs.source_sha }}" \
             --run-id "${{ github.run_id }}-${{ github.run_attempt }}"
           python3 ci/test_history.py check \
-            --history-dir "$RUNNER_TEMP/ci/history-checkout"
+            --history-dir "$GITHUB_WORKSPACE/ci-history"
 
       - name: Commit and push test-history
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/ci/history-checkout"
+          cd "$GITHUB_WORKSPACE/ci-history"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add raw.jsonl aggregates.jsonl recovery.json

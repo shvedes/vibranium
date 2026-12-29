@@ -55,8 +55,14 @@ python3 tools/checks/source_coupling.py --root . \
   --write-baseline <ledger.toml> --owner <owner> --reason <why> --expires YYYY-MM-DD
 ```
 
-Exemption ledger: **0** remaining entries. All behavior suites have been
-moved onto the policy plane or observed through production APIs/artifacts;
+Exemption ledger: **0** directly scanned entries. The permanent detector
+scans behavior test entrypoints; 136 catalog wrappers still delegate their
+implementation to `tools/checks/policy/legacy-suites/`. Running this
+detector over those delegated implementation files yields **2,459 matches
+in 136 files** (an upper estimate: some flagged lines are harmless). That
+is real Phase 4/6 migration debt, not a clean result: the wrappers are
+thin and the detector does not currently follow them, while
 `tools/checks/static-triage.toml` classifies every static suite in the
-manifest-generated catalog with `source_coupling = 0`, and the permanent
-detector continues to scan for new call sites.
+manifest-generated catalog. New direct call sites fail immediately; the
+legacy implementation files must be converted or retired before the
+ledger can truthfully reach zero.
