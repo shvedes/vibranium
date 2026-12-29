@@ -131,8 +131,10 @@ group('boottimeline render_data path', () => {
     { id: 'floor', phase: 'floor', constructionMs: 2, readyMs: 7, totalMs: 9, state: 'ready' },
     { id: 'entrance', phase: 'entrance', constructionMs: 3, readyMs: 12, totalMs: 15, state: 'ready' }
   ]
-  const file = path.join(os.tmpdir(), 'vb-boottimeline-' + process.pid + '.json')
-  fs.writeFileSync(file, JSON.stringify(timeline))
+  // Private mkdtemp directory (0700) avoids a predictable shared temp file.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vb-boottimeline-'))
+  const file = path.join(dir, 'report.json')
+  fs.writeFileSync(file, JSON.stringify(timeline), { mode: 0o600 })
   try {
     const text = cliRender('boottimeline', 'text', file)
     eq('the explicit kind renders the blame tree', text.startsWith('Booted 2 units'), true)
@@ -144,7 +146,7 @@ group('boottimeline render_data path', () => {
     const fallback = cliRender('value', 'text', file)
     eq('the conservative shape fallback still renders', fallback.startsWith('Booted 2 units'), true)
   } finally {
-    fs.unlinkSync(file)
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
 

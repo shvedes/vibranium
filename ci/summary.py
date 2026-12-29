@@ -82,6 +82,7 @@ def main(argv=None):
     parser.add_argument("--shard", default=None, help="shard label I/N, if applicable")
     args = parser.parse_args(argv)
 
+    problems = []
     aggregate_info = None
     if args.aggregate_json:
         try:
@@ -97,7 +98,6 @@ def main(argv=None):
         except (OSError, ValueError) as exc:
             problems.append(f"aggregate JSON could not be read ({exc.__class__.__name__})")
 
-    problems = []
     results = []
     artifacts = []
     summary_record = None
