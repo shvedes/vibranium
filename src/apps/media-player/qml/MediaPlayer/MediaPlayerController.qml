@@ -23,6 +23,7 @@ Item {
   property var _pending: null
   property bool _bootReady: false
   property bool _probeUnloaded: false
+  property bool _probeEncodeDone: false
   property bool _windowRetained: false
   property int _loadGeneration: 0
   property bool _quitAfterLoad: false
@@ -519,6 +520,7 @@ Item {
   function probeEncodeTrim(sourcePath, destPath, startMs, endMs) {
     if (root.backend === null || root.backend === undefined) return false
     const jobKey = "probe-encode-" + Date.now()
+    root._probeEncodeDone = false
     return root.backend.encodeTrim({
       jobKey: jobKey,
       srcPath: String(sourcePath ?? ""),
@@ -526,8 +528,10 @@ Item {
       startMs: Number(startMs) || 0,
       endMs: Number(endMs) || 0
     }, function() {
+      root._probeEncodeDone = true
       console.log("KV encode_done=ok")
     }, function(error) {
+      root._probeEncodeDone = true
       console.log("KV encode_done=" + String(error?.code ?? "failed"))
     }) !== 0
   }
@@ -662,6 +666,9 @@ Item {
       root._driveWaiting = true
       root._driveWaitUntil = root._probeElapsed + Number(step.ms || 0)
       return
+    } else if (doWhat === "waitEncode") {
+      if (!root._probeEncodeDone)
+        return
     } else if (doWhat === "kvStatus") {
       root._probeKvStatus("step" + root._driveIndex)
     } else if (doWhat === "annotateBegin") {

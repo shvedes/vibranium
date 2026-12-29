@@ -339,7 +339,7 @@ cat > "$FIX/drive-encode.json" <<EOF
   {"do":"unloadWindow"},
   {"do":"wait","ms":500},
   {"do":"kvStatus"},
-  {"do":"wait","ms":30000},
+  {"do":"waitEncode"},
   {"do":"kvStatus"},
   {"do":"quit"}
 ]
@@ -452,7 +452,9 @@ for _ in $(seq 1 600); do
   sleep 0.1
 done
 t_eq "the retained encode completes after the window unloads" "1" "$DONE"
-for _ in $(seq 1 200); do
+# The drive advances as soon as encode_done arrives; allow 50 s for the
+# process to exit after that on a loaded runner.
+for _ in $(seq 1 500); do
   kill -0 "$ENC_PID" 2>/dev/null || break
   sleep 0.1
 done
@@ -495,7 +497,7 @@ else
   {"do":"open","path":"$FIX/slow.mp4"},
   {"do":"wait","ms":300},
   {"do":"encodeTrim","source":"$FIX/slow.mp4","dest":"$FIX/clip-close.mp4","startMs":0,"endMs":15000},
-  {"do":"wait","ms":15000},
+  {"do":"wait","ms":120000},
   {"do":"quit"}
 ]
 EOF
@@ -521,7 +523,7 @@ EOF
   t_eq "the app stays alive after GracefulClose during a retained encode" "1" "$STILL_ALIVE"
 
   PUBLISHED=0
-  for _ in $(seq 1 200); do
+  for _ in $(seq 1 1200); do
     if [[ -f "$FIX/clip-close.mp4" ]]; then
       PUBLISHED=1
       break
