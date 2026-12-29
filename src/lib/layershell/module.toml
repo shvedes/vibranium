@@ -1,0 +1,48 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/layershell"
+kind = "lib"
+summary = "lib/layershell module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/layershell"
+source = [
+  "src/lib/layershell/ARCHITECTURE.md",
+  "src/lib/layershell/Makefile",
+  "src/lib/layershell/build.mk",
+  "src/lib/layershell/include/**",
+  "src/lib/layershell/module.toml",
+  "src/lib/layershell/protocol/**",
+  "src/lib/layershell/src/**",
+]
+tests = [
+  "tests/shell/wrappers/native-unit.py",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/lib/layershell"
+description = "vb-layer-shell contract library unit-test binary (layershell-unit)"
+produces = ["tests/layershell-unit"]
+make_targets = ["@BUILD@/tests/layershell-unit"]
+output_env = { VB_LAYER_SHELL_UNIT_BIN = "tests/layershell-unit" }
+# END MIGRATED BUILD
+
+
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "lib/layershell/unit/layershell-unit"
+file = "tests/shell/wrappers/native-unit.py"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["lib/layershell"]
+args = ["--bin-env", "VB_LAYER_SHELL_UNIT_BIN", "--label", "layershell unit tests"]
+deadline_s = 180
+initial_estimate_s = 5
+profiles = ["headless", "all", "clean-build"]
+# END MIGRATED TARGETS

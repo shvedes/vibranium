@@ -1,0 +1,29 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/screenshots"
+kind = "shell-service"
+summary = "shell-service/screenshots module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/screenshots"
+source = [
+  "shell/services/screenshots/Screenshots.unit.json",
+  "shell/services/screenshots/ScreenshotsProxy.qml",
+  "shell/services/screenshots/module.toml",
+]
+tests = [
+  "shell/services/screenshots/tests/contract/recording-backend-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/screenshots/contract/recording-backend"
+file = "shell/services/screenshots/tests/contract/recording-backend-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+# END MIGRATED TARGETS

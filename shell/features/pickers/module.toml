@@ -1,0 +1,72 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/pickers"
+kind = "shell-feature"
+summary = "shell-feature/pickers module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/pickers"
+source = [
+  "shell/features/pickers/cursor/**",
+  "shell/features/pickers/emoji/**",
+  "shell/features/pickers/font/**",
+  "shell/features/pickers/module.toml",
+  "shell/features/pickers/theme/**",
+]
+tests = [
+  "shell/features/pickers/tests/component/file-picker-window-test.sh",
+  "shell/features/pickers/tests/component/picker-sized-fade-test.sh",
+  "shell/features/pickers/tests/contract/emoji-bundle-test.sh",
+  "shell/features/pickers/tests/unit/emoji-picker-ipc.test.mjs",
+  "shell/features/pickers/tests/unit/theme-picker-reactive.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/pickers/component/file-picker-window"
+file = "shell/features/pickers/tests/component/file-picker-window-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["tool/file-picker-portal", "app/file-manager"]
+deadline_s = 300
+initial_estimate_s = 20
+
+[[target]]
+id = "shell-feature/pickers/component/picker-sized-fade"
+file = "shell/features/pickers/tests/component/picker-sized-fade-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/pickers/contract/emoji-bundle"
+file = "shell/features/pickers/tests/contract/emoji-bundle-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-feature/pickers/unit/emoji-picker-ipc"
+file = "shell/features/pickers/tests/unit/emoji-picker-ipc.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/pickers/unit/theme-picker-reactive"
+file = "shell/features/pickers/tests/unit/theme-picker-reactive.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

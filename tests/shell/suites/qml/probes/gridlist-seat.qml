@@ -192,4 +192,6 @@ Item {
     kv("probe.completed", true)
     console.log("##DONE##")
   }
+
+  Component.onCompleted: MotionPolicy.debugForceOn = true
 }

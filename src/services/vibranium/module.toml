@@ -1,0 +1,124 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "service/vibranium"
+kind = "service"
+summary = "service/vibranium module"
+owner = "default"
+api = []
+uses = []
+root = "src/services/vibranium"
+source = [
+  "src/services/vibranium/ARCHITECTURE.md",
+  "src/services/vibranium/Makefile",
+  "src/services/vibranium/build/**",
+  "src/services/vibranium/module.toml",
+  "src/services/vibranium/share/**",
+  "src/services/vibranium/src/**",
+]
+tests = [
+  "src/services/vibranium/tests/component/daemon-adoption-test.sh",
+  "src/services/vibranium/tests/contract/bundle-rollback-test.sh",
+  "src/services/vibranium/tests/contract/data-rollback-test.sh",
+  "src/services/vibranium/tests/contract/vibranium-contract-test.sh",
+  "src/services/vibranium/tests/contract/vibranium-hypr-edit-test.sh",
+  "src/services/vibranium/tests/contract/vibranium-race-test.sh",
+  "src/services/vibranium/tests/unit/daemon-parity-test.sh",
+  "tests/shell/wrappers/native-unit.py",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/services/vibranium"
+env_var = "VIBRANIUM_DAEMON_BACKEND"
+description = "vibranium daemon (release binary, unit binary, VB_TEST_HOOKS race binary)"
+produces = ["bin/vibranium", "tests/vibranium-unit", "tests/vibranium-hooks"]
+make_targets = ["all", "@BUILD@/tests/vibranium-unit", "@BUILD@/tests/vibranium-hooks"]
+output_env = { VB_VIBRANIUM_HOOKS_BIN = "tests/vibranium-hooks", VB_VIBRANIUM_UNIT_BIN = "tests/vibranium-unit" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "service/vibranium/component/daemon-adoption"
+file = "src/services/vibranium/tests/component/daemon-adoption-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "service/vibranium/contract/bundle-rollback"
+file = "src/services/vibranium/tests/contract/bundle-rollback-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 300
+initial_estimate_s = 20
+
+[[target]]
+id = "service/vibranium/contract/data-rollback"
+file = "src/services/vibranium/tests/contract/data-rollback-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["service/vibranium"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 30
+
+[[target]]
+id = "service/vibranium/contract/vibranium-contract"
+file = "src/services/vibranium/tests/contract/vibranium-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["service/vibranium"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 30
+
+[[target]]
+id = "service/vibranium/contract/vibranium-hypr-edit"
+file = "src/services/vibranium/tests/contract/vibranium-hypr-edit-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["service/vibranium"]
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "service/vibranium/contract/vibranium-race"
+file = "src/services/vibranium/tests/contract/vibranium-race-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["service/vibranium"]
+deadline_s = 1800
+initial_estimate_s = 240
+
+[[target]]
+id = "service/vibranium/unit/daemon-parity"
+file = "src/services/vibranium/tests/unit/daemon-parity-test.sh"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+artifacts = ["service/vibranium"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "service/vibranium/unit/vibranium-unit"
+file = "tests/shell/wrappers/native-unit.py"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["service/vibranium"]
+args = ["--bin-env", "VB_VIBRANIUM_UNIT_BIN", "--label", "vibranium unit tests"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 300
+initial_estimate_s = 10
+# END MIGRATED TARGETS

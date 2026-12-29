@@ -48,7 +48,7 @@ SERVICES = {
     "pipewire", "cups", "portal", "gvfs",
 }
 ISOLATION = {"target", "probe", "run", "live"}
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+$")
 
 META_FIELDS = {"description"}
 
@@ -57,6 +57,9 @@ TARGET_FIELDS = {
     "services", "artifacts", "needs", "isolation", "deadline_s",
     "estimate_s", "profiles", "manual", "weight", "exclusive",
     "args", "env",
+    # Optional provenance fields for generated/extended catalogs. Legacy
+    # catalog.toml omits them; the frozen plan supplies them in CI.
+    "module", "level", "plane", "adapter", "owner",
 }
 
 # Target ``env`` is applied by the scheduler as extra environment on
@@ -103,10 +106,32 @@ class Target:
     exclusive: bool = False
     args: list = field(default_factory=list)
     env: dict = field(default_factory=dict)
+    module: str = ""
+    level: str = ""
+    plane: str = ""
+    adapter: str = ""
+    owner: str = ""
 
     @property
     def short_name(self):
         return self.id.split("/", 1)[1] if "/" in self.id else self.id
+
+    def provenance(self):
+        """Structured identity fields available without the frozen plan.
+
+        Structured ids of the form ``module/level/name`` carry module/level
+        implicitly; explicit catalog fields take precedence.
+        """
+        parts = self.id.split("/")
+        mod = self.module or (parts[0] if len(parts) >= 3 else "")
+        level = self.level or (parts[1] if len(parts) >= 3 else "")
+        return {
+            "module": mod,
+            "level": level,
+            "plane": self.plane,
+            "adapter": self.adapter,
+            "owner": self.owner,
+        }
 
 
 @dataclass
@@ -254,6 +279,11 @@ def load_catalog(path, repo_root):
             exclusive=bool(raw.get("exclusive", False)),
             args=[str(a) for a in (raw.get("args") or [])],
             env={str(k): str(v) for k, v in (raw.get("env") or {}).items()},
+            module=str(raw.get("module") or ""),
+            level=str(raw.get("level") or ""),
+            plane=str(raw.get("plane") or ""),
+            adapter=str(raw.get("adapter") or ""),
+            owner=str(raw.get("owner") or ""),
         )
         cat.targets[tid] = t
 
@@ -358,13 +388,19 @@ def load_catalog(path, repo_root):
 def load_expected_failures(path, catalog):
     """Validate the precise expected-failure registry.
 
-    Each entry waives exactly one assertion of one target, matched on
-    target id + assertion label + a failure-signature regex, with a
-    reason, owner and expiry date. Returns (entries, errors).
+    Hardened contract: each entry waives exactly one assertion of one target
+    and must carry a target, assertion/case id, failure-signature regex,
+    reason, owner, issue URL, created date, expiry date and environment
+    scope. Unknown fields, duplicates, expired entries and expiries beyond
+    the 90-day maximum (from created) are rejected.
     """
     import datetime
     entries = []
     errors = []
+    allowed = {
+        "target", "assertion", "signature", "reason", "owner",
+        "issue", "created", "expires", "environment",
+    }
     if not os.path.isfile(path):
         return entries, [f"expected-failures file missing: {path}"]
     try:
@@ -372,29 +408,66 @@ def load_expected_failures(path, catalog):
             data = tomllib.load(fh)
     except tomllib.TOMLDecodeError as exc:
         return entries, [f"expected-failures cannot be loaded: {exc}"]
+    unknown_top = set(data) - {"xfail"}
+    if unknown_top:
+        errors.append(f"expected-failures: unknown top-level fields {sorted(unknown_top)}")
     today = datetime.date.today()
-    for raw in data.get("xfail") or []:
-        where = raw.get("target", "?")
-        for key in ("target", "assertion", "signature", "reason", "owner", "expires"):
+    seen = set()
+    for idx, raw in enumerate(data.get("xfail") or []):
+        if not isinstance(raw, dict):
+            errors.append(f"xfail #{idx}: not a table")
+            continue
+        where = raw.get("target", f"#{idx}")
+        for key in sorted(set(raw) - allowed):
+            errors.append(f"xfail {where!r}: unknown field {key!r}")
+        for key in ("target", "assertion", "signature", "reason", "owner",
+                    "issue", "created", "expires", "environment"):
             if not raw.get(key):
                 errors.append(f"xfail {where!r}: missing {key!r}")
-        if raw.get("target") not in catalog.targets:
+        if raw.get("target") and raw.get("target") not in catalog.targets:
             errors.append(f"xfail {where!r}: unknown target")
+        key = (raw.get("target"), raw.get("assertion"))
+        if all(key):
+            if key in seen:
+                errors.append(f"xfail {where!r}: duplicate entry for {key[1]!r}")
+            seen.add(key)
+        issue = raw.get("issue", "")
+        if issue and isinstance(issue, str) and not re.match(r"^https?://\S+$", issue):
+            errors.append(f"xfail {where!r}: issue must be an http(s) URL")
+        created = raw.get("created")
+        if isinstance(created, str):
+            try:
+                created_date = datetime.date.fromisoformat(created)
+            except ValueError:
+                errors.append(f"xfail {where!r}: invalid created {created!r}")
+                created_date = None
+        elif isinstance(created, datetime.date):
+            created_date = created
+        else:
+            errors.append(f"xfail {where!r}: missing/invalid created")
+            created_date = None
         exp = raw.get("expires")
         if isinstance(exp, str):
             try:
                 exp = datetime.date.fromisoformat(exp)
             except ValueError:
                 errors.append(f"xfail {where!r}: invalid expires {raw.get('expires')!r}")
+                exp = None
+        elif not isinstance(exp, datetime.date):
+            exp = None
         if isinstance(exp, datetime.date) and exp < today:
             errors.append(f"xfail {where!r}: expired {exp} — remove it or fix the test")
+        if created_date is not None and exp is not None:
+            if exp < created_date:
+                errors.append(f"xfail {where!r}: expires before created")
+            elif (exp - created_date).days > 90:
+                errors.append(f"xfail {where!r}: expiry exceeds 90-day maximum from created")
         try:
             re.compile(raw.get("signature", ""))
         except re.error as exc:
             errors.append(f"xfail {where!r}: bad signature regex: {exc}")
         entries.append(dict(raw))
     return entries, errors
-
 
 GROUPS = {"architecture", "js", "qml", "static", "cli", "native", "compositor"}
 

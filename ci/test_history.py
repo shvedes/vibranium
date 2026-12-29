@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Orphan-branch ``test-history`` integration (proposal-v5 §1.4, §6, §8.5).
+
+CI-generated timing/flakiness history, keyed by stable target id + platform +
+image digest. Schema v1 keeps raw per-target run records with 90-day retention
+and rolling p50/p95 + pass/fail counts aggregated over 12 months. It also
+records consecutive scheduled full-gate passes used for quarantine exit (N=5).
+
+Security policy enforced here:
+* ``update`` requires ``--trusted`` AND an explicit trusted gate kind
+  (``master`` or ``nightly``); PR/push/merge_group calls are rejected.
+* ``read`` is read-only: PR workflows fetch the branch read-only and consume
+  its data as scheduling hints only. History is never embedded in manifests.
+* Only JSON data written by this module is accepted on read; intake is bounded.
+
+The actual git branch push is performed by the trusted workflow (no PR code
+on the host); this module prepares, validates, renders and prunes the files
+committed to the orphan branch, so the git commands stay auditable in YAML.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import re
+import statistics
+import sys
+from pathlib import Path
+from typing import Any
+
+SCHEMA = 1
+RAW_RETENTION_DAYS = 90
+AGGREGATE_RETENTION_DAYS = 365
+QUARANTINE_RECOVERY_N = 5
+TRUSTED_UPDATE_GATES = frozenset({"master", "nightly"})
+VALID_STATUSES = frozenset({"OK", "FAIL", "BLOCK", "TIMEOUT", "ERROR", "CRASH",
+                            "MALFORMED", "EMPTY", "XFAIL", "XPASS", "SKIP", "CANCELLED"})
+TARGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+MAX_LINE_BYTES = 256 * 1024
+MAX_RESULTS_BYTES = 32 * 1024 * 1024
+MAX_RAW_RECORDS = 200000
+
+
+def utc_day(value: str | None = None) -> dt.date:
+    if value is None:
+        return dt.datetime.now(dt.timezone.utc).date()
+    return dt.date.fromisoformat(value)
+
+
+def percentile(values: list[float], p: float) -> float:
+    """Deterministic linear-interpolated percentile (stdlib only)."""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    pos = (p / 100.0) * (len(ordered) - 1)
+    low = int(pos)
+    high = min(len(ordered) - 1, low + 1)
+    value = ordered[low] + (ordered[high] - ordered[low]) * (pos - low)
+    return round(value, 3)
+
+
+def result_key(target_id: str, platform: str, image_digest: str) -> str:
+    payload = f"{target_id}\0{platform}\0{image_digest}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def raw_record(rec: dict, *, platform: str, image_digest: str,
+               gate_kind: str, source_sha: str, run_id: str,
+               day: dt.date) -> dict | None:
+    """Convert a runner ``result`` record into a history raw record."""
+    tid = rec.get("id")
+    if not isinstance(tid, str) or not TARGET_ID_RE.match(tid):
+        return None
+    duration_ms = rec.get("duration_ms")
+    if (not isinstance(duration_ms, (int, float)) or isinstance(duration_ms, bool)
+            or duration_ms < 0):
+        duration_ms = 0
+    status = rec.get("status")
+    if status not in VALID_STATUSES:
+        return None
+    return {
+        "schema": SCHEMA,
+        "day": day.isoformat(),
+        "target": tid,
+        "platform": platform,
+        "image": image_digest,
+        "key": result_key(tid, platform, image_digest),
+        "status": status,
+        "duration_ms": round(float(duration_ms), 3),
+        "gate_kind": gate_kind,
+        "source_sha": source_sha,
+        "run_id": run_id,
+        "shard": rec.get("shard") or "",
+    }
+
+
+def parse_results(path: Path, *, platform: str, image_digest: str,
+                  gate_kind: str, source_sha: str, run_id: str,
+                  day: dt.date) -> list[dict]:
+    """Stream results.jsonl with bounded intake; ignore non-result records."""
+    records: list[dict] = []
+    total = 0
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        while True:
+            line = fh.readline(MAX_LINE_BYTES + 2)
+            if not line:
+                break
+            total += len(line.encode("utf-8", "replace"))
+            if len(line) > MAX_LINE_BYTES and not line.endswith("\n") or total > MAX_RESULTS_BYTES:
+                raise ValueError(f"results exceed intake bound: {path}")
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError as exc:
+                raise ValueError(f"invalid JSON in {path}: {exc}") from exc
+            if not isinstance(obj, dict) or obj.get("type") != "result":
+                continue
+            row = raw_record(obj, platform=platform, image_digest=image_digest,
+                             gate_kind=gate_kind, source_sha=source_sha,
+                             run_id=run_id, day=day)
+            if row and len(records) < MAX_RAW_RECORDS:
+                records.append(row)
+    return records
+
+
+def prune(raw: list[dict], aggregates: list[dict], today: dt.date) -> tuple[list[dict], list[dict]]:
+    raw_cut = (today - dt.timedelta(days=RAW_RETENTION_DAYS)).isoformat()
+    agg_cut = (today - dt.timedelta(days=AGGREGATE_RETENTION_DAYS)).isoformat()
+    kept_raw = [r for r in raw if isinstance(r, dict)
+                and isinstance(r.get("day"), str) and r["day"] >= raw_cut]
+    kept_agg = [a for a in aggregates if isinstance(a, dict)
+                and isinstance(a.get("window_end"), str) and a["window_end"] >= agg_cut]
+    return kept_raw, kept_agg
+
+
+def recompute_aggregates(raw: list[dict], today: dt.date) -> list[dict]:
+    """Rolling 12-month aggregates per (target, platform, image)."""
+    cutoff = (today - dt.timedelta(days=AGGREGATE_RETENTION_DAYS)).isoformat()
+    grouped: dict[tuple[str, str, str], list[dict]] = {}
+    for r in raw:
+        if r.get("day", "") < cutoff:
+            continue
+        k = (r.get("target", ""), r.get("platform", ""), r.get("image", ""))
+        if all(k):
+            grouped.setdefault(k, []).append(r)
+    out = []
+    for (tid, platform, image), rows in sorted(grouped.items()):
+        durations = [float(r.get("duration_ms", 0)) for r in rows]
+        passes = sum(1 for r in rows if r.get("status") == "OK")
+        fails = sum(1 for r in rows if r.get("status") in ("FAIL", "XPASS"))
+        infra = sum(1 for r in rows if r.get("status") in
+                    ("BLOCK", "TIMEOUT", "ERROR", "CRASH", "MALFORMED", "EMPTY"))
+        xfails = sum(1 for r in rows if r.get("status") == "XFAIL")
+        out.append({
+            "schema": SCHEMA,
+            "target": tid,
+            "platform": platform,
+            "image": image,
+            "key": result_key(tid, platform, image),
+            "window_start": min(r["day"] for r in rows),
+            "window_end": max(r["day"] for r in rows),
+            "runs": len(rows),
+            "passes": passes,
+            "fails": fails,
+            "infra": infra,
+            "xfails": xfails,
+            "p50_ms": percentile(durations, 50),
+            "p95_ms": percentile(durations, 95),
+        })
+    return out
+
+
+def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict:
+    """Track N=5 consecutive scheduled full-gate passes for quarantine exit."""
+    if not full_gate:
+        return recovery
+    by_key: dict[str, list[dict]] = {}
+    for r in raw:
+        k = r.get("key")
+        if k:
+            by_key.setdefault(k, []).append(r)
+    updated = {}
+    for k, rows in by_key.items():
+        ordered = sorted(rows, key=lambda r: (r.get("day", ""), r.get("run_id", "")))
+        streak = 0
+        for r in ordered:
+            if r.get("gate_kind") not in TRUSTED_UPDATE_GATES:
+                streak = 0
+                continue
+            if r.get("status") == "OK":
+                streak += 1
+            else:
+                streak = 0
+        prev = recovery.get(k, {}) if isinstance(recovery, dict) else {}
+        updated[k] = {
+            "target": ordered[-1].get("target", ""),
+            "platform": ordered[-1].get("platform", ""),
+            "image": ordered[-1].get("image", ""),
+            "consecutive_passes": streak,
+            "required_passes": QUARANTINE_RECOVERY_N,
+            "recovery_eligible": streak >= QUARANTINE_RECOVERY_N,
+            "last_run_id": prev.get("last_run_id", ordered[-1].get("run_id", "")),
+        }
+    return updated
+
+
+def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES) -> list[dict]:
+    rows: list[dict] = []
+    total = 0
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        while True:
+            line = fh.readline(MAX_LINE_BYTES + 2)
+            if not line:
+                break
+            total += len(line.encode("utf-8", "replace"))
+            if len(line) > MAX_LINE_BYTES and not line.endswith("\n") or total > max_bytes:
+                raise ValueError(f"history file exceeds intake bound: {path}")
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            if not isinstance(obj, dict) or obj.get("schema") != SCHEMA:
+                raise ValueError(f"unsupported history record in {path}")
+            rows.append(obj)
+    return rows
+
+
+def validate_files(history_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for name in ("raw.jsonl", "aggregates.jsonl", "recovery.json"):
+        p = history_dir / name
+        if not p.is_file():
+            errors.append(f"missing history file {name}")
+    if errors:
+        return errors
+    try:
+        read_jsonl(history_dir / "raw.jsonl")
+        read_jsonl(history_dir / "aggregates.jsonl")
+        rec = json.loads((history_dir / "recovery.json").read_text(encoding="utf-8"))
+        if not isinstance(rec, dict) or rec.get("schema") != SCHEMA:
+            errors.append("recovery.json has unsupported schema")
+    except (OSError, ValueError) as exc:
+        errors.append(f"history invalid: {exc}")
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    up = sub.add_parser("update", help="prepare pruned history files (trusted master/nightly only)")
+    up.add_argument("--history-dir", required=True)
+    up.add_argument("--results", action="append", required=True, help="results.jsonl (repeatable)")
+    up.add_argument("--gate-kind", required=True)
+    up.add_argument("--platform", default="linux-x86_64")
+    up.add_argument("--image-digest", required=True)
+    up.add_argument("--source-sha", required=True)
+    up.add_argument("--run-id", required=True)
+    up.add_argument("--today", default=None, help="UTC date YYYY-MM-DD (for tests)")
+    up.add_argument("--trusted", action="store_true",
+                    help="required acknowledgment that this runs in the trusted workflow")
+
+    rd = sub.add_parser("read", help="read-only timing hints for scheduling")
+    rd.add_argument("--history-dir", required=True)
+    rd.add_argument("--target", default=None)
+    rd.add_argument("--json", action="store_true")
+
+    ck = sub.add_parser("check", help="validate history files and retention")
+    ck.add_argument("--history-dir", required=True)
+    ck.add_argument("--today", default=None)
+
+    args = ap.parse_args(argv)
+    if args.cmd == "update":
+        if not args.trusted or args.gate_kind not in TRUSTED_UPDATE_GATES:
+            print("test-history updates are restricted to trusted master/nightly "
+                  "workflows (--trusted --gate-kind master|nightly)", file=sys.stderr)
+            return 2
+        day = utc_day(args.today)
+        history = Path(args.history_dir)
+        history.mkdir(parents=True, exist_ok=True)
+        try:
+            raw = read_jsonl(history / "raw.jsonl") if (history / "raw.jsonl").is_file() else []
+            aggs = (read_jsonl(history / "aggregates.jsonl")
+                    if (history / "aggregates.jsonl").is_file() else [])
+            rec = (json.loads((history / "recovery.json").read_text(encoding="utf-8"))
+                   if (history / "recovery.json").is_file() else {"schema": SCHEMA, "keys": {}})
+            seen_ids = {r.get("run_id") for r in raw}
+            for rp in args.results:
+                if args.run_id in seen_ids:
+                    break
+                raw.extend(parse_results(Path(rp), platform=args.platform,
+                                         image_digest=args.image_digest,
+                                         gate_kind=args.gate_kind,
+                                         source_sha=args.source_sha,
+                                         run_id=args.run_id, day=day))
+                seen_ids.add(args.run_id)
+        except (OSError, ValueError) as exc:
+            print(f"history update failed: {exc}", file=sys.stderr)
+            return 2
+        raw, aggs = prune(raw, aggs, day)
+        aggs = recompute_aggregates(raw, day)
+        recovery = {"schema": SCHEMA,
+                    "keys": update_recovery(raw, rec.get("keys", {}), full_gate=True)}
+        (history / "raw.jsonl").write_text(
+            "".join(json.dumps(r, sort_keys=True) + "\n" for r in raw), encoding="utf-8")
+        (history / "aggregates.jsonl").write_text(
+            "".join(json.dumps(a, sort_keys=True) + "\n" for a in aggs), encoding="utf-8")
+        (history / "recovery.json").write_text(
+            json.dumps(recovery, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"test-history: {len(raw)} raw, {len(aggs)} aggregate records")
+        return 0
+
+    if args.cmd == "read":
+        history = Path(args.history_dir)
+        errors = validate_files(history)
+        if errors:
+            for e in errors:
+                print(e, file=sys.stderr)
+            return 2
+        aggs = read_jsonl(history / "aggregates.jsonl")
+        if args.target:
+            aggs = [a for a in aggs if a.get("target") == args.target]
+        if args.json:
+            print(json.dumps(aggs, indent=2, sort_keys=True))
+        else:
+            for a in aggs:
+                print(f"{a['target']}\tp50={a['p50_ms']}ms\tp95={a['p95_ms']}ms\t"
+                      f"pass={a['passes']}\tfail={a['fails']}")
+        return 0
+
+    errors = validate_files(Path(args.history_dir))
+    if errors:
+        for e in errors:
+            print(e, file=sys.stderr)
+        return 2
+    today = utc_day(args.today)
+    raw = read_jsonl(Path(args.history_dir) / "raw.jsonl")
+    aggs = read_jsonl(Path(args.history_dir) / "aggregates.jsonl")
+    raw_cut = (today - dt.timedelta(days=RAW_RETENTION_DAYS)).isoformat()
+    agg_cut = (today - dt.timedelta(days=AGGREGATE_RETENTION_DAYS)).isoformat()
+    bad = [r for r in raw if r.get("day", "") < raw_cut]
+    bad += [a for a in aggs if a.get("window_end", "") < agg_cut]
+    if bad:
+        print(f"{len(bad)} expired record(s) still present", file=sys.stderr)
+        return 1
+    print(f"test-history OK: {len(raw)} raw, {len(aggs)} aggregates")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,36 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/media"
+kind = "shell-service"
+summary = "shell-service/media module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/media"
+source = [
+  "shell/services/media/MediaArt.qml",
+  "shell/services/media/MediaArt.unit.json",
+  "shell/services/media/MediaState.qml",
+  "shell/services/media/PlayerModePad.qml",
+  "shell/services/media/PlayerVolumeRow.qml",
+  "shell/services/media/Recording.qml",
+  "shell/services/media/Recording.unit.json",
+  "shell/services/media/Timer.qml",
+  "shell/services/media/Timer.unit.json",
+  "shell/services/media/module.toml",
+]
+tests = [
+  "shell/services/media/tests/unit/recording-intent.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/media/unit/recording-intent"
+file = "shell/services/media/tests/unit/recording-intent.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

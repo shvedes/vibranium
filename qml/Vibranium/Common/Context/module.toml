@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/context"
+kind = "qml-module"
+summary = "qml-common/Context module"
+owner = "default"
+api = []
+uses = []
+root = "qml/Vibranium/Common/Context"
+source = ["qml/Vibranium/Common/Context/**"]
+tests = []
+fixtures = []

@@ -199,7 +199,7 @@ while True:
         process_groups.append(legacy.pid)
         assert legacy.stdout.readline() == "ready\n"
         marker.write_text(f"{legacy.pid}\n")
-        legacy_path = base / "run/recording-out-file"
+        legacy_path = base / "run/vibranium/recording-out-file"
         legacy_path.write_text(f"{base / 'wrong.mp4'}\n")
         assert run("--stop").returncode == 1 and legacy.poll() is None
         legacy_path.write_text(f"{legacy_output}\n")

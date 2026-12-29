@@ -29,12 +29,15 @@ def check(binary, repo):
     threading.Thread(target=collect, daemon=True).start()
 
     def receive():
-        try:
-            message = lines.get(timeout=5)
-        except queue.Empty:
-            raise AssertionError("backend did not publish a watcher update") from None
-        assert message is not None, "backend exited early"
-        return message
+        while True:
+            try:
+                message = lines.get(timeout=5)
+            except queue.Empty:
+                raise AssertionError("backend did not publish a watcher update") from None
+            assert message is not None, "backend exited early"
+            if message.get("event") == "devicesChanged":
+                continue
+            return message
 
     def send(identifier, **fields):
         proc.stdin.write(json.dumps({"id": identifier, **fields}) + "\n")

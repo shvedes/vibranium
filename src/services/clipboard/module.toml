@@ -1,0 +1,57 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "service/clipboard"
+kind = "service"
+summary = "service/clipboard module"
+owner = "default"
+api = []
+uses = []
+root = "src/services/clipboard"
+source = [
+  "src/services/clipboard/ARCHITECTURE.md",
+  "src/services/clipboard/Makefile",
+  "src/services/clipboard/module.toml",
+  "src/services/clipboard/protocols/**",
+  "src/services/clipboard/share/**",
+  "src/services/clipboard/src/**",
+]
+tests = [
+  "src/services/clipboard/tests/contract/clipboard-service-test.sh",
+  "tests/shell/wrappers/native-unit.py",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/services/clipboard"
+env_var = "VB_CLIPBOARD_BIN"
+description = "Clipboard core service (vb-core-clipboard, no window, no QML bundle) and unit-test binary (one build, shared objects)"
+produces = ["bin/vb-core-clipboard", "tests/clipboard-unit"]
+make_targets = ["all", "@BUILD@/tests/clipboard-unit"]
+output_env = { VB_CLIPBOARD_UNIT_BIN = "tests/clipboard-unit" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "service/clipboard/contract/clipboard-service"
+file = "src/services/clipboard/tests/contract/clipboard-service-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["service/clipboard", "tool/screenshot"]
+deadline_s = 300
+initial_estimate_s = 90
+
+[[target]]
+id = "service/clipboard/unit/clipboard-unit"
+file = "tests/shell/wrappers/native-unit.py"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["service/clipboard"]
+args = ["--bin-env", "VB_CLIPBOARD_UNIT_BIN", "--label", "clipboard unit tests"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 300
+initial_estimate_s = 15
+# END MIGRATED TARGETS

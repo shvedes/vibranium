@@ -1,0 +1,30 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/privacy"
+kind = "shell-feature"
+summary = "shell-feature/privacy module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/privacy"
+source = [
+  "shell/features/privacy/PrivacyIndicators.qml",
+  "shell/features/privacy/PrivacyOverlay.qml",
+  "shell/features/privacy/module.toml",
+  "shell/features/privacy/qmldir",
+]
+tests = [
+  "shell/features/privacy/tests/unit/privacy-overlay-surface.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/privacy/unit/privacy-overlay-surface"
+file = "shell/features/privacy/tests/unit/privacy-overlay-surface.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

@@ -92,7 +92,10 @@ Item {
     kv("hold.centred", maxOff < 15)
   }
 
-  Component.onCompleted: kv("probe.error", "none")
+  Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
+    kv("probe.error", "none")
+  }
 
   // contentY is written once per animation frame by the list's one seat
   // writer. Reading it on that edge measures the actual frame step: polling

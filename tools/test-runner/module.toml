@@ -1,0 +1,85 @@
+# Bucket manifest for the test runner and its selftests.
+schema = 1
+id = "test-infrastructure"
+kind = "bucket"
+summary = "test runner, policy checks and their self-tests"
+owner = "test-infrastructure"
+api = []
+uses = []
+root = "tools/test-runner"
+source = ["tools/test-runner/*.py", "tools/test-runner/README.md", "tools/checks/**"]
+tests = [
+  "tests/shell/selftests/artifacts-test.py",
+  "tests/shell/selftests/catalog-test.py",
+  "tests/shell/selftests/isolation-test.py",
+  "tests/shell/selftests/runner-v2-test.py",
+  "tests/shell/selftests/scheduler-test.py",
+  "tests/shell/selftests/summary-test.py",
+  "tests/shell/selftests/supervisor-test.py",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "test-infrastructure/runner/artifacts"
+file = "tests/shell/selftests/artifacts-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "test-infrastructure/runner/catalog"
+file = "tests/shell/selftests/catalog-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "test-infrastructure/runner/isolation"
+file = "tests/shell/selftests/isolation-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "test-infrastructure/runner/runner-v2"
+file = "tests/shell/selftests/runner-v2-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "test-infrastructure/runner/scheduler"
+file = "tests/shell/selftests/scheduler-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+
+[[target]]
+id = "test-infrastructure/runner/summary"
+file = "tests/shell/selftests/summary-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 3
+
+[[target]]
+id = "test-infrastructure/runner/supervisor"
+file = "tests/shell/selftests/supervisor-test.py"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+deadline_s = 300
+initial_estimate_s = 10
+# END MIGRATED TARGETS

@@ -1,0 +1,20 @@
+# Owner governance for the test architecture (proposal-v5 §6).
+# Maintainer handles and owner keys resolve here; manifests reference keys.
+schema = 1
+maintainers = ["@shvedes"]
+
+[owners]
+"default" = "@shvedes"
+"test-governance" = "@shvedes"
+"test-infrastructure" = "@shvedes"
+"bucket/repo-build" = "@shvedes"
+"bucket/ci" = "@shvedes"
+"bucket/docs" = "@shvedes"
+"bucket/governance-docs" = "@shvedes"
+"bucket/packaging" = "@shvedes"
+"bucket/data-defaults" = "@shvedes"
+"bucket/commands-legacy" = "@shvedes"
+"bucket/themes" = "@shvedes"
+"bucket/top-tests" = "@shvedes"
+"bucket/test-infrastructure" = "@shvedes"
+"bucket/root-files" = "@shvedes"

@@ -1,0 +1,17 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/lyrics"
+kind = "lib"
+summary = "lib/lyrics module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/lyrics"
+source = [
+  "src/lib/lyrics/build.mk",
+  "src/lib/lyrics/include/**",
+  "src/lib/lyrics/module.toml",
+  "src/lib/lyrics/src/**",
+]
+tests = []
+fixtures = []

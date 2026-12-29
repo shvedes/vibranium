@@ -1,0 +1,50 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/lyrics"
+kind = "shell-feature"
+summary = "shell-feature/lyrics module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/lyrics"
+source = [
+  "shell/features/lyrics/Lyrics.qml",
+  "shell/features/lyrics/module.toml",
+  "shell/features/lyrics/qmldir",
+]
+tests = [
+  "shell/features/lyrics/tests/component/lyrics-offstate-test.sh",
+  "shell/features/lyrics/tests/component/lyrics-scroll-return-test.sh",
+  "shell/features/lyrics/tests/component/lyrics-seek-swap-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/lyrics/component/lyrics-offstate"
+file = "shell/features/lyrics/tests/component/lyrics-offstate-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/lyrics/component/lyrics-scroll-return"
+file = "shell/features/lyrics/tests/component/lyrics-scroll-return-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/lyrics/component/lyrics-seek-swap"
+file = "shell/features/lyrics/tests/component/lyrics-seek-swap-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+# END MIGRATED TARGETS

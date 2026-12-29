@@ -531,7 +531,14 @@ Singleton {
 
     function _applyHyprPublication(pub, epoch) {
         const desiredMap = pub.desired !== null && typeof pub.desired === "object" ? pub.desired : {}
-        const observedMap = pub.observed !== null && typeof pub.observed === "object" ? pub.observed : {}
+        // Only trust the observed shadow when it was captured at this exact
+        // publication revision; a stale observation must never overwrite a
+        // newer desired value (same rule as the host motion bridge).
+        const observedCurrent = typeof pub.revision === "number"
+            && typeof pub.observedRevision === "number"
+            && pub.observedRevision === pub.revision
+        const observedMap = observedCurrent && pub.observed !== null && typeof pub.observed === "object"
+            ? pub.observed : {}
         const pending = new Set(Array.isArray(pub.pendingObservation) ? pub.pendingObservation : [])
         const next = Object.assign({}, desiredMap, observedMap)
         for (const k in next) {

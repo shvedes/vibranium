@@ -1585,6 +1585,7 @@ QtObject {
   property int _driveIndex: 0
   property bool _driveWaiting: false
   property int _driveWaitUntil: 0
+  property string _driveAwait: ""
 
   property VbFileView driveView: VbFileView {
     id: driveView
@@ -1965,11 +1966,30 @@ QtObject {
     console.log("KV " + tag + " " + JSON.stringify(info))
   }
 
+  function _probeAwaitDone() {
+    const win = root._activeWindow()
+    if (!win)
+      return false
+    if (root._driveAwait === "openSettled")
+      return String(win.currentPath ?? "") !== ""
+    if (root._driveAwait === "promptOpen")
+      return win.promptOpen === true
+        && String(win._deviceHealth?.state ?? "") !== "loading"
+    if (root._driveAwait === "mountDialogOpen") {
+      const dlg = root._probeMountPointDialog()
+      return !!(dlg && dlg.opened === true)
+    }
+    return true
+  }
+
   function _probeDriveTick() {
     if (root._driveWaiting) {
       if (root._probeElapsed < root._driveWaitUntil)
         return
+      if (root._driveAwait !== "" && !root._probeAwaitDone())
+        return
       root._driveWaiting = false
+      root._driveAwait = ""
       root._driveIndex++
       if (root._driveIndex >= root._driveSteps.length) {
         console.log("KV DONE=drive")
@@ -1985,10 +2005,18 @@ QtObject {
     }
     const step = root._driveSteps[root._driveIndex] || {}
     const doWhat = String(step.do ?? "")
+    // Window-backed actions must wait for the active window to finish its
+    // asynchronous component load; otherwise a resize/menu/dialog step is
+    // silently skipped and the probe observes a half-built window.
+    const windowlessSteps = ["open", "newWindow", "waitBackend", "wait",
+      "kvStatus", "present", "hide", "quit"]
+    if (!windowlessSteps.includes(doWhat) && !root._activeWindow())
+      return
     let wait = false
     if (doWhat === "open") {
       console.log("KV step" + root._driveIndex + "_open="
         + String(root.fmOpenUris([String(step.path ?? "")])))
+      root._driveAwait = "openSettled"
       wait = true
     } else if (doWhat === "newWindow") {
       root._createWindow(null)
@@ -2017,6 +2045,7 @@ QtObject {
       win._showDeviceProperties({ device: String(step.device ?? ""),
         label: String(step.label ?? "") })
       console.log("KV step" + root._driveIndex + "_device_properties=true")
+      root._driveAwait = "promptOpen"
       wait = true
     } else if (doWhat === "deviceState") {
       root._probeDeviceSnapshot(String(step.tag ?? ("step" + root._driveIndex)))
@@ -2053,12 +2082,14 @@ QtObject {
       if (win && typeof win._menuActivated === "function")
         win._menuActivated({ payload: "deviceSetMountPoint" })
       console.log("KV step" + root._driveIndex + "_mount_activate=true")
+      root._driveAwait = "mountDialogOpen"
       wait = true
     } else if (doWhat === "mountPointOpen") {
       const win = root._activeWindow()
       if (win && typeof win._openMountPoint === "function")
         win._openMountPoint(root._probeMountPointDevice(step))
       console.log("KV step" + root._driveIndex + "_mount_open=true")
+      root._driveAwait = "mountDialogOpen"
       wait = true
     } else if (doWhat === "mountPointFill") {
       const dlg = root._probeMountPointDialog()

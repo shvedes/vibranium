@@ -47,9 +47,14 @@ def backend(binary, cache, **settings):
             process.stdin.flush()
 
         def receive(timeout=5):
-            result = lines.get(timeout=timeout)
-            assert result is not None, f"backend stopped ({process.poll()})"
-            return result
+            while True:
+                result = lines.get(timeout=timeout)
+                assert result is not None, f"backend stopped ({process.poll()})"
+                # The device monitor follows the host mount table; unrelated
+                # mount activity must not break the request/reply stream.
+                if result.get("event") == "devicesChanged":
+                    continue
+                return result
 
         try:
             ready = receive()

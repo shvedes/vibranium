@@ -1,0 +1,20 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/paths"
+kind = "lib"
+summary = "lib/paths module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/paths"
+source = [
+  "src/lib/paths/ARCHITECTURE.md",
+  "src/lib/paths/Makefile",
+  "src/lib/paths/build.mk",
+  "src/lib/paths/build/**",
+  "src/lib/paths/include/**",
+  "src/lib/paths/module.toml",
+  "src/lib/paths/src/**",
+]
+tests = []
+fixtures = []

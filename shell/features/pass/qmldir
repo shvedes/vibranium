@@ -1,4 +1,5 @@
 module qs.features.pass
 
 singleton Pass 1.0 Pass.qml
+PassProjection 1.0 PassProjection.qml
 PassController 1.0 PassController.qml

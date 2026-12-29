@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/music"
+kind = "qml-module"
+summary = "qml-common/Music module"
+owner = "default"
+api = []
+uses = []
+root = "qml/Vibranium/Common/Music"
+source = ["qml/Vibranium/Common/Music/**"]
+tests = []
+fixtures = []

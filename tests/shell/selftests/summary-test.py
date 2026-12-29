@@ -89,6 +89,18 @@ class SummaryCase(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("duplicate result record", body)
 
+    def test_xfail_is_known_and_visible(self):
+        xf = rec(type="result", id="a/x", status="XFAIL",
+                 reason="only precisely-authorized expected failures",
+                 passed=0, failed=1, skipped=0, total_checks=1,
+                 total_failed=1, total_skipped=0)
+        rc, body = self.run_summary([RUN, OK, xf, SUM_OK])
+        self.assertEqual(rc, 0)
+        self.assertIn("XFAIL: 1", body)
+        self.assertIn("### Expected failures (XFAIL)", body)
+        self.assertIn("| a/x | only precisely-authorized expected failures |", body)
+        self.assertNotIn("### Failed or blocked targets", body)
+
     def test_unknown_status_fails_closed(self):
         wat = rec(type="result", id="a/c", status="WAT", passed=0,
                   failed=0, skipped=0, total_checks=0, total_failed=0,

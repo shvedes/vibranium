@@ -19,6 +19,10 @@ Variants {
   OverlayWindow {
     id: win
 
+    // The panel host factory is a boundary for component tests: production
+    // supplies the real platform window, a test may supply a plain Item host.
+    property Component windowFactory: menuPanelComp
+
     required property ShellScreen modelData
     screen: modelData
     // The card's share of THIS screen, owned by the shared ceiling so
@@ -45,7 +49,7 @@ Variants {
     Loader {
       anchors.fill: parent
       active: win.primary
-      sourceComponent: menuPanelComp
+      sourceComponent: win.windowFactory
     }
 
     Component {

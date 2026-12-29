@@ -1,0 +1,44 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/portalclient"
+kind = "lib"
+summary = "lib/portalclient module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/portalclient"
+source = [
+  "src/lib/portalclient/ARCHITECTURE.md",
+  "src/lib/portalclient/Makefile",
+  "src/lib/portalclient/build.mk",
+  "src/lib/portalclient/include/**",
+  "src/lib/portalclient/module.toml",
+  "src/lib/portalclient/src/**",
+]
+tests = [
+  "src/lib/portalclient/tests/contract/portal-impl-test.sh",
+  "src/lib/portalclient/tests/contract/portal-selection-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "lib/portalclient/contract/portal-impl"
+file = "src/lib/portalclient/tests/contract/portal-impl-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["tool/file-picker-portal", "app/file-manager"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "lib/portalclient/contract/portal-selection"
+file = "src/lib/portalclient/tests/contract/portal-selection-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["tool/file-picker-portal"]
+deadline_s = 300
+initial_estimate_s = 60
+# END MIGRATED TARGETS

@@ -148,4 +148,14 @@ QtObject {
     function open(options) { return 0 }
     function cancel(id) {}
   }
+
+  // Optional component-test injection seam (proposal-v5 §4.2). Both are
+  // null in production, so consumers reading them fall through to their
+  // ordinary bindings with no behavior change. The C++ QML test host
+  // injects inert facades/state paths/screen overrides here before product
+  // QML is loaded; QML-side tests may instead bind TestHost to them.
+  // qmllint disable unqualified
+  property QtObject testHost: typeof vbTestHost === "undefined" ? null : vbTestHost
+  property QtObject surfaceContext: typeof vbSurfaceContext === "undefined" ? null : vbSurfaceContext
+  // qmllint enable unqualified
 }

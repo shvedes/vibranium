@@ -1,0 +1,35 @@
+{
+  "$schema": "https://opencode.ai/desktop-theme.json",
+  "name": "Vibranium",
+  "id": "vibranium",
+  "light": {
+    "palette": {
+      "neutral": "#f8f8f2",
+      "ink": "#282a36",
+      "primary": "#bd93f9",
+      "success": "#50fa7b",
+      "warning": "#f1fa8c",
+      "error": "#ff5555",
+      "info": "#6ba7ff",
+      "accent": "#bd93f9",
+      "interactive": "#bd93f9",
+      "diffAdd": "#50fa7b",
+      "diffDelete": "#ff5555"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#282a36",
+      "ink": "#f8f8f2",
+      "primary": "#bd93f9",
+      "success": "#50fa7b",
+      "warning": "#f1fa8c",
+      "error": "#ff5555",
+      "info": "#6ba7ff",
+      "accent": "#bd93f9",
+      "interactive": "#bd93f9",
+      "diffAdd": "#50fa7b",
+      "diffDelete": "#ff5555"
+    }
+  }
+}

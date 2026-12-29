@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/image"
+kind = "lib"
+summary = "lib/image module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/image"
+source = ["src/lib/image/**"]
+tests = []
+fixtures = []

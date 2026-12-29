@@ -23,6 +23,15 @@ STATUSES = (
 # infrastructure-class statuses beat assertion failure.
 INFRA_STATUSES = {"BLOCK", "TIMEOUT", "ERROR", "EMPTY", "MALFORMED", "CRASH"}
 FAIL_STATUSES = {"FAIL", "XPASS"}
+# Run-level provenance fields copied onto every result record so results
+# are bound to the exact event, image, bundle and frozen plan.
+RESULT_PROVENANCE_KEYS = frozenset({
+    "gate_kind", "base_sha", "head_sha", "merge_group_sha", "source_sha",
+    "image_digest", "bundle_digest", "manifest_digest", "dependency_digest",
+    "plan_digest", "shard", "selection_kind", "selection_reason",
+    "affected_range", "affected_all_required", "affected_changed",
+    "affected_non_gate",
+})
 
 _COLORS = {
     "OK": "\033[0;32m", "FAIL": "\033[0;31m", "XPASS": "\033[0;31m",
@@ -126,31 +135,53 @@ def classify(*, supervisor_record, tsv_path, xfails=(), target_id=""):
         info["reason"] = "no meaningful assertions executed"
         return "EMPTY", info
 
-    # Expected failures: exact target + label + signature. A waived
-    # failure whose label changed, or whose detail no longer matches,
-    # is a plain failure. An expected failure that now passes is XPASS.
-    if xfails and failures:
+    # Expected failures: exact target + label + signature. Each registry
+    # entry must match exactly one failure row (no duplicate waivers and no
+    # ambiguous matches). A waived failure whose label changed, or whose
+    # detail no longer matches, is a plain failure. An expected failure that
+    # now passes is XPASS; an entry whose assertion is absent is stale.
+    target_xfails = [xf for xf in xfails if xf.get("target") == target_id]
+    if target_xfails and failures:
         remaining = []
-        matched = set()
+        matched_xf = {}
+        ambiguity = []
         for label, detail in failures:
-            hit = None
-            for xf in xfails:
-                if (xf.get("target") == target_id and xf.get("assertion") == label
-                        and re.search(xf.get("signature", ""), detail or "")):
-                    hit = xf
-                    break
-            if hit is not None:
-                matched.add(label)
+            hits = [
+                i for i, xf in enumerate(target_xfails)
+                if xf.get("assertion") == label
+                and re.search(xf.get("signature", ""), detail or "")
+            ]
+            if len(hits) == 1:
+                idx = hits[0]
+                if idx in matched_xf:
+                    ambiguity.append(
+                        f"expected failure {target_xfails[idx].get('assertion')!r} matches multiple failure rows"
+                    )
+                else:
+                    matched_xf[idx] = label
+            elif len(hits) > 1:
+                ambiguity.append(f"multiple expected failures match {label!r}")
             else:
                 remaining.append((label, detail))
-        xpassed = [xf for xf in xfails
-                   if xf.get("target") == target_id
-                   and (xf.get("assertion") in passes)]
+        xpassed = [xf for xf in target_xfails
+                   if xf.get("assertion") in passes]
+        if ambiguity:
+            info["reason"] = "; ".join(ambiguity[:5])
+            return "FAIL", info
         if not remaining:
             if xpassed:
                 info["reason"] = "expected failure now passes: " + ", ".join(
                     str(x.get("assertion")) for x in xpassed)
                 return "XPASS", info
+            stale = [
+                xf for xf in target_xfails
+                if xf.get("assertion") not in {lab for lab, _ in failures}
+                and xf.get("assertion") not in passes
+            ]
+            if stale:
+                info["reason"] = "stale expected failure (assertion absent): " + ", ".join(
+                    str(x.get("assertion")) for x in stale[:5])
+                return "ERROR", info
             info["reason"] = "only precisely-authorized expected failures"
             return "XFAIL", info
         # A real failure must not be hidden behind an unrelated XPASS.
@@ -160,13 +191,17 @@ def classify(*, supervisor_record, tsv_path, xfails=(), target_id=""):
             info["reason"] += "; expected failure also now passes: " + ", ".join(
                 str(x.get("assertion")) for x in xpassed)
         return "FAIL", info
-    if xfails:
-        xpassed = [xf for xf in xfails
-                   if xf.get("target") == target_id and xf.get("assertion") in passes]
+    if target_xfails:
+        xpassed = [xf for xf in target_xfails if xf.get("assertion") in passes]
         if xpassed:
             info["reason"] = "expected failure now passes: " + ", ".join(
                 str(x.get("assertion")) for x in xpassed)
             return "XPASS", info
+        stale = [xf for xf in target_xfails if xf.get("assertion") not in passes]
+        if stale:
+            info["reason"] = "stale expected failure (assertion absent): " + ", ".join(
+                str(x.get("assertion")) for x in stale[:5])
+            return "ERROR", info
 
     if counts["FAIL"]:
         info["reason"] = f"{counts['FAIL']} assertion failure(s): " + ", ".join(
@@ -215,7 +250,9 @@ def make_record(target_id, *, description="", category="", status,
                 artifacts=(), started_at="", finished_at="", wait_ms=0,
                 internal_kind="", internal_checks=0, internal_failed=0,
                 internal_skipped=0, wrapper_rows=0, wrapper_failed_rows=0,
-                total_checks=None, total_failed=None, total_skipped=None):
+                total_checks=None, total_failed=None, total_skipped=None,
+                module="", level="", plane="", adapter="", owner="",
+                selection_reason="", plan_digest=""):
     """Build one target result record (the scheduler/cli emit shape).
 
     The single record-construction helper: every hand-rolled result
@@ -267,6 +304,10 @@ def make_record(target_id, *, description="", category="", status,
         "wrapper_rows": wrapper_rows, "wrapper_failed_rows": wrapper_failed_rows,
         "total_checks": total_checks, "total_failed": total_failed,
         "total_skipped": total_skipped,
+        # Provenance (additive schema v1/v2 fields; empty when not derivable).
+        "module": module, "level": level, "plane": plane,
+        "adapter": adapter, "owner": owner,
+        "selection_reason": selection_reason, "plan_digest": plan_digest,
     }
 
 
@@ -336,16 +377,22 @@ def read_internal_counts(tsv_path):
 class Collector:
     """Single writer for human lines and the JSONL result stream."""
 
-    def __init__(self, jsonl_path, run_id, profile, *, color=False, quiet=False, stream=None):
+    def __init__(self, jsonl_path, run_id, profile, *, color=False, quiet=False,
+                 stream=None, provenance=None):
         self.run_id = run_id
         self.profile = profile
         self.color = color
         self.quiet = quiet
         self.stream = stream or sys.stdout
+        self.provenance = dict(provenance or {})
         self.records = []
         self._fd = os.open(jsonl_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-        self._write_raw({"type": "run", "schema": SCHEMA_VERSION, "run_id": run_id,
-                         "profile": profile, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        run_rec = {"type": "run", "schema": SCHEMA_VERSION, "run_id": run_id,
+                   "profile": profile, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        for k, v in self.provenance.items():
+            if v is not None:
+                run_rec[k] = v
+        self._write_raw(run_rec)
 
     def _write_raw(self, record):
         line = (json.dumps(record, sort_keys=True) + "\n").encode()
@@ -354,10 +401,16 @@ class Collector:
     def emit(self, record):
         if not record.get("finished_at"):
             record["finished_at"] = iso_now()
-        record = {"type": "result", "schema": SCHEMA_VERSION, "run_id": self.run_id,
-                  "profile": self.profile, **record}
-        self._write_raw(record)
-        self.records.append(record)
+        # Bind every result row to the run's provenance (source/merge SHA,
+        # image, plan, bundle, shard, selection reason). Record-specific
+        # fields take precedence over run-level values.
+        bound = {k: v for k, v in self.provenance.items()
+                 if v is not None and k in RESULT_PROVENANCE_KEYS}
+        bound.update({"type": "result", "schema": SCHEMA_VERSION,
+                      "run_id": self.run_id, "profile": self.profile})
+        bound.update(record)
+        self._write_raw(bound)
+        self.records.append(bound)
         if not self.quiet:
             self.line(record)
 
@@ -382,14 +435,13 @@ class Collector:
         token = f"[{status:^6}]"
         if self.color:
             token = _COLORS.get(status, "") + token + "\033[0m"
-        desc = record.get("description") or ""
+        # The target id is the stable, machine-oriented identity. Human
+        # descriptions are intentionally not printed on status lines: they
+        # add width without adding information a developer needs here.
         suffix = ""
         if record.get("reason") and status not in ("OK",):
             suffix = f" — {record['reason']}"
-        text = f"{token} {record.get('id','?')}"
-        if desc:
-            text += f" — {desc}"
-        text += suffix
+        text = f"{token} {record.get('id','?')}{suffix}"
         self.stream.write(text + "\n")
         self.stream.flush()
 
@@ -421,6 +473,8 @@ class Collector:
             k: sum(int(r.get(k) or 0) for r in self.records)
             for k in ("total_checks", "total_failed", "total_skipped")
         }
+        summary["verdict"] = (
+            "PASS" if code == 0 else ("FAIL" if code == 1 else "INFRA"))
         if extra:
             summary.update(extra)
         self._write_raw(summary)

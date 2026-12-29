@@ -301,4 +301,6 @@ export function blocked(reason) {
 // SHELL_DIR is the shell tree, resolved from this file's location so a suite
 // can be run from any working directory. lib/ sits at tests/shell/lib, so
 // three levels up is the checkout root and `shell` is the tree inside it.
-export const SHELL_DIR = path.resolve(path.dirname(import.meta.dirname), '..', '..', 'shell')
+export const SHELL_DIR = process.env.VB_REPO_ROOT
+  ? path.join(process.env.VB_REPO_ROOT, 'shell')
+  : path.resolve(path.dirname(import.meta.dirname), '..', '..', 'shell')

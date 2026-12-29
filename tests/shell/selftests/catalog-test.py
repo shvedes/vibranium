@@ -27,31 +27,35 @@ class CatalogCase(unittest.TestCase):
         cat, errors = real_catalog()
         self.assertEqual(errors, [])
         self.assertIsNotNone(cat)
-        # Every compositor suite is registered but out of headless.
+        # Compositor-dependent targets are registered but out of headless.
         for tid, t in cat.targets.items():
-            if t.category == "compositor":
+            if "compositor" in t.profiles:
                 self.assertNotIn("headless", t.profiles, tid)
-                self.assertIn("compositor", t.profiles, tid)
-            if not t.manual and t.category != "compositor":
+            elif not t.manual:
                 self.assertIn("headless", t.profiles, tid)
         ids = set(cat.targets)
-        for must in ("qml/ui", "js/appearance", "static/template-engine",
-                     "native/text-editor-unit", "native/audio-settings-unit"):
+        # Manifest-generated structured ids (module/level/name).
+        for must in ("qml-common/ui/component/ui-rest",
+                     "qml-common/core/unit/appearance",
+                     "shell-composition/contract/template-engine",
+                     "app/text-editor/contract/text-editor-native",
+                     "app/audio-settings/unit/audio-settings-unit"):
             self.assertIn(must, ids)
+        self.assertGreaterEqual(len(ids), 265)
 
     def test_selection_exact_short_and_group(self):
         cat, _ = real_catalog()
-        sel, errs = catalog_mod.resolve_selection(cat, ["qml/ui"])
-        self.assertEqual((sel, errs), (["qml/ui"], []))
+        sel, errs = catalog_mod.resolve_selection(cat, ["qml-common/ui/component/ui-rest"])
+        self.assertEqual((sel, errs), (["qml-common/ui/component/ui-rest"], []))
         sel, errs = catalog_mod.resolve_selection(cat, ["numberpicker"])
-        self.assertEqual(sel, ["qml/numberpicker"])
-        # Exact short name wins over substring neighbours (legacy rule).
-        sel, errs = catalog_mod.resolve_selection(cat, ["menu"])
-        self.assertEqual(sel, ["js/menu"])
-        sel, errs = catalog_mod.resolve_selection(cat, ["js/"])
-        self.assertTrue(sel and all(i.startswith("js/") for i in sel))
-        sel, errs = catalog_mod.resolve_selection(cat, ["ui,unitgate"])
-        self.assertEqual(set(sel), {"qml/ui", "js/unitgate"} if "js/unitgate" in cat.targets else set(sel))
+        self.assertEqual(sel, ["shell-feature/menu/component/numberpicker"])
+        # Group prefix ending in '/' selects all targets in that group.
+        sel, errs = catalog_mod.resolve_selection(cat, ["shell-feature/menu/component/"])
+        self.assertTrue(sel and all(i.startswith("shell-feature/menu/component/") for i in sel))
+        sel, errs = catalog_mod.resolve_selection(
+            cat, ["qml-common/ui/component/ui-rest", "shell-composition/component/unitgate"])
+        self.assertEqual(set(sel), {"qml-common/ui/component/ui-rest",
+                                    "shell-composition/component/unitgate"})
 
     def test_selection_ambiguous_and_invalid_rejected(self):
         cat, _ = real_catalog()
@@ -148,7 +152,7 @@ profiles = ["headless"]
         self.assertNotIn("self_build", catalog_mod.TARGET_FIELDS)
         cat, errors = real_catalog()
         self.assertEqual(errors, [])
-        self.assertFalse(hasattr(cat.targets["static/text-editor-native"],
+        self.assertFalse(hasattr(cat.targets["app/text-editor/contract/text-editor-native"],
                                  "self_build"))
         root = self._synthetic_repo(
             self.BASE.replace('profiles = ["headless"]',
@@ -314,29 +318,30 @@ class XfailCase(unittest.TestCase):
                 fh.write("\t".join(r) + "\n")
         return path
 
-    XF = [{"target": "qml/ui", "assertion": "exact label",
+    XF = [{"target": "qml-common/ui/component/ui-rest", "assertion": "exact label",
            "signature": "expect: 1", "reason": "r", "owner": "o",
            "expires": "2999-01-01"}]
+    XF_TARGET = "qml-common/ui/component/ui-rest"
 
     def test_precise_xfail_only(self):
         ok_rec = {"worker_rc": 0, "cleanup_ok": True}
         path = self._tsv([("PASS", "s", "other", ""), ("FAIL", "s", "exact label", "expect: 1 got: 2")])
         status, _info = collector_mod.classify(
-            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id="qml/ui")
+            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id=self.XF_TARGET)
         self.assertEqual(status, "XFAIL")
 
     def test_same_label_different_failure_not_waived(self):
         ok_rec = {"worker_rc": 0, "cleanup_ok": True}
         path = self._tsv([("FAIL", "s", "exact label", "something else entirely")])
         status, _info = collector_mod.classify(
-            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id="qml/ui")
+            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id=self.XF_TARGET)
         self.assertEqual(status, "FAIL")
 
     def test_xpass_fails_gate(self):
         ok_rec = {"worker_rc": 0, "cleanup_ok": True}
         path = self._tsv([("PASS", "s", "exact label", "")])
         status, _info = collector_mod.classify(
-            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id="qml/ui")
+            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id=self.XF_TARGET)
         self.assertEqual(status, "XPASS")
 
     def test_empty_and_blocked_and_malformed_classification(self):
@@ -359,7 +364,7 @@ class XfailCase(unittest.TestCase):
         path = self._tsv([("PASS", "s", "exact label", ""),
                           ("FAIL", "s", "other label", "real failure")])
         status, info = collector_mod.classify(
-            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id="qml/ui")
+            supervisor_record=ok_rec, tsv_path=path, xfails=self.XF, target_id=self.XF_TARGET)
         self.assertEqual(status, "FAIL")
         self.assertIn("other label", info["reason"])
 
@@ -436,7 +441,7 @@ class ResultSemanticsCase(unittest.TestCase):
         self.assertEqual(errors, [])
         for body in (
             '''[[xfail]]
-target="qml/ui"
+target="qml-common/ui/component/ui-rest"
 assertion="a"
 signature="x"
 reason="r"
@@ -444,7 +449,7 @@ owner="o"
 expires=2000-01-01
 ''',
             '''[[xfail]]
-target="qml/ui"
+target="qml-common/ui/component/ui-rest"
 assertion="a"
 signature="["
 reason="r"

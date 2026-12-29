@@ -1,0 +1,25 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/lock"
+kind = "shell-feature"
+summary = "shell-feature/lock module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/lock"
+source = [
+  "shell/features/lock/LockClock.qml",
+  "shell/features/lock/LockNowPlaying.qml",
+  "shell/features/lock/Lockscreen.qml",
+  "shell/features/lock/Lockscreen.unit.json",
+  "shell/features/lock/LockscreenSurfaceView.qml",
+  "shell/features/lock/metadata.json",
+  "shell/features/lock/module.toml",
+  "shell/features/lock/qmldir",
+]
+tests = [
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+# END MIGRATED TARGETS

@@ -67,6 +67,11 @@ export XDG_RUNTIME_DIR="$WORK/run"
 export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 export VIBRANIUM_STATE="$WORK/state"
 export VIBRANIUM="${VIBRANIUM:-$REPO_ROOT}"
+# The seed daemon is the in-tree build: its executable generation root has
+# only the staged shell assets, not the full checkout themes/templates. Point
+# the asset override at the checkout so commits use the real theme/default
+# data (and never the host's installed generation).
+export VB_VIBRANIUM_HOME="$REPO_ROOT"
 export QT_QPA_PLATFORM=offscreen
 unset WAYLAND_DISPLAY
 

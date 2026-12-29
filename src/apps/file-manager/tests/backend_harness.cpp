@@ -44,6 +44,13 @@ QString canonicalJson(const QJsonValue &value, bool statOps = false)
             const QString &key = keys.at(i);
             out += canonicalJson(QJsonValue(key), statOps);
             out += QLatin1Char(':');
+            // Free space is live system state: concurrent writers between
+            // the two replay paths must not read as a serialization mismatch.
+            if (key == QLatin1String("freeBytes")
+                || key == QLatin1String("totalBytes")) {
+                out += QLatin1Char('0');
+                continue;
+            }
             if (statOps
                 && (key == QLatin1String("durationMs")
                     || key == QLatin1String("averageBytesPerSecond")

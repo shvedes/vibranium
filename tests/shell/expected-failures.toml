@@ -1,19 +1,25 @@
-# Precise expected-failure registry.
+# Precise expected-failure registry (hardened contract).
 #
-# An entry waives exactly one assertion of exactly one target, and only
-# when the failure detail still matches `signature`. A different
-# failure under the same label is a plain failure. An entry whose
-# assertion now passes is XPASS and fails the gate. Entries cannot
-# waive infrastructure errors, blocks, timeouts, malformed or empty
-# results. Every entry requires reason, owner and an expiry date.
+# An entry waives exactly one assertion/case of exactly one target, and only
+# when the failure detail still matches `signature`. Each entry must match
+# exactly one failure row; duplicates or stale/absent entries fail the gate.
+# Every entry requires reason, owner, issue URL, created date, expiry date
+# (default policy: <=30 days, max 90 days from created) and environment scope.
+# Entries cannot waive infrastructure errors, blocks, timeouts, malformed or
+# empty results. An expected failure that passes is XPASS and fails the gate.
+# New entries require independent approval when the governance maintainer set
+# has >=2 entries (sole-maintainer mode: recorded self-review).
 #
-# Format (none are registered today — every selected target is
-# expected to run and pass):
+# Format (none are registered today — every selected target is expected to
+# run and pass):
 #
 # [[xfail]]
 # target = "qml/example"
-# assertion = "the exact assertion label"
+# assertion = "the exact assertion/case id"
 # signature = "regex matched against the failure detail"
 # reason = "why this is expected to fail"
-# owner = "who owns fixing it"
-# expires = 2027-01-01
+# owner = "@maintainer"
+# issue = "https://github.com/OWNER/REPO/issues/123"
+# created = 2027-01-01
+# expires = 2027-01-31
+# environment = "image:<digest>/platform:arch"

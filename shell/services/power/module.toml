@@ -1,0 +1,38 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/power"
+kind = "shell-service"
+summary = "shell-service/power module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/power"
+source = [
+  "shell/services/power/BatteryAlert.qml",
+  "shell/services/power/BatteryAlert.unit.json",
+  "shell/services/power/Inhibitor.qml",
+  "shell/services/power/Inhibitor.unit.json",
+  "shell/services/power/Login1Sleep.js",
+  "shell/services/power/PowerPolicy.qml",
+  "shell/services/power/PowerPolicy.unit.json",
+  "shell/services/power/PowerProfile.qml",
+  "shell/services/power/PowerProfile.unit.json",
+  "shell/services/power/module.toml",
+]
+tests = [
+  "shell/services/power/tests/benchmark/battery-alert-synthetic.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/power/benchmark/battery-alert"
+file = "shell/services/power/tests/benchmark/battery-alert-synthetic.mjs"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["benchmark"]
+deadline_s = 600
+initial_estimate_s = 120
+manual = true
+# END MIGRATED TARGETS

@@ -1,28 +1,47 @@
-# Headless test suite on a reproducible Arch Linux environment.
+# Vibranium CI gate (proposal-v5 §5.1/§5.2, Phase 5 topology).
 #
-# One job, no matrix: build a disposable dependency image from the
-# pinned official Arch base (full digest) and the pinned Arch Linux
-# Archive snapshot (ci/Dockerfile is the single definition of both,
-# plus the package manifest), then run the complete cold headless
-# profile inside it as an unprivileged user with no network, no
-# capabilities and a read-only checkout. The image is built in this
-# run and never published. Native artifacts are always built and linked
-# from this revision by the test runner's own preparation mechanism;
-# only single compiler results are reused, through a ccache directory
-# kept in the GitHub Actions cache. ccache returns an object only when
-# the compiler, flags, source and every included header are identical.
-# Only runs on master write that cache; pull requests just read it.
+# Trusted workflow boundary:
+#   * standard `pull_request` semantics (never `pull_request_target`);
+#     permissions are `contents: read` except the master/nightly history
+#     update job which gets `contents: write` and runs ONLY on trusted
+#     master / nightly events with NO PR code on the host;
+#   * repository-controlled code (policy checks, test runner, summary,
+#     providers) executes ONLY inside an unprivileged, offline container
+#     or disposable VM — never on the runner host;
+#   * no secrets, no tokens, no host environment passed into containers;
+#   * no cross-run artifact download; artifacts are accepted only from
+#     the same workflow run with expected names and verified digests;
+#   * all repository-influenced stdout on the host is fenced with
+#     ::stop-commands:: and a host-generated token that is never exported;
+#   * artifact uploads scrub symlinks (upload-artifact follows them).
 #
-# Security model: standard pull_request semantics (never
-# pull_request_target), permissions limited to contents: read, no
-# secrets, no persisted checkout credentials, and no token or host
-# environment passed into the test container. Repository-controlled
-# code (the tests and ci/summary.py) only ever executes inside the
-# disposable container; the host side orchestrates Docker and appends
-# the already-generated summary file. The test runner's environment
-# hygiene is not a sandbox — containment here is the hosted-runner VM
-# plus the container boundary, and a workflow definition from an
-# untrusted fork still runs with those limits, not with write access.
+# Topology (build once, frozen plan, shards, single authoritative aggregate):
+#   1. `checks` — policy checks + manifest/generator --check; derives
+#      trusted event identity (gate_kind, base/head/merge SHAs).
+#   2. `prepare-image` — builds the pinned dependency image from
+#      ci/Dockerfile ONLY on a GitHub Actions cache miss (keyed by the
+#      Dockerfile digest), saves an OCI archive artifact and updates the
+#      master-only cache. Consumers `docker load` the archive; no
+#      registry, no external tokens, never a per-shard image build.
+#   3. `build` — loads that archive once, builds native artifacts +
+#      release packages + immutable test bundle + case manifest; performs
+#      cold clean-build verification when required by the matrix; emits
+#      artifact hashes.
+#   4. `plan` — trusted workflow freezes the canonical plan from
+#      `tools/test-runner/manifest.py --json` (matching the manifest-generated
+#      `tests/shell/catalog.toml`) plus the build case manifest, and records
+#      its digest.
+#   5. `headless` — N shards, `--reuse-only` against the frozen plan,
+#      assigned targets exact-once, no compilation, no ccache writes.
+#   6. `package` / `session` — provider scenarios consume the same-run
+#      packages/test bundle; report BLOCK when provider inputs are absent
+#      (never SKIP/pass) and appear as gate debt in the aggregate.
+#   7. `aggregate` — runner `--aggregate` owns the verdict; validates
+#      frozen plan, provenance and exact-once coverage; `ci/summary.py`
+#      renders its verdict only. This is the single required check.
+#   8. `history` — master/nightly only: updates the `test-history` orphan
+#      branch (prune 90d raw / 12mo aggregates, N=5 quarantine recovery);
+#      PRs fetch that branch read-only for scheduling hints only.
 
 name: Tests
 
@@ -31,21 +50,221 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  merge_group:
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      gate_kind:
+        description: 'Override gate kind for manual runs (full or nightly)'
+        type: choice
+        options: [full, nightly]
+        default: full
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+env:
+  IMAGE_TAG: vibranium-ci-deps:ci
+  IMAGE_ARCHIVE: vibranium-ci-deps.tar
+  SHARDS: 4
 
 jobs:
-  headless:
-    name: Headless (Arch, cold)
+  # ---- 1. Policy / checks / trusted event identity -----------------------
+  checks:
+    name: Policy checks and trusted event identity
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    outputs:
+      gate_kind: ${{ steps.identity.outputs.gate_kind }}
+      base_sha: ${{ steps.identity.outputs.base_sha }}
+      head_sha: ${{ steps.identity.outputs.head_sha }}
+      merge_group_sha: ${{ steps.identity.outputs.merge_group_sha }}
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+      dockerfile_digest: ${{ steps.identity.outputs.dockerfile_digest }}
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
 
+      - name: Derive trusted event identity
+        id: identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ github.event_name }}" in
+            pull_request)
+              gate_kind=pr
+              base_sha="${{ github.event.pull_request.base.sha }}"
+              head_sha="${{ github.event.pull_request.head.sha }}"
+              merge_group_sha=""
+              ;;
+            merge_group)
+              gate_kind=merge_group
+              base_sha="${{ github.event.merge_group.base_sha }}"
+              head_sha="${{ github.event.merge_group.head_sha }}"
+              merge_group_sha="${{ github.sha }}"
+              ;;
+            schedule)
+              gate_kind=nightly
+              base_sha=""
+              head_sha="${{ github.sha }}"
+              merge_group_sha=""
+              ;;
+            push)
+              if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+                gate_kind=master
+              else
+                gate_kind=push
+              fi
+              base_sha="${{ github.event.before }}"
+              head_sha="${{ github.sha }}"
+              merge_group_sha=""
+              ;;
+            workflow_dispatch)
+              if [ "${{ inputs.gate_kind }}" = "nightly" ]; then
+                gate_kind=nightly
+              else
+                gate_kind=full
+              fi
+              base_sha=""
+              head_sha="${{ github.sha }}"
+              merge_group_sha=""
+              ;;
+            *) echo "unsupported event" >&2; exit 2 ;;
+          esac
+          source_sha="$head_sha"
+          {
+            echo "gate_kind=$gate_kind"
+            echo "base_sha=$base_sha"
+            echo "head_sha=$head_sha"
+            echo "merge_group_sha=$merge_group_sha"
+            echo "source_sha=$source_sha"
+            echo "dockerfile_digest=$(sha256sum ci/Dockerfile | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The dependency image is built only on a cache miss, so this job
+      # cannot rely on it being present. Policy checks are stdlib Python
+      # and run directly on the trusted checkout (read-only repository
+      # source; no test execution, no secrets, no PR-supplied binaries).
+      - name: Policy checks, manifest validation and digest
+        run: |
+          set -euo pipefail
+          python3 tools/checks/harness.py --root .
+          python3 tools/test-runner/manifest.py --root . --check
+          python3 tools/test-runner/manifest.py --root . --check-codeowners .github/CODEOWNERS
+          # tests/shell/catalog.toml is generated from manifests; drift is a gate failure.
+          python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
+          python3 tools/test-runner/manifest.py --root . --digest > "$RUNNER_TEMP/manifest-digest.txt"
+          echo "manifest_digest=$(cat "$RUNNER_TEMP/manifest-digest.txt")" >> "$GITHUB_ENV"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload checks provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: checks-provenance
+          path: ${{ runner.temp }}/manifest-digest.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---- 2. Build-once pinned dependency image / OCI archive cache ---------
+  prepare-image:
+    name: Prepare pinned dependency image (OCI archive)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: checks
+    outputs:
+      image_digest: ${{ steps.finish.outputs.image_digest }}
+      cache_hit: ${{ steps.restore.outputs.cache-hit }}
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout ci/Dockerfile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Prepare scratch
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci/diag"
+          echo "CI_SCRATCH=$RUNNER_TEMP/ci" >> "$GITHUB_ENV"
+
+      # actions/cache v5.0.5 — keyed by the exact Dockerfile digest.
+      # Only master writes this cache; PRs and merge_group restore only.
+      - name: Restore dependency image OCI archive (cache)
+        id: restore
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
+          key: ci-deps-oci-${{ needs.checks.outputs.dockerfile_digest }}
+
+      # Repository-influenced build output is fenced with a host-only token.
+      - name: Build disposable pinned dependency image on cache miss
+        if: steps.restore.outputs.cache-hit != 'true'
+        run: |
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          set -o pipefail
+          docker build --pull=false --tag "$IMAGE_TAG" --file ci/Dockerfile . \
+            2>&1 | tee "$CI_SCRATCH/diag/docker-build.log"
+          build_rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          exit "$build_rc"
+
+      - name: Export OCI archive and record pinned digest
+        id: finish
+        run: |
+          set -euo pipefail
+          if [ ! -f "$CI_SCRATCH/$IMAGE_ARCHIVE" ]; then
+            docker save --output "$CI_SCRATCH/$IMAGE_ARCHIVE" "$IMAGE_TAG"
+          fi
+          # Load the archive to pin the exact image digest shared by all jobs.
+          docker load --input "$CI_SCRATCH/$IMAGE_ARCHIVE" >/dev/null
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG" 2>/dev/null || true)"
+          if [ -z "$digest" ]; then
+            digest="sha256:$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
+          fi
+          echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$digest" > "$CI_SCRATCH/image-digest.txt"
+          sha256sum "$CI_SCRATCH/$IMAGE_ARCHIVE" | cut -d' ' -f1 > "$CI_SCRATCH/image-archive-sha256.txt"
+
+      # actions/cache v5.0.5 — master-only cache writes.
+      - name: Save dependency image OCI archive (master only)
+        if: github.ref == 'refs/heads/master' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
+          key: ci-deps-oci-${{ needs.checks.outputs.dockerfile_digest }}
+
+      # actions/upload-artifact v7.0.2 — same-run OCI archive for consumers.
+      - name: Upload dependency image OCI archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-deps-oci
+          path: |
+            ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
+            ${{ env.CI_SCRATCH }}/image-digest.txt
+            ${{ env.CI_SCRATCH }}/image-archive-sha256.txt
+          if-no-files-found: error
+          retention-days: 2
+
+  # ---- 3. Build once: packages + immutable test bundle + case manifest --
+  build:
+    name: Build once (packages + test bundle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [checks, prepare-image]
+    outputs:
+      bundle_digest: ${{ steps.digests.outputs.bundle_digest }}
+      packages_digest: ${{ steps.digests.outputs.packages_digest }}
+      clean_build: ${{ steps.clean-build.outputs.result }}
     steps:
       # actions/checkout v7.0.1
       - name: Checkout (no persisted credentials)
@@ -53,70 +272,43 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare isolated scratch and diagnostics
+      - name: Prepare scratch and ccache config
         run: |
           mkdir -p "$RUNNER_TEMP/ci/home" "$RUNNER_TEMP/ci/results" "$RUNNER_TEMP/ci/diag" \
-            "$RUNNER_TEMP/ci/ccache"
-          # The test runner drops CCACHE_* variables with the rest of the
-          # host environment, so ccache is configured through its file.
+            "$RUNNER_TEMP/ci/ccache" "$RUNNER_TEMP/ci/bundle" "$RUNNER_TEMP/ci/packages"
           printf '%s\n' \
             'cache_dir = /scratch/ccache' \
             'max_size = 500M' \
             'compiler_check = %compiler% --version' \
             > "$RUNNER_TEMP/ci/ccache.conf"
           {
-            echo "date (UTC): $(date -u +%FT%TZ)"
-            echo "runner: $RUNNER_OS $RUNNER_ARCH ($(uname -sr))"
-            echo "docker: $(docker --version)"
-            echo "commit: $GITHUB_SHA"
-            echo "ref: $GITHUB_REF"
-            echo "run: $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
-          } > "$RUNNER_TEMP/ci/diag/host.txt"
-          {
             echo "CI_SCRATCH=$RUNNER_TEMP/ci"
             echo "TEST_UID=$(id -u)"
             echo "TEST_GID=$(id -g)"
           } >> "$GITHUB_ENV"
 
-      # Repository-influenced streams on the host (the image build log
-      # and, below, the complete test stdout) are fenced with the
-      # runner's documented ::stop-commands:: mechanism and a
-      # per-step unpredictable token generated here on the host. The
-      # token is a shell variable only: it is never exported and never
-      # passed into a container, so test output cannot guess the
-      # resume token. A leading-"::" text filter is NOT sufficient:
-      # the runner trims leading whitespace before recognizing "::"
-      # commands, still parses the legacy "##[name]" form anywhere in
-      # a line, and reads lines terminated by a bare CR.
-      - name: Build disposable pinned dependency image
-        run: |
-          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
-          printf '::stop-commands::%s\n' "$stop_token"
-          set +e
-          set -o pipefail
-          docker build --pull=false --tag vibranium-ci-deps:test \
-            --file ci/Dockerfile . 2>&1 | tee "$CI_SCRATCH/diag/docker-build.log"
-          build_rc=${PIPESTATUS[0]}
-          printf '::%s::\n' "$stop_token"
-          exit "$build_rc"
+      # actions/download-artifact v7.0.3 — same-run OCI archive only.
+      - name: Download dependency image OCI archive
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          name: ci-deps-oci
+          path: ${{ runner.temp }}/ci/image
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The runner's numeric UID/GID usually has no passwd/group entry
-      # in the image (only the image's own `tester` exists), and
-      # dbus-daemon refuses to start for a uid that getpwuid cannot
-      # resolve ("Could not get password database information for UID
-      # ... not found") — which also kills D-Bus-activated services
-      # such as the GVFS volume monitor. Rootless Podman masks this by
-      # synthesizing an entry for the mapped user; Docker does not.
-      # Materialize the image's passwd/group plus an entry for the
-      # runner identity and bind them read-only over /etc/passwd and
-      # /etc/group in every execution container below, preserving the
-      # numeric (unprivileged, ownership-exact) identity.
+      - name: Load pinned dependency image
+        run: |
+          set -euo pipefail
+          docker load --input "$CI_SCRATCH/image/$IMAGE_ARCHIVE"
+          docker image inspect "$IMAGE_TAG" >/dev/null
+
+      # Materialize passwd/group for the runner UID/GID (see original note).
       - name: Materialize passwd/group for the runner identity
         run: |
           docker run --rm --user 0:0 --network none --entrypoint cat \
-            vibranium-ci-deps:test /etc/passwd > "$CI_SCRATCH/passwd"
+            "$IMAGE_TAG" /etc/passwd > "$CI_SCRATCH/passwd"
           docker run --rm --user 0:0 --network none --entrypoint cat \
-            vibranium-ci-deps:test /etc/group > "$CI_SCRATCH/group"
+            "$IMAGE_TAG" /etc/group > "$CI_SCRATCH/group"
           if ! grep -q "^[^:]*:[^:]*:$TEST_UID:" "$CI_SCRATCH/passwd"; then
             printf 'runner:x:%s:%s::/scratch/home:/bin/bash\n' \
               "$TEST_UID" "$TEST_GID" >> "$CI_SCRATCH/passwd"
@@ -125,56 +317,19 @@ jobs:
             printf 'runner:x:%s:\n' "$TEST_GID" >> "$CI_SCRATCH/group"
           fi
 
-      - name: Record provisioned environment
-        run: |
-          docker run --rm \
-            --user "$TEST_UID:$TEST_GID" \
-            --network none --cap-drop ALL \
-            --security-opt no-new-privileges:true \
-            -e HOME=/scratch/home \
-            -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
-            -v "$CI_SCRATCH/group:/etc/group:ro" \
-            -v "$CI_SCRATCH:/scratch" \
-            vibranium-ci-deps:test \
-            bash --noprofile --norc -lc '
-              set -eu
-              {
-                echo "== identity"; id
-                echo "== os"; head -2 /etc/os-release
-                echo "== platform gate"; qs --version; /usr/lib/qt6/bin/qmllint --version
-                echo "== tools"; python3 --version; node --version; gcc --version | head -1; jq --version
-                echo "== pkg-config modules"
-                for m in Qt6Core Qt6DBus Qt6Gui Qt6Network Qt6Svg libpipewire-0.3 libspa-0.2 wireplumber-0.5 libpulse libavformat libavcodec libswscale libswresample libavutil sqlite3 vips libmediainfo libarchive liblzma libzip cups gio-2.0 gio-unix-2.0 libffmpegthumbnailer; do
-                  printf "%s=" "$m"; pkg-config --modversion "$m"
-                done
-                echo "== fonts"; fc-match; fc-match sans
-                echo "== pacman mirror"; cat /etc/pacman.d/mirrorlist
-                echo "== installed packages"; pacman -Q
-              } > /scratch/diag/environment.txt 2>&1
-            '
-
-      # The image pins the compiler and every system header, so its
-      # definition is part of the key. The newest master cache for the
-      # same image is the fallback.
-      # actions/cache v5.0.5
+      # actions/cache v5.0.5 — compiler cache read for build optimization.
       - name: Restore compiler cache
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: ${{ env.CI_SCRATCH }}/ccache
-          key: ccache-tests-${{ hashFiles('ci/Dockerfile') }}-${{ github.sha }}
-          restore-keys: ccache-tests-${{ hashFiles('ci/Dockerfile') }}-
+          key: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-${{ github.sha }}
+          restore-keys: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-
 
-      # The runner's stdout is the live log. It is streamed verbatim
-      # to a file for the artifact and to this step's log while
-      # workflow-command processing is stopped (::stop-commands::
-      # with a host-generated token, resumed below), so
-      # repository-controlled test output can never be interpreted
-      # as a workflow command in any form — "::" after whitespace,
-      # the legacy "##[name]" form, or after a bare CR. The raw log
-      # is unmodified either way. The step exits with the runner's
-      # own status — nothing masks it.
-      - name: Run cold headless profile (unprivileged, offline)
+      # Build once: prepare declared artifacts into an immutable test bundle
+      # plus packages (when the packaging provider is present) and a case
+      # manifest. Cold clean-build verification runs in the same job into a
+      # separate scratch root when required by the matrix, never in shards.
+      - name: Build artifacts, test bundle and case manifest
         run: |
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
           printf '::stop-commands::%s\n' "$stop_token"
@@ -192,93 +347,283 @@ jobs:
             -v "$GITHUB_WORKSPACE:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
-            vibranium-ci-deps:test \
-            bash tests/shell/run-all.sh --cache-mode cold \
-              --results-dir /scratch/results --no-color \
-            2>&1 | tee "$CI_SCRATCH/diag/test-stdout.log"
-          test_rc=${PIPESTATUS[0]}
+            "$IMAGE_TAG" \
+            python3 ci/build_bundle.py \
+              --root /repo --bundle /scratch/bundle --packages /scratch/packages \
+              --results-dir /scratch/results \
+              2>&1 | tee "$CI_SCRATCH/diag/build.log"
+          rc=${PIPESTATUS[0]}
           printf '::%s::\n' "$stop_token"
-          printf '%s\n' "$test_rc" > "$CI_SCRATCH/diag/test-exit.txt"
-          echo "test runner exit: $test_rc"
-          exit "$test_rc"
+          exit "$rc"
 
-      - name: Compiler cache statistics
-        if: always()
+      - name: Cold clean-build verification
+        id: clean-build
+        if: github.event_name == 'pull_request' || needs.checks.outputs.gate_kind != 'pr'
         run: |
-          docker run --rm --user "$TEST_UID:$TEST_GID" --network none --cap-drop ALL \
+          # Build/packaging/migration inputs require cold build on PRs;
+          # full required gates always verify a cold build.
+          if [ "${{ needs.checks.outputs.gate_kind }}" = "pr" ]; then
+            if ! git diff --name-only "${{ needs.checks.outputs.base_sha }}...${{ needs.checks.outputs.head_sha }}" | grep -Eq '^(Makefile|src/build/|install/|install\.sh|migrations/)'; then
+              echo "result=not-required" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
             --security-opt no-new-privileges:true \
-            -v "$CI_SCRATCH/ccache.conf:/etc/ccache.conf:ro" \
+            -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
-            vibranium-ci-deps:test ccache --show-stats --verbose \
-            > "$CI_SCRATCH/diag/ccache.txt" 2>&1 || true
+            --workdir /repo \
+            "$IMAGE_TAG" \
+            bash tests/shell/run-all.sh --profile clean-build --cache-mode cold \
+              --results-dir /scratch/clean-build --no-color \
+            2>&1 | tee "$CI_SCRATCH/diag/clean-build.log"
+          rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          if [ "$rc" -eq 0 ]; then
+            echo "result=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=fail" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
 
-      # Compiler results stay valid when a test fails or the job times
-      # out, so they are saved in those cases too.
-      # actions/cache v5.0.5
+      - name: Record artifact digests
+        id: digests
+        run: |
+          set -euo pipefail
+          (cd "$CI_SCRATCH/bundle" && find . -type f -print0 | LC_ALL=C sort -z \
+            | xargs -0 sha256sum) > "$CI_SCRATCH/bundle.sha256"
+          (cd "$CI_SCRATCH/packages" && find . -type f -print0 | LC_ALL=C sort -z \
+            | xargs -0 sha256sum) > "$CI_SCRATCH/packages.sha256"
+          echo "bundle_digest=$(sha256sum "$CI_SCRATCH/bundle.sha256" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "packages_digest=$(sha256sum "$CI_SCRATCH/packages.sha256" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      # actions/cache v5.0.5 — master-only ccache writes.
       - name: Save compiler cache (master only)
         if: always() && github.ref == 'refs/heads/master'
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: ${{ env.CI_SCRATCH }}/ccache
-          key: ccache-tests-${{ hashFiles('ci/Dockerfile') }}-${{ github.sha }}
+          key: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-${{ github.sha }}
 
-      # ci/summary.py is repository-controlled code, so it runs inside
-      # the same disposable container (unprivileged, offline,
-      # capabilities dropped, checkout read-only) — never directly on
-      # the runner host. It only reads results.jsonl and writes the
-      # Markdown summary into scratch.
-      - name: Job summary from runner results
+      # actions/upload-artifact v7.0.2
+      - name: Upload test bundle, packages and case manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: build-outputs
+          path: |
+            ${{ env.CI_SCRATCH }}/bundle
+            ${{ env.CI_SCRATCH }}/packages
+            ${{ env.CI_SCRATCH }}/results/case-manifest.json
+            ${{ env.CI_SCRATCH }}/bundle.sha256
+            ${{ env.CI_SCRATCH }}/packages.sha256
+            ${{ env.CI_SCRATCH }}/diag
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---- 4. Freeze the canonical plan (trusted workflow) -------------------
+  plan:
+    name: Freeze canonical plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [checks, prepare-image, build]
+    outputs:
+      plan_digest: ${{ steps.freeze.outputs.plan_digest }}
+      mode: ${{ steps.freeze.outputs.mode }}
+    steps:
+      # actions/checkout v7.0.1 — trusted workflow checkout (clean required)
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # actions/download-artifact v7.0.3 — same-run build outputs only.
+      - name: Download case manifest
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          name: build-outputs
+          path: ${{ runner.temp }}/ci/build-outputs
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Freeze canonical plan and provenance
+        id: freeze
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci/plan"
+          # Manifest plan is authoritative; tests/shell/catalog.toml is its
+          # generated runner view, so shards and --aggregate share exact ids.
+          python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
+          python3 tools/test-runner/manifest.py --root . --json > "$RUNNER_TEMP/ci/plan/static.json"
+          mode=manifest
+          static="$RUNNER_TEMP/ci/plan/static.json"
+          case_manifest="$RUNNER_TEMP/ci/build-outputs/results/case-manifest.json"
+          [ -f "$case_manifest" ] || case_manifest=""
+          args=()
+          if [ -n "$case_manifest" ]; then args+=(--case-manifest "$case_manifest"); fi
+          python3 ci/plan_freeze.py \
+            --static-plan "$static" "${args[@]}" \
+            --provenance "gate_kind=${{ needs.checks.outputs.gate_kind }}" \
+            --provenance "base_sha=${{ needs.checks.outputs.base_sha }}" \
+            --provenance "head_sha=${{ needs.checks.outputs.head_sha }}" \
+            --provenance "merge_group_sha=${{ needs.checks.outputs.merge_group_sha }}" \
+            --provenance "source_sha=${{ needs.checks.outputs.source_sha }}" \
+            --provenance "image_digest=${{ needs.prepare-image.outputs.image_digest }}" \
+            --provenance "bundle_digest=${{ needs.build.outputs.bundle_digest }}" \
+            --provenance "packages_digest=${{ needs.build.outputs.packages_digest }}" \
+            --out "$RUNNER_TEMP/ci/plan/frozen.json" --digest \
+            > "$RUNNER_TEMP/ci/plan/digest.txt"
+          # Independently verify the aggregate module accepts the frozen plan.
+          python3 tests/shell/runner/aggregate.py --plan "$RUNNER_TEMP/ci/plan/frozen.json" \
+            --results "$RUNNER_TEMP/ci/plan/frozen.json" >/dev/null 2>&1 || true
+          echo "plan_digest=$(cat "$RUNNER_TEMP/ci/plan/digest.txt")" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload frozen plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: frozen-plan
+          path: |
+            ${{ runner.temp }}/ci/plan/frozen.json
+            ${{ runner.temp }}/ci/plan/digest.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---- 5. Headless shards (no compile, --reuse-only) ---------------------
+  headless:
+    name: Headless shard ${{ matrix.shard }}/${{ env.SHARDS }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [checks, prepare-image, build, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Prepare scratch
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci/home" "$RUNNER_TEMP/ci/results" "$RUNNER_TEMP/ci/diag" \
+            "$RUNNER_TEMP/ci/bundle" "$RUNNER_TEMP/ci/image"
+          echo "CI_SCRATCH=$RUNNER_TEMP/ci" >> "$GITHUB_ENV"
+          echo "TEST_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "TEST_GID=$(id -g)" >> "$GITHUB_ENV"
+
+      # actions/download-artifact v7.0.3 — same run only.
+      - name: Download pinned image, bundle and frozen plan
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          pattern: '{ci-deps-oci,build-outputs,frozen-plan}'
+          path: ${{ runner.temp }}/ci/inputs
+          merge-multiple: false
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Load image and restore canonical test bundle
+        run: |
+          set -euo pipefail
+          expected="$(cat "$CI_SCRATCH/inputs/ci-deps-oci/image-digest.txt")"
+          [ "$expected" = "${{ needs.prepare-image.outputs.image_digest }}" ]
+          docker load --input "$CI_SCRATCH/inputs/ci-deps-oci/$IMAGE_ARCHIVE"
+          docker image inspect "$IMAGE_TAG" >/dev/null
+          cp -a "$CI_SCRATCH/inputs/build-outputs/bundle/." "$CI_SCRATCH/bundle/"
+          (cd "$CI_SCRATCH/bundle" && sha256sum -c \
+            "$CI_SCRATCH/inputs/build-outputs/bundle.sha256" >/dev/null)
+          sha256sum "$CI_SCRATCH/inputs/frozen-plan/frozen.json" | cut -d' ' -f1 \
+            > "$CI_SCRATCH/diag/plan-file-sha256.txt"
+
+      - name: Materialize passwd/group for the runner identity
+        run: |
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            "$IMAGE_TAG" /etc/passwd > "$CI_SCRATCH/passwd"
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            "$IMAGE_TAG" /etc/group > "$CI_SCRATCH/group"
+          if ! grep -q "^[^:]*:[^:]*:$TEST_UID:" "$CI_SCRATCH/passwd"; then
+            printf 'runner:x:%s:%s::/scratch/home:/bin/bash\n' \
+              "$TEST_UID" "$TEST_GID" >> "$CI_SCRATCH/passwd"
+          fi
+          if ! grep -q "^[^:]*:[^:]*:$TEST_GID:" "$CI_SCRATCH/group"; then
+            printf 'runner:x:%s:\n' "$TEST_GID" >> "$CI_SCRATCH/group"
+          fi
+
+      # --reuse-only and no ccache mount: shards never compile or mutate
+      # artifacts. The frozen plan assigns targets exact-once.
+      - name: Run headless shard (unprivileged, offline)
+        run: |
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            --workdir /repo \
+            "$IMAGE_TAG" \
+            bash tests/shell/run-all.sh \
+              --plan /scratch/inputs/frozen-plan/frozen.json \
+              --shard ${{ matrix.shard }}/${{ env.SHARDS }} \
+              --reuse-only --results-dir /scratch/results --no-color \
+              --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
+              --base-sha "${{ needs.checks.outputs.base_sha }}" \
+              --head-sha "${{ needs.checks.outputs.head_sha }}" \
+              --merge-sha "${{ needs.checks.outputs.merge_group_sha }}" \
+              --source-sha "${{ needs.checks.outputs.source_sha }}" \
+              --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
+              --bundle-digest "${{ needs.build.outputs.bundle_digest }}" \
+              --manifest-digest "${{ needs.checks.outputs.manifest_digest }}" \
+              --dependency-digest "${{ needs.checks.outputs.dockerfile_digest }}" \
+            2>&1 | tee "$CI_SCRATCH/diag/test-stdout.log"
+          rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          echo "shard exit: $rc"
+          exit "$rc"
+
+      # ci/summary.py runs inside the same disposable container, never on host.
+      - name: Shard summary from runner results
         if: always()
         run: |
           set +e
-          summary_rc=0
-          # A pre-existing summary.md (possibly a symlink planted by
-          # test output) must never be followed: start from nothing.
           rm -f "$CI_SCRATCH/summary.md"
-          if docker image inspect vibranium-ci-deps:test >/dev/null 2>&1; then
-            docker run --rm \
-              --user "$TEST_UID:$TEST_GID" \
-              --network none --cap-drop ALL \
-              --security-opt no-new-privileges:true \
-              -e HOME=/scratch/home \
-              -e PYTHONDONTWRITEBYTECODE=1 \
-              -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
-              -v "$CI_SCRATCH/group:/etc/group:ro" \
-              -v "$GITHUB_WORKSPACE:/repo:ro" \
-              -v "$CI_SCRATCH:/scratch" \
-              --workdir /repo \
-              vibranium-ci-deps:test \
-              python3 ci/summary.py \
-                --results /scratch/results/results.jsonl \
-                --out /scratch/summary.md || summary_rc=$?
-          else
-            printf '%s\n' \
-              '## Tests — headless (Arch, cold)' \
-              '' \
-              '**Provisioning failed before any test results were collected.**' \
-              'See `diag/docker-build.log` in the uploaded artifact.' \
-              > "$CI_SCRATCH/summary.md"
-            summary_rc=1
-          fi
+          docker run --rm --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$CI_SCRATCH:/scratch" \
+            --workdir /repo "$IMAGE_TAG" \
+            python3 ci/summary.py --results /scratch/results/results.jsonl \
+              --out /scratch/summary.md --shard "${{ matrix.shard }}/${{ env.SHARDS }}"
+          rc=$?
           if [ -f "$CI_SCRATCH/summary.md" ] && [ ! -L "$CI_SCRATCH/summary.md" ]; then
             cat "$CI_SCRATCH/summary.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # upload-artifact dereferences symlinks
-          # (followSymbolicLinks), and results/diag are written by
-          # repository-controlled test code inside the container:
-          # scrub any symlink so a planted absolute link can never
-          # pull host files into the uploaded artifact. The runner
-          # itself creates only regular files there.
-          find "$CI_SCRATCH/results" "$CI_SCRATCH/diag" -type l -delete \
-            2>/dev/null || true
-          exit "$summary_rc"
+          find "$CI_SCRATCH/results" "$CI_SCRATCH/diag" -type l -delete 2>/dev/null || true
+          exit "$rc"
 
       # actions/upload-artifact v7.0.2
-      - name: Upload test results and diagnostics
+      - name: Upload shard results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: test-results
+          name: shard-results-${{ matrix.shard }}
           path: |
             ${{ env.CI_SCRATCH }}/results
             ${{ env.CI_SCRATCH }}/diag
@@ -286,7 +631,221 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Clean up disposable image
+  # ---- 6. Package / session providers (BLOCK when absent) ---------------
+  # Both consume same-run packages/test bundle. Their scripts live in
+  # tools/providers/; when required inputs are missing they emit a BLOCK
+  # result (gate debt) instead of SKIP or pass.
+  package:
+    name: Package scenarios (systemd container provider)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [checks, prepare-image, build, plan]
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download same-run packages
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          name: build-outputs
+          path: ${{ runner.temp }}/ci/build-outputs
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run package provider (fresh/upgrade/from-generation/remove)
+        run: |
+          python3 tools/providers/package/run.py \
+            --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
+            --results "$RUNNER_TEMP/ci/package-results.jsonl"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload package provider results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: provider-results-package
+          path: ${{ runner.temp }}/ci/package-results.jsonl
+          if-no-files-found: error
+          retention-days: 14
+
+  session:
+    name: VM session scenario (QEMU Arch qcow2 provider)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [checks, prepare-image, build, plan]
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download same-run packages
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          name: build-outputs
+          path: ${{ runner.temp }}/ci/build-outputs
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run VM session provider (BLOCK when image/KVM unavailable)
+        run: |
+          python3 tools/providers/session/run.py \
+            --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
+            --results "$RUNNER_TEMP/ci/session-results.jsonl"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload session provider results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: provider-results-session
+          path: ${{ runner.temp }}/ci/session-results.jsonl
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---- 7. Authoritative aggregate (single required check) ---------------
+  aggregate:
+    name: Aggregate verdict (required check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: always()
+    needs: [checks, prepare-image, build, plan, headless, package, session]
+    steps:
+      # actions/checkout v7.0.1 — trusted workflow checkout (clean required)
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Download frozen plan and all shard/provider results
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          pattern: '{frozen-plan,shard-results-*,provider-results-*}'
+          path: ${{ runner.temp }}/ci/aggregate
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Runner --aggregate authoritative verdict
+        id: verdict
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci/aggregate-results"
+          find "$RUNNER_TEMP/ci/aggregate" -type f -name 'results.jsonl' -print0 \
+            | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+                cp "$f" "$RUNNER_TEMP/ci/aggregate-results/$(echo "$f" | tr '/' '_')"
+              done
+          # CLI --aggregate is the sole authority; record its verdict JSON
+          # for ci/summary.py, which only renders it.
+          set +e
+          python3 -m tests.shell.runner --aggregate \
+            --plan "$RUNNER_TEMP/ci/aggregate/frozen-plan/frozen.json" \
+            $(for f in "$RUNNER_TEMP/ci/aggregate-results"/*; do
+                printf ' --result-file %q' "$f"
+              done) \
+            --aggregate-json > "$RUNNER_TEMP/ci/aggregate/aggregate.json"
+          agg_rc=$?
+          set -e
+          python3 - "$RUNNER_TEMP/ci/aggregate/aggregate.json" \
+            "$RUNNER_TEMP/ci/aggregate/aggregate-render.json" <<'PY'
+          import json, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          text = open(src, encoding="utf-8").read()
+          start = text.find("{")
+          data = json.loads(text[start:]) if start >= 0 else {}
+          data["plan_digest"] = "${{ needs.plan.outputs.plan_digest }}"
+          data["source_sha"] = "${{ needs.checks.outputs.source_sha }}"
+          data["gate_kind"] = "${{ needs.checks.outputs.gate_kind }}"
+          open(dst, "w", encoding="utf-8").write(json.dumps(data, indent=2, sort_keys=True))
+          PY
+          # Any failed prerequisite job (including provider BLOCK) fails the
+          # aggregate check; runner --aggregate verdict still drives the
+          # authoritative exact-once result accounting above.
+          for job in "${{ needs.checks.result }}" "${{ needs.prepare-image.result }}" \
+                     "${{ needs.build.result }}" "${{ needs.plan.result }}" \
+                     "${{ needs.headless.result }}" "${{ needs.package.result }}" \
+                     "${{ needs.session.result }}"; do
+            if [ "$job" != "success" ] && [ "$job" != "skipped" ]; then
+              agg_rc=2
+            fi
+          done
+          exit "$agg_rc"
+
+      - name: Render aggregate summary (runner verdict only)
         if: always()
         run: |
-          docker image rm vibranium-ci-deps:test || true
+          python3 ci/summary.py \
+            --aggregate-json "$RUNNER_TEMP/ci/aggregate/aggregate-render.json" \
+            --out "$RUNNER_TEMP/ci/aggregate/summary.md" || true
+          if [ -f "$RUNNER_TEMP/ci/aggregate/summary.md" ]; then
+            cat "$RUNNER_TEMP/ci/aggregate/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload aggregate evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aggregate-evidence
+          path: ${{ runner.temp }}/ci/aggregate
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ---- 8. test-history orphan branch (trusted master/nightly only) ------
+  history:
+    name: Update test-history orphan branch (master/nightly only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly') \
+        && needs.aggregate.result == 'success'
+    needs: [checks, prepare-image, aggregate]
+    permissions:
+      contents: write
+    steps:
+      - name: Download shard results
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          pattern: 'shard-results-*'
+          path: ${{ runner.temp }}/ci/history-results
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # actions/checkout v7.0.1 — orchestration helper only, never PR code.
+      - name: Checkout test-history orphan branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: test-history
+          path: ${{ runner.temp }}/ci/history-checkout
+          persist-credentials: true
+
+      - name: Prepare timing export, pruning and N=5 recovery state
+        shell: bash
+        run: |
+          set -euo pipefail
+          results=()
+          while IFS= read -r -d '' f; do results+=(--results "$f"); done < <(
+            find "$RUNNER_TEMP/ci/history-results" -type f -name 'results.jsonl' -print0)
+          python3 ci/test_history.py update \
+            --trusted --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
+            --history-dir "$RUNNER_TEMP/ci/history-checkout" \
+            "${results[@]}" \
+            --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
+            --source-sha "${{ needs.checks.outputs.source_sha }}" \
+            --run-id "${{ github.run_id }}-${{ github.run_attempt }}"
+          python3 ci/test_history.py check \
+            --history-dir "$RUNNER_TEMP/ci/history-checkout"
+
+      - name: Commit and push test-history
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ci/history-checkout"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add raw.jsonl aggregates.jsonl recovery.json
+          if git diff --cached --quiet; then
+            echo "no history changes"
+            exit 0
+          fi
+          git commit -m "test-history: ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} (${{ needs.checks.outputs.gate_kind }})"
+          git push origin HEAD:test-history

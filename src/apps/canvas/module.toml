@@ -1,0 +1,74 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/canvas"
+kind = "app"
+summary = "app/canvas module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/canvas"
+source = [
+  "src/apps/canvas/ARCHITECTURE.md",
+  "src/apps/canvas/Makefile",
+  "src/apps/canvas/app/**",
+  "src/apps/canvas/module.toml",
+  "src/apps/canvas/qml/**",
+  "src/apps/canvas/share/**",
+]
+tests = [
+  "src/apps/canvas/tests/component/canvas-standalone-test.sh",
+  "src/apps/canvas/tests/contract/canvas-contract-test.sh",
+  "src/apps/canvas/tests/unit/canvas-model-deep.test.mjs",
+  "src/apps/canvas/tests/unit/canvas-model.test.mjs",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/canvas"
+env_var = "VB_CANVAS_APP_BIN"
+entry_env_var = "VB_CANVAS_APP_ROOT"
+description = "Canvas application (vb-app-canvas) and its staged bundle QML"
+produces = ["bin/vb-app-canvas", "qml/Canvas/CanvasWindow.qml"]
+make_targets = ["all"]
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/canvas/component/canvas-standalone"
+file = "src/apps/canvas/tests/component/canvas-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/canvas"]
+deadline_s = 900
+initial_estimate_s = 90
+
+[[target]]
+id = "app/canvas/contract/canvas-contract"
+file = "src/apps/canvas/tests/contract/canvas-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/canvas/unit/canvas-model"
+file = "src/apps/canvas/tests/unit/canvas-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/canvas/unit/canvas-model-deep"
+file = "src/apps/canvas/tests/unit/canvas-model-deep.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS
