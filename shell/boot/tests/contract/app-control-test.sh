@@ -260,9 +260,18 @@ print(cur)
 ' "$1" "$2"
 }
 name_owned() {
+  local bus="${1:-org.vibranium.MediaPlayer}"
   busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
-    org.freedesktop.DBus NameHasOwner s org.vibranium.MediaPlayer 2>/dev/null \
+    org.freedesktop.DBus NameHasOwner s "$bus" 2>/dev/null \
     | grep -q "true"
+}
+wait_released() {
+  local bus="$1"
+  for _ in $(seq 1 150); do
+    name_owned "$bus" || return 0
+    sleep 0.1
+  done
+  return 1
 }
 
 t_section "status of a stopped app never activates"
@@ -320,7 +329,7 @@ t_section "close settles, second close is unavailable"
 vbs "$TMP/rc" --json app close mediaPlayer
 t_eq "close rc is 0" "0" "$(rc_of "$TMP/rc")"
 t_eq "close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.MediaPlayer || true
 if name_owned; then
   t_no "app released the name after close" "still owned"
 else
@@ -360,7 +369,7 @@ t_eq "TE toggle showed" "shown" "$(json_field "$TMP/out" result.outcome)"
 vbs "$TMP/rc" --json app close textEditor
 t_eq "TE close rc is 0" "0" "$(rc_of "$TMP/rc")"
 t_eq "TE close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.TextEditor || true
 vbs "$TMP/rc" --json app close textEditor
 t_eq "TE second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 
@@ -390,7 +399,7 @@ vbs "$TMP/rc" --json app toggle canvas
 t_eq "canvas toggle showed" "shown" "$(json_field "$TMP/out" result.outcome)"
 vbs "$TMP/rc" --json app close canvas
 t_eq "canvas close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.Canvas || true
 vbs "$TMP/rc" --json app close canvas
 t_eq "canvas second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 
@@ -419,7 +428,7 @@ vbs "$TMP/rc" --json app toggle paint
 t_eq "paint toggle showed" "shown" "$(json_field "$TMP/out" result.outcome)"
 vbs "$TMP/rc" --json app close paint
 t_eq "paint close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.Paint || true
 vbs "$TMP/rc" --json app close paint
 t_eq "paint second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 
@@ -485,7 +494,7 @@ t_true "MPD toggle showed" \
   test "$TOGGLE_OUT" == "shown" -o "$TOGGLE_OUT" == "created"
 vbs "$TMP/rc" --json app close mpdPlayer
 t_eq "MPD close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.MpdPlayer || true
 vbs "$TMP/rc" --json app close mpdPlayer
 t_eq "MPD second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 kill "$FAKE_PID" 2>/dev/null || true
@@ -522,7 +531,7 @@ t_true "YT toggle showed" \
   test "$TOGGLE_OUT" == "shown" -o "$TOGGLE_OUT" == "created"
 vbs "$TMP/rc" --json app close ytMusic
 t_eq "YT close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.YtMusic || true
 vbs "$TMP/rc" --json app close ytMusic
 t_eq "YT second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 kill "$YT_FAKE_PID" 2>/dev/null || true
@@ -563,7 +572,7 @@ vbs "$TMP/rc" --json app toggle fileManager
 t_eq "FM toggle creates" "created" "$(json_field "$TMP/out" result.outcome)"
 vbs "$TMP/rc" --json app close fileManager
 t_eq "FM close outcome is closed" "closed" "$(json_field "$TMP/out" result.outcome)"
-sleep 1
+wait_released org.vibranium.FileManager || true
 vbs "$TMP/rc" --json app close fileManager
 t_eq "FM second close rc is 4 (not running)" "4" "$(rc_of "$TMP/rc")"
 
