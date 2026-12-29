@@ -499,7 +499,7 @@ jobs:
 
   # ---- 5. Headless shards (no compile, --reuse-only) ---------------------
   headless:
-    name: Headless shard ${{ matrix.shard }}/${{ env.SHARDS }}
+    name: Headless shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [checks, prepare-image, build, plan]
