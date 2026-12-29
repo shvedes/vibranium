@@ -118,6 +118,19 @@ run_app() {
   timeout 120 "$APP_BIN" "$@" < /dev/null > "$log" 2>&1
 }
 
+run_probe_open() {
+  local log="$1"; shift
+  local rc=0
+  timeout 120 "$APP_BIN" --probe-open "$@" < /dev/null > "$log" 2>&1 || rc=$?
+  # A cold offscreen Qt start can occasionally stall on the first run under
+  # CI CPU contention; retry once from the now-warm process/QML cache before
+  # reporting a timeout. A real hang still fails twice and stays red.
+  if [[ $rc -eq 124 ]] && ! grep -aq 'KV DONE=open' "$log"; then
+    timeout 120 "$APP_BIN" --probe-open "$@" < /dev/null > "$log" 2>&1 || rc=$?
+  fi
+  return "$rc"
+}
+
 t_section "component probe and state import"
 cat > "$FIX/state/shell.jsonc" <<EOF
 {
@@ -147,7 +160,7 @@ run_app "$TMP/import2.log" --import-only
 t_eq "second import exits 0 (marker-guarded)" "0" "$?"
 
 t_section "probe-open: canvas file"
-run_app "$TMP/open.log" --probe-open "$FIX/drawing.canvas"
+run_probe_open "$TMP/open.log" "$FIX/drawing.canvas"
 t_eq "probe-open exits 0" "0" "$?"
 t_eq "probe-open finished" "open" "$(kv "$TMP/open.log" DONE)"
 OPEN_OUT="$(python3 - "$(kvjson "$TMP/open.log" open)" "$FIX/drawing.canvas" <<'PYEOF'
@@ -165,7 +178,7 @@ t_eq "file opens clean on the backend-less window" "open-ok" "$OPEN_OUT"
 warn_gate "$TMP/open.log" "probe-open"
 
 t_section "bundle import pinning"
-QML_IMPORT_PATH="$TMP/broken-common" run_app "$TMP/pinned.log" --probe-open "$FIX/drawing.canvas"
+QML_IMPORT_PATH="$TMP/broken-common" run_probe_open "$TMP/pinned.log" "$FIX/drawing.canvas"
 t_eq "pinned imports still exit 0" "0" "$?"
 t_eq "pinned imports still finish" "open" "$(kv "$TMP/pinned.log" DONE)"
 

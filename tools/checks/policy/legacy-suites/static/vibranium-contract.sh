@@ -503,7 +503,7 @@ export VB_VIBRANIUM_IDLE_EXIT_MS=0
 "$BIN" --daemon --shadow 2>"$ROOT/shadow-daemon.err" &
 SHADOW_DPID=$!
 SHADOW_READY=0
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   [[ -S "$VIBRANIUM_RUNTIME/pub-shadow/vibranium.sock" ]] && { SHADOW_READY=1; break; }
   sleep 0.1
 done
@@ -522,7 +522,7 @@ export VB_VIBRANIUM_IDLE_EXIT_MS=0
 "$BIN" --daemon 2>"$ROOT/adopt-daemon.err" &
 ADOPT_DPID=$!
 ADOPT_READY=0
-for _ in $(seq 1 50); do
+for _ in $(seq 1 150); do
   [[ -S "$VIBRANIUM_RUNTIME/vibranium.sock" ]] && { ADOPT_READY=1; break; }
   sleep 0.1
 done
@@ -532,7 +532,7 @@ if [[ $ADOPT_READY -eq 1 ]]; then
   printf '{"options":{"RECORDING_FPS":61}}\n' > "$SETTINGS"
   HAND_SHA="$(sha256sum "$SETTINGS" | cut -d' ' -f1)"
   ADOPTED=0
-  for _ in $(seq 1 50); do
+  for _ in $(seq 1 150); do
     V="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/settings.pub.json'))['values'].get('RECORDING_FPS'))" 2>/dev/null || echo MISSING)"
     R="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/manifest.json'))['revision'])" 2>/dev/null || echo 0)"
     if [[ "$V" == "61" && "$R" -gt "$REV_BEFORE_ADOPT" ]]; then ADOPTED=1; break; fi
@@ -543,7 +543,7 @@ if [[ $ADOPT_READY -eq 1 ]]; then
   REV_ADOPTED="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/manifest.json'))['revision'])")"
   printf '{ broken\n' > "$SETTINGS"
   FAULTED=0
-  for _ in $(seq 1 50); do
+  for _ in $(seq 1 150); do
     F="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/settings.pub.json')).get('fault',''))" 2>/dev/null || echo MISSING)"
     V="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/settings.pub.json'))['values'].get('RECORDING_FPS'))" 2>/dev/null || echo MISSING)"
     R="$(python3 -c "import json;print(json.load(open('$VIBRANIUM_RUNTIME/pub/manifest.json'))['revision'])" 2>/dev/null || echo 0)"

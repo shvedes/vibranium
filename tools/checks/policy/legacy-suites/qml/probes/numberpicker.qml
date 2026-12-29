@@ -273,6 +273,11 @@ Window {
   // before it is measured (the same settle the first turn had).
   function onFifthTurn() {
     root.picker.unitSuffix = "min"
+    // The step/commit checks above moved the value to 6; restore the seed
+    // value so the comparison is the same digits with the same unit (glyph
+    // advances differ between digits in some fonts).
+    root.picker.value = 5
+    root.picker.text = root.picker.formatted(5)
     kv("np.back.unit", root.picker.unitSuffix)
   }
 
