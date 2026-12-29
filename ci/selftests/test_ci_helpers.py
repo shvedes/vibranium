@@ -27,7 +27,6 @@ history = load("ci_test_history", CI / "test_history.py")
 summary = load("ci_summary", CI / "summary.py")
 sys.path.insert(0, str(REPO / "tests/shell"))
 from runner import aggregate as agg  # noqa: E402
-legacy_plan = load("ci_legacy_plan", CI / "legacy_plan.py")
 
 
 class PlanFreezeCase(unittest.TestCase):
@@ -84,14 +83,6 @@ class PlanFreezeCase(unittest.TestCase):
         p.write_text(json.dumps(agg.make_plan([], schema=1)), encoding="utf-8")
         out = self.root / "frozen.json"
         self.assertEqual(plan_freeze.main(["--static-plan", str(p), "--out", str(out)]), 2)
-
-    def test_legacy_plan_digest_valid(self):
-        out = self.root / "legacy.json"
-        rc = legacy_plan.main(["--root", str(REPO), "--out", str(out)])
-        self.assertEqual(rc, 0)
-        plan, errs = agg.load_plan(out)
-        self.assertEqual(errs, [])
-        self.assertGreater(len(plan["targets"]), 0)
 
 
 class HistoryCase(unittest.TestCase):
@@ -150,6 +141,30 @@ class HistoryCase(unittest.TestCase):
         self.assertEqual(rec2["q"]["consecutive_passes"], 0)
         self.assertFalse(rec2["q"]["recovery_eligible"])
 
+    def test_quarantine_statuses_and_recovery(self):
+        rows = []
+        for i in range(1, 6):
+            rows.append({"schema": 1, "day": f"2026-12-{20 + i:02d}",
+                         "target": "x/unit/q", "platform": "linux-x86_64",
+                         "image": "sha256:abc", "key": "q",
+                         "status": "QUARANTINED_PASS", "duration_ms": 10,
+                         "gate_kind": "master", "source_sha": "0",
+                         "run_id": f"r{i}", "shard": ""})
+        rec = history.update_recovery(rows, {}, full_gate=True)
+        self.assertEqual(rec["q"]["consecutive_passes"], 5)
+        self.assertTrue(rec["q"]["recovery_eligible"])
+        rows[4]["status"] = "QUARANTINED_FAIL"
+        rec2 = history.update_recovery(rows, {}, full_gate=True)
+        self.assertEqual(rec2["q"]["consecutive_passes"], 0)
+        tmp = Path(self.tmp.name) / "q-results.jsonl"
+        tmp.write_text(json.dumps({"type": "result", "id": "x/unit/q",
+                                   "status": "QUARANTINED_FAIL",
+                                   "duration_ms": 1}) + "\n", encoding="utf-8")
+        rows2 = history.parse_results(tmp, platform="linux-x86_64",
+                                      image_digest="sha256:abc", gate_kind="master",
+                                      source_sha="0", run_id="rq", day=history.utc_day("2026-12-28"))
+        self.assertEqual(rows2[0]["status"], "QUARANTINED_FAIL")
+
     def test_retention_prunes_expired_raw_records(self):
         args = self.base_args() + ["--trusted", "--gate-kind", "nightly", "--today", "2026-12-28"]
         self.assertEqual(history.main(["update", *args]), 0)
@@ -181,6 +196,18 @@ class ShardSummaryCase(unittest.TestCase):
             self.assertIn("**Runner aggregate verdict: PASS**", body)
             self.assertIn("shard 2/4", body)
             self.assertIn("abc123", body)
+            agg_json.write_text(json.dumps({
+                "verdict": "PASS", "plan_digest": "abc123",
+                "shards": 4, "gate_kind": "merge_group",
+                "targets_expected": 1, "targets_recorded": 1,
+                "quarantined": [{"id": "x/unit/q", "status": "QUARANTINED_FAIL",
+                                 "reason": "quarantined target: FAIL: boom"}],
+            }), encoding="utf-8")
+            rc = summary.main(["--aggregate-json", str(agg_json), "--out", str(out)])
+            self.assertEqual(rc, 0)
+            body = out.read_text(encoding="utf-8")
+            self.assertIn("### Quarantined targets (non-blocking)", body)
+            self.assertIn("x/unit/q", body)
 
 
 if __name__ == "__main__":

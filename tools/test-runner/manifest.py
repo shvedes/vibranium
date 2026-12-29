@@ -217,6 +217,7 @@ def _files(root: Path) -> list[str]:
         if out:
             return [p.decode("utf-8") for p in out.split(b"\0") if p]
     except (OSError, subprocess.CalledProcessError):
+        # Not a git checkout: fall back to walking the working tree.
         pass
     found = []
     for base, dirs, names in os.walk(root):
@@ -792,7 +793,7 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                 errors.append(f"tests/retirement.toml: retired #{i}: missing {sorted(missing)}")
                 continue
             kind = item.get("kind")
-            if kind not in ("target", "case", "legacy-assertion"):
+            if kind not in ("target", "case"):
                 errors.append(f"tests/retirement.toml: retired #{i}: invalid kind {kind!r}")
             rid = item.get("id")
             if not isinstance(rid, str) or not rid:
@@ -1155,6 +1156,9 @@ def plan_to_catalog_toml(plan: dict) -> str:
             f"estimate_s = {_toml_value(t.get('initial_estimate_s') if t.get('initial_estimate_s') is not None else 5)}",
             f"profiles = {_toml_value(t.get('profiles') or ['headless', 'all'])}",
         ]
+        for key in ("module", "level", "plane", "adapter", "owner"):
+            if t.get(key):
+                lines.append(f"{key} = {_toml_value(t[key])}")
         if t.get("manual"):
             lines.append("manual = true")
         if t.get("weight", 1) != 1:

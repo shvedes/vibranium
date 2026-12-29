@@ -23,6 +23,7 @@ from pathlib import Path
 KNOWN_STATUSES = {
     "OK", "FAIL", "SKIP", "BLOCK", "TIMEOUT", "ERROR", "CANCELLED",
     "EMPTY", "XFAIL", "XPASS", "MALFORMED", "CRASH",
+    "QUARANTINED_FAIL", "QUARANTINED_PASS",
 }
 INFRA_STATUSES = {"BLOCK", "TIMEOUT", "ERROR", "EMPTY", "MALFORMED", "CRASH"}
 FAIL_STATUSES = {"FAIL", "XPASS"}
@@ -239,10 +240,17 @@ def aggregate(plan: dict, record_files: list[Path]) -> tuple[int, dict, list[str
         code = 1
     else:
         code = 0
+    quarantined = [
+        {"id": tid, "status": rec.get("status", ""),
+         "reason": str(rec.get("reason", ""))[:500]}
+        for tid, rec in sorted(by_id.items())
+        if rec.get("status") in ("QUARANTINED_FAIL", "QUARANTINED_PASS")
+    ]
     summary = {
         "targets_expected": len(plan_ids),
         "targets_recorded": len(by_id),
         "status_counts": status_counts,
+        "quarantined": quarantined,
         "verdict": "PASS" if code == 0 else ("FAIL" if code == 1 else "INFRA"),
         "plan_digest": plan_digest,
         **{k: v for k, v in bound.items() if k != "plan_digest"},

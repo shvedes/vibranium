@@ -197,7 +197,9 @@ def main(argv=None):
         return 2
     xfails, xerrs = catalog_mod.load_expected_failures(
         os.path.join(repo, "tests/shell/expected-failures.toml"), catalog)
-    errors += xerrs
+    quarantines, qerrs = catalog_mod.load_quarantine(
+        os.path.join(repo, "tests/shell/quarantine.toml"), catalog)
+    errors += xerrs + qerrs
     if errors:
         for e in errors:
             print(f"catalog error: {e}", file=sys.stderr)
@@ -216,6 +218,14 @@ def main(argv=None):
                 print(f"  {xf['target']} :: {xf['assertion']}")
                 print(f"    signature: {xf['signature']}")
                 print(f"    reason: {xf['reason']}  owner: {xf['owner']}  expires: {xf['expires']}")
+        if quarantines:
+            print(f"{len(quarantines)} quarantined target(s):")
+            for q in quarantines:
+                print(f"  {q['target']} ({q['platform']}/{q['adapter']}/{q['image']})")
+                print(f"    owner: {q['owner']}  issue: {q['issue']}  expires: {q['expires']}")
+                print(f"    evidence: {q['evidence']}")
+        else:
+            print("No quarantine entries are registered.")
         return 0
 
     profile = args.profile or ("all" if args.ui else "headless")
@@ -408,7 +418,8 @@ def main(argv=None):
         catalog, selected, profile=profile, results_dir=results_dir,
         jobs_opt=args.jobs, cache_mode=cache_mode,
         cache_dir=args.artifact_cache, color=color, quiet=args.quiet,
-        keep_work=args.keep_work, xfails=xfails, skip_records=skip_records,
+        keep_work=args.keep_work, xfails=xfails, quarantines=quarantines,
+        skip_records=skip_records,
         provenance=provenance, prepare_only=args.prepare_artifacts,
         plan_meta=plan_meta)
     if not args.quiet:

@@ -26,6 +26,7 @@ import time
 # scheduler therefore reuses its single /proc identity implementation
 # instead of carrying a second copy of proc parsing here.
 from . import artifacts as artifacts_mod
+from . import catalog as catalog_mod
 from . import collector as collector_mod
 from . import isolation as isolation_mod
 from .supervisor import is_zombie, proc_stat, verify_group_leader, verify_pid_identity
@@ -158,7 +159,7 @@ class Scheduler:
     def __init__(self, catalog, selected_ids, *, profile, results_dir,
                  jobs_opt=None, cache_mode="reuse", cache_dir=None,
                  color=False, quiet=False, keep_work=False, run_id=None,
-                 xfails=(), skip_records=(), provenance=None,
+                 xfails=(), quarantines=(), skip_records=(), provenance=None,
                  prepare_only=False, plan_meta=None):
         self.catalog = catalog
         self.repo = catalog.repo_root
@@ -176,6 +177,7 @@ class Scheduler:
             self.cache_dir = artifacts_mod.cache_root(cache_dir)
         self.keep_work = keep_work
         self.xfails = list(xfails)
+        self.quarantines = list(quarantines)
         self.skip_records = list(skip_records)
         self.run_id = run_id or f"run-{int(time.time())}-{os.getpid()}"
         self.cpus = effective_cpus()
@@ -205,6 +207,17 @@ class Scheduler:
     def plan_target(self, tid):
         """Frozen plan entry for a target, if one was supplied."""
         return self.plan_meta.get(tid) or {}
+
+    def quarantine_result(self, target, status, reason):
+        """Apply an exact environment-scoped quarantine mapping to a result."""
+        plan_adapter = self.plan_target(target.id).get("adapter") or target.adapter
+        quarantine = catalog_mod.find_quarantine(
+            self.quarantines, target.id, plan_adapter,
+            self.provenance.get("image_digest") or "local",
+            catalog_mod.platform_key())
+        if not quarantine:
+            return status, reason
+        return collector_mod.apply_quarantine(status, reason, quarantine)
 
     def record_meta(self, tid):
         """Provenance fields for one target's result records.
@@ -633,6 +646,10 @@ class Scheduler:
                 "wrapper_rows": wrapper_rows,
                 "wrapper_failed_rows": wrapper_failed,
             }
+        status, qreason = self.quarantine_result(
+            target, status, info.get("reason", ""))
+        if qreason != info.get("reason", ""):
+            info["reason"] = qreason
         record = collector_mod.make_record(
             target.id, description=target.description, category=target.category,
             status=status,
@@ -722,7 +739,8 @@ class Scheduler:
                            (self.tasks[d].kind != "artifact" or
                             (self.tasks[d].result or {}).get("status") == "built") and
                            (self.tasks[d].kind != "target" or
-                            (self.tasks[d].result or {}).get("status") in ("OK", "XFAIL"))
+                            (self.tasks[d].result or {}).get("status") in
+                            ("OK", "XFAIL", "QUARANTINED_PASS"))
                            for d in task.deps):
                         ready.append(task)
                         if not task.ready_since:
@@ -766,11 +784,13 @@ class Scheduler:
                         self._launch(task)
                     except Exception as exc:
                         task.state = "done"
+                        status, reason = self.quarantine_result(
+                            task.target, "ERROR", f"launch failure: {exc}")
                         record = collector_mod.make_record(
                             task.id,
                             description=task.target.description if task.target else "",
                             category=task.target.category if task.target else "",
-                            status="ERROR", reason=f"launch failure: {exc}",
+                            status=status, reason=reason,
                             **self.record_meta(task.id))
                         task.result = record
                         self.collector.emit(record)
@@ -834,7 +854,8 @@ class Scheduler:
                                ((self.tasks[d].kind == "artifact" and
                                  (self.tasks[d].result or {}).get("status") != "built") or
                                 (self.tasks[d].kind == "target" and
-                                 (self.tasks[d].result or {}).get("status") not in ("OK", "XFAIL")))]
+                                 (self.tasks[d].result or {}).get("status") not in
+                                 ("OK", "XFAIL", "QUARANTINED_PASS")))]
                         if bad and task.kind == "target":
                             task.state = "done"
                             record = collector_mod.make_record(
@@ -853,10 +874,13 @@ class Scheduler:
                         for task in list(pending):
                             task.state = "done"
                             if task.kind == "target":
+                                status, reason = self.quarantine_result(
+                                    task.target, "ERROR",
+                                    "unschedulable dependency plan")
                                 record = collector_mod.make_record(
                                     task.id, description=task.target.description,
-                                    category=task.target.category, status="ERROR",
-                                    reason="unschedulable dependency plan",
+                                    category=task.target.category, status=status,
+                                    reason=reason,
                                     artifacts=list(task.target.artifacts),
                                     **self.record_meta(task.id))
                                 task.result = record

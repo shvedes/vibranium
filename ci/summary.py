@@ -37,7 +37,10 @@ ARTIFACT_FAILURE_STATUSES = {"failed", "invalid"}
 # status outside it means the results file is not a well-formed runner
 # output; that is reported as a collection problem rather than being
 # silently counted (and never re-classified here).
-KNOWN_STATUSES = FAILURE_STATUSES | {"OK", "SKIP", "CANCELLED", "XFAIL"}
+KNOWN_STATUSES = FAILURE_STATUSES | {
+    "OK", "SKIP", "CANCELLED", "XFAIL", "QUARANTINED_FAIL", "QUARANTINED_PASS",
+}
+QUARANTINE_STATUSES = {"QUARANTINED_FAIL", "QUARANTINED_PASS"}
 # Bounded intake: a legitimate results.jsonl is a few hundred small
 # records. Anything beyond these caps is hostile or corrupt input and
 # is reported, not buffered whole.
@@ -178,6 +181,7 @@ def main(argv=None):
     profile_skips = 0
     failures = []
     expected_failures = []
+    quarantined = []
     for rec in results:
         status = as_str(rec.get("status")) or "?"
         if status not in KNOWN_STATUSES:
@@ -200,6 +204,8 @@ def main(argv=None):
             profile_skips += 1
         elif status == "XFAIL":
             expected_failures.append((as_str(rec.get("id")) or "?", reason))
+        elif status in QUARANTINE_STATUSES:
+            quarantined.append((as_str(rec.get("id")) or "?", status, reason))
         elif status in FAILURE_STATUSES:
             failures.append((as_str(rec.get("id")) or "?", status, reason))
 
@@ -211,6 +217,14 @@ def main(argv=None):
         if as_str(a.get("status")) in ARTIFACT_FAILURE_STATUSES
         or as_str(a.get("artifact_status")) in ARTIFACT_FAILURE_STATUSES
     ]
+    if not quarantined and isinstance(aggregate_info, dict):
+        for item in aggregate_info.get("quarantined") or []:
+            if isinstance(item, dict) and as_str(item.get("id")):
+                quarantined.append((
+                    as_str(item.get("id")),
+                    as_str(item.get("status")) or "QUARANTINED_FAIL",
+                    as_str(item.get("reason")),
+                ))
 
     elapsed = None
     if (summary_record is not None
@@ -351,6 +365,15 @@ def main(argv=None):
         out.append("| --- | --- |")
         for tid, reason in expected_failures:
             out.append(f"| {clean(tid)} | {clean(reason)} |")
+        out.append("")
+
+    if quarantined:
+        out.append("### Quarantined targets (non-blocking)")
+        out.append("")
+        out.append("| Target | Status | Evidence/Reason |")
+        out.append("| --- | --- | --- |")
+        for tid, status, reason in quarantined:
+            out.append(f"| {clean(tid)} | {clean(status)} | {clean(reason)} |")
         out.append("")
 
     if failures or artifact_failures:

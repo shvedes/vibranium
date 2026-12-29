@@ -179,6 +179,8 @@ class ReuseOnlyCase(unittest.TestCase):
                    root / "tests/shell/runner")
         (root / "ok.sh").write_text(OK_SH, encoding="utf-8")
         (root / "tests/shell/expected-failures.toml").write_text("", encoding="utf-8")
+        (root / "tests/shell/quarantine.toml").write_text(
+            "schema = 1\nquarantine = []\n", encoding="utf-8")
         (root / "tests/shell/catalog.toml").write_text(
             '[profiles.headless]\ndescription = "h"\n'
             '[artifacts.a]\ncomponent = "fake"\nproduces = ["bin/vb-fake"]\n'
@@ -294,6 +296,7 @@ class SyntheticPlanRepo:
         os.symlink(os.path.join(REPO, "tests/shell/runner"),
                    self.root / "tests/shell/runner")
         self.write("tests/shell/expected-failures.toml", "")
+        self.write("tests/shell/quarantine.toml", "schema = 1\nquarantine = []\n")
         os.symlink(os.path.join(REPO, "tools/test-runner"),
                    self.root / "tools/test-runner")
         for mod, guid, src in (("x", MOD_X, "src/apps/x"),

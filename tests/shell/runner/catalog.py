@@ -385,6 +385,151 @@ def load_catalog(path, repo_root):
     return cat, errors
 
 
+def platform_key():
+    """Exact environment platform token used by quarantine matching."""
+    import platform
+    import sys
+    return f"{sys.platform}-{platform.machine() or 'unknown'}"
+
+
+def load_quarantine(path, catalog, today=None):
+    """Validate the quarantine registry (proposal-v5 §6).
+
+    Quarantine entries are environment-scoped: target + exact platform +
+    adapter + image digest. They are deliberately separate from precise
+    expected failures and expire (default <=14 days; up to 30 days with a
+    recorded approval/self-review). Expired entries fail closed before any
+    target runs.
+    """
+    import datetime
+    entries = []
+    errors = []
+    allowed = {
+        "target", "owner", "issue", "evidence", "created", "expires",
+        "platform", "adapter", "image", "approved_by",
+    }
+    if not os.path.isfile(path):
+        return entries, [f"quarantine file missing: {path}"]
+    try:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return entries, [f"quarantine cannot be loaded: {exc}"]
+    unknown_top = set(data) - {"schema", "quarantine"}
+    if unknown_top:
+        errors.append(f"quarantine: unknown top-level fields {sorted(unknown_top)}")
+    if data.get("schema") != 1:
+        errors.append("quarantine: schema must be 1")
+    raw_entries = data.get("quarantine") or []
+    if not isinstance(raw_entries, list):
+        return entries, errors + ["quarantine: entries must be an array of tables"]
+    today = today or datetime.date.today()
+    if isinstance(today, str):
+        today = datetime.date.fromisoformat(today)
+    seen = set()
+    required = ("target", "owner", "issue", "evidence", "platform",
+                "adapter", "image")
+    for idx, raw in enumerate(raw_entries):
+        if not isinstance(raw, dict):
+            errors.append(f"quarantine #{idx}: not a table")
+            continue
+        where = raw.get("target", f"#{idx}")
+        for key in sorted(set(raw) - allowed):
+            errors.append(f"quarantine {where!r}: unknown field {key!r}")
+        for key in required:
+            val = raw.get(key)
+            if not isinstance(val, str) or not val.strip():
+                errors.append(f"quarantine {where!r}: missing {key!r}")
+        target = raw.get("target")
+        if isinstance(target, str) and target:
+            if target not in catalog.targets:
+                errors.append(f"quarantine {where!r}: unknown target")
+            env_key = (target, raw.get("platform"), raw.get("adapter"), raw.get("image"))
+            if env_key in seen:
+                errors.append(
+                    f"quarantine {where!r}: duplicate entry for target/environment")
+            seen.add(env_key)
+            cat_target = catalog.targets.get(target)
+            adapter = raw.get("adapter")
+            if cat_target is not None and cat_target.adapter and adapter and adapter != cat_target.adapter:
+                errors.append(
+                    f"quarantine {where!r}: adapter {adapter!r} does not match "
+                    f"target adapter {cat_target.adapter!r}")
+            image = raw.get("image")
+            if (isinstance(image, str) and image
+                    and image != "local"
+                    and not re.match(r"^sha256:[0-9a-f]{64}$", image)):
+                errors.append(
+                    f"quarantine {where!r}: image must be 'local' or a sha256 digest")
+        issue = raw.get("issue", "")
+        if isinstance(issue, str) and issue and not re.match(r"^https?://\S+$", issue):
+            errors.append(f"quarantine {where!r}: issue must be an http(s) URL")
+        approved = raw.get("approved_by")
+        if approved is not None and (not isinstance(approved, str) or not approved.strip()):
+            errors.append(f"quarantine {where!r}: approved_by must be a non-empty string")
+        created = raw.get("created")
+        if isinstance(created, str):
+            try:
+                created_date = datetime.date.fromisoformat(created)
+            except ValueError:
+                errors.append(f"quarantine {where!r}: invalid created {created!r}")
+                created_date = None
+        elif isinstance(created, datetime.datetime):
+            errors.append(f"quarantine {where!r}: created must be a date, not a timestamp")
+            created_date = None
+        elif isinstance(created, datetime.date):
+            created_date = created
+        else:
+            errors.append(f"quarantine {where!r}: missing/invalid created")
+            created_date = None
+        expires_raw = raw.get("expires")
+        if isinstance(expires_raw, str):
+            try:
+                exp = datetime.date.fromisoformat(expires_raw)
+            except ValueError:
+                errors.append(f"quarantine {where!r}: invalid expires {expires_raw!r}")
+                exp = None
+        elif isinstance(expires_raw, datetime.datetime):
+            errors.append(f"quarantine {where!r}: expires must be a date, not a timestamp")
+            exp = None
+        elif isinstance(expires_raw, datetime.date):
+            exp = expires_raw
+        else:
+            errors.append(f"quarantine {where!r}: missing/invalid expires")
+            exp = None
+        if isinstance(created_date, datetime.date) and created_date > today:
+            errors.append(f"quarantine {where!r}: created is in the future")
+        if isinstance(exp, datetime.date) and exp < today:
+            errors.append(f"quarantine {where!r}: expired {exp} — remove it or fix the target")
+        if created_date is not None and exp is not None:
+            days = (exp - created_date).days
+            if days < 0:
+                errors.append(f"quarantine {where!r}: expires before created")
+            elif days > 30:
+                errors.append(f"quarantine {where!r}: expiry exceeds 30-day maximum from created")
+            elif days > 14 and not (isinstance(approved, str) and approved.strip()):
+                errors.append(
+                    f"quarantine {where!r}: expiry exceeds 14 days without approved_by")
+        entry = dict(raw)
+        if created_date is not None:
+            entry["created"] = created_date.isoformat()
+        if exp is not None:
+            entry["expires"] = exp.isoformat()
+        entries.append(entry)
+    return entries, errors
+
+
+def find_quarantine(entries, target_id, adapter, image, platform):
+    """Return the exact environment-scoped quarantine entry for a target."""
+    for entry in entries:
+        if (entry.get("target") == target_id
+                and entry.get("adapter") == adapter
+                and entry.get("image") == image
+                and entry.get("platform") == platform):
+            return entry
+    return None
+
+
 def load_expected_failures(path, catalog):
     """Validate the precise expected-failure registry.
 

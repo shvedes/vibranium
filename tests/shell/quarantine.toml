@@ -1,0 +1,31 @@
+# Quarantine registry (proposal-v5 §6).
+#
+# Quarantine is separate from precise expected failures. A quarantined target
+# still runs in its scheduled shard with its full logs/attempts retained; its
+# result is reported as QUARANTINED_FAIL (non-blocking) or QUARANTINED_PASS
+# instead of OK/FAIL while the entry is active.
+#
+# Every entry requires:
+#   target, owner, issue, evidence, created, expires,
+#   platform, adapter, image
+# The expiry must be <=14 days from created; 15..30 days requires the
+# recorded approved_by field under the §6 approval rule. Expired entries fail
+# the gate before execution. Exit from quarantine requires N=5 consecutive
+# scheduled full-gate passes in the same environment (recorded in the
+# test-history branch) plus the §6 approval/self-review rule. The issue must
+# already exist before an entry is committed; PR jobs never create issues.
+#
+# Entry shape:
+# [[quarantine]]
+# target = "module/level/name"
+# owner = "@maintainer"
+# issue = "https://github.com/OWNER/REPO/issues/123"
+# evidence = "run URL / job id / failure signature"
+# created = 2026-12-29
+# expires = 2027-01-12
+# platform = "linux-x86_64"
+# adapter = "bash-contract"
+# image = "sha256:..."  # CI digest; use "local" for digest-less local runs
+# approved_by = "@maintainer"  # required only when expires-created > 14 days
+schema = 1
+quarantine = []

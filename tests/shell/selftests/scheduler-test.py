@@ -397,6 +397,40 @@ class MiniRunCase(unittest.TestCase):
                     else:
                         self.assertEqual(rec["total_failed"], want_total, rec)
 
+    def test_quarantine_is_environment_scoped_and_non_blocking(self):
+        root = self._repo()
+        targets = [
+            self._target("x/bad", "fail.sh", adapter="bash-contract",
+                         module="x", level="contract", plane="behavior",
+                         owner="app/x"),
+        ]
+        cat = self._catalog(root, targets)
+        entry = {
+            "target": "x/bad", "owner": "@maintainer",
+            "issue": "https://github.com/shvedes/vibranium/issues/1",
+            "evidence": "run 1 job 2", "created": "2026-01-01",
+            "expires": "2026-01-10", "platform": catalog_mod.platform_key(),
+            "adapter": "bash-contract", "image": "sha256:abc",
+        }
+        results = os.path.join(root, "results")
+        sched = Scheduler(cat, ["x/bad"], profile="headless", results_dir=results,
+                          jobs_opt=1, quarantines=[entry],
+                          provenance={"image_digest": "sha256:abc"})
+        code = sched.run()
+        recs = self._records(results)
+        self.assertEqual(code, 0)
+        self.assertEqual(recs["x/bad"]["status"], "QUARANTINED_FAIL")
+        self.assertIn("quarantined target", recs["x/bad"]["reason"])
+        # An environment-scoped entry does not apply to another image.
+        results2 = os.path.join(root, "results2")
+        sched2 = Scheduler(cat, ["x/bad"], profile="headless", results_dir=results2,
+                           jobs_opt=1, quarantines=[entry],
+                           provenance={"image_digest": "sha256:other"})
+        code2 = sched2.run()
+        recs2 = self._records(results2)
+        self.assertEqual(code2, 1)
+        self.assertEqual(recs2["x/bad"]["status"], "FAIL")
+
     def test_timeout_status(self):
         root = self._repo()
         targets = [self._target("x/hang", "hang.sh", deadline_s=1)]

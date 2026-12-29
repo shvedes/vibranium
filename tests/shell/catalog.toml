@@ -137,6 +137,11 @@ isolation = "target"
 deadline_s = 1200
 estimate_s = 120
 profiles = ["headless", "all"]
+module = "app/audio-settings"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/audio-settings/contract/audio-settings-native"
@@ -150,6 +155,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 15
 profiles = ["headless", "all", "clean-build"]
+module = "app/audio-settings"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "app/audio-settings/unit/audio-settings-unit"
@@ -163,6 +173,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all", "clean-build"]
+module = "app/audio-settings"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_AUDIO_SETTINGS_UNIT_BIN", "--label", "audio-settings unit tests"]
 
 [[target]]
@@ -177,6 +192,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/audio-settings"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/audio-settings/unit/graph-model"
@@ -190,6 +210,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/audio-settings"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/audio-settings/unit/mixer-model"
@@ -203,6 +228,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/audio-settings"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/canvas/component/canvas-standalone"
@@ -216,6 +246,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 90
 profiles = ["headless", "all"]
+module = "app/canvas"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/canvas/contract/canvas-contract"
@@ -229,6 +264,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/canvas"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/canvas/unit/canvas-model"
@@ -242,6 +282,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/canvas"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/canvas/unit/canvas-model-deep"
@@ -255,6 +300,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/canvas"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/component/file-manager-standalone"
@@ -268,6 +318,11 @@ isolation = "target"
 deadline_s = 1200
 estimate_s = 160
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/contract/file-manager-backend"
@@ -281,6 +336,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 60
 profiles = ["headless", "all", "clean-build"]
+module = "app/file-manager"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/contract/file-manager-contract"
@@ -294,6 +354,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/contract/file-manager-migration"
@@ -307,6 +372,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/contract/file-manager-mount-point"
@@ -320,6 +390,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 45
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/unit/file-manager-grouping"
@@ -333,6 +408,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/unit/file-manager-listing"
@@ -346,6 +426,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/unit/file-manager-network-protocols"
@@ -359,6 +444,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/file-manager/unit/notification-timeout"
@@ -372,6 +462,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/media-player/component/media-player-standalone"
@@ -385,6 +480,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 90
 profiles = ["headless", "all"]
+module = "app/media-player"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/media-player/contract/annotation-contract"
@@ -398,6 +498,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 60
 profiles = ["headless", "all"]
+module = "app/media-player"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/media-player/contract/media-player-motion"
@@ -411,6 +516,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/media-player"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/media-player/contract/media-player-native"
@@ -424,6 +534,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 45
 profiles = ["headless", "all", "clean-build"]
+module = "app/media-player"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 weight = 2
 
 [[target]]
@@ -438,6 +553,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/media-player"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/mpd-player/component/mpd-player-standalone"
@@ -451,6 +571,11 @@ isolation = "target"
 deadline_s = 1200
 estimate_s = 120
 profiles = ["headless", "all"]
+module = "app/mpd-player"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/mpd-player/contract/mpd-player-contract"
@@ -464,6 +589,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/mpd-player"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/paint/component/paint-standalone"
@@ -477,6 +607,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 90
 profiles = ["headless", "all"]
+module = "app/paint"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/paint/contract/paint-contract"
@@ -490,6 +625,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/paint"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/paint/unit/paint-deep"
@@ -503,6 +643,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/paint"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/paint/unit/paint-model"
@@ -516,6 +661,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/paint"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/text-editor/component/text-editor-standalone"
@@ -529,6 +679,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 90
 profiles = ["headless", "all"]
+module = "app/text-editor"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/text-editor/contract/text-editor-contract"
@@ -542,6 +697,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/text-editor"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/text-editor/contract/text-editor-native"
@@ -555,6 +715,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 20
 profiles = ["headless", "all", "clean-build"]
+module = "app/text-editor"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "app/text-editor/unit/text-editor-model"
@@ -568,6 +733,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "app/text-editor"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "app/text-editor/unit/text-editor-unit"
@@ -581,6 +751,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all", "clean-build"]
+module = "app/text-editor"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_TEXT_EDITOR_UNIT_BIN", "--label", "text-editor unit tests"]
 
 [[target]]
@@ -595,6 +770,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 30
 profiles = ["headless", "all"]
+module = "app/yt-music"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/yt-music/component/yt-music-standalone"
@@ -608,6 +788,11 @@ isolation = "target"
 deadline_s = 1200
 estimate_s = 120
 profiles = ["headless", "all"]
+module = "app/yt-music"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/yt-music/component/yt-music-transport"
@@ -621,6 +806,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 15
 profiles = ["headless", "all"]
+module = "app/yt-music"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/yt-music/contract/yt-music-contract"
@@ -634,6 +824,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "app/yt-music"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "app/yt-music/contract/yt-music-native"
@@ -647,6 +842,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 30
 profiles = ["headless", "all", "clean-build"]
+module = "app/yt-music"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "app/yt-music/unit/yt-music-unit"
@@ -660,6 +860,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all", "clean-build"]
+module = "app/yt-music"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_YT_MUSIC_UNIT_BIN", "--label", "yt-music unit tests"]
 
 [[target]]
@@ -674,6 +879,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 90
 profiles = ["headless", "all", "clean-build"]
+module = "lib/host"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 
 [[target]]
 id = "lib/layershell/unit/layershell-unit"
@@ -687,6 +897,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all", "clean-build"]
+module = "lib/layershell"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_LAYER_SHELL_UNIT_BIN", "--label", "layershell unit tests"]
 
 [[target]]
@@ -701,6 +916,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["headless", "all"]
+module = "lib/portalclient"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "lib/portalclient/contract/portal-selection"
@@ -714,6 +934,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["headless", "all"]
+module = "lib/portalclient"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/component/stream-guard"
@@ -727,6 +952,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/appearance"
@@ -740,6 +970,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/collections"
@@ -753,6 +988,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/drop-payload"
@@ -766,6 +1006,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/math-calc-color"
@@ -779,6 +1024,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/path-process-runtime"
@@ -792,6 +1042,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/text"
@@ -805,6 +1060,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/window-match"
@@ -818,6 +1078,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/core"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/graph/component/calendar-graph"
@@ -831,6 +1096,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/graph"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/graph/unit/moon-phase"
@@ -844,6 +1114,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/graph"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/graph/unit/sun-times"
@@ -857,6 +1132,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/graph"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/io/unit/file-picker-model"
@@ -870,6 +1150,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/io"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu"
@@ -883,6 +1168,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/menu"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu-ipc"
@@ -896,6 +1186,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/menu"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/context-menu"
@@ -909,6 +1204,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/context-menu-cascade"
@@ -922,6 +1222,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/dropdown-land"
@@ -935,6 +1240,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/dropdown-sizing"
@@ -948,6 +1258,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/focus"
@@ -961,6 +1276,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/gridlist-seat"
@@ -974,6 +1294,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/icon-sweep"
@@ -987,6 +1312,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/icon-warmer"
@@ -1000,6 +1330,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list"
@@ -1013,6 +1348,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-follow-curve"
@@ -1026,6 +1366,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-hold"
@@ -1039,6 +1384,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-instantiation"
@@ -1052,6 +1402,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-retarget-tween"
@@ -1065,6 +1420,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/textinput"
@@ -1078,6 +1438,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 15
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/ui"
@@ -1091,6 +1456,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/ui-rest"
@@ -1104,6 +1474,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 20
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/wheel-boost"
@@ -1117,6 +1492,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/context-menu-placement"
@@ -1130,6 +1510,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/dropdown-placement"
@@ -1143,6 +1528,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/file-list-layout"
@@ -1156,6 +1546,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/marquee"
@@ -1169,6 +1564,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/nav-keys"
@@ -1182,6 +1582,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/row-metrics"
@@ -1195,6 +1600,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/slide-swap-direction"
@@ -1208,6 +1618,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/slot-growth"
@@ -1221,6 +1636,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/tooltip-placement"
@@ -1234,6 +1654,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "qml-common/ui"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "service/clipboard/contract/clipboard-service"
@@ -1247,6 +1672,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 90
 profiles = ["compositor", "all"]
+module = "service/clipboard"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/clipboard/unit/clipboard-unit"
@@ -1260,6 +1690,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 15
 profiles = ["headless", "all", "clean-build"]
+module = "service/clipboard"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_CLIPBOARD_UNIT_BIN", "--label", "clipboard unit tests"]
 
 [[target]]
@@ -1274,6 +1709,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "service/vibranium"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/contract/bundle-rollback"
@@ -1287,6 +1727,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 20
 profiles = ["headless", "all"]
+module = "service/vibranium"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/contract/data-rollback"
@@ -1300,6 +1745,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 30
 profiles = ["headless", "all", "clean-build"]
+module = "service/vibranium"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/contract/vibranium-contract"
@@ -1313,6 +1763,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 30
 profiles = ["headless", "all", "clean-build"]
+module = "service/vibranium"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/contract/vibranium-hypr-edit"
@@ -1326,6 +1781,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "service/vibranium"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/contract/vibranium-race"
@@ -1339,6 +1799,11 @@ isolation = "target"
 deadline_s = 1800
 estimate_s = 240
 profiles = ["headless", "all"]
+module = "service/vibranium"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/unit/daemon-parity"
@@ -1352,6 +1817,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all", "clean-build"]
+module = "service/vibranium"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "service/vibranium/unit/vibranium-unit"
@@ -1365,6 +1835,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all", "clean-build"]
+module = "service/vibranium"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+owner = "default"
 args = ["--bin-env", "VB_VIBRANIUM_UNIT_BIN", "--label", "vibranium unit tests"]
 
 [[target]]
@@ -1379,6 +1854,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/host-button"
@@ -1392,6 +1872,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/ipc-branch-help"
@@ -1405,6 +1890,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/ipc-c-completion"
@@ -1418,6 +1908,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/ipc-c-routing"
@@ -1431,6 +1926,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/ipc-transport"
@@ -1444,6 +1944,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/ipc-usage-hint"
@@ -1457,6 +1962,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/paths-presence"
@@ -1470,6 +1980,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/provider-claim"
@@ -1483,6 +1998,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/registry-bus"
@@ -1496,6 +2016,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/settings-toggle-frames"
@@ -1509,6 +2034,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/component/shell-socket"
@@ -1522,6 +2052,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 12
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/contract/assets"
@@ -1535,6 +2070,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 1
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/contract/ipc-b-migrations"
@@ -1548,6 +2088,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/contract/settings-catalog"
@@ -1561,6 +2106,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 15
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/contract/themes"
@@ -1574,6 +2124,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/audio-node-kind"
@@ -1587,6 +2142,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/canvas-theme"
@@ -1600,6 +2160,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/capture-annotations"
@@ -1613,6 +2178,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/gtk-settings"
@@ -1626,6 +2196,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/hyprland-settings-batches"
@@ -1639,6 +2214,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/ipc-b-targets"
@@ -1652,6 +2232,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/ipc-catalog"
@@ -1665,6 +2250,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/ipc-d-targets"
@@ -1678,6 +2268,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/ipc-protocol"
@@ -1691,6 +2286,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/keybind-spellings"
@@ -1704,6 +2304,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/keyboard-layout-flag"
@@ -1717,6 +2322,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/layerspec"
@@ -1730,6 +2340,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/log"
@@ -1743,6 +2358,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/modules-wallpaper"
@@ -1756,6 +2376,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/panel-list"
@@ -1769,6 +2394,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/per-frame-sync-fixes"
@@ -1782,6 +2412,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/photo-adjust"
@@ -1795,6 +2430,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/secret-ownership"
@@ -1808,6 +2448,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/services-action-epochs"
@@ -1821,6 +2466,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/services-power"
@@ -1834,6 +2484,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/settings"
@@ -1847,6 +2502,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/unit-extractor"
@@ -1860,6 +2520,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/unit-generation"
@@ -1873,6 +2538,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-common/unit/units-catalog"
@@ -1886,6 +2556,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-common"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-composition/benchmark/boot-bench"
@@ -1899,6 +2574,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 120
 profiles = ["benchmark"]
+module = "shell-composition"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 manual = true
 
 [[target]]
@@ -1913,6 +2593,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 90
 profiles = ["benchmark"]
+module = "shell-composition"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 manual = true
 
 [[target]]
@@ -1927,6 +2612,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-lease-probe"
@@ -1940,6 +2630,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-loader-probe"
@@ -1953,6 +2648,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-pump"
@@ -1966,6 +2666,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-trace-arrival"
@@ -1979,6 +2684,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-trace-parity"
@@ -1992,6 +2702,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-trace-registration"
@@ -2005,6 +2720,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/boot-trace-transport"
@@ -2018,6 +2738,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/construction"
@@ -2031,6 +2756,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 25
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/generated-hook-inertness"
@@ -2044,6 +2774,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/component/unitgate"
@@ -2057,6 +2792,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/activation-contract"
@@ -2070,6 +2810,11 @@ isolation = "target"
 deadline_s = 1800
 estimate_s = 360
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/app-control"
@@ -2083,6 +2828,11 @@ isolation = "target"
 deadline_s = 900
 estimate_s = 60
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/app-help-golden"
@@ -2096,6 +2846,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/app-units"
@@ -2109,6 +2864,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/boot-catalog"
@@ -2122,6 +2882,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/health-gate"
@@ -2135,6 +2900,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/migration-kinds"
@@ -2148,6 +2918,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 5
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/native-lifecycle"
@@ -2161,6 +2936,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/native-packages-migration"
@@ -2174,6 +2954,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/no-checkout-at-runtime"
@@ -2187,6 +2972,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 30
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/qml-cache-cleanup"
@@ -2200,6 +2990,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/shell-generation"
@@ -2213,6 +3008,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 15
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/template-engine"
@@ -2226,6 +3026,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 15
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/vb-pkg-remove"
@@ -2239,6 +3044,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/vb-shell-cli"
@@ -2252,6 +3062,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/contract/vb-shell-help"
@@ -2265,6 +3080,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-composition/unit/boot-lease-contract"
@@ -2278,6 +3098,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-composition/unit/boot-loader-contract"
@@ -2291,6 +3116,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-composition/unit/boot-pump"
@@ -2304,6 +3134,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-composition/unit/boot-trace-fixtures"
@@ -2317,6 +3152,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-composition/unit/boot-trace-integration"
@@ -2330,6 +3170,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-composition"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/annotations/component/annotation-actions"
@@ -2343,6 +3188,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/annotations"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/annotations/unit/annotation-overlay-capture"
@@ -2356,6 +3206,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/annotations"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/bar-charge-entrance"
@@ -2369,6 +3224,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/bar-control-move-handoff"
@@ -2382,6 +3242,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/bar-control-offstate"
@@ -2395,6 +3260,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/bar-pill-frames"
@@ -2408,6 +3278,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/bar-track-flash-defer"
@@ -2421,6 +3296,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/downloader-island"
@@ -2434,6 +3314,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/panel-card-release-grow"
@@ -2447,6 +3332,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/component/playback-clock-reactive"
@@ -2460,6 +3350,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/contract/downloader-cli"
@@ -2473,6 +3368,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/contract/video-downloader-cli"
@@ -2486,6 +3386,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/arch-updates-cycles"
@@ -2499,6 +3404,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-blink-clock"
@@ -2512,6 +3422,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-catalog"
@@ -2525,6 +3440,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-models"
@@ -2538,6 +3458,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-placement-epoch"
@@ -2551,6 +3476,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-privacy-flash"
@@ -2564,6 +3494,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-show-reveal"
@@ -2577,6 +3512,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-surface"
@@ -2590,6 +3530,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/bar-tray-trigger"
@@ -2603,6 +3548,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/clock-face-swap"
@@ -2616,6 +3566,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/network"
@@ -2629,6 +3584,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/video-downloader"
@@ -2642,6 +3602,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/bar/unit/video-downloader-integration"
@@ -2655,6 +3620,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/bar"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/component/clipboard-overlay"
@@ -2668,6 +3638,11 @@ isolation = "target"
 deadline_s = 120
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/component/clipboard-service-notice"
@@ -2681,6 +3656,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 20
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/contract/clipboard-copy-ipc"
@@ -2694,6 +3674,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/unit/clipboard"
@@ -2707,6 +3692,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/unit/clipboard-controllers"
@@ -2720,6 +3710,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/unit/clipboard-empty"
@@ -2733,6 +3728,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/clipboard/unit/clipboard-ipc"
@@ -2746,6 +3746,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/clipboard"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/colorpicker/component/color-picker-offstate"
@@ -2759,6 +3764,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/colorpicker"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/colorpicker/component/ipc-color-alias"
@@ -2772,6 +3782,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/colorpicker"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/colorpicker/unit/color-picker"
@@ -2785,6 +3800,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/colorpicker"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/colorpicker/unit/color-picker-keybind"
@@ -2798,6 +3818,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/colorpicker"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/ipc-launcher-help"
@@ -2811,6 +3836,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/launcher-delete-fold-hold"
@@ -2824,6 +3854,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/launcher-dot-phase"
@@ -2837,6 +3872,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/launcher-fit-edge"
@@ -2850,6 +3890,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/launcher-keys-live"
@@ -2863,6 +3908,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/component/launcher-reactive-guards"
@@ -2876,6 +3926,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/unit/launcher"
@@ -2889,6 +3944,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/unit/launcher-gateway-qol"
@@ -2902,6 +3962,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/launcher/unit/launcher-help-text"
@@ -2915,6 +3980,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/launcher"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/lyrics/component/lyrics-offstate"
@@ -2928,6 +3998,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/lyrics"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/lyrics/component/lyrics-scroll-return"
@@ -2941,6 +4016,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/lyrics"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/lyrics/component/lyrics-seek-swap"
@@ -2954,6 +4034,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/lyrics"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-close-shrink-frames"
@@ -2967,6 +4052,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-dropdown-scrolloff"
@@ -2980,6 +4070,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-dynamic-flow-live"
@@ -2993,6 +4088,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-ipc-synthetic"
@@ -3006,6 +4106,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-lib-live"
@@ -3019,6 +4124,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-nested-live"
@@ -3032,6 +4142,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-result-fade"
@@ -3045,6 +4160,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-result-geometry"
@@ -3058,6 +4178,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 60
 profiles = ["compositor", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/menu-row-height"
@@ -3071,6 +4196,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/numberpicker"
@@ -3084,6 +4214,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/menu/component/settled-waiters-seam"
@@ -3097,6 +4232,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "python-contract"
+owner = "default"
 args = ["all"]
 
 [[target]]
@@ -3111,6 +4251,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/notifications"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/notifications/unit/notifications"
@@ -3124,6 +4269,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/notifications"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/osd/component/exit-edge-token"
@@ -3137,6 +4287,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/osd"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/pass/component/projection-seam"
@@ -3150,6 +4305,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/pass"
+level = "component"
+plane = "behavior"
+adapter = "python-contract"
+owner = "default"
 args = ["all"]
 
 [[target]]
@@ -3164,6 +4324,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 20
 profiles = ["headless", "all"]
+module = "shell-feature/pickers"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/pickers/component/picker-sized-fade"
@@ -3177,6 +4342,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/pickers"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/pickers/contract/emoji-bundle"
@@ -3190,6 +4360,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-feature/pickers"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/pickers/unit/emoji-picker-ipc"
@@ -3203,6 +4378,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/pickers"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/pickers/unit/theme-picker-reactive"
@@ -3216,6 +4396,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/pickers"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/polkit/component/polkit-flow-contract"
@@ -3229,6 +4414,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/polkit"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/powermenu/component/power-menu"
@@ -3242,6 +4432,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/powermenu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-feature/privacy/unit/privacy-overlay-surface"
@@ -3255,6 +4450,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-feature/privacy"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-feature/wallpaperpicker/component/wallpaper-picker-wrap"
@@ -3268,6 +4468,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-feature/wallpaperpicker"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/audio/component/audio-ipc"
@@ -3281,6 +4486,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-service/audio"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/audio/contract/audio-coordinator"
@@ -3294,6 +4504,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 30
 profiles = ["headless", "all"]
+module = "shell-service/audio"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/audio/contract/audio-nodes"
@@ -3307,6 +4522,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-service/audio"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/media/unit/recording-intent"
@@ -3320,6 +4540,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/media"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/power/benchmark/battery-alert"
@@ -3333,6 +4558,11 @@ isolation = "target"
 deadline_s = 600
 estimate_s = 120
 profiles = ["benchmark"]
+module = "shell-service/power"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 manual = true
 
 [[target]]
@@ -3347,6 +4577,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-service/screenshots"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/session/unit/idle-arm-guard"
@@ -3360,6 +4595,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/session"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/session/unit/idle-timeout-guard"
@@ -3373,6 +4613,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/session"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/session/unit/inhibitor-cycle"
@@ -3386,6 +4631,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/session"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/system/component/ipc-system-updates"
@@ -3399,6 +4649,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-service/system"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/system/unit/arch-updates"
@@ -3412,6 +4667,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/system"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/system/unit/connectivity"
@@ -3425,6 +4685,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/system"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/system/unit/system-updates"
@@ -3438,6 +4703,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/system"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/tools/component/tools-picker-help"
@@ -3451,6 +4721,11 @@ isolation = "target"
 deadline_s = 240
 estimate_s = 6
 profiles = ["headless", "all"]
+module = "shell-service/tools"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/tools/contract/ipptool"
@@ -3464,6 +4739,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-service/tools"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/tools/contract/tools-picker"
@@ -3477,6 +4757,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "shell-service/tools"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "shell-service/weather/unit/services-calendar-weather"
@@ -3490,6 +4775,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/weather"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "shell-service/weather/unit/weather-cycles"
@@ -3503,6 +4793,11 @@ isolation = "target"
 deadline_s = 90
 estimate_s = 2
 profiles = ["headless", "all"]
+module = "shell-service/weather"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
 
 [[target]]
 id = "test-infrastructure/runner/artifacts"
@@ -3516,6 +4811,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/catalog"
@@ -3529,6 +4829,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/isolation"
@@ -3542,6 +4847,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/runner-v2"
@@ -3555,6 +4865,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/scheduler"
@@ -3568,6 +4883,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/summary"
@@ -3581,6 +4901,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 3
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "test-infrastructure/runner/supervisor"
@@ -3594,6 +4919,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "test-infrastructure"
+level = "runner"
+plane = "behavior"
+adapter = "python-contract"
+owner = "test-infrastructure"
 
 [[target]]
 id = "tool/file-picker-portal/contract/file-picker-migration"
@@ -3607,6 +4937,11 @@ isolation = "target"
 deadline_s = 180
 estimate_s = 10
 profiles = ["headless", "all"]
+module = "tool/file-picker-portal"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
 
 [[target]]
 id = "tool/file-picker-portal/contract/file-picker-portal"
@@ -3620,6 +4955,11 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 20
 profiles = ["headless", "all"]
+module = "tool/file-picker-portal"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+owner = "default"
 
 [[target]]
 id = "tool/screenshot/contract/screenshot-flow"
@@ -3633,3 +4973,8 @@ isolation = "target"
 deadline_s = 300
 estimate_s = 30
 profiles = ["headless", "all"]
+module = "tool/screenshot"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"

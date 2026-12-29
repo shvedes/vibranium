@@ -24,10 +24,8 @@ import datetime as dt
 import hashlib
 import json
 import re
-import statistics
 import sys
 from pathlib import Path
-from typing import Any
 
 SCHEMA = 1
 RAW_RETENTION_DAYS = 90
@@ -35,7 +33,8 @@ AGGREGATE_RETENTION_DAYS = 365
 QUARANTINE_RECOVERY_N = 5
 TRUSTED_UPDATE_GATES = frozenset({"master", "nightly"})
 VALID_STATUSES = frozenset({"OK", "FAIL", "BLOCK", "TIMEOUT", "ERROR", "CRASH",
-                            "MALFORMED", "EMPTY", "XFAIL", "XPASS", "SKIP", "CANCELLED"})
+                            "MALFORMED", "EMPTY", "XFAIL", "XPASS", "SKIP", "CANCELLED",
+                            "QUARANTINED_FAIL", "QUARANTINED_PASS"})
 TARGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 MAX_LINE_BYTES = 256 * 1024
 MAX_RESULTS_BYTES = 32 * 1024 * 1024
@@ -153,6 +152,8 @@ def recompute_aggregates(raw: list[dict], today: dt.date) -> list[dict]:
         infra = sum(1 for r in rows if r.get("status") in
                     ("BLOCK", "TIMEOUT", "ERROR", "CRASH", "MALFORMED", "EMPTY"))
         xfails = sum(1 for r in rows if r.get("status") == "XFAIL")
+        qpasses = sum(1 for r in rows if r.get("status") == "QUARANTINED_PASS")
+        qfails = sum(1 for r in rows if r.get("status") == "QUARANTINED_FAIL")
         out.append({
             "schema": SCHEMA,
             "target": tid,
@@ -166,6 +167,8 @@ def recompute_aggregates(raw: list[dict], today: dt.date) -> list[dict]:
             "fails": fails,
             "infra": infra,
             "xfails": xfails,
+            "quarantined_passes": qpasses,
+            "quarantined_fails": qfails,
             "p50_ms": percentile(durations, 50),
             "p95_ms": percentile(durations, 95),
         })
@@ -189,7 +192,7 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
             if r.get("gate_kind") not in TRUSTED_UPDATE_GATES:
                 streak = 0
                 continue
-            if r.get("status") == "OK":
+            if r.get("status") in ("OK", "QUARANTINED_PASS"):
                 streak += 1
             else:
                 streak = 0

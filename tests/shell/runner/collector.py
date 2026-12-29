@@ -18,6 +18,7 @@ from . import SCHEMA_VERSION
 STATUSES = (
     "OK", "FAIL", "SKIP", "BLOCK", "TIMEOUT", "ERROR", "CANCELLED",
     "EMPTY", "XFAIL", "XPASS", "MALFORMED", "CRASH",
+    "QUARANTINED_FAIL", "QUARANTINED_PASS",
 )
 # Deterministic aggregate precedence (after signal cancellation):
 # infrastructure-class statuses beat assertion failure.
@@ -38,6 +39,7 @@ _COLORS = {
     "CRASH": "\033[0;31m", "MALFORMED": "\033[0;31m", "EMPTY": "\033[0;31m",
     "BLOCK": "\033[0;36m", "TIMEOUT": "\033[0;33m", "ERROR": "\033[0;33m",
     "SKIP": "\033[0;90m", "CANCELLED": "\033[0;90m", "XFAIL": "\033[0;33m",
+    "QUARANTINED_FAIL": "\033[0;35m", "QUARANTINED_PASS": "\033[0;35m",
 }
 
 
@@ -222,6 +224,30 @@ def classify(*, supervisor_record, tsv_path, xfails=(), target_id=""):
         info["reason"] = f"worker exited {rc} with no recorded failure"
         return "ERROR", info
     return "OK", info
+
+
+# Quarantine is non-blocking but never hidden: assertion failures, timeouts,
+# crashes and malformed/empty results become QUARANTINED_FAIL; a passing
+# quarantined target becomes QUARANTINED_PASS. BLOCK/CANCELLED/SKIP and XFAIL
+# stay in their own class (no environment or expected-failure masking).
+QUARANTINE_FAIL_WRAPPED = {
+    "FAIL", "XPASS", "TIMEOUT", "ERROR", "CRASH", "EMPTY", "MALFORMED",
+}
+
+
+def apply_quarantine(status, reason, entry):
+    """Map one target result through an active quarantine entry."""
+    if not entry:
+        return status, reason
+    provenance = (f"quarantined target (owner={entry.get('owner', '')}, "
+                  f"issue={entry.get('issue', '')}, "
+                  f"expires={entry.get('expires', '')})")
+    if status == "OK":
+        return "QUARANTINED_PASS", f"{provenance}: passed"
+    if status in QUARANTINE_FAIL_WRAPPED:
+        detail = f"{status}: {reason}" if reason else status
+        return "QUARANTINED_FAIL", f"{provenance}: {detail}"
+    return status, reason
 
 
 def aggregate_exit(records, cancelled_signum=0):

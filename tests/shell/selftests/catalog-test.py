@@ -465,6 +465,119 @@ expires=2999-01-01
             self.assertTrue(errs, body)
 
 
+class QuarantineCase(unittest.TestCase):
+    def setUp(self):
+        self.cat, errors = real_catalog()
+        self.assertEqual(errors, [])
+        self.target = "qml-common/ui/component/ui-rest"
+        self.adapter = self.cat.targets[self.target].adapter
+        self.assertTrue(self.adapter)
+        self.today = "2026-01-10"
+
+    def _entry(self, **overrides):
+        entry = {
+            "target": self.target,
+            "owner": "@maintainer",
+            "issue": "https://github.com/shvedes/vibranium/issues/1",
+            "evidence": "run 123 job 456 failure log",
+            "created": "2026-01-01",
+            "expires": "2026-01-10",
+            "platform": catalog_mod.platform_key(),
+            "adapter": self.adapter,
+            "image": "sha256:" + "a" * 64,
+        }
+        entry.update(overrides)
+        return entry
+
+    def _load(self, entries=None, text=None):
+        if text is None:
+            body = "schema = 1\n"
+            if entries is not None:
+                body += "\n".join(
+                    "[[quarantine]]\n" + "\n".join(
+                        f"{k} = {json.dumps(v)}" for k, v in e.items())
+                    for e in entries)
+                body += "\n"
+            text = body
+        fd, path = tempfile.mkstemp(prefix="vb-quarantine-", suffix=".toml")
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        self.addCleanup(os.unlink, path)
+        return catalog_mod.load_quarantine(path, self.cat, today=self.today)
+
+    def test_valid_registry_and_environment_match(self):
+        e = self._entry()
+        entries, errors = self._load([e])
+        self.assertEqual(errors, [])
+        self.assertEqual(len(entries), 1)
+        self.assertIsNotNone(catalog_mod.find_quarantine(
+            entries, self.target, self.adapter, e["image"], e["platform"]))
+        self.assertIsNone(catalog_mod.find_quarantine(
+            entries, self.target, self.adapter, "sha256:" + "b" * 64, e["platform"]))
+        self.assertIsNone(catalog_mod.find_quarantine(
+            entries, self.target, "other-adapter", e["image"], e["platform"]))
+
+    def test_missing_and_invalid_entries_rejected(self):
+        self.assertTrue(self._load([])[1] == [] )
+        for overrides in (
+            {"target": "missing/target/x"},
+            {"issue": "not-a-url"},
+            {"evidence": ""},
+            {"expires": "2026-01-05"},
+            {"expires": "2026-01-09", "created": "2026-01-10"},
+            {"expires": "2026-02-15", "approved_by": "@maintainer"},
+            {"expires": "2026-01-20"},  # >14 days without approval
+            {"adapter": "bogus-adapter"},
+        ):
+            _entries, errors = self._load([self._entry(**overrides)])
+            self.assertTrue(errors, overrides)
+        body = ("schema = 1\n[[quarantine]]\n"
+                + "\n".join(f"{k} = {json.dumps(v)}" for k, v in self._entry().items())
+                + "\n")
+        # >14 days is allowed with a recorded approval/self-review.
+        ok = self._entry(expires="2026-01-20", approved_by="@maintainer")
+        _entries, errors = self._load([ok])
+        self.assertEqual(errors, [])
+        # duplicate target/environment pairs are rejected, but distinct
+        # environments may quarantine the same target separately.
+        _entries, errors = self._load([self._entry(), self._entry()])
+        self.assertTrue(any("duplicate" in e for e in errors))
+        other_env = self._entry(platform="linux-aarch64")
+        _entries, errors = self._load([self._entry(), other_env])
+        self.assertEqual(errors, [])
+        # future-dated entries and timestamp values are rejected
+        _entries, errors = self._load([self._entry(
+            created="2026-01-20", expires="2026-01-25")])
+        self.assertTrue(any("future" in e for e in errors))
+        _entries, errors = self._load([self._entry(created="2026-01-01T00:00:00Z")])
+        self.assertTrue(any("timestamp" in e for e in errors))
+        # expired entries fail before execution
+        _entries, errors = self._load([self._entry(created="2025-12-01",
+                                                  expires="2025-12-10")])
+        self.assertTrue(any("expired" in e for e in errors))
+        # missing file is fail-closed
+        entries, errors = catalog_mod.load_quarantine(
+            "/nonexistent/quarantine.toml", self.cat, today=self.today)
+        self.assertTrue(errors)
+        _ = body
+
+    def test_quarantine_status_mapping(self):
+        entry = self._entry()
+        self.assertEqual(
+            collector_mod.apply_quarantine("OK", "", entry)[0], "QUARANTINED_PASS")
+        status, reason = collector_mod.apply_quarantine("FAIL", "boom", entry)
+        self.assertEqual(status, "QUARANTINED_FAIL")
+        self.assertIn("FAIL: boom", reason)
+        self.assertIn("issue=", reason)
+        self.assertEqual(
+            collector_mod.apply_quarantine("BLOCK", "no provider", entry),
+            ("BLOCK", "no provider"))
+        self.assertEqual(collector_mod.aggregate_exit(
+            [{"status": "QUARANTINED_FAIL"}], 0), 0)
+        self.assertEqual(collector_mod.aggregate_exit(
+            [{"status": "QUARANTINED_PASS"}], 0), 0)
+
+
 class NativeWrapperCase(unittest.TestCase):
     def _run(self, body):
         tmp = tempfile.mkdtemp(prefix="vb-wrapper-test-")

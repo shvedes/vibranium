@@ -12,7 +12,7 @@ bash tests/shell/run-all.sh --only js/         # a whole group
 bash tests/shell/run-all.sh --jobs 8           # bound the parallel budget
 bash tests/shell/run-all.sh --profile compositor   # BLOCKs (see below)
 bash tests/shell/run-all.sh --ui               # legacy spelling of --profile all
-bash tests/shell/run-all.sh --baseline         # expected-failure registry (none)
+bash tests/shell/run-all.sh --baseline         # expected-failure and quarantine registries (none)
 bash tests/shell/run-all.sh --cache-mode cold  # rebuild native artifacts fresh
 bash tests/shell/run-all.sh --profile clean-build --cache-mode cold  # verify clean native compilation (6 targets)
 bash tests/shell/run-all.sh --results-dir ./test-results
@@ -191,6 +191,7 @@ tests/shell/
   ARCHITECTURE.md       runner contract: catalog, supervision, isolation, artifacts, exits
   catalog.toml          the declarative target registry (validated before execution)
   expected-failures.toml  precise xfail registry (currently empty)
+  quarantine.toml         environment-scoped quarantine registry (currently empty)
   runner/               cli, catalog, scheduler, supervisor, isolation, artifacts, collector
   selftests/            runner regression suites (runner/* catalog targets)
   wrappers/             template-engine and native-unit adapters to the TSV transport

@@ -101,6 +101,21 @@ class SummaryCase(unittest.TestCase):
         self.assertIn("| a/x | only precisely-authorized expected failures |", body)
         self.assertNotIn("### Failed or blocked targets", body)
 
+    def test_quarantined_statuses_are_known_and_visible(self):
+        qf = rec(type="result", id="a/qf", status="QUARANTINED_FAIL",
+                 reason="quarantined target: FAIL: boom", passed=0, failed=1,
+                 skipped=0, total_checks=1, total_failed=1, total_skipped=0)
+        qp = rec(type="result", id="a/qp", status="QUARANTINED_PASS",
+                 reason="quarantined target: passed", passed=1, failed=0,
+                 skipped=0, total_checks=1, total_failed=0, total_skipped=0)
+        rc, body = self.run_summary([RUN, OK, qf, qp, SUM_OK])
+        self.assertEqual(rc, 0)
+        self.assertIn("QUARANTINED\\_FAIL: 1", body)
+        self.assertIn("QUARANTINED\\_PASS: 1", body)
+        self.assertIn("### Quarantined targets (non-blocking)", body)
+        self.assertIn("| a/qf | QUARANTINED\\_FAIL | quarantined target: FAIL: boom |", body)
+        self.assertNotIn("### Failed or blocked targets", body)
+
     def test_unknown_status_fails_closed(self):
         wat = rec(type="result", id="a/c", status="WAT", passed=0,
                   failed=0, skipped=0, total_checks=0, total_failed=0,
