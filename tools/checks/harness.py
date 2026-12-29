@@ -220,6 +220,9 @@ def main(argv: list[str] | None = None) -> int:
         for r in results:
             print(f"[{r['status']}] {r['id']} ({r['owner']})"
                   + (f" - {len(r['violations'])} violation(s)" if r["violations"] else ""))
+            for v in r["violations"]:
+                print(f"  {v.get('file', '')}: {v.get('rule', '')}: "
+                      f"{v.get('detail', '')}")
             if r["status"] != "PASS" and r["stderr"]:
                 print(r["stderr"].rstrip())
     return 0 if all(r["status"] == "PASS" for r in results) else 1
