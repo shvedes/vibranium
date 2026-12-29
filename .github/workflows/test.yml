@@ -185,6 +185,34 @@ jobs:
             printf 'runner:x:%s:\n' "$TEST_GID" >> "$CI_SCRATCH/group"
           fi
 
+      - name: Prepare writable checkout with Vibranium.Host plugin
+        run: |
+          set -euo pipefail
+          rm -rf "$CI_SCRATCH/image" "$CI_SCRATCH/repo" "$CI_SCRATCH/host-build"
+          mkdir -p "$CI_SCRATCH/repo"
+          cp -a "$GITHUB_WORKSPACE"/. "$CI_SCRATCH/repo"/
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            --workdir /src \
+            "$IMAGE_TAG" \
+            bash --noprofile --norc -c '
+              set -eu
+              make -s -C /src/src/lib/host -j "$(nproc)" BUILD_DIR=/scratch/host-build all
+              mkdir -p /scratch/repo/qml/Vibranium/Host
+              cp /scratch/host-build/obj/Vibranium/Host/libvb-host-qml.so \
+                 /scratch/host-build/obj/Vibranium/Host/qmldir \
+                 /scratch/repo/qml/Vibranium/Host/
+              sed -i "s/^classname .*/classname vb::host::VbHostPlugin/" \
+                /scratch/repo/qml/Vibranium/Host/qmldir
+            '
+
       # Policy checks execute inside the pinned, offline, unprivileged
       # container (Qt/Quickshell tools are part of the pinned toolchain).
       - name: Policy checks, manifest validation and digest
@@ -202,7 +230,7 @@ jobs:
             -e PYTHONDONTWRITEBYTECODE=1 \
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
-            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH/repo:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
             "$IMAGE_TAG" \
@@ -328,6 +356,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Prepare scratch and ccache config
         run: |
@@ -425,6 +454,16 @@ jobs:
               exit 0
             fi
           fi
+          rm -rf "$CI_SCRATCH/repo"
+          mkdir -p "$CI_SCRATCH/repo"
+          cp -a "$GITHUB_WORKSPACE"/. "$CI_SCRATCH/repo"/
+          qmldir="$(find "$CI_SCRATCH/bundle/artifacts" -path '*/obj/Vibranium/Host/qmldir' -print -quit)"
+          [ -n "$qmldir" ] || { echo "missing built Vibranium.Host plugin in test bundle" >&2; exit 1; }
+          srcdir="$(dirname "$qmldir")"
+          mkdir -p "$CI_SCRATCH/repo/qml/Vibranium/Host"
+          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/qml/Vibranium/Host/"
+          sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
+            "$CI_SCRATCH/repo/qml/Vibranium/Host/qmldir"
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
@@ -435,7 +474,7 @@ jobs:
             -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
-            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH/repo:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
             "$IMAGE_TAG" \
@@ -607,6 +646,16 @@ jobs:
             "$CI_SCRATCH/inputs/build-outputs/bundle.sha256" >/dev/null)
           sha256sum "$CI_SCRATCH/inputs/frozen-plan/frozen.json" | cut -d' ' -f1 \
             > "$CI_SCRATCH/diag/plan-file-sha256.txt"
+          rm -rf "$CI_SCRATCH/image" "$CI_SCRATCH/repo"
+          mkdir -p "$CI_SCRATCH/repo"
+          cp -a "$GITHUB_WORKSPACE"/. "$CI_SCRATCH/repo"/
+          qmldir="$(find "$CI_SCRATCH/bundle/artifacts" -path '*/obj/Vibranium/Host/qmldir' -print -quit)"
+          [ -n "$qmldir" ] || { echo "missing built Vibranium.Host plugin in test bundle" >&2; exit 1; }
+          srcdir="$(dirname "$qmldir")"
+          mkdir -p "$CI_SCRATCH/repo/qml/Vibranium/Host"
+          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/qml/Vibranium/Host/"
+          sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
+            "$CI_SCRATCH/repo/qml/Vibranium/Host/qmldir"
 
       - name: Materialize passwd/group for the runner identity
         run: |
@@ -636,7 +685,7 @@ jobs:
             -e HOME=/scratch/home -e PYTHONDONTWRITEBYTECODE=1 \
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
-            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH/repo:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
             "$IMAGE_TAG" \
