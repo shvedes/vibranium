@@ -165,6 +165,24 @@ class HistoryCase(unittest.TestCase):
                                       source_sha="0", run_id="rq", day=history.utc_day("2026-12-28"))
         self.assertEqual(rows2[0]["status"], "QUARANTINED_FAIL")
 
+    def test_multiple_shard_results_are_all_recorded(self):
+        shard2 = Path(self.tmp.name) / "results-2.jsonl"
+        shard2.write_text(
+            json.dumps({"type": "result", "id": "x/unit/c", "status": "OK",
+                        "duration_ms": 7}) + "\n", encoding="utf-8")
+        rc = history.main([
+            "update", "--history-dir", str(self.dir),
+            "--results", str(self.res), "--results", str(shard2),
+            "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
+            "--run-id", "run-2", "--trusted", "--gate-kind", "master",
+            "--today", "2026-12-28",
+        ])
+        self.assertEqual(rc, 0)
+        raw = history.read_jsonl(self.dir / "raw.jsonl")
+        self.assertEqual({r["target"] for r in raw},
+                         {"x/unit/a", "x/unit/b", "x/unit/c"})
+        self.assertEqual(len([r for r in raw if r["run_id"] == "run-2"]), 2)
+
     def test_retention_prunes_expired_raw_records(self):
         args = self.base_args() + ["--trusted", "--gate-kind", "nightly", "--today", "2026-12-28"]
         self.assertEqual(history.main(["update", *args]), 0)

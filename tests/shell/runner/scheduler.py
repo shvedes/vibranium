@@ -211,10 +211,17 @@ class Scheduler:
     def quarantine_result(self, target, status, reason):
         """Apply an exact environment-scoped quarantine mapping to a result."""
         plan_adapter = self.plan_target(target.id).get("adapter") or target.adapter
+        platform = catalog_mod.platform_key()
+        image = self.provenance.get("image_digest") or "local"
+        dependency = self.provenance.get("dependency_digest") or ""
+        stable_image = ""
+        if dependency:
+            stable_image = dependency if dependency.startswith("sha256:") else f"sha256:{dependency}"
         quarantine = catalog_mod.find_quarantine(
-            self.quarantines, target.id, plan_adapter,
-            self.provenance.get("image_digest") or "local",
-            catalog_mod.platform_key())
+            self.quarantines, target.id, plan_adapter, image, platform)
+        if not quarantine and stable_image and stable_image != image:
+            quarantine = catalog_mod.find_quarantine(
+                self.quarantines, target.id, plan_adapter, stable_image, platform)
         if not quarantine:
             return status, reason
         return collector_mod.apply_quarantine(status, reason, quarantine)

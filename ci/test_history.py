@@ -289,15 +289,13 @@ def main(argv: list[str] | None = None) -> int:
             rec = (json.loads((history / "recovery.json").read_text(encoding="utf-8"))
                    if (history / "recovery.json").is_file() else {"schema": SCHEMA, "keys": {}})
             seen_ids = {r.get("run_id") for r in raw}
-            for rp in args.results:
-                if args.run_id in seen_ids:
-                    break
-                raw.extend(parse_results(Path(rp), platform=args.platform,
-                                         image_digest=args.image_digest,
-                                         gate_kind=args.gate_kind,
-                                         source_sha=args.source_sha,
-                                         run_id=args.run_id, day=day))
-                seen_ids.add(args.run_id)
+            if args.run_id not in seen_ids:
+                for rp in args.results:
+                    raw.extend(parse_results(Path(rp), platform=args.platform,
+                                             image_digest=args.image_digest,
+                                             gate_kind=args.gate_kind,
+                                             source_sha=args.source_sha,
+                                             run_id=args.run_id, day=day))
         except (OSError, ValueError) as exc:
             print(f"history update failed: {exc}", file=sys.stderr)
             return 2

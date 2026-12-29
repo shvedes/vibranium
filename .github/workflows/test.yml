@@ -314,8 +314,14 @@ jobs:
           docker load --input "$CI_SCRATCH/$IMAGE_ARCHIVE" >/dev/null
           digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG" 2>/dev/null || true)"
           if [ -z "$digest" ]; then
-            digest="sha256:$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
+            digest="$(docker image inspect --format '{{.Id}}' "$IMAGE_TAG")"
           fi
+          # RepoDigests are "name@sha256:<hex>"; environment identity is the digest alone.
+          digest="${digest##*@}"
+          case "$digest" in
+            sha256:*) ;;
+            *) digest="sha256:$digest" ;;
+          esac
           echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
           echo "$digest" > "$CI_SCRATCH/image-digest.txt"
           sha256sum "$CI_SCRATCH/$IMAGE_ARCHIVE" | cut -d' ' -f1 > "$CI_SCRATCH/image-archive-sha256.txt"
@@ -1000,7 +1006,7 @@ jobs:
             --trusted --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
             --history-dir "$GITHUB_WORKSPACE/ci-history" \
             "${results[@]}" \
-            --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
+            --image-digest "sha256:${{ needs.checks.outputs.dockerfile_digest }}" \
             --source-sha "${{ needs.checks.outputs.source_sha }}" \
             --run-id "${{ github.run_id }}-${{ github.run_attempt }}"
           python3 ci/test_history.py check \
