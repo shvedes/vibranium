@@ -25,7 +25,9 @@
 # expires = 2027-01-12
 # platform = "linux-x86_64"
 # adapter = "bash-contract"
-# image = "sha256:..."  # CI digest; use "local" for digest-less local runs
+# image = "sha256:<Dockerfile sha256>"  # prefer the stable CI dependency identity
+#                                       # (Dockerfile digest); exact CI image digest
+#                                       # or "local" are also accepted
 # approved_by = "@maintainer"  # required only when expires-created > 14 days
 schema = 1
 quarantine = []
