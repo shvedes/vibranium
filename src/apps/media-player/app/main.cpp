@@ -298,29 +298,8 @@ int main(int argc, char **argv)
         service.appControl()->setIdentity(busName(), QStringLiteral("1"));
         QObject *rootObject = nullptr;
         const bool busConnected = QDBusConnection::sessionBus().isConnected();
-        if (busConnected) {
-            if (service.start(busName(), objectPath())
-                != vb::session::SingleInstance::Result::Acquired) {
-                if (service.singleInstance()->nameTaken()) {
-                    // Lost a start race after the pre-GUI check: the winner
-                    // gets this process's intent, exactly once.
-                    if (serverMode)
-                        return 0;
-                    const ForwardResult forwarded =
-                        vb::session::forwardIntent(busName(), objectPath(), intent);
-                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
-                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
-                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
-                }
-                std::fprintf(stderr,
-                             "vb-app-media-player: session service unavailable; running without it\n");
-            }
-        } else if (serverMode) {
+        if (!busConnected && serverMode)
             return 1;
-        }
-
-        if (busConnected && service.isStarted())
-            vb::host::trace("name-owned");
 
         const QString qmlRoot = importPaths.isEmpty()
             ? QString()
@@ -401,30 +380,7 @@ int main(int argc, char **argv)
         };
 
         const bool probeOpen = bridge.probeMode() == QStringLiteral("open");
-        if (serverMode) {
-            // Nothing is shown until a call arrives; an activation that
-            // never delivers one (or only asked for Status) must not leave
-            // an idle process behind.
-            QTimer::singleShot(10000, &bridge, [&, rootObject] {
-                if (intentSeen || presentation->intent() != QLatin1String("hidden"))
-                    return;
-                const QVariantMap state = invokeRootMap(rootObject, "mpStatus");
-                if (state.value(QStringLiteral("windows")).toInt() == 0
-                    && !state.value(QStringLiteral("busy")).toBool())
-                    QCoreApplication::quit();
-            });
-        } else if (probeOpen) {
-            intentSeen = true;
-            restored = true;
-            presentation->present();
-        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
-            open(intent.uris.first());
-        } else {
-            // Activate, and Toggle of an absent app: create and present.
-            present();
-        }
-
-        if (busConnected && service.isStarted()) {
+        if (busConnected) {
             service.appControl()->setStatusProvider([rootObject, presentation, &backendBridge]() {
                 const QVariantMap map = invokeRootMap(rootObject, "mpStatus");
                 const QString busyDetail = map.value(QStringLiteral("busyDetail")).toString();
@@ -499,6 +455,47 @@ int main(int argc, char **argv)
                                      (void)invokeRootBool(rootObject, "hideWindow");
                                  }
                              });
+        }
+        if (busConnected) {
+            const auto result = service.start(busName(), objectPath());
+            if (result != vb::session::SingleInstance::Result::Acquired) {
+                if (service.singleInstance()->nameTaken()) {
+                    if (serverMode)
+                        return 0;
+                    const ForwardResult forwarded =
+                        vb::session::forwardIntent(busName(), objectPath(), intent);
+                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
+                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
+                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
+                }
+                std::fprintf(stderr,
+                             "vb-app-media-player: session service unavailable; running without it\n");
+            }
+            if (service.isStarted())
+                vb::host::trace("name-owned");
+        }
+
+        if (serverMode) {
+            // Nothing is shown until a call arrives; an activation that
+            // never delivers one (or only asked for Status) must not leave
+            // an idle process behind.
+            QTimer::singleShot(10000, &bridge, [&, rootObject] {
+                if (intentSeen || presentation->intent() != QLatin1String("hidden"))
+                    return;
+                const QVariantMap state = invokeRootMap(rootObject, "mpStatus");
+                if (state.value(QStringLiteral("windows")).toInt() == 0
+                    && !state.value(QStringLiteral("busy")).toBool())
+                    QCoreApplication::quit();
+            });
+        } else if (probeOpen) {
+            intentSeen = true;
+            restored = true;
+            presentation->present();
+        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
+            open(intent.uris.first());
+        } else {
+            // Activate, and Toggle of an absent app: create and present.
+            present();
         }
 
         if (bridge.quitRequested())

@@ -126,6 +126,7 @@ run_probe_open() {
   # CI CPU contention; retry once from the now-warm process/QML cache before
   # reporting a timeout. A real hang still fails twice and stays red.
   if [[ $rc -eq 124 ]] && ! grep -aq 'KV DONE=open' "$log"; then
+    rc=0
     timeout 120 "$APP_BIN" --probe-open "$@" < /dev/null > "$log" 2>&1 || rc=$?
   fi
   return "$rc"

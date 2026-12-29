@@ -266,6 +266,20 @@ def main(argv=None):
         for err in aggregate_info.get("errors", []):
             if isinstance(err, str):
                 problems.append(f"runner aggregate: {err}")
+        gate_debt = aggregate_info.get("gate_debt")
+        if isinstance(gate_debt, list) and gate_debt:
+            out.append("### Provider gate debt (BLOCK)")
+            out.append("")
+            out.append("| Provider | Result | Reason |")
+            out.append("| --- | --- | --- |")
+            for entry in gate_debt[:100]:
+                if not isinstance(entry, dict):
+                    continue
+                out.append(
+                    f"| {clean(entry.get('provider', ''), 40)} "
+                    f"| {clean(entry.get('id', ''), 80)} "
+                    f"| {clean(entry.get('reason', ''), 300)} |")
+            out.append("")
     if problems:
         out.append("**Result collection was incomplete** — see notes below. "
                    "Raw logs are in the uploaded artifact.")

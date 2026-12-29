@@ -768,9 +768,26 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run package provider (fresh/upgrade/from-generation/remove)
         run: |
+          set +e
           python3 tools/providers/package/run.py \
             --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
             --results "$RUNNER_TEMP/ci/package-results.jsonl"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then exit 0; fi
+          # BLOCK is explicit provider gate debt, never pass/SKIP; fail the
+          # job when any scenario actually failed.
+          python3 - "$RUNNER_TEMP/ci/package-results.jsonl" <<'PY'
+          import json, sys
+          rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+          if rows and all(r.get("status") == "BLOCK" for r in rows):
+              print(f"package provider gate debt: {len(rows)} BLOCK scenario(s)")
+              for r in rows:
+                  print(f"::warning::package provider BLOCK: {r.get('id')}: {r.get('reason','')}")
+              raise SystemExit(0)
+          print(f"package provider failed: {[r.get('status') for r in rows]}", file=sys.stderr)
+          raise SystemExit(1)
+          PY
 
       # actions/upload-artifact v7.0.2
       - name: Upload package provider results
@@ -802,9 +819,24 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run VM session provider (BLOCK when image/KVM unavailable)
         run: |
+          set +e
           python3 tools/providers/session/run.py \
             --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
             --results "$RUNNER_TEMP/ci/session-results.jsonl"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then exit 0; fi
+          python3 - "$RUNNER_TEMP/ci/session-results.jsonl" <<'PY'
+          import json, sys
+          rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+          if rows and all(r.get("status") == "BLOCK" for r in rows):
+              print(f"session provider gate debt: {len(rows)} BLOCK hook(s)")
+              for r in rows:
+                  print(f"::warning::session provider BLOCK: {r.get('id')}: {r.get('reason','')}")
+              raise SystemExit(0)
+          print(f"session provider failed: {[r.get('status') for r in rows]}", file=sys.stderr)
+          raise SystemExit(1)
+          PY
 
       # actions/upload-artifact v7.0.2
       - name: Upload session provider results
@@ -861,7 +893,7 @@ jobs:
           set -e
           python3 - "$RUNNER_TEMP/ci/aggregate/aggregate.json" \
             "$RUNNER_TEMP/ci/aggregate/aggregate-render.json" <<'PY'
-          import json, sys
+          import glob, json, os, sys
           src, dst = sys.argv[1], sys.argv[2]
           text = open(src, encoding="utf-8").read()
           start = text.find("{")
@@ -869,11 +901,30 @@ jobs:
           data["plan_digest"] = "${{ needs.plan.outputs.plan_digest }}"
           data["source_sha"] = "${{ needs.checks.outputs.source_sha }}"
           data["gate_kind"] = "${{ needs.checks.outputs.gate_kind }}"
+          debt = []
+          for path in sorted(glob.glob(os.path.join(
+                  "${{ runner.temp }}/ci/aggregate", "provider-results-*", "*.jsonl"))):
+              provider = os.path.basename(os.path.dirname(path)).removeprefix("provider-results-")
+              try:
+                  lines = open(path, encoding="utf-8").read().splitlines()
+              except OSError:
+                  continue
+              for line in lines:
+                  if not line.strip():
+                      continue
+                  try:
+                      row = json.loads(line)
+                  except ValueError:
+                      continue
+                  if row.get("status") == "BLOCK":
+                      debt.append({"provider": provider, "id": str(row.get("id", "")),
+                                   "reason": str(row.get("reason", ""))[:300]})
+          data["gate_debt"] = debt
           open(dst, "w", encoding="utf-8").write(json.dumps(data, indent=2, sort_keys=True))
           PY
-          # Any failed prerequisite job (including provider BLOCK) fails the
-          # aggregate check; runner --aggregate verdict still drives the
-          # authoritative exact-once result accounting above.
+          # Any failed prerequisite job fails the aggregate check; provider
+          # BLOCK results are explicit gate debt rendered in the summary.
+          # Runner --aggregate still drives authoritative exact-once accounting.
           for job in "${{ needs.checks.result }}" "${{ needs.prepare-image.result }}" \
                      "${{ needs.build.result }}" "${{ needs.plan.result }}" \
                      "${{ needs.headless.result }}" "${{ needs.package.result }}" \

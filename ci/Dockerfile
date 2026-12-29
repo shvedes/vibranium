@@ -44,7 +44,6 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       gvfs \
       gvfs-mtp \
       gzip \
-      hyprland \
       jq \
       libarchive \
       libgit2 \
@@ -79,7 +78,6 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       util-linux \
       wayland \
       wayland-protocols \
-      wl-clipboard \
       xdg-desktop-portal \
       xdg-desktop-portal-gtk \
       xz \

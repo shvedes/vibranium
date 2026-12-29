@@ -286,7 +286,11 @@ void SettingsDomain::registerTransacts(TransactTable &table)
 std::vector<WatchSpec> SettingsDomain::watches() const
 {
     const std::string &file = store_.paths().settingsFile;
-    return {WatchSpec{fs::parentDir(file), {fs::fileName(file)}, 0}};
+    // Debounce external edits: a non-atomic writer truncates the file before
+    // writing its new bytes, and adopting the transient empty file would look
+    // like a valid {} settings reset that bumps the revision. A short settle
+    // window lets the complete write land before adopt() reads it.
+    return {WatchSpec{fs::parentDir(file), {fs::fileName(file)}, 50}};
 }
 
 void SettingsDomain::adopt(AdoptOutcome &outcome)

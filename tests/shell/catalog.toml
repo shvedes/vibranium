@@ -1246,7 +1246,7 @@ artifacts = ["service/clipboard", "tool/screenshot"]
 isolation = "target"
 deadline_s = 300
 estimate_s = 90
-profiles = ["headless", "all"]
+profiles = ["compositor", "all"]
 
 [[target]]
 id = "service/clipboard/unit/clipboard-unit"
