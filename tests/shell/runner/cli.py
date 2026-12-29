@@ -355,6 +355,32 @@ def main(argv=None):
                     status="SKIP", reason=why, artifacts=list(t.artifacts),
                     **t.provenance()))
 
+    # Frozen-plan shards still honor the execution profile: a plan target
+    # outside the profile gets an explicit SKIP record on the shard it was
+    # assigned to rather than running against the host.
+    if args.plan and not args.affected:
+        runnable = []
+        for tid in selected:
+            t = catalog.targets.get(tid)
+            if t is None:
+                runnable.append(tid)
+                continue
+            if profile in t.profiles and not t.manual:
+                runnable.append(tid)
+                continue
+            if "compositor" in t.profiles:
+                why = (f"Excluded by execution profile '{profile}' "
+                       "(compositor-dependent)")
+            elif t.manual:
+                why = f"Excluded by execution profile '{profile}' (manual-only)"
+            else:
+                why = f"Excluded by execution profile '{profile}'"
+            skip_records.append(collector_mod.make_record(
+                t.id, description=t.description, category=t.category,
+                status="SKIP", reason=why, artifacts=list(t.artifacts),
+                **t.provenance()))
+        selected = runnable
+
     if args.jobs is not None and args.jobs < 1:
         print("--jobs wants a positive integer", file=sys.stderr)
         return 2

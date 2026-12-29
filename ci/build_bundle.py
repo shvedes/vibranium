@@ -32,15 +32,22 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def run_prepare(root: Path, results_dir: Path) -> tuple[int, str]:
-    """Delegate artifact preparation to the one runner (no second build authority)."""
+def run_prepare(root: Path, results_dir: Path, cache: Path) -> tuple[int, str]:
+    """Delegate artifact preparation to the one runner (no second build authority).
+
+    A fresh per-run cache directory is used with ``--cache-mode reuse`` so the
+    run builds every declared artifact exactly once from this revision and
+    publishes each into the cache for the immutable test bundle. Nothing is
+    reused from a previous run; ccache is the only cross-run compiler reuse.
+    """
     cmd = [
-        sys.executable, "tests/shell/run-all.sh", "--prepare-artifacts",
-        "--cache-mode", "cold", "--results-dir", str(results_dir), "--no-color",
+        "bash", "tests/shell/run-all.sh", "--prepare-artifacts",
+        "--cache-mode", "reuse", "--artifact-cache", str(cache),
+        "--results-dir", str(results_dir), "--no-color",
     ]
     try:
         proc = subprocess.run(
-            ["bash"] + cmd, cwd=str(root), stdout=subprocess.PIPE,
+            cmd, cwd=str(root), stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, check=False,
         )
         return proc.returncode, proc.stdout
@@ -52,13 +59,18 @@ def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
     """Copy runner-produced build outputs into the immutable bundle."""
     bundle.mkdir(parents=True, exist_ok=True)
     staged: dict[str, str] = {}
-    # The runner writes prepared artifacts under its results/work roots;
-    # scan those roots for regular files only and refuse symlink escapes.
+    modes: list[tuple[str, str]] = []
+    # The runner writes prepared artifacts under its results/work roots.
+    # Copy regular files only; skip lock/lease/staging internals so the
+    # bundle carries just published artifact entries.
     candidates: list[Path] = []
     for sub in ("artifacts", "work", "build"):
         base = results_dir / sub
         if base.is_dir():
             for p in base.rglob("*"):
+                relparts = p.relative_to(base).parts
+                if any(part.startswith(".") for part in relparts):
+                    continue
                 if p.is_symlink():
                     p.unlink()
                 elif p.is_file():
@@ -69,6 +81,7 @@ def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(p, dst)
         staged[rel] = sha256_file(dst)
+        modes.append((rel, f"{p.stat().st_mode & 0o777:04o}"))
     # Always include the canonical catalog and manifests for hash binding.
     for rel in ("tests/shell/catalog.toml", "governance.toml"):
         src = root / rel
@@ -77,6 +90,10 @@ def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             staged[rel] = sha256_file(dst)
+    modes_text = "".join(f"{rel}\t{mode}\n" for rel, mode in sorted(modes))
+    modes_path = bundle / "file-modes.tsv"
+    modes_path.write_text(modes_text, encoding="utf-8")
+    staged["file-modes.tsv"] = sha256_file(modes_path)
     return staged
 
 
@@ -93,8 +110,10 @@ def main(argv: list[str] | None = None) -> int:
     results_dir = Path(args.results_dir).resolve()
     packages.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
+    artifact_cache = results_dir / "artifacts"
+    artifact_cache.mkdir(parents=True, exist_ok=True)
 
-    rc, log = run_prepare(root, results_dir)
+    rc, log = run_prepare(root, results_dir, artifact_cache)
     (results_dir / "prepare.log").write_text(log, encoding="utf-8")
     # A cold artifact preparation failure is a build failure, not a test failure.
     if rc != 0:

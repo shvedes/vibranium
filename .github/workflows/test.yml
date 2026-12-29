@@ -159,9 +159,9 @@ jobs:
             echo "dockerfile_digest=$(sha256sum ci/Dockerfile | cut -d' ' -f1)"
           } >> "$GITHUB_OUTPUT"
 
-      # actions/download-artifact v7.0.3 — same-run OCI archive only.
+      # actions/download-artifact v7.0.0 — same-run OCI archive only.
       - name: Download dependency image OCI archive
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ci-deps-oci
           path: ${{ runner.temp }}/ci/image
@@ -344,9 +344,9 @@ jobs:
             echo "TEST_GID=$(id -g)"
           } >> "$GITHUB_ENV"
 
-      # actions/download-artifact v7.0.3 — same-run OCI archive only.
+      # actions/download-artifact v7.0.0 — same-run OCI archive only.
       - name: Download dependency image OCI archive
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ci-deps-oci
           path: ${{ runner.temp }}/ci/image
@@ -501,9 +501,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # actions/download-artifact v7.0.3 — same-run build outputs only.
+      # actions/download-artifact v7.0.0 — same-run build outputs only.
       - name: Download case manifest
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: build-outputs
           path: ${{ runner.temp }}/ci/build-outputs
@@ -579,9 +579,9 @@ jobs:
           echo "TEST_UID=$(id -u)" >> "$GITHUB_ENV"
           echo "TEST_GID=$(id -g)" >> "$GITHUB_ENV"
 
-      # actions/download-artifact v7.0.3 — same run only.
+      # actions/download-artifact v7.0.0 — same run only.
       - name: Download pinned image, bundle and frozen plan
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           pattern: '{ci-deps-oci,build-outputs,frozen-plan}'
           path: ${{ runner.temp }}/ci/inputs
@@ -597,6 +597,12 @@ jobs:
           docker load --input "$CI_SCRATCH/inputs/ci-deps-oci/$IMAGE_ARCHIVE"
           docker image inspect "$IMAGE_TAG" >/dev/null
           cp -a "$CI_SCRATCH/inputs/build-outputs/bundle/." "$CI_SCRATCH/bundle/"
+          if [ -f "$CI_SCRATCH/bundle/file-modes.tsv" ]; then
+            while IFS=$'\t' read -r rel mode; do
+              [ -n "$rel" ] || continue
+              chmod "$mode" "$CI_SCRATCH/bundle/$rel"
+            done < "$CI_SCRATCH/bundle/file-modes.tsv"
+          fi
           (cd "$CI_SCRATCH/bundle" && sha256sum -c \
             "$CI_SCRATCH/inputs/build-outputs/bundle.sha256" >/dev/null)
           sha256sum "$CI_SCRATCH/inputs/frozen-plan/frozen.json" | cut -d' ' -f1 \
@@ -637,7 +643,8 @@ jobs:
             bash tests/shell/run-all.sh \
               --plan /scratch/inputs/frozen-plan/frozen.json \
               --shard ${{ matrix.shard }}/${{ env.SHARDS }} \
-              --reuse-only --results-dir /scratch/results --no-color \
+              --reuse-only --artifact-cache /scratch/bundle/artifacts \
+              --results-dir /scratch/results --no-color \
               --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
               --base-sha "${{ needs.checks.outputs.base_sha }}" \
               --head-sha "${{ needs.checks.outputs.head_sha }}" \
@@ -704,7 +711,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Download same-run packages
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: build-outputs
           path: ${{ runner.temp }}/ci/build-outputs
@@ -738,7 +745,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Download same-run packages
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: build-outputs
           path: ${{ runner.temp }}/ci/build-outputs
@@ -775,7 +782,7 @@ jobs:
           persist-credentials: false
 
       - name: Download frozen plan and all shard/provider results
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           pattern: '{frozen-plan,shard-results-*,provider-results-*}'
           path: ${{ runner.temp }}/ci/aggregate
@@ -859,7 +866,7 @@ jobs:
       contents: write
     steps:
       - name: Download shard results
-        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           pattern: 'shard-results-*'
           path: ${{ runner.temp }}/ci/history-results
