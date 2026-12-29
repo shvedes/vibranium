@@ -78,7 +78,8 @@ jobs:
   checks:
     name: Policy checks and trusted event identity
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    needs: [prepare-image]
     outputs:
       gate_kind: ${{ steps.identity.outputs.gate_kind }}
       base_sha: ${{ steps.identity.outputs.base_sha }}
@@ -94,6 +95,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+
+      - name: Prepare scratch and runner identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci/home" "$RUNNER_TEMP/ci/diag" "$RUNNER_TEMP/ci/image"
+          echo "CI_SCRATCH=$RUNNER_TEMP/ci" >> "$GITHUB_ENV"
+          echo "TEST_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "TEST_GID=$(id -g)" >> "$GITHUB_ENV"
 
       - name: Derive trusted event identity
         id: identity
@@ -151,28 +159,73 @@ jobs:
             echo "dockerfile_digest=$(sha256sum ci/Dockerfile | cut -d' ' -f1)"
           } >> "$GITHUB_OUTPUT"
 
-      # The dependency image is built only on a cache miss, so this job
-      # cannot rely on it being present. Policy checks are stdlib Python
-      # and run directly on the trusted checkout (read-only repository
-      # source; no test execution, no secrets, no PR-supplied binaries).
+      # actions/download-artifact v7.0.3 — same-run OCI archive only.
+      - name: Download dependency image OCI archive
+        uses: actions/download-artifact@179d3b83e30524dc4c3993f8c22eeed80cfaf3b1
+        with:
+          name: ci-deps-oci
+          path: ${{ runner.temp }}/ci/image
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Load pinned dependency image and prepare identity files
+        run: |
+          set -euo pipefail
+          docker load --input "$CI_SCRATCH/image/$IMAGE_ARCHIVE"
+          docker image inspect "$IMAGE_TAG" >/dev/null
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            "$IMAGE_TAG" /etc/passwd > "$CI_SCRATCH/passwd"
+          docker run --rm --user 0:0 --network none --entrypoint cat \
+            "$IMAGE_TAG" /etc/group > "$CI_SCRATCH/group"
+          if ! grep -q "^[^:]*:[^:]*:$TEST_UID:" "$CI_SCRATCH/passwd"; then
+            printf 'runner:x:%s:%s::/scratch/home:/bin/bash\n' \
+              "$TEST_UID" "$TEST_GID" >> "$CI_SCRATCH/passwd"
+          fi
+          if ! grep -q "^[^:]*:[^:]*:$TEST_GID:" "$CI_SCRATCH/group"; then
+            printf 'runner:x:%s:\n' "$TEST_GID" >> "$CI_SCRATCH/group"
+          fi
+
+      # Policy checks execute inside the pinned, offline, unprivileged
+      # container (Qt/Quickshell tools are part of the pinned toolchain).
       - name: Policy checks, manifest validation and digest
         id: checks
         run: |
           set -euo pipefail
-          python3 tools/checks/harness.py --root .
-          python3 tools/test-runner/manifest.py --root . --check
-          python3 tools/test-runner/manifest.py --root . --check-codeowners .github/CODEOWNERS
-          # tests/shell/catalog.toml is generated from manifests; drift is a gate failure.
-          python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
-          python3 tools/test-runner/manifest.py --root . --digest > "$RUNNER_TEMP/manifest-digest.txt"
-          echo "manifest_digest=$(cat "$RUNNER_TEMP/manifest-digest.txt")" >> "$GITHUB_OUTPUT"
+          stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          set +e
+          docker run --rm \
+            --user "$TEST_UID:$TEST_GID" \
+            --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOME=/scratch/home \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
+            -v "$CI_SCRATCH/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$CI_SCRATCH:/scratch" \
+            --workdir /repo \
+            "$IMAGE_TAG" \
+            bash --noprofile --norc -c '
+              set -eu
+              python3 tools/checks/harness.py --root .
+              python3 tools/test-runner/manifest.py --root . --check
+              python3 tools/test-runner/manifest.py --root . --check-codeowners .github/CODEOWNERS
+              python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
+              python3 tools/test-runner/manifest.py --root . --digest > /scratch/manifest-digest.txt
+              cat /scratch/manifest-digest.txt
+            ' 2>&1 | tee "$CI_SCRATCH/diag/checks.log"
+          checks_rc=${PIPESTATUS[0]}
+          printf '::%s::\n' "$stop_token"
+          [ "$checks_rc" -eq 0 ] || exit "$checks_rc"
+          echo "manifest_digest=$(cat "$CI_SCRATCH/manifest-digest.txt")" >> "$GITHUB_OUTPUT"
 
       # actions/upload-artifact v7.0.2
       - name: Upload checks provenance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: checks-provenance
-          path: ${{ runner.temp }}/manifest-digest.txt
+          path: ${{ runner.temp }}/ci/manifest-digest.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -181,9 +234,9 @@ jobs:
     name: Prepare pinned dependency image (OCI archive)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: checks
     outputs:
       image_digest: ${{ steps.finish.outputs.image_digest }}
+      dockerfile_digest: ${{ steps.meta.outputs.dockerfile_digest }}
       cache_hit: ${{ steps.restore.outputs.cache-hit }}
     steps:
       # actions/checkout v7.0.1
@@ -192,10 +245,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare scratch
+      - name: Prepare scratch and derive Dockerfile digest
+        id: meta
         run: |
           mkdir -p "$RUNNER_TEMP/ci/diag"
           echo "CI_SCRATCH=$RUNNER_TEMP/ci" >> "$GITHUB_ENV"
+          echo "dockerfile_digest=$(sha256sum ci/Dockerfile | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # actions/cache v5.0.5 — keyed by the exact Dockerfile digest.
       # Only master writes this cache; PRs and merge_group restore only.
@@ -203,8 +258,8 @@ jobs:
         id: restore
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
-          path: ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
-          key: ci-deps-oci-${{ needs.checks.outputs.dockerfile_digest }}
+          path: ${{ runner.temp }}/ci/${{ env.IMAGE_ARCHIVE }}
+          key: ci-deps-oci-${{ steps.meta.outputs.dockerfile_digest }}
 
       # Repository-influenced build output is fenced with a host-only token.
       - name: Build disposable pinned dependency image on cache miss
@@ -242,8 +297,8 @@ jobs:
         if: github.ref == 'refs/heads/master' && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
-          path: ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
-          key: ci-deps-oci-${{ needs.checks.outputs.dockerfile_digest }}
+          path: ${{ runner.temp }}/ci/${{ env.IMAGE_ARCHIVE }}
+          key: ci-deps-oci-${{ steps.meta.outputs.dockerfile_digest }}
 
       # actions/upload-artifact v7.0.2 — same-run OCI archive for consumers.
       - name: Upload dependency image OCI archive
@@ -251,9 +306,9 @@ jobs:
         with:
           name: ci-deps-oci
           path: |
-            ${{ env.CI_SCRATCH }}/${{ env.IMAGE_ARCHIVE }}
-            ${{ env.CI_SCRATCH }}/image-digest.txt
-            ${{ env.CI_SCRATCH }}/image-archive-sha256.txt
+            ${{ runner.temp }}/ci/${{ env.IMAGE_ARCHIVE }}
+            ${{ runner.temp }}/ci/image-digest.txt
+            ${{ runner.temp }}/ci/image-archive-sha256.txt
           if-no-files-found: error
           retention-days: 2
 
@@ -323,7 +378,7 @@ jobs:
       - name: Restore compiler cache
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
-          path: ${{ env.CI_SCRATCH }}/ccache
+          path: ${{ runner.temp }}/ci/ccache
           key: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-${{ github.sha }}
           restore-keys: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-
 
@@ -412,7 +467,7 @@ jobs:
         if: always() && github.ref == 'refs/heads/master'
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
-          path: ${{ env.CI_SCRATCH }}/ccache
+          path: ${{ runner.temp }}/ci/ccache
           key: ccache-tests-${{ needs.checks.outputs.dockerfile_digest }}-${{ github.sha }}
 
       # actions/upload-artifact v7.0.2
@@ -421,12 +476,12 @@ jobs:
         with:
           name: build-outputs
           path: |
-            ${{ env.CI_SCRATCH }}/bundle
-            ${{ env.CI_SCRATCH }}/packages
-            ${{ env.CI_SCRATCH }}/results/case-manifest.json
-            ${{ env.CI_SCRATCH }}/bundle.sha256
-            ${{ env.CI_SCRATCH }}/packages.sha256
-            ${{ env.CI_SCRATCH }}/diag
+            ${{ runner.temp }}/ci/bundle
+            ${{ runner.temp }}/ci/packages
+            ${{ runner.temp }}/ci/results/case-manifest.json
+            ${{ runner.temp }}/ci/bundle.sha256
+            ${{ runner.temp }}/ci/packages.sha256
+            ${{ runner.temp }}/ci/diag
           if-no-files-found: warn
           retention-days: 7
 
@@ -627,9 +682,9 @@ jobs:
         with:
           name: shard-results-${{ matrix.shard }}
           path: |
-            ${{ env.CI_SCRATCH }}/results
-            ${{ env.CI_SCRATCH }}/diag
-            ${{ env.CI_SCRATCH }}/summary.md
+            ${{ runner.temp }}/ci/results
+            ${{ runner.temp }}/ci/diag
+            ${{ runner.temp }}/ci/summary.md
           if-no-files-found: warn
           retention-days: 14
 
