@@ -129,6 +129,21 @@ QtObject {
     return _find(layer, name, []).length
   }
 
+  function _loaders(obj, out) {
+    if (obj.item !== undefined && obj.sourceComponent !== undefined) out.push(obj)
+    if (obj.children) {
+      for (const child of obj.children) _loaders(child, out)
+    }
+    return out
+  }
+
+  function _loaderWithCard(holder, name) {
+    for (const loader of _loaders(holder, [])) {
+      if (loader.item && _count(loader.item, name) > 0) return loader
+    }
+    return null
+  }
+
   function run() {
     const holder = Qt.createQmlObject('
       import QtQuick
@@ -179,6 +194,15 @@ QtObject {
       failures.push("settings card missing")
     if (_count(holder, "documentViewerSettingsOcrLanguageMenu") !== 1)
       failures.push("shared OCR language dropdown missing")
+    fakeWin.activeDialog = "signature"
+    if (_count(holder, "documentViewerSignatureCard") !== 1)
+      failures.push("signature card missing while settings is open")
+    const settingsLoader = _loaderWithCard(holder, "documentViewerSettingsCard")
+    const signatureLoader = _loaderWithCard(holder, "documentViewerSignatureCard")
+    if (!settingsLoader || !signatureLoader
+        || Number(signatureLoader.z) <= Number(settingsLoader.z))
+      failures.push("active dialog is not above settings")
+    fakeWin.activeDialog = ""
     fakeWin.settingsOpen = false
     if (_count(holder, "documentViewerSettingsCard") !== 1)
       failures.push("settings close grace timer did not keep card alive")
