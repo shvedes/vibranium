@@ -1,0 +1,13 @@
+{
+  "name": "arch-hyprland",
+  "image_path": "arch-qcow2/arch-base.qcow2",
+  "image_sha256": "",
+  "cpus": 4,
+  "memory_mb": 4096,
+  "ssh_port": 2222,
+  "ssh_user": "tester",
+  "display": "virtio-vga-gl",
+  "gl": "egl-headless",
+  "snapshot": true,
+  "accel": "kvm"
+}

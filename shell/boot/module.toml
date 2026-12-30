@@ -1,0 +1,382 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-composition"
+kind = "composition"
+summary = "shell-composition module"
+owner = "default"
+api = []
+uses = []
+paths = ["shell/boot", "shell/shell.qml"]
+source = [
+  "shell/boot/Annotations.unit.json",
+  "shell/boot/AnnotationsUnitHooks.qml",
+  "shell/boot/AsyncLoader.qml",
+  "shell/boot/Bar.unit.json",
+  "shell/boot/BarUnitHooks.qml",
+  "shell/boot/Boot.qml",
+  "shell/boot/BootLate.qml",
+  "shell/boot/BootPump.qml",
+  "shell/boot/BootServices.qml",
+  "shell/boot/BootTrace.js",
+  "shell/boot/ContextBinding.qml",
+  "shell/boot/Units.adapter.js",
+  "shell/boot/Units.catalog.js",
+  "shell/boot/generated/**",
+  "shell/boot/module.toml",
+  "shell/boot/qmldir",
+  "shell/shell.qml",
+]
+tests = [
+  "shell/boot/tests/benchmark/boot-bench.sh",
+  "shell/boot/tests/benchmark/runtime-launch-test.sh",
+  "shell/boot/tests/component/boot-gate-test.sh",
+  "shell/boot/tests/component/boot-lease-probe-test.sh",
+  "shell/boot/tests/component/boot-loader-probe-test.sh",
+  "shell/boot/tests/component/boot-pump-test.sh",
+  "shell/boot/tests/component/boot-trace-arrival-test.sh",
+  "shell/boot/tests/component/boot-trace-parity-test.sh",
+  "shell/boot/tests/component/boot-trace-registration-test.sh",
+  "shell/boot/tests/component/boot-trace-transport-test.sh",
+  "shell/boot/tests/component/construction-test.sh",
+  "shell/boot/tests/component/generated-hook-inertness-test.sh",
+  "shell/boot/tests/component/unitgate-test.sh",
+  "shell/boot/tests/contract/activation-contract-test.sh",
+  "shell/boot/tests/contract/app-control-test.sh",
+  "shell/boot/tests/contract/app-help-golden-test.sh",
+  "shell/boot/tests/contract/app-units-test.sh",
+  "shell/boot/tests/contract/boot-catalog-test.sh",
+  "shell/boot/tests/contract/health-gate-test.sh",
+  "shell/boot/tests/contract/migration-kinds-test.sh",
+  "shell/boot/tests/contract/native-lifecycle-test.sh",
+  "shell/boot/tests/contract/native-packages-migration-test.sh",
+  "shell/boot/tests/contract/no-checkout-at-runtime-test.sh",
+  "shell/boot/tests/contract/qml-cache-cleanup-test.sh",
+  "shell/boot/tests/contract/shell-generation-test.sh",
+  "shell/boot/tests/contract/vb-pkg-remove-test.sh",
+  "shell/boot/tests/contract/vb-shell-cli-test.sh",
+  "shell/boot/tests/contract/vb-shell-help-test.sh",
+  "shell/boot/tests/unit/boot-lease-contract.test.mjs",
+  "shell/boot/tests/unit/boot-loader-contract.test.mjs",
+  "shell/boot/tests/unit/boot-pump.test.mjs",
+  "shell/boot/tests/unit/boot-trace-fixtures.test.mjs",
+  "shell/boot/tests/unit/boot-trace-integration.test.mjs",
+  "tests/shell/wrappers/template-engine.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-composition/benchmark/boot-bench"
+file = "shell/boot/tests/benchmark/boot-bench.sh"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["benchmark"]
+deadline_s = 600
+initial_estimate_s = 120
+manual = true
+
+[[target]]
+id = "shell-composition/benchmark/runtime-launch"
+file = "shell/boot/tests/benchmark/runtime-launch-test.sh"
+level = "benchmark"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/media-player", "app/yt-music"]
+profiles = ["benchmark"]
+deadline_s = 300
+initial_estimate_s = 90
+manual = true
+
+[[target]]
+id = "shell-composition/component/boot-gate"
+file = "shell/boot/tests/component/boot-gate-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-lease-probe"
+file = "shell/boot/tests/component/boot-lease-probe-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-loader-probe"
+file = "shell/boot/tests/component/boot-loader-probe-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-pump"
+file = "shell/boot/tests/component/boot-pump-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-trace-arrival"
+file = "shell/boot/tests/component/boot-trace-arrival-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-trace-parity"
+file = "shell/boot/tests/component/boot-trace-parity-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-trace-registration"
+file = "shell/boot/tests/component/boot-trace-registration-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/boot-trace-transport"
+file = "shell/boot/tests/component/boot-trace-transport-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/construction"
+file = "shell/boot/tests/component/construction-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 300
+initial_estimate_s = 25
+
+[[target]]
+id = "shell-composition/component/generated-hook-inertness"
+file = "shell/boot/tests/component/generated-hook-inertness-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/component/unitgate"
+file = "shell/boot/tests/component/unitgate-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-composition/contract/activation-contract"
+file = "shell/boot/tests/contract/activation-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/media-player", "app/text-editor", "app/canvas", "app/paint", "app/file-manager", "app/mpd-player", "app/yt-music", "app/audio-settings"]
+deadline_s = 1800
+initial_estimate_s = 360
+
+[[target]]
+id = "shell-composition/contract/app-control"
+file = "shell/boot/tests/contract/app-control-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/media-player", "app/text-editor", "app/canvas", "app/paint", "app/file-manager", "app/mpd-player", "app/yt-music"]
+deadline_s = 900
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-composition/contract/app-help-golden"
+file = "shell/boot/tests/contract/app-help-golden-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/app-units"
+file = "shell/boot/tests/contract/app-units-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/boot-catalog"
+file = "shell/boot/tests/contract/boot-catalog-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/health-gate"
+file = "shell/boot/tests/contract/health-gate-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 5
+
+[[target]]
+id = "shell-composition/contract/migration-kinds"
+file = "shell/boot/tests/contract/migration-kinds-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 5
+
+[[target]]
+id = "shell-composition/contract/native-lifecycle"
+file = "shell/boot/tests/contract/native-lifecycle-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/native-packages-migration"
+file = "shell/boot/tests/contract/native-packages-migration-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/no-checkout-at-runtime"
+file = "shell/boot/tests/contract/no-checkout-at-runtime-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/canvas", "app/paint", "app/text-editor", "app/file-manager", "app/media-player", "app/mpd-player", "app/audio-settings", "app/yt-music"]
+deadline_s = 300
+initial_estimate_s = 30
+
+[[target]]
+id = "shell-composition/contract/qml-cache-cleanup"
+file = "shell/boot/tests/contract/qml-cache-cleanup-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/shell-generation"
+file = "shell/boot/tests/contract/shell-generation-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 300
+initial_estimate_s = 15
+
+[[target]]
+id = "shell-composition/contract/template-engine"
+file = "tests/shell/wrappers/template-engine.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["service/vibranium"]
+deadline_s = 300
+initial_estimate_s = 15
+
+[[target]]
+id = "shell-composition/contract/vb-pkg-remove"
+file = "shell/boot/tests/contract/vb-pkg-remove-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/vb-shell-cli"
+file = "shell/boot/tests/contract/vb-shell-cli-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/vb-shell-help"
+file = "shell/boot/tests/contract/vb-shell-help-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/unit/boot-lease-contract"
+file = "shell/boot/tests/unit/boot-lease-contract.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-composition/unit/boot-loader-contract"
+file = "shell/boot/tests/unit/boot-loader-contract.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-composition/unit/boot-pump"
+file = "shell/boot/tests/unit/boot-pump.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-composition/unit/boot-trace-fixtures"
+file = "shell/boot/tests/unit/boot-trace-fixtures.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-composition/unit/boot-trace-integration"
+file = "shell/boot/tests/unit/boot-trace-integration.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

@@ -49,9 +49,15 @@ DROP = {
 # checkout's qml/ tree, mirroring the shell service's QML_IMPORT_PATH.
 # Tests construct it here instead of inheriting the invoking session's,
 # so a stray host value can never shadow the checkout copy.
-REPO_QML_IMPORT_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__))))), "qml")
+_DEFAULT_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))))
+REPO_QML_IMPORT_PATH = os.path.join(_DEFAULT_REPO_ROOT, "qml")
+
+
+def repo_qml_import_path(repo_root=None):
+    """QML import root for one checkout; explicit root wins over legacy derivation."""
+    root = repo_root or os.environ.get("VB_REPO_ROOT") or _DEFAULT_REPO_ROOT
+    return os.path.join(root, "qml")
 
 PRIVATE_DIRS = ("home", "config", "cache", "state", "data", "run", "run/vibranium", "tmp", "work")
 
@@ -95,7 +101,8 @@ def sanitized_path(base_path, host_home=None):
     return ":".join(entries)
 
 
-def build_env(base_env, root, *, bus_address="", extra=None, no_color=True):
+def build_env(base_env, root, *, bus_address="", extra=None, no_color=True,
+              repo_root=None):
     """Construct the environment for one target rooted at `root`."""
     env = {}
     for key in ALLOWLIST:
@@ -115,7 +122,7 @@ def build_env(base_env, root, *, bus_address="", extra=None, no_color=True):
     env["TMPDIR"] = os.path.join(root, "tmp")
 
     env["QT_QPA_PLATFORM"] = "offscreen"
-    env["QML_IMPORT_PATH"] = REPO_QML_IMPORT_PATH
+    env["QML_IMPORT_PATH"] = repo_qml_import_path(repo_root)
     # No suite may write Python bytecode into the checkout: concurrent
     # targets would otherwise race the fresh-checkout integrity digest
     # in `qml/paths-presence` (see suites/qml/paths-presence-test.sh).

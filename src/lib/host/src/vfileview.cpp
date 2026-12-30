@@ -395,6 +395,7 @@ void VbFileView::setPath(const QString &path)
     _path = clean;
     _generation++;
     _loadAttempted = false;
+    _loadPending = false;
     _lastLoadOk = false;
     _text.clear();
     _data.clear();
@@ -551,6 +552,7 @@ void VbFileView::startLoad()
     if (_path.isEmpty())
         return;
     _loadAttempted = true;
+    _loadPending = true;
     noteLoadedFlag(true);
     if (_blockLoading) {
         loadNow();
@@ -581,6 +583,7 @@ void VbFileView::reload()
 
 void VbFileView::applyLoadResult(const VbFileLoadResult &result)
 {
+    _loadPending = false;
     _lastLoadOk = result.error == int(Success);
     if (result.error != int(Success)) {
         _data.clear();
@@ -637,16 +640,24 @@ QByteArray VbFileView::data()
 
 bool VbFileView::waitForJob()
 {
-    if (!_loadFuture.isRunning())
-        return _lastLoadOk;
-    // Nested loop until the watcher delivers; the job itself is
-    // pure file IO on a pool thread, so no GUI dependency exists.
-    QEventLoop loop;
-    const QMetaObject::Connection done =
-        connect(&_loadWatcher, &QFutureWatcher<VbFileLoadResult>::finished, &loop,
-                &QEventLoop::quit);
-    loop.exec();
-    disconnect(done);
+    // Wait for the engine's applyLoadResult for the current job, not merely
+    // for the future to stop running: a fast (or still queued) pool job can
+    // finish before the watcher's queued finished event is delivered, and
+    // checking isRunning() then returned the stale failure flag instead of
+    // waiting for the result.
+    while (_loadPending) {
+        // Nested loop until the watcher delivers; the job itself is
+        // pure file IO on a pool thread, so no GUI dependency exists.
+        QEventLoop loop;
+        const QMetaObject::Connection done =
+            connect(&_loadWatcher, &QFutureWatcher<VbFileLoadResult>::finished, &loop,
+                    &QEventLoop::quit);
+        // Re-check after connecting: applyLoadResult may have run while this
+        // function was between the loop test and the connection.
+        if (_loadPending)
+            loop.exec();
+        disconnect(done);
+    }
     return _lastLoadOk;
 }
 

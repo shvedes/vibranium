@@ -159,6 +159,13 @@ QJSValue listingEntryToJsValue(QQmlEngine *engine, const ListingEntry &entry)
     object.setProperty(QStringLiteral("executableEditable"),
                        QJSValue(facts.executableEditable));
     object.setProperty(QStringLiteral("isGitRepo"), QJSValue(facts.isGitRepo));
+    object.setProperty(QStringLiteral("gitStatus"), QJSValue(double(facts.gitStatus)));
+    object.setProperty(QStringLiteral("gitStaged"), QJSValue(double(facts.gitStaged)));
+    object.setProperty(QStringLiteral("gitUnstaged"), QJSValue(double(facts.gitUnstaged)));
+    object.setProperty(QStringLiteral("gitCounts"), QJSValue(facts.gitCounts));
+    object.setProperty(QStringLiteral("gitStagedCounts"), QJSValue(facts.gitStagedCounts));
+    object.setProperty(QStringLiteral("gitUnstagedCounts"), QJSValue(facts.gitUnstagedCounts));
+    object.setProperty(QStringLiteral("isEmpty"), QJSValue(facts.isEmpty));
     object.setProperty(QStringLiteral("target"), QJSValue(facts.target));
     if (entry.hasPending)
         object.setProperty(QStringLiteral("pending"), QJSValue(entry.pending));
@@ -224,6 +231,7 @@ QJSValue listingResultToJsValue(QQmlEngine *engine, const ListingResult &result)
     object.setProperty(QStringLiteral("writable"), QJSValue(result.writable));
     object.setProperty(QStringLiteral("writableReason"), QJSValue(result.writableReason));
     object.setProperty(QStringLiteral("writableState"), QJSValue(result.writableState));
+    object.setProperty(QStringLiteral("inGitRepo"), QJSValue(result.inGitRepo));
     object.setProperty(QStringLiteral("freeBytes"), QJSValue(double(result.freeBytes)));
     object.setProperty(QStringLiteral("totalBytes"), QJSValue(double(result.totalBytes)));
     if (result.source == ListingSource::Local) {

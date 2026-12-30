@@ -1,0 +1,33 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/polkit"
+kind = "shell-feature"
+summary = "shell-feature/polkit module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/polkit"
+source = [
+  "shell/features/polkit/Polkit.qml",
+  "shell/features/polkit/Polkit.unit.json",
+  "shell/features/polkit/PolkitTrace.js",
+  "shell/features/polkit/PolkitView.qml",
+  "shell/features/polkit/metadata.json",
+  "shell/features/polkit/module.toml",
+  "shell/features/polkit/qmldir",
+]
+tests = [
+  "shell/features/polkit/tests/component/polkit-flow-contract-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/polkit/component/polkit-flow-contract"
+file = "shell/features/polkit/tests/component/polkit-flow-contract-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

@@ -819,6 +819,110 @@ int main()
               "shadow instance follows the new observation");
     }
 
+    // --- hypr animations switch mirrors desktop reduced-motion settings ---
+    {
+        wipe(base);
+        const std::string hyprDir = base + "/config/hypr/hyprland.conf.d";
+        const std::string lookFile = hyprDir + "/look-and-feel.lua";
+        writeText(lookFile, "hl.config({\n"
+                            "    general = {\n"
+                            "        border_size = 2,\n"
+                            "    },\n"
+                            "    animations = {\n"
+                            "        enabled = true,\n"
+                            "    },\n"
+                            "})\n");
+        const std::string gtk3File = base + "/config/gtk-3.0/settings.ini";
+        const std::string gtk4File = base + "/config/gtk-4.0/settings.ini";
+        const std::string kdeFile = base + "/config/kdeglobals";
+        writeText(gtk3File, "[Settings]\ngtk-theme-name=adw-gtk3-dark\ngtk-enable-animations=1\n");
+        writeText(gtk4File, "[Settings]\ngtk-theme-name=adw-gtk3-dark\ngtk-enable-animations=1\n");
+        writeText(kdeFile, "[General]\nColorScheme=BreezeDark\n\n[KDE]\nAnimationDurationFactor=2\n");
+        writeText(settingsFile, "{}\n");
+        auto store = freshStore();
+        const auto hyprSet = [&](Store &s, const std::string &key, Value value) {
+            return withLock(s, [&] { return s.hypr().transactLocked(0, arr({opSet(key, std::move(value))})); });
+        };
+        struct GsState {
+            bool have = false;
+            bool animations = true;
+            std::string reduced;
+        };
+        const auto readGs = [] {
+            GsState out;
+            GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+            if (source == nullptr)
+                return out;
+            GSettingsSchema *iface = g_settings_schema_source_lookup(source, "org.gnome.desktop.interface", TRUE);
+            GSettingsSchema *a11y = g_settings_schema_source_lookup(source, "org.gnome.desktop.a11y.interface", TRUE);
+            const bool haveIface = iface != nullptr && g_settings_schema_has_key(iface, "enable-animations");
+            const bool haveA11y = a11y != nullptr && g_settings_schema_has_key(a11y, "reduced-motion");
+            if (haveIface && haveA11y) {
+                GSettings *ifaceSettings = g_settings_new_full(iface, nullptr, nullptr);
+                GSettings *a11ySettings = g_settings_new_full(a11y, nullptr, nullptr);
+                out.animations = g_settings_get_boolean(ifaceSettings, "enable-animations") != FALSE;
+                GVariant *reduced = g_settings_get_value(a11ySettings, "reduced-motion");
+                if (reduced != nullptr) {
+                    if (g_variant_is_of_type(reduced, G_VARIANT_TYPE_STRING))
+                        out.reduced = g_variant_get_string(reduced, nullptr);
+                    g_variant_unref(reduced);
+                }
+                g_object_unref(ifaceSettings);
+                g_object_unref(a11ySettings);
+                out.have = true;
+            }
+            if (iface != nullptr)
+                g_settings_schema_unref(iface);
+            if (a11y != nullptr)
+                g_settings_schema_unref(a11y);
+            return out;
+        };
+
+        Reply reply = hyprSet(*store, "hypr.general.border_size", 4);
+        check(reply.ok && contains(readText(gtk3File), "gtk-enable-animations=1")
+                  && contains(readText(kdeFile), "AnimationDurationFactor=2"),
+              "an unrelated hypr edit leaves desktop motion settings alone");
+
+        reply = hyprSet(*store, "hypr.animations.enabled", false);
+        check(reply.ok, "hypr animations off commits with desktop sync");
+        check(contains(readText(gtk3File), "gtk-enable-animations=0")
+                  && contains(readText(gtk3File), "gtk-theme-name=adw-gtk3-dark"),
+              "GTK3 ini disables animations and keeps its other keys");
+        check(contains(readText(gtk4File), "gtk-enable-animations=0")
+                  && contains(readText(gtk4File), "gtk-interface-reduced-motion=reduce")
+                  && contains(readText(gtk4File), "gtk-theme-name=adw-gtk3-dark"),
+              "GTK4 ini disables animations and requests reduced motion");
+        const std::string kdeOff = readText(kdeFile);
+        check(contains(kdeOff, "[KDE]") && contains(kdeOff, "AnimationDurationFactor=0")
+                  && contains(kdeOff, "[General]") && contains(kdeOff, "ColorScheme=BreezeDark"),
+              "kdeglobals sets animation speed to instant and keeps other sections");
+        const GsState off = readGs();
+        check(off.have && !off.animations && off.reduced == "reduce",
+              "GSettings reports animations off and reduced motion on");
+
+        reply = hyprSet(*store, "hypr.animations.enabled", true);
+        check(reply.ok, "hypr animations on commits with desktop sync");
+        check(contains(readText(gtk3File), "gtk-enable-animations=1"), "GTK3 ini re-enables animations");
+        check(contains(readText(gtk4File), "gtk-enable-animations=1")
+                  && contains(readText(gtk4File), "gtk-interface-reduced-motion=no-preference"),
+              "GTK4 ini re-enables animations and clears reduced motion");
+        check(contains(readText(kdeFile), "AnimationDurationFactor=1"),
+              "kdeglobals restores the standard animation speed");
+        const GsState on = readGs();
+        check(on.have && on.animations && on.reduced == "no-preference",
+              "GSettings reports animations on and no reduced-motion preference");
+
+        writeText(lookFile, text::replaceAll(readText(lookFile), "enabled = true", "enabled = false"));
+        AdoptOutcome outcome;
+        withLock(*store, [&] {
+            store->hypr().adopt(outcome);
+            return true;
+        });
+        check(contains(readText(gtk3File), "gtk-enable-animations=0")
+                  && contains(readText(kdeFile), "AnimationDurationFactor=0"),
+              "adopting an external hypr edit syncs desktop motion");
+    }
+
     // --- cursor discovery golden, pairs, adjustment, import ----------
     {
         wipe(base);

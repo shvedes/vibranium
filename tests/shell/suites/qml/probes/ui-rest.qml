@@ -706,6 +706,7 @@ Item {
   }
 
   Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
     kv("probe.error", "none")
     try {
       reportAtBoot()

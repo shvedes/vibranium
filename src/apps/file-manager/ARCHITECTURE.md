@@ -97,6 +97,57 @@ ahead/behind, last commit and origin remote with libgit2 in-process
 (`gitservice.cpp`, `GIT_REPOSITORY_OPEN_NO_SEARCH`); no `git` subprocess runs
 and a parent repository never marks a plain child folder.
 
+Entries inside a repository also carry `gitStatus`, a `GitSignBit` mask
+defined in `gitservice.h`: Conflict, Deleted, Modified, Renamed, Added and
+Untracked. `probeGitSigns` opens the repository containing the listed folder
+(searching upward through canonical raw paths), runs
+`git_status_foreach_ext` with a pathspec scoped to that folder and a 2-second
+deadline, and fills exact file bits plus per-folder aggregate bits for
+changed descendants. The callback aborts on cancellation or deadline; a
+failed, cancelled, non-repository or no-libgit2 probe leaves every entry clean
+and never fails a listing. `handleListing` no longer blocks on the status scan; it reports `inGitRepo`
+from the cheap repository membership probe and leaves entry status fields
+zero. The window then requests the `gitSigns` command on the Metadata lane
+(replace-key superseded per pane), which returns a pathKey-keyed map of
+status/staged/unstaged fields and counts; QML patches base, search and
+tree-cache rows and re-sorts when Git is the active sort. Watcher events
+similarly patch membership first and trigger the async status refresh.
+`_search` still annotates streamed results using a raw-byte relative path.
+The probe also counts changed entries per category for every folder
+(`gitCounts`, a comma-separated six-counter string in the same category order;
+a file counts as one in each category it carries) plus staged and unstaged
+split counts. Deleted tracked files have no directory entry, so their bit
+aggregates onto the containing folder rather than synthesizing a ghost row.
+`_stat` and mutation replies stay unannotated; the watcher refreshes visible
+rows. Beyond the listed folder, `DirectoryWatcher`
+watches each slot's gitdir and loose `refs/heads` directories (for worktrees
+and nested branch refs); an event there marks every slot in that repository
+as a relist, so an external `git add`, reset, branch switch or commit emits a
+`changed` event that reloads the listing and recomputes signs without a manual
+refresh. Each entry also carries `gitStaged` and `gitUnstaged` masks split by index
+and worktree side, plus separate `gitStagedCounts` and `gitUnstagedCounts`
+for the staged-pill counters; folders aggregate both sides per category. The
+listing result carries `inGitRepo` from the probe availability so the window
+hides the Git column and column-menu item outside a repository (or union
+across split panes). The standard entry JSON (`appendEntryBody`,
+`listingEntryToJsonObject`, `listingEntryToJsValue`) carries these fields;
+admin and remote entries default them to zero/empty.
+
+Git write actions (`gitStage`, `gitUnstage`, `gitRestore`, `gitDiscard` and
+their `*All` folder-wide variants) are local-only JSON commands on the Files lane, implemented in `gitservice.cpp` with
+libgit2: stage uses `git_index_add_all` plus `git_index_update_all` with
+literal pathspecs and writes the index; unstage calls `git_reset_default`
+against HEAD (or clears the index on an unborn branch); discard resets the
+index to HEAD then force-checks out the index with `REMOVE_UNTRACKED`, so
+ignored files survive. Paths are validated as children of the request's root
+folder and converted to raw repo-relative paths. Restore checks out the
+index into the worktree with `GIT_CHECKOUT_FORCE | RECREATE_MISSING`, leaving
+staged content and untracked files alone. Discard is guarded in QML by the
+shared danger prompt with staged/unstaged/untracked summary lines; Restore
+uses its own two-sentence danger prompt.
+The context-menu actions read the per-entry status fields directly and are
+not gated by the Show Git signs preference.
+
 The build requires Qt6DBus, GIO, libmediainfo and libvips. CUPS, libgit2 and
 the media thumbnailer are optional compile-time features; a build without
 libgit2 still lists folders and marks repositories from `.git`, but skips
@@ -120,7 +171,7 @@ semantics:
 
 | Operation | Behaviour |
 | --- | --- |
-| `Activate` | Raises an existing window or creates one. |
+| `Activate` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
 | `Open` | Adopts or creates a window according to the first-URI rule. |
 | `Toggle` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
 | `GracefulClose` | Closes idle windows and refuses the request while any filesystem mutation is running. |
@@ -130,6 +181,7 @@ semantics:
 | State | Location or owner |
 | --- | --- |
 | Application state | `apps/org.vibranium.FileManager/state.json` |
+| Per-folder view memory | `.directory` in each local folder (`[Dolphin] ViewMode`, KDE Dolphin compatible), only while Remember icon view per folder is on |
 | Saved network locations | `apps/org.vibranium.FileManager/networks.json` |
 | Session state | `session.json` |
 | GTK bookmarks | `Vibranium.Common.Io.GtkBookmarkStore` |

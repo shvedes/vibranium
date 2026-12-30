@@ -14,15 +14,12 @@ PKG_CONFIG ?= pkg-config
 TEST_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(TEST_DIR)/build
 override BUILD_DIR := $(abspath $(BUILD_DIR))
+include ../../../build/deps.mk
 OBJ_DIR ?= $(BUILD_DIR)/obj
 LIB_DIR ?= $(BUILD_DIR)/lib
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6WaylandClient wayland-client 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick 2>/dev/null)
-
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base, qt6-declarative, qt6-wayland and pkgconf)
-endif
 
 VB_CXX_STD ?= c++23
 CXXFLAGS ?= -O2 -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
@@ -31,6 +28,10 @@ CPPFLAGS += $(QT_CFLAGS) -fPIC -MMD -MP
 LDLIBS += $(QT_LIBS)
 
 include $(TEST_DIR)/../build.mk
+
+$(call vb_require_pkg_config,Qt6 and Qt Wayland development files,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6WaylandClient wayland-client,qt6-base qt6-declarative qt6-wayland wayland)
+$(call vb_require_command,$(WAYLAND_SCANNER),wayland)
+$(call vb_require_file,$(XDG_SHELL_XML),the xdg-shell protocol XML,wayland-protocols)
 
 RCC := $(firstword $(wildcard /usr/lib/qt6/rcc /usr/lib/qt6/libexec/rcc /usr/lib/*/qt6/rcc) rcc)
 PROOF_BIN := $(BUILD_DIR)/tests/vb-layer-shell-proof

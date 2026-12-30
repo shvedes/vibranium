@@ -38,26 +38,6 @@ QString reasonText(const QJsonObject &status)
     return reason;
 }
 
-// JavaScript truthiness, except that empty objects and arrays are false.
-bool hasContent(const QJsonValue &value)
-{
-    switch (value.type()) {
-    case QJsonValue::Null:
-    case QJsonValue::Undefined:
-        return false;
-    case QJsonValue::Bool:
-        return value.toBool();
-    case QJsonValue::Double:
-        return value.toDouble() != 0;
-    case QJsonValue::String:
-        return !value.toString().isEmpty();
-    case QJsonValue::Array:
-        return !value.toArray().isEmpty();
-    case QJsonValue::Object:
-        return !value.toObject().isEmpty();
-    }
-    return false;
-}
 
 QString codecOf(const QString &mimeType)
 {
@@ -163,6 +143,26 @@ double prerollWindow(const QJsonObject &response)
 // playabilityStatus -> typed, track-scoped verdict. Classification uses
 // the status enum first; reason text only refines LOGIN_REQUIRED and
 // UNPLAYABLE where YouTube states the cause itself.
+bool hasLegacyAgeGateReason(const QJsonValue &legacy)
+{
+    if (legacy.isUndefined() || legacy.isNull())
+        return false;
+    switch (legacy.type()) {
+    case QJsonValue::Bool:
+        return legacy.toBool();
+    case QJsonValue::Double:
+        return legacy.toDouble() != 0;
+    case QJsonValue::String:
+        return !legacy.toString().isEmpty();
+    case QJsonValue::Object:
+        return !legacy.toObject().isEmpty();
+    case QJsonValue::Array:
+        return !legacy.toArray().isEmpty();
+    default:
+        return false;
+    }
+}
+
 ProviderError playabilityError(const QJsonObject &status)
 {
     const QString code = status.value(QStringLiteral("status")).toString();
@@ -178,7 +178,9 @@ ProviderError playabilityError(const QJsonObject &status)
             return ProviderError::make(QStringLiteral("provider-verification-required"),
                                        with("YouTube requires a verification this client does not perform."),
                                        QStringLiteral("provider"), false);
-        if (hasContent(status.value(QStringLiteral("desktopLegacyAgeGateReason")))
+        const QJsonValue legacy = status.value(QStringLiteral("desktopLegacyAgeGateReason"));
+        const bool legacyPresent = hasLegacyAgeGateReason(legacy);
+        if (legacyPresent
             || reason.contains(QLatin1String("age"), Qt::CaseInsensitive)
             || reason.contains(QLatin1String("inappropriate"), Qt::CaseInsensitive))
             return trackError("age-restricted", with("This track is age-restricted and requires sign-in."));

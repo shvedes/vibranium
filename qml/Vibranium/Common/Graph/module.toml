@@ -1,0 +1,54 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/graph"
+kind = "qml-module"
+summary = "qml-common/Graph module"
+owner = "default"
+api = []
+uses = []
+root = "qml/Vibranium/Common/Graph"
+source = [
+  "qml/Vibranium/Common/Graph/Calendar.qml",
+  "qml/Vibranium/Common/Graph/CalendarLib.js",
+  "qml/Vibranium/Common/Graph/Compat.qml",
+  "qml/Vibranium/Common/Graph/FunctionGraph.qml",
+  "qml/Vibranium/Common/Graph/MoonPhaseLib.js",
+  "qml/Vibranium/Common/Graph/SunLib.js",
+  "qml/Vibranium/Common/Graph/module.toml",
+  "qml/Vibranium/Common/Graph/qmldir",
+]
+tests = [
+  "qml/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh",
+  "qml/Vibranium/Common/Graph/tests/unit/moon-phase.test.mjs",
+  "qml/Vibranium/Common/Graph/tests/unit/sun-times.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/graph/unit/moon-phase"
+file = "qml/Vibranium/Common/Graph/tests/unit/moon-phase.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/graph/unit/sun-times"
+file = "qml/Vibranium/Common/Graph/tests/unit/sun-times.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/graph/component/calendar-graph"
+file = "qml/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

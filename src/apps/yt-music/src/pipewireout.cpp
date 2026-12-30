@@ -63,8 +63,10 @@ void PipeWireOut::updateVolumeState(float level, bool muted)
 {
     const float previousLevel = _volume01.exchange(level);
     const bool previousMuted = _muted.exchange(muted);
-    // Any exact change counts, however small.
-    if ((std::islessgreater(previousLevel, level) || previousMuted != muted) && onOutputChanged)
+    // Ordering plus NaN checks avoid float equality while keeping -0.0 equal to 0.0.
+    const bool levelChanged = (previousLevel < level) || (level < previousLevel)
+        || (std::isnan(previousLevel) != std::isnan(level));
+    if ((levelChanged || previousMuted != muted) && onOutputChanged)
         onOutputChanged();
 }
 

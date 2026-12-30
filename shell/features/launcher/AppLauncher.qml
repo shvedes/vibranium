@@ -315,10 +315,10 @@ Singleton {
   }
 
   // Chip label inside the search field: empty in every mode (normal
-  // shows nothing, web-search shows the bare engine logo). Kept for chipText.
+  // shows nothing, web-search shows the bare glyph). Kept for chipText.
   readonly property string chipLabel: ""
-  // Current search engine key and its colored logo for the search field
-  // chip. The fallback matches the websearch plugin: an absent or unknown
+  // Current search engine key and its colored logo for web-search result
+  // rows. The fallback matches the websearch plugin: an absent or unknown
   // setting reads as google. The logos live under assets/search-engines
   // because Icons.qml recolors every glyph in assets/icons to one theme color.
   readonly property string searchEngineKey: LauncherLib.searchEngineKey(
@@ -326,26 +326,20 @@ Singleton {
   readonly property string searchEngineIconSource: Qt.resolvedUrl(
     "../../" + LauncherLib.searchEngineLogo(root.searchEngineKey)).toString()
   // Chip icon inside the search field: active engines and results replace
-  // the default search glyph with a mode-specific glyph. Web-search rows use
-  // searchEngineIconSource (the colored engine logo) instead of a themed glyph.
+  // the default search glyph with a mode-specific glyph. Web-search rows keep
+  // the themed webapp glyph; the result row carries the colored engine logo.
   readonly property string chipIcon: {
     if (root.modePluginId === "unit") return "calculator"
     if (root.modePluginId === "fx") return "landmark"
     if (root.modePluginId === "color") return "pipette"
-    if (root.mode === "websearch") return ""
+    if (root.mode === "websearch") return "webapp"
     const row = root.results.length > 0 ? root.results[0] : null
     if (row && row.kind === "unit") return "calculator"
     if (row && row.kind === "fx") return "landmark"
     if (row && row.kind === "color") return "pipette"
-    if (row && row.kind === "web") return ""
+    if (row && row.kind === "web") return "webapp"
     if (row && row.kind === "time") return "clock"
     if (row && row.kind === "calc") return "radical"
-    return ""
-  }
-  readonly property string chipIconSource: {
-    if (root.mode === "websearch") return root.searchEngineIconSource
-    const row = root.results.length > 0 ? root.results[0] : null
-    if (row && row.kind === "web") return root.searchEngineIconSource
     return ""
   }
   readonly property string chipColorKey: "foreground_1"

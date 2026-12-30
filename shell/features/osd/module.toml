@@ -1,0 +1,32 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/osd"
+kind = "shell-feature"
+summary = "shell-feature/osd module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/osd"
+source = [
+  "shell/features/osd/OSD.qml",
+  "shell/features/osd/OSD.unit.json",
+  "shell/features/osd/OSDCard.qml",
+  "shell/features/osd/OSDView.qml",
+  "shell/features/osd/module.toml",
+  "shell/features/osd/qmldir",
+]
+tests = [
+  "shell/features/osd/tests/component/exit-edge-token-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/osd/component/exit-edge-token"
+file = "shell/features/osd/tests/component/exit-edge-token-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

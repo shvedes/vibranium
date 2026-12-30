@@ -32,13 +32,13 @@ one native backend, so closing one never interrupts another's operations;
 the backend stops only when the last window closes, and a cold reopen
 restores the most recent window's tabs (subject to **Restore
 tabs**). The **Open new tabs instead of windows** setting (Settings →
-Windows) redirects external launches — `xdg-open`, "open containing
-folder", `ShowFolders`/`ShowItems` — to a new tab in the active window
-instead of a new window; `Ctrl+N` always open a
-window. A mounted network or disk row's context menu offers the same
-**Open in** group as a regular folder (New Tab, Split View, and Terminal
-for local mounts), so a drive can be opened directly in the preferred
-browsing mode. The shell also owns `org.freedesktop.FileManager1`, so
+Windows) redirects external launches — the keybind, the launcher,
+`app open`, `xdg-open`, "open containing folder",
+`ShowFolders`/`ShowItems` — to a new tab in the active window instead of a
+new window; `Ctrl+N` always opens a window. A mounted network or disk
+row's context menu offers the same **Open in** group as a regular folder
+(New Tab, Split View, and Terminal for local mounts), so a drive can be
+opened directly in the preferred browsing mode. The shell also owns `org.freedesktop.FileManager1`, so
 other applications' "Show in Folder" actions open the folder here with
 the item selected.
 
@@ -46,9 +46,11 @@ the item selected.
 
 Right-click a local archive and hover over **Extract**. **Extract here** uses
 the archive’s own folder. **Extract to…** lets you type a destination or
-choose one with the folder picker. The action stays disabled until the
-destination is writable. If the archive is encrypted, the File Manager
-prompts for the password.
+choose one with the folder picker. **Extract & trash archive** extracts the
+archive into its own folder and moves the archive to the Trash after the
+extraction succeeds. The actions stay disabled until the destination is
+writable. If the archive is encrypted, the File Manager prompts for the
+password.
 
 Select local files or folders and choose **Compress**. Leave the destination
 blank to create the archive in the current folder; a typed destination is
@@ -271,8 +273,20 @@ saved with the other preferences. A BEHAVIOR section holds the Warn before
 running executables switch. It is on by default: activating an executable file
 opens a warning popup with Open as text, Execute and Cancel, or Execute and
 Close for a binary. With the switch off, activation runs the executable file
-directly. The VIEW section also holds the Show bookmarks panel and Show preview
-panel switches. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
+directly. The same section holds Remember icon view per folder. When it is on, the File
+Manager uses KDE Dolphin's per-folder metadata: each local folder's Icons, List
+or Details view is stored in that folder's `.directory` file as `[Dolphin]`
+`ViewMode` (`0` Icons, `1` Details, `2` Compact/List), and reopening the folder
+restores that view. Other entries in `.directory` are preserved. The main and
+split panes both use the folder's saved view; a local folder without a
+`ViewMode` entry uses the shared default. Remote locations, Trash and elevated
+root browsing do not read or write `.directory`. When the setting is off, one
+shared view applies to every folder and `.directory` files are not read or
+written. The VIEW section
+also holds the Show bookmarks panel and Show preview panel switches, plus Show
+Git signs (off by default), which enables every Git indicator and the Details
+Git column across both panes. The context-menu Git actions remain available
+when signs are hidden. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
 beside it is not a second hit target. Startup folder chooses Last used folder, Home folder, or Predefined path.
 Last used returns to the folder visited earlier in this shell session. A
 smaller Restore tabs switch stays under it and controls whether the previous
@@ -347,8 +361,10 @@ so every chip and its position stay contiguous on every animation frame,
 including while the pane is being resized. With animations off, the strip takes
 the new share immediately. Returning to a warm tab repaints the rows it already
 had and refreshes them quietly afterward, instead of sorting the folder again before
-the click is drawn. All tabs share the same backend and view preferences but
-keep their own history, folder, Trash state and selection. With Startup folder
+the click is drawn. All tabs share the same backend and view preferences,
+except that each local folder keeps its own view in its `.directory` file when
+Remember icon view per folder is on; tabs keep their own history, folder,
+Trash state and selection. With Startup folder
 set to Last used folder, the subordinate Restore tabs switch reopens the
 previous session's tab order, selected tab and folders; the right pane's tabs
 and the Split View state return with them, and each pane restores its tabs
@@ -409,16 +425,65 @@ columns; Modified always shows the date and the time, and sorting uses the
 entry's timestamp rather than the displayed text. Path shows the link target for a symlink. A fact the app cannot read,
 such as Unix metadata on a remote share or a filesystem without a birth time,
 shows a dimmed centered dash; values an entry's kind does not have, such as a
-folder's size or a regular file's link target, stay blank. The zebra striping
+folder's size or a regular file's link target, stay blank.
+
+With Show Git signs enabled (off by default in Settings → VIEW), local folders
+inside a Git repository carry Git signs without changing the entry's icon,
+name, size or position. Icons paints a slim segmented status
+line along the bottom edge of the art tile; List paints the line in the row's
+leading gutter; Details adds its own Git column and paints the row-gutter line
+only while that column is hidden. The Git column appears only while the view
+is inside a repository (the column menu omits Git outside repos), shows
+conventional colored counters — Deleted red `-N`, Modified yellow `~N`,
+Added green `+N`, Untracked gray `+N`, Renamed blue `→N`, Conflict purple
+`!N` — and is part of the normal column menu, resize drag and reorder drag.
+Git is sortable: clicking its header orders entries by status severity
+(Conflict, Deleted, Modified, Renamed, Added, Untracked, then clean), ignoring
+Folders first, with names breaking ties. A folder carries the combined status
+of its changed descendants, drawn as one line segment per category and one
+colored counter per category. Staged and unstaged changes are distinguished:
+staged counters sit on a square tinted background while unstaged counters
+stay plain, and indicator segments for staged-only categories are quieter. A file counts as
+one entry in each category it carries; a folder's N is the number of changed
+descendants in that category. Ignored files stay clean, and a build without
+libgit2 lists normally with no signs. A deleted tracked file has no
+row of its own, so its deletion shows on the folder containing it inside the
+listing; the repository root has no parent row, so a deletion directly below
+it is not signed in that root listing. Signs update live: edits to entries in
+the listed folder arrive through the directory watcher, repository metadata
+watches (index, HEAD and loose branch refs) refresh the listing as soon as an
+external `git add`, reset, branch switch or commit changes the status, and
+returning focus to the window silently refreshes both panes for changes in
+nested subfolders. Folder listings paint immediately; Git status is resolved
+in the background and applied to the rows when ready, so browsing a repository
+does not wait for the status scan. Ctrl+R still forces a refresh.
+
+Right-clicking entries — or empty space — inside a repository offers a Git
+submenu regardless of the Show Git signs setting. Empty space has the
+folder-wide actions and Refresh Git Status. It stages unstaged additions, modifications and
+deletions (`Stage`), unstages staged changes (`Unstage`), restores unstaged
+tracked changes from the index (`Restore…`), and discards changes in the
+selection (`Discard Changes…`). It also offers folder-wide `Stage All
+Changes`, `Unstage All Changes`, `Restore All Changes…`, `Discard All
+Changes…` and `Refresh Git Status`; refreshing reports success or failure in
+a notice. Folder-wide actions cover the current folder and its
+descendants. Discard first opens a confirmation card that says `Discard all
+Git changes in <target>? This cannot be undone.` and summarizes the staged,
+unstaged and untracked counts; accepting returns tracked files to HEAD and
+deletes untracked or newly added files in scope while leaving ignored files
+alone.
+
+The zebra striping
 runs to the bottom of the view instead of stopping with the last row. Drag a column edge, the Name column included, to resize it
 without the header rebuilding under the pointer. Name is the flexible column:
 it absorbs the width a wider window leaves over, and dragging its edge past
 that point widens the table until the horizontal scrollbar takes over. Drag a header sideways to rearrange the columns: the header
 follows the pointer, the other headers glide into their new places, and the
 order is stored with the column widths. Right-click any column header to open a checked menu of
-columns: Size, Type, Path, Modified, Permissions, Octal, Owner, Group and
-Created. The extra metadata columns are off by default and their visibility
-and widths persist across visits. When the enabled columns are wider than the
+columns: Size, Type, Path, Modified, Git, Permissions, Octal, Owner, Group and
+Created. Git appears when Show Git signs is enabled and the current view is
+inside a repository; the extra metadata columns are off by default, and all
+column visibility and widths persist across visits. When the enabled columns are wider than the
 window, a horizontal scrollbar appears under the rows and the header follows
 the same offset; scrolling the wheel while over that bar moves sideways. The
 main vertical bar keeps a faint resting thumb, while the sidebars' bars fade

@@ -1,0 +1,46 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "tool/screenshot"
+kind = "tool"
+summary = "tool/screenshot module"
+owner = "default"
+api = []
+uses = []
+root = "src/tools/screenshot"
+source = [
+  "src/tools/screenshot/ARCHITECTURE.md",
+  "src/tools/screenshot/Makefile",
+  "src/tools/screenshot/module.toml",
+  "src/tools/screenshot/protocols/**",
+  "src/tools/screenshot/share/**",
+  "src/tools/screenshot/src/**",
+]
+tests = [
+  "src/tools/screenshot/tests/contract/screenshot-flow-test.sh",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/tools/screenshot"
+env_var = "VB_SCREENSHOT_BIN"
+description = "Screenshot one-shot binary (vb-core-screenshot)"
+produces = ["bin/vb-core-screenshot"]
+make_targets = ["all"]
+# END MIGRATED BUILD
+
+
+# BEGIN MIGRATED TARGETS
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "tool/screenshot/contract/screenshot-flow"
+file = "src/tools/screenshot/tests/contract/screenshot-flow-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["tool/screenshot"]
+deadline_s = 300
+initial_estimate_s = 30
+# END MIGRATED TARGETS

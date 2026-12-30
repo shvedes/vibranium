@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/privacy"
+kind = "shell-service"
+summary = "shell-service/privacy module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/privacy"
+source = ["shell/services/privacy/**"]
+tests = []
+fixtures = []

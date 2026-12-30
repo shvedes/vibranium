@@ -74,8 +74,9 @@ Burnout Paradise Remastered
 ```
 
 The engine follows the **Search engine** setting (Google / DuckDuckGo /
-Bing / Brave). While you search, the search field and the web-search result
-row show the selected engine's logo in place of the generic icons.
+Bing / Brave). While you search, the web-search result row shows the selected
+engine's logo in place of the generic icon; the search field keeps its themed
+search glyph.
 
 ## Unit converter
 

@@ -1,0 +1,29 @@
+# Phase 0 bootstrap module manifest; seam component targets declared here.
+schema = 1
+id = "shell-feature/pass"
+kind = "shell-feature"
+summary = "shell-feature/pass module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/pass"
+source = [
+  "shell/features/pass/*.qml",
+  "shell/features/pass/*.js",
+  "shell/features/pass/*.json",
+]
+tests = [
+  "shell/features/pass/tests/**",
+  "shell/features/pass/tests/component/pass-seam-test.py",
+]
+fixtures = []
+
+[[target]]
+id = "shell-feature/pass/component/projection-seam"
+file = "shell/features/pass/tests/component/pass-seam-test.py"
+level = "component"
+plane = "behavior"
+adapter = "python-contract"
+args = ["all"]
+deadline_s = 240
+initial_estimate_s = 10

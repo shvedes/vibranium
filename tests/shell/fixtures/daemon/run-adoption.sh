@@ -13,7 +13,7 @@
 # spawned (resident daemon, private bus, qs probe) are killed.
 #
 # Usage: run-adoption.sh [path-to-vibranium]
-# Env: ADOPTION_WORKDIR (default: a fresh dir under /tmp/opencode),
+# Env: ADOPTION_WORKDIR (default: a fresh dir under TMPDIR),
 # ADOPTION_KEEP=1 to keep the workdir (default: removed on exit
 # unless the run fails, in which case it is kept and named).
 
@@ -29,7 +29,7 @@ THEME_NAME="testtheme"
 HIDDEN_BASE="03-onedark-ember-bg.png"
 SET_BASE="02-onedark-ember-bg.png"
 
-BIN="${1:-${VIBRANIUM_BIN:-}}"
+BIN="${1:-${VIBRANIUM_BIN:-${VIBRANIUM_DAEMON_BACKEND:-}}}"
 if [[ -z "$BIN" ]]; then
   for _cand in "$REPO_ROOT/src/services/vibranium/build/bin/vibranium" \
     "$(command -v vibranium 2> /dev/null || true)"; do
@@ -49,8 +49,7 @@ if [[ ! -d $FIXTURE_THEME ]]; then
   exit 2
 fi
 
-mkdir -p /tmp/opencode
-WORK="${ADOPTION_WORKDIR:-$(mktemp -d /tmp/opencode/vb-adopt.XXXXXX)}"
+WORK="${ADOPTION_WORKDIR:-$(mktemp -d "${TMPDIR:-/tmp}/vb-adopt.XXXXXX")}"
 mkdir -p "$WORK/config/vibranium/themes" "$WORK/config/hypr/hyprland.conf.d" \
   "$WORK/state" "$WORK/run/vibranium/pub" "$WORK/cache" "$WORK/data" "$WORK/home"
 printf '{}\n' > "$WORK/config/vibranium/settings.json"
@@ -67,6 +66,11 @@ export XDG_RUNTIME_DIR="$WORK/run"
 export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 export VIBRANIUM_STATE="$WORK/state"
 export VIBRANIUM="${VIBRANIUM:-$REPO_ROOT}"
+# The seed daemon is the in-tree build: its executable generation root has
+# only the staged shell assets, not the full checkout themes/templates. Point
+# the asset override at the checkout so commits use the real theme/default
+# data (and never the host's installed generation).
+export VB_VIBRANIUM_HOME="$REPO_ROOT"
 export QT_QPA_PLATFORM=offscreen
 unset WAYLAND_DISPLAY
 

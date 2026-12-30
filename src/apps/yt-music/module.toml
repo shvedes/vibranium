@@ -1,0 +1,108 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/yt-music"
+kind = "app"
+summary = "app/yt-music module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/yt-music"
+source = [
+  "src/apps/yt-music/ARCHITECTURE.md",
+  "src/apps/yt-music/EXTENDING.md",
+  "src/apps/yt-music/HANDOFF.md",
+  "src/apps/yt-music/MAINTENANCE.md",
+  "src/apps/yt-music/Makefile",
+  "src/apps/yt-music/PROVIDER-RESEARCH.md",
+  "src/apps/yt-music/app/**",
+  "src/apps/yt-music/assets/**",
+  "src/apps/yt-music/fixtures/**",
+  "src/apps/yt-music/module.toml",
+  "src/apps/yt-music/qml/**",
+  "src/apps/yt-music/share/**",
+  "src/apps/yt-music/src/**",
+]
+tests = [
+  "src/apps/yt-music/tests/component/yt-music-residency-test.sh",
+  "src/apps/yt-music/tests/component/yt-music-standalone-test.sh",
+  "src/apps/yt-music/tests/component/yt-music-transport-test.sh",
+  "src/apps/yt-music/tests/contract/yt-music-contract-test.sh",
+  "src/apps/yt-music/tests/contract/yt-music-native-test.sh",
+  "tests/shell/wrappers/native-unit.py",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/yt-music"
+env_var = "VIBRANIUM_YT_MUSIC_BACKEND"
+description = "YouTube Music in-process backend and standalone GUI, unit-test binary, and test-only stdio backend harness"
+produces = ["bin/vb-app-yt-music", "qml/YtMusic/YtMusicApp.qml", "tests/yt-unit", "tests/yt-music-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/yt-unit", "@BUILD@/tests/yt-music-backend-harness"]
+output_env = { VB_YT_MUSIC_BACKEND = "tests/yt-music-backend-harness", VB_YT_MUSIC_UNIT_BIN = "tests/yt-unit" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/yt-music/component/yt-music-residency"
+file = "src/apps/yt-music/tests/component/yt-music-residency-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/yt-music"]
+deadline_s = 600
+initial_estimate_s = 30
+
+[[target]]
+id = "app/yt-music/component/yt-music-standalone"
+file = "src/apps/yt-music/tests/component/yt-music-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/yt-music"]
+deadline_s = 1200
+initial_estimate_s = 120
+
+[[target]]
+id = "app/yt-music/component/yt-music-transport"
+file = "src/apps/yt-music/tests/component/yt-music-transport-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/yt-music"]
+deadline_s = 300
+initial_estimate_s = 15
+
+[[target]]
+id = "app/yt-music/contract/yt-music-contract"
+file = "src/apps/yt-music/tests/contract/yt-music-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/yt-music/contract/yt-music-native"
+file = "src/apps/yt-music/tests/contract/yt-music-native-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["app/yt-music"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 30
+
+[[target]]
+id = "app/yt-music/unit/yt-music-unit"
+file = "tests/shell/wrappers/native-unit.py"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["app/yt-music"]
+args = ["--bin-env", "VB_YT_MUSIC_UNIT_BIN", "--label", "yt-music unit tests"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 180
+initial_estimate_s = 5
+# END MIGRATED TARGETS

@@ -177,7 +177,9 @@ Fidelity (the 3.3 table, as built):
 
 - Load is async by default (QtConcurrent job). `blockLoading:
   true` makes the first `text()` and `reload()` run the job
-  inline. `waitForJob()` blocks until the pending job completes.
+  inline. `waitForJob()` blocks until the pending job completes
+  and its result is applied (not merely until the future stops
+  running).
 - `watchChanges` watches the parent directory (survives atomic
   rename) and the file itself when present. Own-write echoes are
   suppressed by content hash: the hash of the bytes written is

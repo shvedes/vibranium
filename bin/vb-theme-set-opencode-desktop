@@ -1,0 +1,82 @@
+#!/bin/bash
+
+# Install the generated Vibranium palette as an OpenCode Desktop custom theme.
+# The Desktop app reads custom theme files from the OpenCode config directory.
+
+source vb-lib-cli
+
+VERBOSE=${VERBOSE:-false}
+SELF="${0##*/}"
+
+THEME_FILE="$VIBRANIUM_STATE/theme/opencode-desktop.json"
+THEME_DIR="$XDG_CONFIG_HOME/opencode/themes"
+DEST_FILE="$THEME_DIR/vibranium.json"
+
+usage() {
+  shcat << EOF
+Usage: $SELF [OPTION]...
+
+Install the active Vibranium palette for OpenCode Desktop.
+
+Options:
+  -v, --verbose     Enable verbose output
+  -h, --help        Show this help text and exit
+EOF
+}
+
+while (($# > 0)); do
+  case "$1" in
+    -v | --verbose)
+      VERBOSE=true
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      log Error "Unknown option: $1" >&2
+      log Error "Try '$SELF --help' for more information"
+      exit 1
+      ;;
+  esac
+done
+
+# The daemon renders this file as part of the theme commit. Missing output is
+# a hard error: do not replace a working Desktop theme with an empty file.
+if [[ ! -s "$THEME_FILE" ]]; then
+  log Error "rendered OpenCode Desktop theme not found: $THEME_FILE"
+  exit 1
+fi
+
+if ! jq -e '
+  .id == "vibranium"
+  and (.light.palette | type == "object")
+  and (.dark.palette | type == "object")
+' "$THEME_FILE" > /dev/null; then
+  log Error "rendered OpenCode Desktop theme is invalid: $THEME_FILE"
+  exit 1
+fi
+
+mkdir -p -- "$THEME_DIR" || exit 1
+
+# Avoid touching the destination when the palette did not change. Otherwise,
+# publish atomically so the Desktop app cannot observe a partially-written JSON.
+if [[ -f "$DEST_FILE" ]] && cmp -s -- "$THEME_FILE" "$DEST_FILE"; then
+  log Info "OpenCode Desktop theme is already up to date"
+  exit 0
+fi
+
+_tmp_file="$(mktemp -- "$THEME_DIR/.vibranium.json.XXXXXXXX")" || exit 1
+trap 'rm -f -- "$_tmp_file"' EXIT
+
+install -m 0644 -- "$THEME_FILE" "$_tmp_file" || exit 1
+jq empty "$_tmp_file" || {
+  log Error "refusing to install invalid OpenCode Desktop theme"
+  exit 1
+}
+
+mv -f -- "$_tmp_file" "$DEST_FILE" || exit 1
+trap - EXIT
+
+log Info "installed OpenCode Desktop theme: $DEST_FILE"

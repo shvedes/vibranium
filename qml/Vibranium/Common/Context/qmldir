@@ -3,3 +3,4 @@ module Vibranium.Common.Context
 
 singleton Compat 1.0 Compat.qml
 singleton VbContext 1.0 VbContext.qml
+singleton TestHost 1.0 TestHost.qml

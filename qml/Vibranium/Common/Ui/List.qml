@@ -1456,7 +1456,17 @@ ListView {
   // not using and the bound does not move under it.
   function claimSettle(space) {
     if (!(space > 0)) return false
-    root._settleTrail = root.trailSpace
+    // A settle still standing (releasing, or never released) has its
+    // space inside trailSpace already: capturing trailSpace as the
+    // base again would fold the old claim into the base, and the
+    // release would then hand it back as permanent trailing space -
+    // a phantom row per rapid bottom delete, inflating the content
+    // height past the real rows (scrollbar active, skeletons pushed
+    // off the bottom). The base is captured once, by the first claim
+    // of a settle; a later claim replaces the held space, and the
+    // release still lands on that same base.
+    settleAnim.stop()
+    if (!root._settleActive) root._settleTrail = root.trailSpace
     root._settleSpace = space
     root.trailSpace = root._settleTrail + space
     root._settleActive = true

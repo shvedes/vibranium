@@ -55,6 +55,26 @@ Item {
     sortAsc: true
   })
 
+  property bool _sessionInitialized: false
+
+  function _initializeSession() {
+    if (root._sessionInitialized) return
+    root._sessionInitialized = true
+    root._loadSettings()
+    // The settings load above must land before the backend's
+    // ready edge configures it; the singleton backend may already
+    // be running from an earlier controller, so configure
+    // explicitly when it already is.
+    backend.startSession()
+    if (backend.ready === true)
+      backend.configure(root.settings,
+        function(result) {
+          root.connectionInfo = result
+          root._enterView(root.view)
+        },
+        function() { })
+  }
+
   function _loadSettings() {
     let saved = null
     try { saved = ShellState.section("mpdPlayer") } catch (e) { saved = null }
@@ -2630,20 +2650,21 @@ Item {
   }
 
   // --- lifecycle --------------------------------------------------------------------------------------------
+  Connections {
+    target: ShellState
+    function onLoadedChanged() {
+      if (ShellState.loaded === true)
+        root._initializeSession()
+    }
+  }
+
   Component.onCompleted: {
-    root._loadSettings()
-    // The settings load above must land before the backend's
-    // ready edge configures it; the singleton backend may already
-    // be running from an earlier controller, so configure
-    // explicitly when it already is.
-    backend.startSession()
-    if (backend.ready === true)
-      backend.configure(root.settings,
-        function(result) {
-          root.connectionInfo = result
-          root._enterView(root.view)
-        },
-        function() { })
+    if (ShellState.loaded === true)
+      root._initializeSession()
+    // ShellState loads its file asynchronously. When it finishes later,
+    // the Connections handler above loads the persisted endpoint block
+    // and starts/configures the backend; configuring against the defaults
+    // first would race the state read and dial the wrong MPD endpoint.
     // No view entry here: _enterView fires from the configure completion
     // in onReadyChanged (and from applySettings), once the backend lane
     // and endpoint generation are usable.

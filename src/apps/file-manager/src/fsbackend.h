@@ -111,6 +111,7 @@ private:
                                      const CancelToken &cancel);
     vb::Result<TrashResult> _trash(const TrashRequest &request, const QJsonValue &id,
                                    const CancelToken &cancel);
+    Reply _trashExtractedArchive(const Reply &reply, const CancelToken &cancel);
     vb::Result<TrashListResult> _trashList(const CancelToken &cancel);
     vb::Result<RestoreTrashResult> _restoreTrash(const RestoreTrashRequest &request,
                                                  const QJsonValue &id,

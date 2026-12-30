@@ -1,0 +1,262 @@
+schema = 1
+
+[[check]]
+id = "ownership-partition"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/test-runner/ownership.py"
+args = ["--root", "."]
+description = "every tracked path belongs to exactly one module or global bucket; no overlaps"
+non_vacuity = "tools/test-runner/selftests/test_ownership.py"
+
+[[check]]
+id = "source-coupling"
+owner = "test-infrastructure"
+scope = ["tests/**"]
+entrypoint = "tools/checks/source_coupling.py"
+args = ["--root", ".", "--ledger", "tools/checks/source-coupling-ledger.toml", "--check"]
+description = "permanent guard: behavior tests must not read product source text; legacy exemptions only shrink"
+non_vacuity = "tools/checks/selftests/test_source_coupling.py"
+
+[[check]]
+id = "manifest-validation"
+owner = "test-infrastructure"
+scope = ["**/module.toml", "governance.toml", "tests/retirement.toml"]
+entrypoint = "tools/test-runner/manifest.py"
+args = ["--root", ".", "--check"]
+description = "module/governance/target/retirement manifests validate strictly"
+non_vacuity = "tools/test-runner/selftests/test_manifest.py"
+
+[[check]]
+id = "codeowners-drift"
+owner = "test-infrastructure"
+scope = ["governance.toml", "**/module.toml", ".github/CODEOWNERS"]
+entrypoint = "tools/test-runner/manifest.py"
+args = ["--root", ".", "--check-codeowners", ".github/CODEOWNERS"]
+description = "CODEOWNERS is generated from manifests and governance (no drift)"
+non_vacuity = "tools/test-runner/selftests/test_manifest.py"
+
+[[check]]
+id = "architecture/imports"
+owner = "test-infrastructure"
+scope = ["shell/**", "qml/Vibranium/Common/Ui/**"]
+entrypoint = "tools/checks/policy/check_imports.py"
+args = ["--root", "."]
+description = "every import, module entry and alias in shell/ resolves; QtQuick.Controls stays aliased"
+non_vacuity = "tools/checks/selftests/test_policy_checks.py"
+
+[[check]]
+id = "architecture/layers"
+owner = "test-infrastructure"
+scope = ["shell/**"]
+entrypoint = "tools/checks/policy/check_layers.py"
+args = ["--root", "."]
+description = "the four-layer import-direction contract and private generated handler ownership"
+non_vacuity = "tools/checks/selftests/test_policy_checks.py"
+
+[[check]]
+id = "architecture/qmldir"
+owner = "test-infrastructure"
+scope = ["shell/**", "qml/Vibranium/Common/Ui/**"]
+entrypoint = "tools/checks/policy/check_qmldir.py"
+args = ["--root", "."]
+description = "qmldir declarations, singleton symmetry and every qualified member read"
+non_vacuity = "tools/checks/selftests/test_policy_checks.py"
+
+[[check]]
+id = "architecture/common-tiers"
+owner = "test-infrastructure"
+scope = ["qml/Vibranium/Common/**", "shell/**"]
+entrypoint = "tools/checks/policy/check_common_tiers.py"
+args = ["--root", "."]
+description = "each Vibranium.Common tier compiles alone in a plain Qt host and respects tier boundaries"
+non_vacuity = "tools/checks/selftests/test_policy_checks.py"
+
+[[check]]
+id = "architecture/harness"
+owner = "test-infrastructure"
+scope = ["tests/shell/lib/harness.sh", "tests/shell/lib/harness_py.py", "tests/shell/lib/qmlprobe.sh", "tools/checks/selftests/harness_kit_suite.sh"]
+entrypoint = "tools/checks/policy/check_harness_kit.py"
+args = ["--root", "."]
+description = "the shell assertion kit fails when it should, and reports it faithfully"
+non_vacuity = "tools/checks/selftests/test_policy_checks.py"
+
+[[check]]
+id = "static/no-workarounds"
+owner = "test-infrastructure"
+scope = ["src/**", "tests/shell/fixtures/no-workarounds.allow"]
+entrypoint = "tools/checks/policy/check_no_workarounds.py"
+args = ["--root", "."]
+description = "native workaround ratchet: six forbidden pattern classes with exact allowlist and scanner controls"
+non_vacuity = "tools/checks/selftests/test_no_workarounds.py"
+
+[[check]]
+id = "static/caffeine-idle-gate"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/caffeine-idle-gate.sh", "--name", "static/caffeine-idle-gate"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/card-ceiling"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/card-ceiling.sh", "--name", "static/card-ceiling"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/context-menu"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/context-menu.sh", "--name", "static/context-menu"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/glide-gate"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/glide-gate.sh", "--name", "static/glide-gate"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/grace-scenarios"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/grace-scenarios.sh", "--name", "static/grace-scenarios"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/idle-wizard"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/idle-wizard.sh", "--name", "static/idle-wizard"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/js-engine"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/js-engine.sh", "--name", "static/js-engine"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/layer-policy"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/layer-policy.sh", "--name", "static/layer-policy"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/lockscreen-grace"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/lockscreen-grace.sh", "--name", "static/lockscreen-grace"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/lockscreen-release-fade"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/lockscreen-release-fade.sh", "--name", "static/lockscreen-release-fade"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/lyrics-autonomous"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/lyrics-autonomous.sh", "--name", "static/lyrics-autonomous"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/mpris-display-text"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/mpris-display-text.sh", "--name", "static/mpris-display-text"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/playback-clock-reactive"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/playback-clock-reactive.sh", "--name", "static/playback-clock-reactive"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/player-view-meta-marquee"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/player-view-meta-marquee.sh", "--name", "static/player-view-meta-marquee"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/printers-dismiss"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/printers-dismiss.sh", "--name", "static/printers-dismiss"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/qmllint"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/qmllint.sh", "--name", "static/qmllint"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/row-metrics"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/row-metrics.sh", "--name", "static/row-metrics"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/tooltip"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/tooltip.sh", "--name", "static/tooltip"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"
+
+[[check]]
+id = "static/urgent-notification"
+owner = "test-infrastructure"
+scope = ["**"]
+entrypoint = "tools/checks/policy/run_suite_check.py"
+args = ["--suite", "tools/checks/policy/legacy-suites/static/urgent-notification.sh", "--name", "static/urgent-notification"]
+description = "converted static repository policy check"
+non_vacuity = "tools/checks/selftests/test_static_triage.py"

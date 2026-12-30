@@ -2158,7 +2158,7 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
     }
     const QPointer<InnerTubeProvider> self(this);
     const quint64 job = _decipher->decipher(format.cipherSignature, format.nChallenge,
-        [self, resolution, parsed, format = format](const DecipherResult &result) mutable {
+        [self, resolution, parsed, format](const DecipherResult &result) mutable {
             if (!self || !self->_resolutions.contains(resolution))
                 return;
             auto rit = self->_resolutions.find(resolution);
@@ -2174,14 +2174,15 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
                                  : result.error);
                 return;
             }
-            if (!innertube::applyDecipheredUrl(format, result.signature, result.n, mediaPolicy())) {
+            innertube::AudioFormat resolved = format;
+            if (!innertube::applyDecipheredUrl(resolved, result.signature, result.n, mediaPolicy())) {
                 self->finish(resolution, std::nullopt,
                              ProviderError::make(QStringLiteral("provider-integration-unsupported"),
                                                  QStringLiteral("The signed media address did not pass this client's media policy."),
                                                  QStringLiteral("track"), false));
                 return;
             }
-            self->finishPlayerSource(resolution, parsed, format,
+            self->finishPlayerSource(resolution, parsed, std::move(resolved),
                                      innertube::signedPlaybackProfile().userAgent);
         });
     if (job && _resolutions.contains(resolution))

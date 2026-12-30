@@ -4,6 +4,7 @@
 #include "reply.h"
 #include "stagedoutput.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <functional>
 #include <memory>
@@ -37,9 +38,13 @@ public:
                   const ObserveStagedOutput &observe);
     Reply resolve(const QJsonObject &request, const CancelToken &cancel);
     Reply discard(const QJsonObject &request);
+    // Raw path of the source archive a completed extraction with
+    // `trashSource` left for the Trash. Empty when no archive is due.
+    QByteArray takeTrashSource();
 
 private:
     struct Staged;
     std::unique_ptr<Staged> pending;
+    QByteArray _trashSource;
 };
 }

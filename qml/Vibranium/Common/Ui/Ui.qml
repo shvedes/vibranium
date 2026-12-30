@@ -18,7 +18,7 @@ QtObject {
   // `primaryScreen` the first valid
   // one. Every view binds the screen set through here rather than
   // re-filtering the host screens by hand.
-  readonly property var validScreens: VbContext.host.screens.filter(s => String(s.name ?? "") !== "" && s.width > 0)
+  readonly property var validScreens: (VbContext.host?.screens ?? []).filter(s => String(s.name ?? "") !== "" && s.width > 0)
   readonly property var primaryScreen: root.validScreens[0] ?? null
   // Screen set changes (dock/undock, wakeup): one event line so a look
   // at the journal shows which outputs the shell lays out on.
@@ -42,7 +42,7 @@ QtObject {
   readonly property int fontCardTitle: 14
 
   // System GTK font family, provided by the host context.
-  readonly property string fontFamily: VbContext.host.fontFamily
+  readonly property string fontFamily: VbContext.host?.fontFamily ?? "Sans"
 
   // Masked password echo, shared by every secret prompt (PasswordBox's
   // per-glyph display for lockscreen/polkit, InputField's native Password

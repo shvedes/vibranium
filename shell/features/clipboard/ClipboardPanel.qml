@@ -565,7 +565,12 @@ PanelCard {
     panel._armSettle(idx)
     pendingDeleteIndex = idx
     panel._deleteInFlight = true
-    Clipboard.requestDelete(row.id)
+    if (Clipboard.requestDelete(row.id) !== true) {
+      pendingDeleteIndex = -1
+      panel._deleteInFlight = false
+      panel._settleSpace = 0
+      panel._settleTail = false
+    }
   }
   // Delete/Ctrl+D entry point: pinned rows are deliberate, so they get
   // the staged confirm; unpinned rows keep the fast single-press delete.
@@ -633,7 +638,12 @@ PanelCard {
     if (!row || Clipboard.optimistic.isPending(row.id)) return
     pendingDeleteIndex = idx
     panel._deleteInFlight = true
-    Clipboard.requestDelete(row.id)
+    if (Clipboard.requestDelete(row.id) !== true) {
+      pendingDeleteIndex = -1
+      panel._deleteInFlight = false
+      panel._settleSpace = 0
+      panel._settleTail = false
+    }
   }
   // Runs after the service committed the removal. syncRows(true) already
   // landed on the same target while the gate was held - a second write

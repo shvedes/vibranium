@@ -12,16 +12,10 @@ PKG_CONFIG ?= pkg-config
 WAYLAND_SCANNER ?= wayland-scanner
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 
 DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags dbus-1 sqlite3 wayland-client libgit2 2>/dev/null)
 DEP_LIBS := $(filter-out -lm,$(shell $(PKG_CONFIG) --libs dbus-1 sqlite3 wayland-client libgit2 2>/dev/null))
-
-ifeq ($(strip $(DEP_CFLAGS)),)
-$(error dbus-1/sqlite3/wayland-client/libgit2 development files were not found via pkg-config)
-endif
-ifeq ($(DEP_LIBS),)
-$(error dbus-1/sqlite3/wayland-client/libgit2 libraries were not found via pkg-config)
-endif
 
 CXX ?= clang++
 CXXFLAGS ?= -Os -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
@@ -48,6 +42,10 @@ PKG_DEPS_OPTIONAL := libmediainfo
 VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,D-Bus$(vb_comma) SQLite$(vb_comma) Wayland and libgit2 development files,dbus-1 sqlite3 wayland-client libgit2,dbus sqlite wayland libgit2)
+$(call vb_require_command,$(WAYLAND_SCANNER),wayland)
+
 include ../../lib/paths/build.mk
 include ../../lib/mediainfo/build.mk
 

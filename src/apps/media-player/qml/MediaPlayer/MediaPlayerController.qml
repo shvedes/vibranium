@@ -23,8 +23,10 @@ Item {
   property var _pending: null
   property bool _bootReady: false
   property bool _probeUnloaded: false
+  property bool _probeEncodeDone: false
   property bool _windowRetained: false
   property int _loadGeneration: 0
+  property bool _quitAfterLoad: false
 
   // Playback to resume once a restored file is open: {path, position, playing}.
   property var pendingPlayback: null
@@ -166,6 +168,14 @@ Item {
     if (holder !== null && holder !== undefined
         && (holder.exportBusy === true || holder.copyBusy === true))
       return "refused-busy"
+    // A close arriving while the first presentation is still loading must
+    // wait until the window has finished becoming ready; tearing down the
+    // Loader/presentation mid-load crashes QtQuick's scene teardown.
+    if (vbPresentation !== null && vbPresentation !== undefined
+        && vbPresentation.state === "loading") {
+      root._quitAfterLoad = true
+      return "closed"
+    }
     if (holder !== null && holder !== undefined) {
       // The holder's own guard: clean closes (and quits), dirty
       // prompts and stays. exportBusy/copyBusy were answered
@@ -181,12 +191,14 @@ Item {
     const backendDetail = root.backend ? root.backend.busyDetail() : ""
     const holderBusy = holder !== null && holder !== undefined
       && (holder.exportBusy === true || holder.copyBusy === true)
-    const realized = holder !== null && holder !== undefined
+    const pendingClose = root._quitAfterLoad === true
+    const realized = !pendingClose && holder !== null && holder !== undefined
       && vbPresentation !== null && vbPresentation !== undefined
       && (vbPresentation.state === "visible" || vbPresentation.state === "hidden")
     return {
       windows: realized ? 1 : 0,
-      visible: vbPresentation !== null && vbPresentation !== undefined
+      visible: !pendingClose
+        && vbPresentation !== null && vbPresentation !== undefined
         && vbPresentation.state === "visible"
         && holder !== null && holder !== undefined
         && holder.window !== null && holder.window !== undefined
@@ -367,6 +379,16 @@ Item {
     }
     function onStateChanged() {
       root._updateLoaderActive()
+      if (root._quitAfterLoad && vbPresentation !== null
+          && vbPresentation.state !== "loading") {
+        Qt.callLater(() => {
+          if (!root._quitAfterLoad)
+            return
+          root.requestQuit()
+          root._quitAfterLoad = false
+        })
+        return
+      }
       if (vbPresentation !== null && vbPresentation.state === "closing"
           && !windowLoader.active)
         vbPresentation.hidden(vbPresentation.generation)
@@ -498,6 +520,7 @@ Item {
   function probeEncodeTrim(sourcePath, destPath, startMs, endMs) {
     if (root.backend === null || root.backend === undefined) return false
     const jobKey = "probe-encode-" + Date.now()
+    root._probeEncodeDone = false
     return root.backend.encodeTrim({
       jobKey: jobKey,
       srcPath: String(sourcePath ?? ""),
@@ -505,8 +528,10 @@ Item {
       startMs: Number(startMs) || 0,
       endMs: Number(endMs) || 0
     }, function() {
+      root._probeEncodeDone = true
       console.log("KV encode_done=ok")
     }, function(error) {
+      root._probeEncodeDone = true
       console.log("KV encode_done=" + String(error?.code ?? "failed"))
     }) !== 0
   }
@@ -641,6 +666,9 @@ Item {
       root._driveWaiting = true
       root._driveWaitUntil = root._probeElapsed + Number(step.ms || 0)
       return
+    } else if (doWhat === "waitEncode") {
+      if (!root._probeEncodeDone)
+        return
     } else if (doWhat === "kvStatus") {
       root._probeKvStatus("step" + root._driveIndex)
     } else if (doWhat === "annotateBegin") {

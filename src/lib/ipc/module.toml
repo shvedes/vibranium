@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/ipc"
+kind = "lib"
+summary = "lib/ipc module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/ipc"
+source = ["src/lib/ipc/**"]
+tests = []
+fixtures = []

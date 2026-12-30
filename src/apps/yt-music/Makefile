@@ -22,6 +22,7 @@ AR ?= ar
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 
 QT_PACKAGES := Qt6Core Qt6Network Qt6DBus Qt6Gui Qt6Svg
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(QT_PACKAGES) 2>/dev/null)
@@ -33,13 +34,7 @@ PW_LIBS := $(shell $(PKG_CONFIG) --libs libpipewire-0.3 libspa-0.2 2>/dev/null)
 PW_FOUND := $(shell $(PKG_CONFIG) --exists libpipewire-0.3 libspa-0.2 2>/dev/null && echo yes)
 SQLITE_LIBS := $(shell $(PKG_CONFIG) --libs sqlite3 2>/dev/null)
 
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base, qt6-svg and pkgconf)
-endif
 FF_FOUND := $(shell $(PKG_CONFIG) --exists libavformat libavcodec libswresample libavutil 2>/dev/null && echo yes)
-ifeq ($(FF_FOUND),)
-$(error FFmpeg development files were not found. Install ffmpeg-devel and pkgconf)
-endif
 ifeq ($(PW_FOUND),yes)
 PW_CPPFLAGS := $(PW_CFLAGS) -DVB_YT_HAVE_PIPEWIRE
 LDLIBS_PW := $(PW_LIBS)
@@ -75,6 +70,13 @@ VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 LIB_DIR := $(BUILD_DIR)/static
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,Qt6 development files for the application and the shared host library,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent Qt6Svg,qt6-base qt6-declarative qt6-svg)
+$(call vb_require_pkg_config,GIO$(vb_comma) systemd and PulseAudio development files for the shared host library,gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse)
+$(call vb_require_pkg_config,FFmpeg development files for audio decoding,libavformat libavcodec libswresample libavutil,ffmpeg)
+$(call vb_require_pkg_config,SQLite development files for the track cache,sqlite3,sqlite)
+$(call vb_require_pkg_config,libvips development files for the shared image library,vips,libvips)
+
 include ../../lib/ipc/build.mk
 include ../../lib/image/build.mk
 include ../../lib/lyrics/build.mk

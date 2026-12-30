@@ -65,12 +65,18 @@ def exercise(binary, fixture):
     reader.start()
 
     def receive():
-        try:
-            message = lines.get(timeout=5)
-        except queue.Empty:
-            raise AssertionError("backend stopped responding with a mount in flight") from None
-        assert message is not None, f"backend exited early ({proc.poll()})"
-        return message
+        while True:
+            try:
+                message = lines.get(timeout=5)
+            except queue.Empty:
+                raise AssertionError("backend stopped responding with a mount in flight") from None
+            assert message is not None, f"backend exited early ({proc.poll()})"
+            # The device monitor listens to the host mount table, so a
+            # concurrent mount elsewhere can inject an unrelated event while
+            # this fixture is waiting on a specific reply or watch change.
+            if message.get("event") == "devicesChanged":
+                continue
+            return message
 
     def send(identifier, cmd, **fields):
         request = dict(id=identifier, cmd=cmd, interactive=True, **fields)

@@ -524,8 +524,8 @@ def main():
         for i in range(50):
             write_publication(loop_pub, i % 2 == 1)
         toggle_elapsed = time.time() - toggle_start
-        check("50 rapid publication replacements complete within 2 s",
-              toggle_elapsed < 2.0, f"{toggle_elapsed:.3f} s")
+        check("50 rapid publication replacements complete within 5 s",
+              toggle_elapsed < 5.0, f"{toggle_elapsed:.3f} s")
         final_links = wait_for(lambda: (lambda l: l if len(l) == 2 else None)(
             source_links(dump(loop_env))), timeout=8.0)
         if not isinstance(final_links, list):

@@ -234,6 +234,7 @@ private:
     QByteArray _data;
     bool _loadedFlag = false;
     bool _loadAttempted = false;
+    bool _loadPending = false;
     bool _lastLoadOk = false;
     int _generation = 0;
 

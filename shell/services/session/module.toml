@@ -1,0 +1,51 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/session"
+kind = "shell-service"
+summary = "shell-service/session module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/session"
+source = [
+  "shell/services/session/IdleDaemon.qml",
+  "shell/services/session/IdleDaemon.unit.json",
+  "shell/services/session/Session.qml",
+  "shell/services/session/Session.unit.json",
+  "shell/services/session/module.toml",
+]
+tests = [
+  "shell/services/session/tests/unit/idle-arm-guard.test.mjs",
+  "shell/services/session/tests/unit/idle-timeout-guard.test.mjs",
+  "shell/services/session/tests/unit/inhibitor-cycle.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/session/unit/idle-arm-guard"
+file = "shell/services/session/tests/unit/idle-arm-guard.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-service/session/unit/idle-timeout-guard"
+file = "shell/services/session/tests/unit/idle-timeout-guard.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-service/session/unit/inhibitor-cycle"
+file = "shell/services/session/tests/unit/inhibitor-cycle.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

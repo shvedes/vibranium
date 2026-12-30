@@ -1,0 +1,125 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/launcher"
+kind = "shell-feature"
+summary = "shell-feature/launcher module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/launcher"
+source = [
+  "shell/features/launcher/AppLauncher.qml",
+  "shell/features/launcher/AppLauncher.unit.json",
+  "shell/features/launcher/AppLauncherController.qml",
+  "shell/features/launcher/AppLauncherView.qml",
+  "shell/features/launcher/BinaryLib.js",
+  "shell/features/launcher/CalcLib.js",
+  "shell/features/launcher/FxLib.js",
+  "shell/features/launcher/LauncherEntry.qml",
+  "shell/features/launcher/LauncherLib.js",
+  "shell/features/launcher/LauncherPanel.qml",
+  "shell/features/launcher/PluginInstance.qml",
+  "shell/features/launcher/PluginPolicy.js",
+  "shell/features/launcher/TimeLib.js",
+  "shell/features/launcher/UnitLib.js",
+  "shell/features/launcher/metadata.json",
+  "shell/features/launcher/module.toml",
+  "shell/features/launcher/plugins/**",
+  "shell/features/launcher/qmldir",
+]
+tests = [
+  "shell/features/launcher/tests/component/ipc-launcher-help-test.sh",
+  "shell/features/launcher/tests/component/launcher-delete-fold-hold-test.sh",
+  "shell/features/launcher/tests/component/launcher-dot-phase-test.sh",
+  "shell/features/launcher/tests/component/launcher-fit-edge-test.sh",
+  "shell/features/launcher/tests/component/launcher-keys-live-test.sh",
+  "shell/features/launcher/tests/component/launcher-reactive-guards-test.sh",
+  "shell/features/launcher/tests/unit/launcher-gateway-qol.test.mjs",
+  "shell/features/launcher/tests/unit/launcher-help-text.test.mjs",
+  "shell/features/launcher/tests/unit/launcher.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/launcher/component/ipc-launcher-help"
+file = "shell/features/launcher/tests/component/ipc-launcher-help-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/launcher/component/launcher-delete-fold-hold"
+file = "shell/features/launcher/tests/component/launcher-delete-fold-hold-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/launcher/component/launcher-dot-phase"
+file = "shell/features/launcher/tests/component/launcher-dot-phase-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/launcher/component/launcher-fit-edge"
+file = "shell/features/launcher/tests/component/launcher-fit-edge-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/launcher/component/launcher-keys-live"
+file = "shell/features/launcher/tests/component/launcher-keys-live-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/launcher/component/launcher-reactive-guards"
+file = "shell/features/launcher/tests/component/launcher-reactive-guards-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/launcher/unit/launcher"
+file = "shell/features/launcher/tests/unit/launcher.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/launcher/unit/launcher-gateway-qol"
+file = "shell/features/launcher/tests/unit/launcher-gateway-qol.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/launcher/unit/launcher-help-text"
+file = "shell/features/launcher/tests/unit/launcher-help-text.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

@@ -17,7 +17,7 @@ QtObject {
 
   property int rev: 0
   property var _data: ({})
-  property bool _loaded: false
+  property bool loaded: false
 
   function section(name) {
     const r = root.rev
@@ -81,11 +81,11 @@ QtObject {
       let doc = null
       try { doc = JSON.parse(view.text()) } catch (e) { doc = null }
       root._data = doc !== null && typeof doc === "object" ? doc : ({})
-      root._loaded = true
+      root.loaded = true
       root.rev++
     }
     onLoadFailed: {
-      root._loaded = true
+      root.loaded = true
       root.rev++
     }
   }

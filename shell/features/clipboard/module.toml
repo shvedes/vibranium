@@ -1,0 +1,97 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/clipboard"
+kind = "shell-feature"
+summary = "shell-feature/clipboard module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/clipboard"
+source = [
+  "shell/features/clipboard/Clipboard.unit.json",
+  "shell/features/clipboard/ClipboardEntry.qml",
+  "shell/features/clipboard/ClipboardLib.js",
+  "shell/features/clipboard/ClipboardPanel.qml",
+  "shell/features/clipboard/ClipboardPreview.qml",
+  "shell/features/clipboard/ClipboardProxy.qml",
+  "shell/features/clipboard/ClipboardUnitHooks.qml",
+  "shell/features/clipboard/ClipboardView.qml",
+  "shell/features/clipboard/metadata.json",
+  "shell/features/clipboard/module.toml",
+  "shell/features/clipboard/qmldir",
+]
+tests = [
+  "shell/features/clipboard/tests/component/clipboard-overlay-test.sh",
+  "shell/features/clipboard/tests/component/clipboard-service-notice-test.sh",
+  "shell/features/clipboard/tests/contract/clipboard-copy-ipc-test.sh",
+  "shell/features/clipboard/tests/unit/clipboard-controllers.test.mjs",
+  "shell/features/clipboard/tests/unit/clipboard-empty.test.mjs",
+  "shell/features/clipboard/tests/unit/clipboard-ipc.test.mjs",
+  "shell/features/clipboard/tests/unit/clipboard.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/clipboard/component/clipboard-overlay"
+file = "shell/features/clipboard/tests/component/clipboard-overlay-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 120
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-feature/clipboard/component/clipboard-service-notice"
+file = "shell/features/clipboard/tests/component/clipboard-service-notice-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 20
+
+[[target]]
+id = "shell-feature/clipboard/contract/clipboard-copy-ipc"
+file = "shell/features/clipboard/tests/contract/clipboard-copy-ipc-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-feature/clipboard/unit/clipboard"
+file = "shell/features/clipboard/tests/unit/clipboard.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/clipboard/unit/clipboard-controllers"
+file = "shell/features/clipboard/tests/unit/clipboard-controllers.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/clipboard/unit/clipboard-empty"
+file = "shell/features/clipboard/tests/unit/clipboard-empty.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/clipboard/unit/clipboard-ipc"
+file = "shell/features/clipboard/tests/unit/clipboard-ipc.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

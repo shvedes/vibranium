@@ -246,6 +246,8 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         return Devices;
     if (command == QLatin1String("search"))
         return Search;
+    if (command == QLatin1String("gitSigns"))
+        return Metadata;
     if (command == QLatin1String("usage"))
         return Usage;
     if (command == QLatin1String("mediaInfo"))
@@ -274,6 +276,13 @@ Dispatcher::Lane Dispatcher::laneFor(const QString &command, const QJsonObject &
         || command == QLatin1String("printJobs")
         || command == QLatin1String("printCancel"))
         return Print;
+    // Per-folder `.directory` reads and writes are small metadata work.
+    // Keep them off the Files lane so a long copy or archive operation does
+    // not hold up a folder's remembered view; sharing Browse also preserves
+    // their order with each other.
+    if (command == QLatin1String("readFolderView")
+        || command == QLatin1String("writeFolderView"))
+        return Browse;
     if (command == QLatin1String("list") || command == QLatin1String("stat")
         || command == QLatin1String("capabilities")
         || command == QLatin1String("trashList") || command == QLatin1String("unwatch"))
@@ -457,6 +466,7 @@ void Dispatcher::submit(QJsonObject request, qsizetype wireBytes)
                         || command == QLatin1String("archiveAccess")
                         || command == QLatin1String("thumbnail")
                         || command == QLatin1String("bulkRenamePreview")
+                        || command == QLatin1String("gitSigns")
                         || command == QLatin1String("trashList"))) {
         key = request.value(QStringLiteral("replaceKey")).toString();
         if (!key.isEmpty())

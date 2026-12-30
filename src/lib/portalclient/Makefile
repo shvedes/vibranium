@@ -17,14 +17,13 @@ PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
 override BUILD_DIR := $(abspath $(BUILD_DIR))
+include ../../build/deps.mk
 OBJ_DIR ?= $(BUILD_DIR)/obj
 LIB_DIR ?= $(BUILD_DIR)/lib
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6DBus 2>/dev/null)
 
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base and pkgconf)
-endif
+$(call vb_require_pkg_config,Qt6 development files,Qt6Core Qt6Gui Qt6DBus,qt6-base)
 
 VB_CXX_STD ?= c++23
 CXXFLAGS ?= -O2 -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic

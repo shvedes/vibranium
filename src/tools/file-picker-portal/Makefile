@@ -35,6 +35,7 @@ WAYLAND_SCANNER ?= wayland-scanner
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 # PATH's moc may be another Qt major version; prefer the Qt6 tools.
 MOC ?= $(firstword $(wildcard $(shell qmake6 -query QT_INSTALL_LIBEXECS 2>/dev/null)/moc \
                         $(shell qmake6 -query QT_INSTALL_BINS 2>/dev/null)/moc \
@@ -51,13 +52,6 @@ QT_GUI_INCLUDEDIR := $(shell $(PKG_CONFIG) --variable=includedir Qt6Gui 2>/dev/n
 QT_GUI_VERSION := $(shell $(PKG_CONFIG) --modversion Qt6Gui 2>/dev/null)
 QT_CORE_INCLUDEDIR := $(shell $(PKG_CONFIG) --variable=includedir Qt6Core 2>/dev/null)
 QT_CORE_VERSION := $(shell $(PKG_CONFIG) --modversion Qt6Core 2>/dev/null)
-
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base, qt6-declarative and pkgconf)
-endif
-ifeq ($(strip $(QT_LIBS)),)
-$(error Qt6 libraries were not found via pkg-config)
-endif
 
 CXXFLAGS ?= -O2 -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
 CFLAGS ?= -O2 -g -Wall -Wextra -Wpedantic
@@ -96,6 +90,13 @@ VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 LIB_DIR := $(BUILD_DIR)/static
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,Qt6 development files for the application and the shared host library,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative)
+$(call vb_require_pkg_config,GIO$(vb_comma) systemd and PulseAudio development files for the shared host library,gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse)
+$(call vb_require_pkg_config,Wayland client development files,wayland-client,wayland)
+$(call vb_require_command,$(WAYLAND_SCANNER),wayland)
+$(call vb_require_file,$(XDG_FOREIGN_XML),the xdg-foreign protocol XML,wayland-protocols)
+
 include ../../lib/host/build.mk
 include ../../lib/cli/build.mk
 

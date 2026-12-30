@@ -190,6 +190,24 @@ eq "hypr get unknown short key exits 2" 2 "$rc"
 contains "hypr get unknown short key is human" "$(cat $WORK/err.txt)" "unknown option 'animations.bogus'"
 rm -f $WORK/err.txt
 
+# -- animations switch writes the desktop reduced-motion settings -----------
+mkdir -p "$XDG_CONFIG_HOME/hypr/hyprland.conf.d"
+cat >"$XDG_CONFIG_HOME/hypr/hyprland.conf.d/look-and-feel.lua" <<'LUA'
+hl.config({
+  animations = {
+    enabled = true,
+  },
+})
+LUA
+out=$(printf '{"op":"set","key":"hypr.animations.enabled","value":false}' | "$BIN" --json hypr set); rc=$?
+eq "hypr animations off exits 0" 0 "$rc"
+contains "hypr animations off disables GTK3 animations" "$(cat "$XDG_CONFIG_HOME/gtk-3.0/settings.ini")" "gtk-enable-animations=0"
+contains "hypr animations off sets GTK4 reduced motion" "$(cat "$XDG_CONFIG_HOME/gtk-4.0/settings.ini")" "gtk-interface-reduced-motion=reduce"
+contains "hypr animations off sets KDE instant speed" "$(cat "$XDG_CONFIG_HOME/kdeglobals")" "AnimationDurationFactor=0"
+printf '{"op":"set","key":"hypr.animations.enabled","value":true}' | "$BIN" --json hypr set >/dev/null
+contains "hypr animations on restores GTK animations" "$(cat "$XDG_CONFIG_HOME/gtk-3.0/settings.ini")" "gtk-enable-animations=1"
+contains "hypr animations on restores KDE speed" "$(cat "$XDG_CONFIG_HOME/kdeglobals")" "AnimationDurationFactor=1"
+
 # -- shadow isolation -------------------------------------------------------
 settings_sha=$(sha256sum "$SETTINGS" | cut -d' ' -f1)
 out=$(printf '9' | "$BIN" --json --shadow settings set BRIGHTNESS_STEP); rc=$?

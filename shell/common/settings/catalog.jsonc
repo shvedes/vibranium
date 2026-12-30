@@ -758,6 +758,14 @@
                 "visibility": "hidden"
             },
             {
+                "key": "shell.statusbar.trayExpanded",
+                "type": "bool",
+                "default": false,
+                "label": "Expand tray",
+                "sub": "Show all tray icons",
+                "desc": "Always show every tray icon and hide the hover chevron."
+            },
+            {
                 "key": "shell.statusbar.sessionRightClick",
                 "type": "string",
                 "default": "",
@@ -1144,6 +1152,16 @@
                             "icon": "",
                             "children": [
                                 "shell.statusbar.batteryPercent"
+                            ]
+                        },
+                        {
+                            "type": "group",
+                            "id": "mod-bar-module-tray",
+                            "label": "Tray",
+                            "sub": "",
+                            "icon": "",
+                            "children": [
+                                "shell.statusbar.trayExpanded"
                             ]
                         }
                     ]
@@ -4796,7 +4814,7 @@
                     "default": true,
                     "label": "Enabled",
                     "sub": "Window and workspace motion",
-                    "desc": "Enables the animation engine for windows, workspaces and layers.",
+                    "desc": "Enables the animation engine for windows, workspaces and layers. Also sets the reduced-motion preference for GTK and KDE/Qt apps.",
                     "hypr": {
                         "file": "$XDG_CONFIG_HOME/hypr/hyprland.conf.d/look-and-feel.lua",
                         "ctl": "animations.enabled"

@@ -19,6 +19,7 @@ AR ?= ar
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6DBus Qt6Network 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6DBus Qt6Network 2>/dev/null)
@@ -26,9 +27,6 @@ PW_CFLAGS := $(shell $(PKG_CONFIG) --cflags libpipewire-0.3 libspa-0.2 2>/dev/nu
 PW_LIBS := $(shell $(PKG_CONFIG) --libs libpipewire-0.3 libspa-0.2 2>/dev/null)
 PW_FOUND := $(shell $(PKG_CONFIG) --exists libpipewire-0.3 libspa-0.2 2>/dev/null && echo yes)
 
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base and pkgconf)
-endif
 ifeq ($(PW_FOUND),yes)
 PW_CPPFLAGS := $(PW_CFLAGS)
 LDLIBS_PW := $(PW_LIBS)
@@ -70,6 +68,10 @@ VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 LIB_DIR := $(BUILD_DIR)/ipc
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,Qt6 development files for the application and the shared host library,Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative)
+$(call vb_require_pkg_config,GIO$(vb_comma) systemd and PulseAudio development files for the shared host library,gio-2.0 gio-unix-2.0 libsystemd libpulse,glib2 systemd-libs libpulse)
+
 include ../../lib/ipc/build.mk
 include ../../lib/host/build.mk
 include ../../lib/session/build.mk

@@ -1,7 +1,6 @@
 #include "core/regex.h"
 
 #include <algorithm>
-#include <array>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -53,17 +52,22 @@ void addNegatedClassEscape(char e, Node *set)
 {
     Node positive;
     addClassEscape(e, &positive);
-    std::array<bool, 256> covered{};
-    for (const auto &[lo, hi] : positive.ranges)
-        std::fill(covered.begin() + lo, covered.begin() + hi + 1, true);
-    for (auto it = covered.begin(); it != covered.end();) {
-        const auto first = std::find(it, covered.end(), false);
-        if (first == covered.end())
+    int next = 0;
+    bool addTail = true;
+    std::vector<std::pair<unsigned char, unsigned char>> sorted = positive.ranges;
+    std::sort(sorted.begin(), sorted.end());
+    for (const auto &[lo, hi] : sorted) {
+        if (lo > next)
+            set->ranges.push_back({static_cast<unsigned char>(next), static_cast<unsigned char>(lo - 1)});
+        if (hi == 0xFF) {
+            addTail = false;
             break;
-        it = std::find(first, covered.end(), true);
-        set->ranges.push_back({static_cast<unsigned char>(first - covered.begin()),
-                               static_cast<unsigned char>(it - covered.begin() - 1)});
+        }
+        if (int(hi) + 1 > next)
+            next = int(hi) + 1;
     }
+    if (addTail)
+        set->ranges.push_back({static_cast<unsigned char>(next), 0xFF});
 }
 
 char simpleEscape(char e)

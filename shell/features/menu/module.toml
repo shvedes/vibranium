@@ -1,0 +1,137 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/menu"
+kind = "shell-feature"
+summary = "shell-feature/menu module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/menu"
+source = [
+  "shell/features/menu/*.qml",
+  "shell/features/menu/*.js",
+  "shell/features/menu/*.json",
+]
+tests = [
+  "shell/features/menu/tests/**",
+  "shell/features/menu/tests/component/menu-close-shrink-frames-test.sh",
+  "shell/features/menu/tests/component/menu-dropdown-scrolloff-test.sh",
+  "shell/features/menu/tests/component/menu-dynamic-flow-live-test.sh",
+  "shell/features/menu/tests/component/menu-ipc-synthetic-test.sh",
+  "shell/features/menu/tests/component/menu-lib-live-test.sh",
+  "shell/features/menu/tests/component/menu-nested-live-test.sh",
+  "shell/features/menu/tests/component/menu-result-fade-test.sh",
+  "shell/features/menu/tests/component/menu-result-geometry-test.sh",
+  "shell/features/menu/tests/component/menu-row-height-test.sh",
+  "shell/features/menu/tests/component/menu-seam-test.py",
+  "shell/features/menu/tests/component/numberpicker-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/menu/component/menu-close-shrink-frames"
+file = "shell/features/menu/tests/component/menu-close-shrink-frames-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/menu/component/menu-dropdown-scrolloff"
+file = "shell/features/menu/tests/component/menu-dropdown-scrolloff-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-dynamic-flow-live"
+file = "shell/features/menu/tests/component/menu-dynamic-flow-live-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-ipc-synthetic"
+file = "shell/features/menu/tests/component/menu-ipc-synthetic-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/menu/component/menu-lib-live"
+file = "shell/features/menu/tests/component/menu-lib-live-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-nested-live"
+file = "shell/features/menu/tests/component/menu-nested-live-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-result-fade"
+file = "shell/features/menu/tests/component/menu-result-fade-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-result-geometry"
+file = "shell/features/menu/tests/component/menu-result-geometry-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+profiles = ["compositor", "all"]
+deadline_s = 300
+initial_estimate_s = 60
+
+[[target]]
+id = "shell-feature/menu/component/menu-row-height"
+file = "shell/features/menu/tests/component/menu-row-height-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/menu/component/numberpicker"
+file = "shell/features/menu/tests/component/numberpicker-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/menu/component/settled-waiters-seam"
+file = "shell/features/menu/tests/component/menu-seam-test.py"
+level = "component"
+plane = "behavior"
+adapter = "python-contract"
+args = ["all"]
+deadline_s = 240
+initial_estimate_s = 10
+# END MIGRATED TARGETS

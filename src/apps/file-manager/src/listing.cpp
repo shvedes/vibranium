@@ -80,6 +80,8 @@ void appendAdminEntryBody(QByteArray &out, const EntryFacts &facts)
     appendJsonString(out, facts.target);
     out += ",\"isGitRepo\":";
     appendBool(out, facts.isGitRepo);
+    out += ",\"isEmpty\":";
+    appendBool(out, facts.isEmpty);
 }
 
 void appendListingEntry(QByteArray &out, const ListingEntry &entry)
@@ -125,7 +127,7 @@ ListingOrder parseOrder(Get get, Has has)
     order.active = true;
     const QString key = get("sortKey").toString();
     if (key == QLatin1String("size") || key == QLatin1String("modified")
-        || key == QLatin1String("type"))
+        || key == QLatin1String("created") || key == QLatin1String("type"))
         order.key = key;
     order.descending = get("sortDescending").toBool();
     order.foldersFirst = get("foldersFirst").toBool(true);
@@ -323,6 +325,16 @@ QJsonObject listingEntryToJsonObject(const ListingEntry &entry)
     object.insert(QStringLiteral("executableEditable"), facts.executableEditable);
     object.insert(QStringLiteral("target"), facts.target);
     object.insert(QStringLiteral("isGitRepo"), facts.isGitRepo);
+    object.insert(QStringLiteral("gitStatus"), int(facts.gitStatus));
+    object.insert(QStringLiteral("gitStaged"), int(facts.gitStaged));
+    object.insert(QStringLiteral("gitUnstaged"), int(facts.gitUnstaged));
+    if (!facts.gitCounts.isEmpty())
+        object.insert(QStringLiteral("gitCounts"), facts.gitCounts);
+    if (!facts.gitStagedCounts.isEmpty())
+        object.insert(QStringLiteral("gitStagedCounts"), facts.gitStagedCounts);
+    if (!facts.gitUnstagedCounts.isEmpty())
+        object.insert(QStringLiteral("gitUnstagedCounts"), facts.gitUnstagedCounts);
+    object.insert(QStringLiteral("isEmpty"), facts.isEmpty);
     if (entry.hasPending)
         object.insert(QStringLiteral("pending"), entry.pending);
     if (entry.hasRequestId)
@@ -418,6 +430,8 @@ QByteArray listingResultToJson(const ListingResult &result)
         appendJsonString(out, result.writableReason);
         out += ",\"writableState\":";
         appendJsonString(out, result.writableState);
+        out += ",\"inGitRepo\":";
+        appendBool(out, result.inGitRepo);
         out += ",\"freeBytes\":";
         appendNumber(out, result.freeBytes);
         out += ",\"totalBytes\":";
@@ -566,5 +580,12 @@ bool listingEntryEquals(const ListingEntry &a, const ListingEntry &b)
         && x.writable == y.writable
         && x.executable == y.executable
         && x.executableEditable == y.executableEditable
-        && x.isGitRepo == y.isGitRepo;
+        && x.isGitRepo == y.isGitRepo
+        && x.gitStatus == y.gitStatus
+        && x.gitStaged == y.gitStaged
+        && x.gitUnstaged == y.gitUnstaged
+        && x.gitCounts == y.gitCounts
+        && x.gitStagedCounts == y.gitStagedCounts
+        && x.gitUnstagedCounts == y.gitUnstagedCounts
+        && x.isEmpty == y.isEmpty;
 }

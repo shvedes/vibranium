@@ -1,0 +1,55 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/mpd-player"
+kind = "app"
+summary = "app/mpd-player module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/mpd-player"
+source = [
+  "src/apps/mpd-player/ARCHITECTURE.md",
+  "src/apps/mpd-player/Makefile",
+  "src/apps/mpd-player/app/**",
+  "src/apps/mpd-player/module.toml",
+  "src/apps/mpd-player/qml/**",
+  "src/apps/mpd-player/share/**",
+  "src/apps/mpd-player/src/**",
+]
+tests = [
+  "src/apps/mpd-player/tests/component/mpd-player-standalone-test.sh",
+  "src/apps/mpd-player/tests/contract/mpd-player-contract-test.sh",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/mpd-player"
+env_var = "VIBRANIUM_MPD_PLAYER_BACKEND"
+description = "Music Player Daemon client in-process backend and standalone app (vb-app-mpd-player), plus test-only stdio backend harness"
+produces = ["bin/vb-app-mpd-player", "qml/MpdPlayer/MpdPlayerApp.qml", "tests/mpd-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/mpd-backend-harness"]
+output_env = { VB_MPD_PLAYER_HARNESS_BIN = "tests/mpd-backend-harness" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/mpd-player/component/mpd-player-standalone"
+file = "src/apps/mpd-player/tests/component/mpd-player-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/mpd-player"]
+deadline_s = 1200
+initial_estimate_s = 120
+
+[[target]]
+id = "app/mpd-player/contract/mpd-player-contract"
+file = "src/apps/mpd-player/tests/contract/mpd-player-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+# END MIGRATED TARGETS

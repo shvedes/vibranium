@@ -1,0 +1,57 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "tool/file-picker-portal"
+kind = "tool"
+summary = "tool/file-picker-portal module"
+owner = "default"
+api = []
+uses = []
+root = "src/tools/file-picker-portal"
+source = [
+  "src/tools/file-picker-portal/ARCHITECTURE.md",
+  "src/tools/file-picker-portal/Makefile",
+  "src/tools/file-picker-portal/module.toml",
+  "src/tools/file-picker-portal/qml/**",
+  "src/tools/file-picker-portal/share/**",
+  "src/tools/file-picker-portal/src/**",
+]
+tests = [
+  "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh",
+  "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/tools/file-picker-portal"
+env_var = "VB_FILE_PICKER_PORTAL_BIN"
+description = "File Picker portal backend (vb-core-file-picker-portal)"
+produces = ["bin/vb-core-file-picker-portal", "bin/vb-portal-choose", "tests/vb-file-picker-portal-hooks"]
+make_targets = ["all", "@BUILD@/tests/vb-file-picker-portal-hooks"]
+output_env = { VB_FILE_PICKER_PORTAL_HOOKS_BIN = "tests/vb-file-picker-portal-hooks" }
+# END MIGRATED BUILD
+
+
+# BEGIN MIGRATED TARGETS
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "tool/file-picker-portal/contract/file-picker-migration"
+file = "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "tool/file-picker-portal/contract/file-picker-portal"
+file = "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["tool/file-picker-portal"]
+deadline_s = 300
+initial_estimate_s = 20
+# END MIGRATED TARGETS

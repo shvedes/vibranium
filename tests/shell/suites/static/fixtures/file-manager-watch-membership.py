@@ -19,7 +19,11 @@ def check(binary, directory):
     with subprocess.Popen([binary, "--vb-backend"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as backend:
         def receive():
-            return json.loads(backend.stdout.readline())
+            while True:
+                message = json.loads(backend.stdout.readline())
+                if message.get("event") == "devicesChanged":
+                    continue
+                return message
 
         def expect_patch(entries, removed):
             change = receive()

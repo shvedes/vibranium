@@ -286,26 +286,8 @@ int main(int argc, char **argv)
         service.appControl()->setIdentity(busName(), QStringLiteral("1"));
         QObject *rootObject = nullptr;
         const bool busConnected = QDBusConnection::sessionBus().isConnected();
-        if (busConnected) {
-            const auto result = service.start(busName(), objectPath());
-            if (result != vb::session::SingleInstance::Result::Acquired) {
-                if (service.singleInstance()->nameTaken()) {
-                    if (serverMode)
-                        return 0;
-                    const ForwardResult forwarded =
-                        vb::session::forwardIntent(busName(), objectPath(), intent);
-                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
-                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
-                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
-                }
-                std::fprintf(stderr,
-                             "vb-app-audio-settings: session service unavailable; running without it\n");
-            }
-        } else if (serverMode) {
+        if (!busConnected && serverMode)
             return 1;
-        }
-        if (busConnected && service.isStarted())
-            vb::host::trace("name-owned");
 
         engine.load(QUrl::fromLocalFile(qmlRoot));
         if (engine.rootObjects().isEmpty()) {
@@ -352,6 +334,63 @@ int main(int argc, char **argv)
             }
         };
 
+        if (busConnected) {
+            service.appControl()->setStatusProvider([rootObject, &backend]() {
+                const QVariantMap state = invokeRoot(rootObject, "mpStatus").toMap();
+                vb::session::AppControlStatus status;
+                status.id = busName();
+                status.version = QStringLiteral("1");
+                status.visible = state.value(QStringLiteral("visible")).toBool();
+                status.windows = state.value(QStringLiteral("windows")).toInt();
+                const QString tab = state.value(QStringLiteral("tab")).toString();
+                const QString runtime = QStringLiteral("engine=loaded windows=%1 lanes=0 workers=%2")
+                                            .arg(status.windows)
+                                            .arg(backend.workerCount());
+                status.detail = tab.isEmpty() ? runtime : tab + QLatin1Char(' ') + runtime;
+                return status;
+            });
+            service.appControl()->setToggleHandler([&]() {
+                intentSeen = true;
+                if (!restored) {
+                    restored = true;
+                    bridge.restoreSessionIfNeeded();
+                }
+                return invokeRoot(rootObject, "mpToggle").toString();
+            });
+            service.appControl()->setGracefulCloseHandler([&]() {
+                intentSeen = true;
+                return invokeRoot(rootObject, "mpGracefulClose").toString();
+            });
+            QObject::connect(service.applicationAdaptor(),
+                             &vb::session::ApplicationAdaptor::activateRequested, &service,
+                             [&](const QVariantMap &) { present(); });
+            QObject::connect(service.applicationAdaptor(),
+                             &vb::session::ApplicationAdaptor::openRequested, &service,
+                             [&](const QStringList &uris, const QVariantMap &) { open(uris); });
+            QObject::connect(service.applicationAdaptor(),
+                             &vb::session::ApplicationAdaptor::activateActionRequested, &service,
+                             [&](const QString &action, const QVariantList &params,
+                                 const QVariantMap &) { runAction(action, params); });
+        }
+        if (busConnected) {
+            const auto result = service.start(busName(), objectPath());
+            if (result != vb::session::SingleInstance::Result::Acquired) {
+                if (service.singleInstance()->nameTaken()) {
+                    if (serverMode)
+                        return 0;
+                    const ForwardResult forwarded =
+                        vb::session::forwardIntent(busName(), objectPath(), intent);
+                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
+                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
+                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
+                }
+                std::fprintf(stderr,
+                             "vb-app-audio-settings: session service unavailable; running without it\n");
+            }
+            if (service.isStarted())
+                vb::host::trace("name-owned");
+        }
+
         if (serverMode) {
             QTimer::singleShot(10000, &bridge, [&, rootObject] {
                 if (intentSeen)
@@ -377,47 +416,6 @@ int main(int argc, char **argv)
             runAction(intent.action, intent.parameters);
         } else {
             present();
-        }
-
-        auto *control = service.appControl();
-        control->setIdentity(busName(), QStringLiteral("1"));
-        if (busConnected && service.isStarted()) {
-            control->setStatusProvider([rootObject, &backend]() {
-                const QVariantMap state = invokeRoot(rootObject, "mpStatus").toMap();
-                vb::session::AppControlStatus status;
-                status.id = busName();
-                status.version = QStringLiteral("1");
-                status.visible = state.value(QStringLiteral("visible")).toBool();
-                status.windows = state.value(QStringLiteral("windows")).toInt();
-                const QString tab = state.value(QStringLiteral("tab")).toString();
-                const QString runtime = QStringLiteral("engine=loaded windows=%1 lanes=0 workers=%2")
-                                            .arg(status.windows)
-                                            .arg(backend.workerCount());
-                status.detail = tab.isEmpty() ? runtime : tab + QLatin1Char(' ') + runtime;
-                return status;
-            });
-            control->setToggleHandler([&]() {
-                intentSeen = true;
-                if (!restored) {
-                    restored = true;
-                    bridge.restoreSessionIfNeeded();
-                }
-                return invokeRoot(rootObject, "mpToggle").toString();
-            });
-            control->setGracefulCloseHandler([&]() {
-                intentSeen = true;
-                return invokeRoot(rootObject, "mpGracefulClose").toString();
-            });
-            QObject::connect(service.applicationAdaptor(),
-                             &vb::session::ApplicationAdaptor::activateRequested, &service,
-                             [&](const QVariantMap &) { present(); });
-            QObject::connect(service.applicationAdaptor(),
-                             &vb::session::ApplicationAdaptor::openRequested, &service,
-                             [&](const QStringList &uris, const QVariantMap &) { open(uris); });
-            QObject::connect(service.applicationAdaptor(),
-                             &vb::session::ApplicationAdaptor::activateActionRequested, &service,
-                             [&](const QString &action, const QVariantList &params,
-                                 const QVariantMap &) { runAction(action, params); });
         }
 
         vb::host::trace("ready(1)");

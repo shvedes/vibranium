@@ -12,3 +12,4 @@ OptionRow 1.0 OptionRow.qml
 GroupRow 1.0 GroupRow.qml
 singleton RowGeometry 1.0 RowGeometry.qml
 MenuWidth 1.0 MenuWidth.qml
+MenuSettledWaiters 1.0 MenuSettledWaiters.qml

@@ -318,6 +318,10 @@ Item {
   readonly property string _effectiveTip: root.live
     ? root.tipText : root.disabledTip
   readonly property bool tipRequested: btn.hovered && root._effectiveTip !== ""
+  // Held through the close fade without reading the Loader's item from the
+  // active binding (reading `item` there made the binding loop on hover).
+  property bool _tipHeld: false
+  onTipRequestedChanged: if (root.tipRequested) root._tipHeld = true
 
   // Demand-loaded: a ToolTip evaluates its anchor placement on
   // every ancestor geometry change, so an always-instantiated one
@@ -325,10 +329,13 @@ Item {
   // nobody is hovering. Created on hover, kept alive until its
   // fade-out lands (opacity back to 0 releases it).
   Loader {
-    // qmllint disable missing-property
-    active: root.tipRequested
-      || (item !== null && item !== undefined && item.opacity > 0)
-    // qmllint enable missing-property
+    id: tipLoader
+
+    active: root.tipRequested || root._tipHeld
+    onItemChanged: {
+      if (tipLoader.item === null && !root.tipRequested)
+        root._tipHeld = false
+    }
 
     sourceComponent: Component {
       ToolTip {
@@ -339,6 +346,12 @@ Item {
         open: root.tipRequested
         suppressed: root.tipSuppressed
         maxWidth: 240
+        onOpacityChanged: {
+          if (opacity > 0)
+            root._tipHeld = true
+          else if (!root.tipRequested)
+            root._tipHeld = false
+        }
       }
     }
   }

@@ -2,7 +2,6 @@
 
 #include "core/env.h"
 
-#include <algorithm>
 #include <cerrno>
 #include <poll.h>
 #include <vector>
@@ -57,15 +56,17 @@ void Loop::run()
             pfds.push_back(pollfd{w.fd, w.events, 0});
             ids.push_back(id);
         }
+        int timeout = -1;
+        const int64_t now = env::nowMs();
+        for (const auto &[id, t] : timers_) {
+            (void)id;
+            const int64_t remain = t.deadline - now;
+            const int clamped = remain <= 0 ? 0 : (remain > 3600000 ? 3600000 : static_cast<int>(remain));
+            if (timeout < 0 || clamped < timeout)
+                timeout = clamped;
+        }
         if (pfds.empty() && timers_.empty())
             break;
-        int timeout = -1; // no timers: block until a descriptor is ready
-        if (!timers_.empty()) {
-            const auto next = std::min_element(timers_.begin(), timers_.end(), [](const auto &a, const auto &b) {
-                return a.second.deadline < b.second.deadline;
-            });
-            timeout = static_cast<int>(std::clamp<int64_t>(next->second.deadline - env::nowMs(), 0, 3600000));
-        }
         const int ready = ::poll(pfds.data(), pfds.size(), timeout);
         if (ready < 0 && errno != EINTR)
             break;

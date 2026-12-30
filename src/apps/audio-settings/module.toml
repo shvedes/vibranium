@@ -1,0 +1,100 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/audio-settings"
+kind = "app"
+summary = "app/audio-settings module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/audio-settings"
+source = [
+  "src/apps/audio-settings/ARCHITECTURE.md",
+  "src/apps/audio-settings/Makefile",
+  "src/apps/audio-settings/app/**",
+  "src/apps/audio-settings/module.toml",
+  "src/apps/audio-settings/qml/**",
+  "src/apps/audio-settings/share/**",
+  "src/apps/audio-settings/src/**",
+]
+tests = [
+  "src/apps/audio-settings/tests/component/audio-settings-standalone-test.sh",
+  "src/apps/audio-settings/tests/contract/audio-settings-native-test.sh",
+  "src/apps/audio-settings/tests/unit/equalizer-model.test.mjs",
+  "src/apps/audio-settings/tests/unit/graph-model.test.mjs",
+  "src/apps/audio-settings/tests/unit/mixer-model.test.mjs",
+  "tests/shell/wrappers/native-unit.py",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/audio-settings"
+env_var = "VIBRANIUM_AUDIO_SETTINGS_BACKEND"
+description = "Audio Settings app, audio coordinator, and native unit tests"
+produces = ["bin/vb-app-audio-settings", "bin/vb-audio-coordinator", "qml/AudioSettings/AudioSettings.qml", "tests/as-unit"]
+make_targets = ["all", "@BUILD@/tests/as-unit"]
+output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/audio-settings/component/audio-settings-standalone"
+file = "src/apps/audio-settings/tests/component/audio-settings-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/audio-settings"]
+deadline_s = 1200
+initial_estimate_s = 120
+
+[[target]]
+id = "app/audio-settings/contract/audio-settings-native"
+file = "src/apps/audio-settings/tests/contract/audio-settings-native-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["app/audio-settings"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 15
+
+[[target]]
+id = "app/audio-settings/unit/audio-settings-unit"
+file = "tests/shell/wrappers/native-unit.py"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["app/audio-settings"]
+args = ["--bin-env", "VB_AUDIO_SETTINGS_UNIT_BIN", "--label", "audio-settings unit tests"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 180
+initial_estimate_s = 5
+
+[[target]]
+id = "app/audio-settings/unit/equalizer-model"
+file = "src/apps/audio-settings/tests/unit/equalizer-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/audio-settings/unit/graph-model"
+file = "src/apps/audio-settings/tests/unit/graph-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/audio-settings/unit/mixer-model"
+file = "src/apps/audio-settings/tests/unit/mixer-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

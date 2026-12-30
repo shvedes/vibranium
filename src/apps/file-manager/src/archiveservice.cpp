@@ -1351,8 +1351,10 @@ struct ExtractionSession::Staged {
     QSet<QString> names;
     QHash<QString, QString> shown;
     QString firstConflict;
+    QByteArray sourceRaw;
     QJsonObject summary;
     bool awaitingDecision = false;
+    bool trashSource = false;
 #endif
 };
 
@@ -1475,6 +1477,7 @@ Reply ExtractionSession::Staged::publish(bool overwrite, bool keepBoth, const QS
 Reply ExtractionSession::resolve(const QJsonObject &request, const CancelToken &cancel)
 {
 #ifdef HAVE_LIBARCHIVE
+    _trashSource.clear();
     const QString token = request.value(QStringLiteral("token")).toString();
     if (!pending || token != pending->token)
         return failure("archive-expired", QStringLiteral("Start the extraction again to apply this choice."));
@@ -1486,6 +1489,8 @@ Reply ExtractionSession::resolve(const QJsonObject &request, const CancelToken &
     const Reply result = stage->publish(overwrite, !overwrite, name, cancel);
     if (stage->awaitingDecision)
         pending = std::move(stage);
+    else if (result.isOk() && stage->trashSource)
+        _trashSource = stage->sourceRaw;
     return result;
 #else
     Q_UNUSED(request)
@@ -1497,12 +1502,19 @@ Reply ExtractionSession::resolve(const QJsonObject &request, const CancelToken &
 Reply ExtractionSession::discard(const QJsonObject &request)
 {
 #ifdef HAVE_LIBARCHIVE
-    if (pending && request.value(QStringLiteral("token")).toString() == pending->token)
+    if (pending && request.value(QStringLiteral("token")).toString() == pending->token) {
         pending.reset();
+        _trashSource.clear();
+    }
 #else
     Q_UNUSED(request)
 #endif
     return Reply::ok();
+}
+
+QByteArray ExtractionSession::takeTrashSource()
+{
+    return std::exchange(_trashSource, QByteArray());
 }
 
 Reply capabilities()
@@ -1872,6 +1884,7 @@ Reply ExtractionSession::extract(const QJsonObject &request, const CancelToken &
 {
 #ifdef HAVE_LIBARCHIVE
     pending.reset();
+    _trashSource.clear();
     // Extraction stages every member under a private temp
     // directory first; Staged::publish then installs them
     // all-or-nothing and negotiates conflicts from that staged
@@ -1902,6 +1915,8 @@ Reply ExtractionSession::extract(const QJsonObject &request, const CancelToken &
     Operation op(cancel, progress);
     auto stage = std::make_unique<Staged>(std::move(destFd), destination, status,
                                          request.value(QStringLiteral("resolveConflicts")).toBool());
+    stage->sourceRaw = QFile::encodeName(source);
+    stage->trashSource = request.value(QStringLiteral("trashSource")).toBool();
     if (!stage->directory.isValid())
         return ioError(errno, destination, true);
     stage->stageFd = Descriptor(::open(QFile::encodeName(stage->directory.path()).constData(),
@@ -1916,6 +1931,8 @@ Reply ExtractionSession::extract(const QJsonObject &request, const CancelToken &
         const Reply result = stage->publish(false, false, {}, cancel);
         if (stage->awaitingDecision)
             pending = std::move(stage);
+        else if (result.isOk() && stage->trashSource)
+            _trashSource = stage->sourceRaw;
         op.publish({}, total, total);
         return result;
     };

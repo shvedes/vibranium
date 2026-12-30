@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Document Viewer
+GenericName=Document Viewer
+Icon=x-office-document
+Comment=Read, annotate, sign, redact and edit documents, e-books and images
+Exec=@EXECUTABLE@ %F
+DBusActivatable=true
+MimeType=application/pdf;application/epub+zip;application/x-mobipocket-ebook;application/vnd.amazon.ebook;application/vnd.comicbook+zip;application/vnd.ms-xpsdocument;application/oxps;application/x-fictionbook+xml;image/svg+xml;image/png;image/jpeg;image/tiff;image/bmp;image/gif;image/webp;
+Categories=Office;Viewer;Graphics;
+Keywords=PDF;Signing;EPUB;Document;Book;Reader;Ereader;viewer;annotate;highlight;comment;sign;signature;redact;forms;ocr;ebook;e-book;comic;cbz;xps;svg;image;office;
+OnlyShowIn=Hyprland;
+X-Vibranium-Component=apps/document-viewer

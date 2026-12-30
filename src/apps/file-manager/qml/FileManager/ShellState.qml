@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import QtQml
+import Vibranium.Common.Context 1.0
 import Vibranium.Host 1.0
 
 // Standalone counterpart of the shell's ShellState: the same
@@ -74,7 +75,11 @@ QtObject {
   property VbFileView view: VbFileView {
     id: view
 
-    path: fileManagerStatePath
+    // VbContext.testHost is null in production; an injected statePath
+    // redirects component tests to a private fixture without changing
+    // the normal C++ path binding.
+    path: VbContext.testHost && VbContext.testHost.statePath
+      ? VbContext.testHost.statePath : fileManagerStatePath
     atomicWrites: true
     printErrors: false
     onLoaded: {

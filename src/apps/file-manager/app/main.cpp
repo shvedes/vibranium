@@ -328,27 +328,8 @@ int main(int argc, char **argv)
         service.appControl()->setIdentity(busName(), QStringLiteral("1"));
         QObject *rootObject = nullptr;
         const bool busConnected = QDBusConnection::sessionBus().isConnected();
-        if (busConnected) {
-            const auto result = service.start(busName(), objectPath());
-            if (result != vb::session::SingleInstance::Result::Acquired) {
-                if (service.singleInstance()->nameTaken()) {
-                    if (serverMode)
-                        return 0;
-                    const ForwardResult forwarded =
-                        vb::session::forwardIntent(busName(), objectPath(), intent);
-                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
-                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
-                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
-                }
-                std::fprintf(stderr,
-                             "vb-app-file-manager: session service unavailable; running without it\n");
-            }
-        } else if (serverMode) {
+        if (!busConnected && serverMode)
             return 1;
-        }
-
-        if (busConnected && service.isStarted())
-            vb::host::trace("name-owned");
 
         const QString qmlRoot = importPaths.isEmpty()
             ? QString()
@@ -392,6 +373,17 @@ int main(int argc, char **argv)
             }
             (void)invokeRootBool(rootObject, "presentWindow");
         };
+        // Launcher and keybind launches arrive as Activate. They open one
+        // more window, or one more tab in the active window when the
+        // "Open new tabs instead of windows" preference is on.
+        const auto launch = [&]() {
+            intentSeen = true;
+            if (!restored) {
+                restored = true;
+                bridge.restoreSessionIfNeeded();
+            }
+            (void)invokeRootBool(rootObject, "mpNew");
+        };
         const auto open = [&](const QStringList &uris) {
             intentSeen = true;
             restored = true;
@@ -431,34 +423,7 @@ int main(int argc, char **argv)
             }
         };
 
-        if (serverMode) {
-            QTimer::singleShot(10000, &bridge, [&, rootObject] {
-                if (intentSeen)
-                    return;
-                const QVariantMap state = invokeRootMap(rootObject, "mpStatus");
-                if (state.value(QStringLiteral("windows")).toInt() == 0
-                    && !state.value(QStringLiteral("busy")).toBool())
-                    QCoreApplication::quit();
-            });
-        } else if (probeOpen) {
-            intentSeen = true;
-            restored = true;
-        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
-            open(intent.uris);
-        } else if (intent.verb == LaunchIntent::Verb::Toggle) {
-            intentSeen = true;
-            if (!restored) {
-                restored = true;
-                bridge.restoreSessionIfNeeded();
-            }
-            (void)invokeRootString(rootObject, "mpToggle");
-        } else if (intent.verb == LaunchIntent::Verb::ActivateAction) {
-            runAction(intent.action, intent.parameters);
-        } else {
-            present();
-        }
-
-        if (busConnected && service.isStarted()) {
+        if (busConnected) {
             service.appControl()->setStatusProvider([rootObject, &backendBridge]() {
                 const QVariantMap map = invokeRootMap(rootObject, "mpStatus");
                 const QString busyDetail = backendBridge.busyDetail();
@@ -495,7 +460,7 @@ int main(int argc, char **argv)
             });
             QObject::connect(service.applicationAdaptor(),
                              &vb::session::ApplicationAdaptor::activateRequested,
-                             &service, [&](const QVariantMap &) { present(); });
+                             &service, [&](const QVariantMap &) { launch(); });
             QObject::connect(service.applicationAdaptor(),
                              &vb::session::ApplicationAdaptor::openRequested,
                              &service,
@@ -509,6 +474,51 @@ int main(int argc, char **argv)
                                  const QVariantMap &) {
                                  runAction(action, params);
                              });
+        }
+        if (busConnected) {
+            const auto result = service.start(busName(), objectPath());
+            if (result != vb::session::SingleInstance::Result::Acquired) {
+                if (service.singleInstance()->nameTaken()) {
+                    if (serverMode)
+                        return 0;
+                    const ForwardResult forwarded =
+                        vb::session::forwardIntent(busName(), objectPath(), intent);
+                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
+                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
+                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
+                }
+                std::fprintf(stderr,
+                             "vb-app-file-manager: session service unavailable; running without it\n");
+            }
+            if (service.isStarted())
+                vb::host::trace("name-owned");
+        }
+
+        if (serverMode) {
+            QTimer::singleShot(10000, &bridge, [&, rootObject] {
+                if (intentSeen)
+                    return;
+                const QVariantMap state = invokeRootMap(rootObject, "mpStatus");
+                if (state.value(QStringLiteral("windows")).toInt() == 0
+                    && !state.value(QStringLiteral("busy")).toBool())
+                    QCoreApplication::quit();
+            });
+        } else if (probeOpen) {
+            intentSeen = true;
+            restored = true;
+        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
+            open(intent.uris);
+        } else if (intent.verb == LaunchIntent::Verb::Toggle) {
+            intentSeen = true;
+            if (!restored) {
+                restored = true;
+                bridge.restoreSessionIfNeeded();
+            }
+            (void)invokeRootString(rootObject, "mpToggle");
+        } else if (intent.verb == LaunchIntent::Verb::ActivateAction) {
+            runAction(intent.action, intent.parameters);
+        } else {
+            launch();
         }
 
         vb::host::trace("ready(1)");

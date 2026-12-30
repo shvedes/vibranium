@@ -312,9 +312,15 @@ LayerSurface {
       const h = Math.max(1, Math.round(Number(rect.h) || 0))
       const x = Math.max(0, Math.round(Number(rect.x) || 0))
       const y = Math.max(0, Math.round(Number(rect.y) || 0))
+      // The rect is in frame pixels, but the Canvas backing (and therefore
+      // toDataURL) is sized in the picker window's DPR-scaled item size.
+      // Sizing the item in frame pixels inflates the export by the window DPR
+      // and leaves the drawn crop pinned to the top-left. Size the item in
+      // logical pixels so the backing equals the requested crop exactly.
+      const dpr = Math.max(0.01, Number(regionSelection.reportedDpr) || 1)
       exportCanvas.pendingJob = { x: x, y: y, w: w, h: h, done: done }
-      exportCanvas.width = w
-      exportCanvas.height = h
+      exportCanvas.width = w / dpr
+      exportCanvas.height = h / dpr
       exportCanvas.canvasSize = Qt.size(w, h)
       exportCanvas.requestPaint()
     }

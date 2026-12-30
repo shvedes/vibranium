@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
 import Qt.labs.folderlistmodel
+import Vibranium.Common.Context 1.0
 import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Io 1.0
 import Vibranium.Host 1.0
@@ -213,7 +214,8 @@ QtObject {
   // built without a controller (probes) maps on its own.
   readonly property bool _appVisible: root.controller === null
     || (vbPresentation !== null && vbPresentation !== undefined
-        && vbPresentation.state === "visible" && root.controller.window === root)
+        && vbPresentation.state === "visible" && root.controller.window === root
+        && root.controller._quitAfterLoad !== true)
 
   // The Qt screen carrying a host screen's name, or null. `Window.screen`
   // is a QQuickScreenInfo and `Ui.primaryScreen` is a host one, so the
@@ -4085,7 +4087,11 @@ QtObject {
     // straight in logs "Unable to assign... to QQuickScreenInfo" and
     // leaves the window on whichever output Qt picked. `_screenFor`
     // is the name-matching bridge on the holder.
-    screen: root._screenFor(Ui.primaryScreen)
+    // VbContext.surfaceContext.screen is null in production; an injected
+    // screen override redirects screen-attachment assertions in component
+    // tests while leaving the ordinary Ui.primaryScreen path untouched.
+    screen: root._screenFor(VbContext.surfaceContext && VbContext.surfaceContext.screen
+      ? VbContext.surfaceContext.screen : Ui.primaryScreen)
 
     // Not "transparent": this surface IS the window, so its own color is the
     // ground the gradient below is drawn over and a transparent toplevel is a

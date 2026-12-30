@@ -17,6 +17,7 @@ AR ?= ar
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 WAYLAND_SCANNER ?= wayland-scanner
 # PATH's moc may be another Qt major version; prefer the Qt6 tools.
 MOC ?= $(firstword $(wildcard $(shell qmake6 -query QT_INSTALL_LIBEXECS 2>/dev/null)/moc \
@@ -27,13 +28,6 @@ QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6DBus 2>/dev/null)
 QT_LIBS := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6DBus 2>/dev/null)
 WL_CFLAGS := $(shell $(PKG_CONFIG) --cflags wayland-client 2>/dev/null)
 WL_LIBS := $(shell $(PKG_CONFIG) --libs wayland-client 2>/dev/null)
-
-ifeq ($(strip $(QT_CFLAGS)),)
-$(error Qt6 development files were not found. Install qt6-base and pkgconf)
-endif
-ifeq ($(strip $(WL_LIBS)),)
-$(error wayland-client development files were not found. Install wayland and pkgconf)
-endif
 
 CXXFLAGS ?= -O2 -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
 # Hardening that costs no measured runtime, matching the other components.
@@ -78,9 +72,11 @@ GEN_OBJECTS := $(GEN_DIR)/wlr-screencopy-unstable-v1-protocol.o \
 DEPS := $(OBJECTS:.o=.d) $(MOC_OBJ:.o=.d)
 
 XDG_SHELL_XML := /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
-ifeq ($(wildcard $(XDG_SHELL_XML)),)
-$(error xdg-shell.xml was not found at $(XDG_SHELL_XML). Install wayland-protocols)
-endif
+
+$(call vb_require_pkg_config,Qt6 development files,Qt6Core Qt6Gui Qt6DBus,qt6-base)
+$(call vb_require_pkg_config,Wayland client development files,wayland-client,wayland)
+$(call vb_require_command,$(WAYLAND_SCANNER),wayland)
+$(call vb_require_file,$(XDG_SHELL_XML),the xdg-shell protocol XML,wayland-protocols)
 
 CPPFLAGS += -I$(GEN_DIR)
 

@@ -10,7 +10,6 @@ import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Context 1.0
 import "../Core/text/EditUtils.js" as EditUtils
 import "Marquee.js" as Marquee
-import "CapsJitter.js" as CapsJitter
 
 // Single-line text field: bordered box, placeholder, built-in clear
 // affordance, an opt-in password reveal eye plus optional launcher-style
@@ -36,9 +35,9 @@ Rectangle {
   id: root
 
   property string placeholder: ""
-  // Ink for the rendered text and its caps echo. Defaults to the shell's
-  // normal field text; a consumer showing a provisional value can mute it
-  // without changing the field's chrome or its border state.
+  // Ink for the rendered text. Defaults to the shell's normal field text; a
+  // consumer showing a provisional value can mute it without changing the
+  // field's chrome or its border state.
   property color textColor: VbContext.theme.color("foreground_0")
   // Box colour. Consumers on a dimmer strip can sink the field below the
   // surface around it without cloning the field's chrome.
@@ -68,6 +67,8 @@ Rectangle {
     // the write explicit at the component boundary.
     if (root.input.text === value) return
     root.input.text = value
+    if (root.idleAtStart && !root.input.activeFocus)
+      root.input.cursorPosition = 0
   }
   readonly property alias input: fieldInput
   readonly property bool focused: fieldInput.activeFocus
@@ -119,6 +120,10 @@ Rectangle {
   // (the downloader's URL field passes 2 * Ui.s, which leaves the glyph the
   // same distance from the link and from the border).
   property real clearGap: Ui.s
+  // Show the start of an overflowing value while the field is idle instead
+  // of keeping the end in view. Focusing the field moves the caret normally
+  // and leaving it returns to the start again.
+  property bool idleAtStart: false
   // A value that does not fit scrolls back and forth while the field is
   // unfocused and under the pointer - the marquee the island titles use.
   // Focusing the field puts the view back at the start of the text, where the
@@ -139,6 +144,10 @@ Rectangle {
   // stationary time between transitions is unchanged.
   property int ghostSwapDuration: Ui.fastMs
   property int fontSize: Ui.fontM
+  // Horizontal alignment of the editable text (and placeholder). Default
+  // matches every existing left-aligned field; compact fields such as a page
+  // number box opt into TextInput.AlignHCenter.
+  property int horizontalAlignment: TextInput.AlignLeft
   // Password masking - "Normal" (plain text) is the default; pass
   // "Password" to mask the echo (e.g. the wifi passphrase dropdown).
   // The mask glyph comes from the shared Ui.passwordEcho token; override
@@ -157,23 +166,10 @@ Rectangle {
   // Live reveal state. The eye button flips it; consumers may drive it
   // themselves (a policy reset on submit/cancel is theirs to own).
   property bool revealed: false
-  // CapsLock state for a password-capable field, handed in by the consumer.
-  // While caps is on and motion is enabled, the echo paints as per-glyph
-  // cells that jump on their own rhythm - the same effect PasswordBox draws -
-  // so the field itself reports the locked key instead of needing a chip.
+  // Kept for API compatibility with consumers that track CapsLock. Small
+  // form fields keep their static masked echo; the animated caps echo is
+  // reserved for the authentication overlays in PasswordBox.
   property bool capsActive: false
-
-  // Whether this field can mask at all; a plain search field is left alone.
-  readonly property bool _capsField: root.sensitive || root.echoMode === TextInput.Password
-  // The native control's glyphs are hidden while the caps echo paints, so
-  // the two never double-draw. Focus, editing, selection and the caret stay
-  // with the control; only its paint yields.
-  readonly property bool _capsPaint: root.capsActive && MotionPolicy.enabled
-    && fieldInput.text.length > 0 && root._capsField
-  // PasswordBox's 44px box and 24px echo are the reference motion; a field
-  // with less type or height gets proportionally smaller travel and a slower
-  // cadence, and a roomier one gets the reverse.
-  readonly property real _capsScale: CapsJitter.poseScale(root.fontSize, root.height)
 
   // Emacs readline keys (Ctrl-W erase word, Alt-F/B word
   // jump). On by default - the menu and launcher rely on them.
@@ -197,13 +193,9 @@ Rectangle {
   property bool chipActive: false
   property string chipText: ""
   // Optional themed icon for the chip (name in assets/icons); replaces or
-  // accompanies chipText (e.g. a mode glyph instead of "Web:").
-  // chipColorKey is the palette key to recolor it with.
+  // accompanies chipText (e.g. the web-search mode's webapp glyph instead
+  // of "Web:"). chipColorKey is the palette key to recolor it with.
   property string chipIcon: ""
-  // Optional colored image URL for the chip icon (e.g. the search engine
-  // logo). Painted as shipped, takes precedence over chipIcon, and is not
-  // recolored through the palette.
-  property string chipIconSource: ""
   property string chipColorKey: "foreground_1"
   // Pill chrome toggle for the chip; unboxed renders bare inline content.
   property bool chipBoxed: true
@@ -218,11 +210,9 @@ Rectangle {
   readonly property bool roleActive: root.roleIcon !== ""
     && (root.inputRole === "search" ? root.searchIconAlways || root.focused
       : root.filterIconAlways || root.focused)
-  readonly property bool roleOwnsChip: root.roleIcon !== ""
-    && root.chipIcon === "" && root.chipIconSource === "" && root.chipText === ""
+  readonly property bool roleOwnsChip: root.roleIcon !== "" && root.chipIcon === "" && root.chipText === ""
   readonly property bool effectiveChipActive: root.chipActive || root.roleActive
-  readonly property string effectiveChipIcon: root.chipIconSource !== "" ? ""
-    : (root.chipIcon !== "" ? root.chipIcon : root.roleIcon)
+  readonly property string effectiveChipIcon: root.chipIcon !== "" ? root.chipIcon : root.roleIcon
   // Base horizontal padding when chip is hidden; menu uses Ui.s (8),
   // launcher historically used Ui.l (16).
   property int basePadding: Ui.s
@@ -253,9 +243,8 @@ Rectangle {
   // the control, so every consumer gets it without having to remember.
   signal accepted(string text)
   signal edited(string text)
-  // CapsLock pressed. Wayland key events carry no absolute lock state, so a
-  // consumer that binds capsActive to Keyboard.capsOn reports the press back
-  // through Keyboard.toggleCaps; without this the state never moves.
+  // CapsLock pressed, reported so consumers can keep their keyboard state in
+  // sync (Wayland key events carry no absolute lock state).
   signal capsToggled()
   signal navigationRequested(int key, int modifiers)
   // Escape is consumed here and handed to the consumer as a signal so
@@ -396,21 +385,6 @@ Rectangle {
 
   function wordBackward() {
     fieldInput.cursorPosition = EditUtils.boundaryBackward(fieldInput.text, fieldInput.cursorPosition)
-  }
-
-  // The caps echo hides the control's glyphs by making its text color
-  // transparent, and the default caret is painted in that color, so the
-  // caret would vanish with the glyphs. This delegate keeps a visible caret
-  // for exactly as long as the echo is up; the control still positions it.
-  Component {
-    id: capsCaret
-
-    Rectangle {
-      width: 1
-      height: Math.max(1, fieldInput.cursorRectangle.height)
-      visible: fieldInput.cursorVisible
-      color: root.textColor
-    }
   }
 
   implicitWidth: 200
@@ -564,7 +538,6 @@ Rectangle {
     id: chip
     text: root.chipText
     iconName: root.effectiveChipIcon
-    iconSource: root.chipIconSource
     iconColorKey: root.chipColorKey
     boxed: root.roleOwnsChip ? false : root.chipBoxed
     // The chip is never selected, so the selected state is pinned off.
@@ -691,10 +664,10 @@ Rectangle {
       font.features: fieldInput.echoMode === TextInput.Password
         ? ({ "calt": 0, "liga": 0, "clig": 0, "dlig": 0, "hlig": 0 }) : ({})
       height: parent.height
+      horizontalAlignment: root.horizontalAlignment
       verticalAlignment: TextInput.AlignVCenter
       clip: true
-      color: root._capsPaint ? "transparent" : root.textColor
-      cursorDelegate: root._capsPaint ? capsCaret : null
+      color: root.textColor
       selectionColor: VbContext.theme.color("accent")
       selectedTextColor: VbContext.theme.color("background_0")
       font.pixelSize: root.fontSize
@@ -802,26 +775,13 @@ Rectangle {
         const value = fieldInput.text
         Qt.callLater(() => root.accepted(value))
       }
+      onActiveFocusChanged: {
+        if (!fieldInput.activeFocus && root.idleAtStart)
+          fieldInput.cursorPosition = 0
+      }
       onTextEdited: root.type(fieldInput.text)
     }
 
-    // Caps echo: the shared CapsEcho row mirroring the control's
-    // left-aligned text at the same type size. It paints only while
-    // _capsPaint is up (the control's own glyphs yield to it then), so
-    // its timer follows visibility exactly as it did inline.
-    CapsEcho {
-      id: capsEcho
-
-      anchors.fill: parent
-      visible: root._capsPaint
-      text: fieldInput.text
-      masked: fieldInput.echoMode === TextInput.Password
-      capsActive: root.capsActive
-      fontSize: root.fontSize
-      textColor: root.textColor
-      passwordCharacter: root.passwordCharacter
-      capsScale: root._capsScale
-    }
   }
 
   // Matched/total counter - bare text ahead of the clear affordance slot.

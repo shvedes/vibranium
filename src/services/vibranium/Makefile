@@ -19,16 +19,10 @@
 PKG_CONFIG ?= pkg-config
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_DIR ?= $(COMPONENT_DIR)/build
+include ../../build/deps.mk
 
 DEP_CFLAGS := $(shell $(PKG_CONFIG) --cflags dbus-1 gio-2.0 fontconfig 2>/dev/null)
 DEP_LIBS := $(filter-out -lm,$(shell $(PKG_CONFIG) --libs dbus-1 gio-2.0 fontconfig 2>/dev/null))
-
-ifeq ($(strip $(DEP_CFLAGS)),)
-$(error dbus-1, gio-2.0 and fontconfig development files were not found via pkg-config)
-endif
-ifeq ($(strip $(DEP_LIBS)),)
-$(error dbus-1, gio-2.0 and fontconfig libraries were not found via pkg-config)
-endif
 
 CXXFLAGS ?= -Os -g -std=$(VB_CXX_STD) -Wall -Wextra -Wpedantic
 HARDENING_CPPFLAGS := -fstack-protector-strong
@@ -52,6 +46,9 @@ PKG_DEPS_OPTIONAL :=
 VB_FINGERPRINT_CPPFLAGS := $(filter -D%,$(CPPFLAGS))
 
 include ../../build/component.mk
+
+$(call vb_require_pkg_config,D-Bus$(vb_comma) GIO and fontconfig development files,dbus-1 gio-2.0 fontconfig,dbus glib2 fontconfig)
+
 include ../../lib/paths/build.mk
 
 TARGET := $(BIN_DIR)/vibranium
@@ -65,7 +62,7 @@ CORE_SOURCES := \
 	src/core/sha256.cpp src/core/text.cpp \
 	src/store/paths.cpp src/store/publication.cpp src/store/reply.cpp src/store/store.cpp \
 	src/domains/settings/settingslib.cpp src/domains/settings/settings_domain.cpp \
-	src/domains/hypr/hypreditor.cpp src/domains/hypr/hypr_domain.cpp \
+	src/domains/hypr/hypreditor.cpp src/domains/hypr/desktop_motion.cpp src/domains/hypr/hypr_domain.cpp \
 	src/domains/misc/cursor.cpp src/domains/misc/fonts.cpp src/domains/misc/misc_domain.cpp \
 	src/domains/theme/theme_domain.cpp src/domains/theme/template.cpp src/domains/wallpaper/wallpaper_domain.cpp \
 	src/transport/loop.cpp src/transport/socket_server.cpp src/transport/dbus_service.cpp \

@@ -336,16 +336,18 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
             make_vars=None, make_targets=None, produces=None, label=""):
     """Resolve or build one artifact. Returns a result dict.
 
-    mode: reuse (cache allowed), cold (never reuse; always build into
-    this run's staging and publish over a fresh key namespace is NOT
-    attempted — cold builds in a run-private directory and returns it),
-    off (like cold, no cache reads or writes).
+    mode:
+      reuse      — cache allowed (reuse a valid published entry, else build);
+      reuse-only — consume a valid published entry only; never build, prune,
+                   stage or otherwise mutate the cache; a miss is a failure;
+      cold       — never reuse; always build into a run-private directory;
+      off        — like cold, no cache reads or writes.
     """
+    if mode not in ("reuse", "reuse-only", "cold", "off"):
+        raise ValueError(f"unknown artifact mode: {mode!r}")
     make_vars = dict(make_vars or {})
     make_targets = list(make_targets or [])
     t0 = time.monotonic()
-    if cache:
-        clean_stale_staging(cache, os.path.basename(os.path.abspath(component_dir)))
     digest, fp_text = fingerprint(component_dir, make_vars)
     meta = metadata(component_dir)
     comp_name = os.path.basename(os.path.abspath(component_dir))
@@ -358,15 +360,21 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
     else:
         full = hashlib.sha256(f"{digest}|{variant}".encode()).hexdigest()
         key = full[:40]
-        entry = os.path.join(cache, f"{comp_name}-{key}")
+        entry = os.path.join(cache, f"{comp_name}-{key}") if cache else None
 
     base = {"component": comp_name, "label": label, "key": key,
             "fingerprint": fp_text}
 
+    why = ""
     if entry and os.path.isdir(entry):
         ok, why = _validate(entry, produces, meta)
         if ok:
             return {**base, "status": "hit", "entry": entry,
+                    "resolve_ms": int((time.monotonic() - t0) * 1000)}
+        if mode == "reuse-only":
+            # Never rename/delete cache contents in reuse-only mode:
+            # an invalid entry is simply unusable, and no build follows.
+            return {**base, "status": "miss", "entry": None, "error": why,
                     "resolve_ms": int((time.monotonic() - t0) * 1000)}
         # An invalid entry is never served; fall through and rebuild.
         # Keep it aside rather than deleting evidence under a peer run.
@@ -376,6 +384,15 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
             entry = os.path.join(cache, f"{comp_name}-{key}")
         except OSError:
             entry = None
+
+    if mode == "reuse-only":
+        detail = f" ({why})" if entry else ": no published entry"
+        return {**base, "status": "miss", "entry": None,
+                "error": f"cache miss for key {key}{detail}",
+                "resolve_ms": int((time.monotonic() - t0) * 1000)}
+
+    if cache and mode == "reuse":
+        clean_stale_staging(cache, os.path.basename(os.path.abspath(component_dir)))
 
     if mode == "reuse":
         lockdir = os.path.join(cache, ".locks")
@@ -451,7 +468,7 @@ def main(argv=None):
     ap.add_argument("component_dir")
     ap.add_argument("--cache", default=None)
     ap.add_argument("--jobs", type=int, default=2)
-    ap.add_argument("--mode", choices=["reuse", "cold", "off"], default="reuse")
+    ap.add_argument("--mode", choices=["reuse", "reuse-only", "cold", "off"], default="reuse")
     ap.add_argument("--make-var", action="append", default=[])
     ap.add_argument("--make-target", action="append", default=[])
     ap.add_argument("--produces", action="append", default=[])
