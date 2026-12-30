@@ -87,7 +87,7 @@ t_section "the backend spawns nothing and owns its audio path"
 t_eq "no system(), popen or exec spawn helpers in the native sources" "0" \
   "$(grep -rEc 'std::system\(|[^_]system\(|popen\(|execl|posix_spawn' "$NATIVE/src" | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_eq "the backend service spawns no shell activator or process" "0" \
-  "$(grep -cE 'startDetached|shellActivator|QProcess' $(find "$NATIVE/src" -maxdepth 1 -name 'service*.cpp'))"
+  "$(cat $(find "$NATIVE/src" -maxdepth 1 -name 'service*.cpp' | sort) | grep -cE 'startDetached|shellActivator|QProcess')"
 t_eq "QProcess appears only in the JS solver sources" "0" \
   "$(grep -rEc 'QProcess' "$NATIVE/src" --exclude=decipher.cpp --exclude=decipher.h | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_contains "the JS solver spawns argv-only, never detached" "QProcess" "$(<"$NATIVE/src/decipher.cpp")"

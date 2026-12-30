@@ -85,11 +85,10 @@ function activeSetPatch(current, changed) {
   return ids
 }
 
-// Patch map for the open panel: counts changing forces a full window
-// reload (empty patches), otherwise changed jobs are merged by track id.
+// Patch map for the open panel: counts changing starts from an empty map
+// (the window reloads), but the jobs in this event still patch their rows.
 function panelPatches(current, changed, countsDidChange) {
-  if (countsDidChange) return ({})
-  const patches = Object.assign({}, current)
+  const patches = countsDidChange ? ({}) : Object.assign({}, current)
   for (const change of changed ?? []) {
     if (change.trackId)
       patches[change.trackId] = change

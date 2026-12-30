@@ -54,8 +54,9 @@ eq('activeSetPatch adds and removes by terminal state',
   { b: true })
 eq('activeSetPatch returns null when nothing moved',
   D.activeSetPatch({ a: true }, [{ trackId: 'x', state: '' }]), null)
-eq('panelPatches replaces patches on count change',
-  D.panelPatches({ a: { state: 'queued' } }, [{ trackId: 'b', state: 'done' }], true), {})
+eq('panelPatches keeps the event job on count change',
+  D.panelPatches({ a: { state: 'queued' } }, [{ trackId: 'b', state: 'done' }], true),
+  { b: { trackId: 'b', state: 'done' } })
 eq('panelPatches merges changed jobs otherwise',
   D.panelPatches({ a: { state: 'queued' } }, [{ trackId: 'b', state: 'done' }], false),
   { a: { state: 'queued' }, b: { trackId: 'b', state: 'done' } })
