@@ -575,7 +575,7 @@ lines = 2225
 
 [[file]]
 path = "src/apps/yt-music/src/service.cpp"
-lines = 3673
+lines = 2536
 
 [[file]]
 path = "src/apps/yt-music/tests/unit_main.cpp"

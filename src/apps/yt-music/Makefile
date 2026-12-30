@@ -90,7 +90,8 @@ MOC_HEADERS := src/playback.h src/mpris.h src/tray.h src/service.h src/track_cac
 MOC_SOURCES := $(patsubst src/%.h,$(OBJ_DIR)/ytmoc/moc_%.cpp,$(MOC_HEADERS))
 
 TARGET := $(BIN_DIR)/vb-app-yt-music
-SOURCES := src/service.cpp src/backendtypes.cpp src/playback.cpp src/decoder.cpp src/readahead.cpp src/mediahttp.cpp src/album_discs.cpp \
+SOURCES := src/service.cpp src/service_transport.cpp src/service_downloads.cpp src/service_library.cpp src/service_reads.cpp src/service_settings.cpp \
+	src/backendtypes.cpp src/playback.cpp src/decoder.cpp src/readahead.cpp src/mediahttp.cpp src/album_discs.cpp \
 	src/pipewireout.cpp src/provider.cpp src/innertube.cpp src/innertube_player.cpp src/innertube_write.cpp src/actions.cpp src/artwork_source.cpp src/http.cpp src/networkfamily.cpp src/artwork.cpp \
 	src/store.cpp src/mpris.cpp src/discord_presence.cpp src/tray.cpp src/lyrics_worker.cpp src/remux.cpp \
 	src/downloads.cpp src/lyrics_manager.cpp src/account.cpp src/secretstore.cpp src/track_cache.cpp src/local_library.cpp src/shell_settings.cpp \

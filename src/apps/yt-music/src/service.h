@@ -30,6 +30,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace vb::ytmusic {
 
@@ -55,6 +56,28 @@ public:
     ~Service() override;
 
     using ReplySender = std::function<void(const QJsonValue &id, const vb::ipc::Reply &reply)>;
+    // Command handlers are private members of Service (see service_*.cpp
+    // translation units) sharing the authoritative state and pending ledger.
+    // std::nullopt means "command not handled here"; an empty Reply means
+    // "request registered as pending" and must not be answered by handle().
+    struct CommandContext {
+        const QJsonObject &request;
+        const QString &cmd;
+        const QJsonValue &id;
+        const QString &key;
+        const QString &clientId;
+        const ReplySender &sender;
+    };
+    using CommandReply = std::optional<vb::ipc::Reply>;
+    CommandReply handleTransportCommands(const CommandContext &c);
+    CommandReply handleRetryCommands(const CommandContext &c);
+    CommandReply handleDownloadCommands(const CommandContext &c);
+    CommandReply handleAccountCommands(const CommandContext &c);
+    CommandReply handleAlbumDiscsCommand(const CommandContext &c);
+    CommandReply handleSetLikedCommand(const CommandContext &c);
+    CommandReply handleWriteCommands(const CommandContext &c);
+    CommandReply handleAsyncReadCommands(const CommandContext &c);
+    CommandReply handleSettingsCommands(const CommandContext &c);
     using BrowseResponseSender = std::function<void(const QJsonValue &id, const BrowseCommandReply &reply)>;
     using EventSender = std::function<void(const QJsonObject &event)>;
     void setEventSender(EventSender sender) { _eventSender = std::move(sender); }
