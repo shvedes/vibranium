@@ -28,7 +28,8 @@ int main(int argc, char **argv) {
     // Optional context bridge for probes loading the real window holder.
     QQmlComponent bridge(&engine);
     bridge.setData("import QtQml\nQtObject { function ocrInfo() { return ({}) } "
-                   "function signingSupported() { return false } }",
+                   "function signingSupported() { return false } "
+                   "function cancelSelection() {} function cancelSearch() {} }",
                    QUrl(QStringLiteral("qrc:/document-viewer-fake-bridge")));
     if (!bridge.isReady()) {
       std::fprintf(stderr, "fake bridge failed: %s\n", qPrintable(bridge.errorString()));

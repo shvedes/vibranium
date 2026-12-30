@@ -161,6 +161,63 @@ QtObject {
     if (holder.hasDoc !== false)
       failures.push("unexpected hasDoc")
 
+    // Extracted interaction, selection, document-action and preference
+    // components receive the holder as owner and keep public verbs reachable
+    // through thin delegating wrappers.
+    const extracted = [
+      "hitTesting", "pointerActions", "selectionActions",
+      "documentActions", "preferences"
+    ]
+    for (const name of extracted) {
+      const part = holder[name]
+      if (part === null || part === undefined || part.win !== holder)
+        failures.push(name + " component not wired to holder")
+    }
+    if (holder._widgetHit(0, 10, 10) !== null
+        || holder._annotHit(0, 10, 10) !== null
+        || holder._linkHit(0, 10, 10) !== null)
+      failures.push("hit testing did not gate on empty overlays")
+    const handles = holder._resizeHandlePoints([0, 0, 10, 10])
+    if (String(handles.se) !== "10,10")
+      failures.push("resize handle points diverged")
+    if (holder._sameLink({ uri: "https://example.org", rect: [0, 0, 1, 1] },
+                         { uri: "https://example.org", rect: [0, 0, 1, 1] }) !== true)
+      failures.push("_sameLink did not match identical links")
+    if (holder._hasPendingRedactions() !== false)
+      failures.push("_hasPendingRedactions reported marks on a clean document")
+    holder.hoverNote = { text: "note", x: 1, y: 2 }
+    holder.pageHoverExited()
+    if (holder.hoverNote !== null || holder.hoverLinkPage !== -1)
+      failures.push("pageHoverExited did not clear hover state")
+    holder.selection = { page: 0, text: "abc", quads: [], rects: [] }
+    holder.clearSelection()
+    if (holder.selection !== null)
+      failures.push("clearSelection did not clear selection")
+    holder.setTool("ink")
+    if (holder.tool !== "ink")
+      failures.push("setTool did not activate the ink tool")
+    holder.setTool("select")
+    holder.draft = { kind: "ink", page: 0, points: [[0, 0]] }
+    holder.pageCanceled()
+    if (holder.draft !== null)
+      failures.push("pageCanceled did not clear draft")
+    holder.searchMatches = [{ page: 0, rects: [] }]
+    holder._resetSearchResults()
+    if (holder.searchMatches.length !== 0 || holder.searchCount !== 0)
+      failures.push("_resetSearchResults did not clear search state")
+    holder._loadPrefs()
+    if (holder._prefsLoaded !== true || typeof holder._osUsername() !== "string")
+      failures.push("_loadPrefs did not initialize preferences")
+    holder.setCopyOnSelect(true)
+    if (holder.copyOnSelect !== true)
+      failures.push("setCopyOnSelect did not update preference")
+    holder._askConfirm("Delete page", "message", "Delete", "deletePage", { page: 0 })
+    if (holder.activeDialog !== "confirm" || holder.dialogData.action !== "deletePage")
+      failures.push("_askConfirm did not initialize the confirmation dialog")
+    holder.cancelDialog()
+    if (holder.activeDialog !== "")
+      failures.push("cancelDialog did not close the confirmation dialog")
+
     holder.destroy()
     return failures.length === 0 ? "OK" : "FAIL " + failures.join("; ")
   }

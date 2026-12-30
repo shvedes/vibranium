@@ -375,7 +375,7 @@ lines = 206
 
 [[file]]
 path = "src/apps/document-viewer/qml/DocumentViewer/DocumentViewerWindow.qml"
-lines = 5399
+lines = 3409
 
 [[file]]
 path = "src/apps/document-viewer/src/documentviewerdoc.cpp"
