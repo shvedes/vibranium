@@ -21,6 +21,7 @@ Item {
   id: root
 
   required property var panel
+  required property var focusCtrl
 
   // Animation handles exposed to MenuPanel for forwarders and to the
   // activation sibling for the phase-two restart.
@@ -74,7 +75,7 @@ Item {
     // all read this value on the start edge; a pure edge cannot start its own
     // clock, so the first frame is written here before they run.
     root.handoff = 0.0001
-    root.panel.focusCtrl.grabList()
+    root.focusCtrl.grabList()
     handoffOut.restart()
   }
 

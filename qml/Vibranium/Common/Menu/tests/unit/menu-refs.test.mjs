@@ -100,6 +100,22 @@ group('invalid ref generations mint nothing', () => {
       .state.refsByValue).length)
 })
 
+section('draft batching')
+group('a draft mints refs without touching the source state', () => {
+  const base = R.empty()
+  const draft = R.begin(base)
+  const first = R.mintRowRefDraft(draft, rowA, page, [], false, 'host', 1, makeRef)
+  const second = R.mintRowRefDraft(draft, rowB, page, [], false, 'host', 1, makeRef)
+  eq('first draft ref', 'rhost.1.1.1', first)
+  eq('second draft ref', 'rhost.1.1.2', second)
+  eq('draft page ordinal', 1, draft.refPages.main.ordinal)
+  eq('draft row sequence', 2, draft.rowOrdinalSeq)
+  eq('draft records both refs', 2, Object.keys(draft.refsByValue).length)
+  eq('source pages untouched', 0, Object.keys(base.refPages).length)
+  eq('source refs untouched', 0, Object.keys(base.refsByValue).length)
+  eq('source sequence untouched', 0, base.rowOrdinalSeq)
+})
+
 section('retiring search refs')
 group('a re-ranked projection retires search rows and refs only', () => {
   const plain = R.mintRowRef(R.empty(), rowA, page, [], false, 'host', 1, makeRef)

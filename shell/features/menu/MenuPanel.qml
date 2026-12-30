@@ -323,6 +323,7 @@ Rectangle {
     id: resultFade
 
     panel: panel
+    focusCtrl: focusCtrl
   }
 
   // Result landing, activation and commit/escape chains live in

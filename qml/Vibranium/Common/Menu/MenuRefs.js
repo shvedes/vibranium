@@ -91,6 +91,67 @@ function mintRowRef(state, item, page, ancestors, searchHit,
   }
 }
 
+
+// Begin a mutable draft of `state` for a listing that mints many row refs.
+// The input state and its nested maps are not mutated; the draft owns copied
+// top-level maps and per-page row maps, so one batch pays the copy once
+// instead of once per row.
+function begin(state) {
+  const refPages = {}
+  for (const id in state.refPages) {
+    const rec = state.refPages[id]
+    refPages[id] = {
+      page: rec.page,
+      ordinal: rec.ordinal,
+      rows: Object.assign(Object.create(null), rec.rows)
+    }
+  }
+  return {
+    refPages: refPages,
+    pageOrdinalSeq: state.pageOrdinalSeq,
+    rowOrdinalSeq: state.rowOrdinalSeq,
+    refsByValue: Object.assign({}, state.refsByValue),
+    _dirty: false
+  }
+}
+
+// Mint a row ref into a draft from begin(). Returns the ref string or null.
+function mintRowRefDraft(state, item, page, ancestors, searchHit,
+                         incarnation, openGeneration, makeRef) {
+  if (!item || !item.uid || !page || typeof page.id !== "string") return null
+  let rec = state.refPages[page.id]
+  if (!rec || rec.page !== page) {
+    const ordinal = (Number(state.pageOrdinalSeq) || 0) + 1
+    rec = { page: page, ordinal: ordinal, rows: Object.create(null) }
+    state.refPages[page.id] = rec
+    state.pageOrdinalSeq = ordinal
+    state._dirty = true
+  }
+  let row = rec.rows[item.uid]
+  const isSearch = searchHit === true
+  if (!row || row.item !== item || (isSearch && row.search !== true)) {
+    const ordinal = (Number(state.rowOrdinalSeq) || 0) + 1
+    row = { ordinal: ordinal, item: item, search: isSearch,
+      ancestors: (ancestors || []).slice() }
+    rec.rows[item.uid] = row
+    state.rowOrdinalSeq = ordinal
+    state._dirty = true
+  }
+  const ref = makeRef(incarnation, openGeneration, rec.ordinal, row.ordinal)
+  if (!ref) return null
+  const prev = state.refsByValue[ref]
+  if (!prev || prev.item !== item || prev.search !== isSearch
+      || prev.ancestors.length !== row.ancestors.length
+      || prev.ancestors.some((v, i) => v !== row.ancestors[i])) {
+    state.refsByValue[ref] = {
+      item: item, page: page, pageId: page.id, uid: item.uid,
+      ancestors: row.ancestors.slice(), ref: ref, search: isSearch
+    }
+    state._dirty = true
+  }
+  return ref
+}
+
 // Retire every search-projection ref. A re-ranked result set is a new
 // projection: refs minted from the previous query must not address a hit in
 // it even when the same uid comes back.
@@ -123,3 +184,5 @@ function retireSearchRefs(state) {
     refsByValue: refs
   }
 }
+
+// .pragma library exports functions implicitly.
