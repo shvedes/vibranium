@@ -131,6 +131,7 @@ property and routing actions back without duplicating state:
 
 | Component | Responsibility |
 | --- | --- |
+| `MediaPlayerChrome` | Overlay top toolbar, its sibling shadow, bottom status bar, and the shared button/divider/reading components; publishes the live bar geometry through aliases |
 | `MediaPlayerShortcuts` | All window `Shortcut` objects and the focus-bearing key handler (`keyHandler`), with live loader/surface inputs supplied by the holder |
 | `MediaPlayerWelcome` | The scrollable welcome page, drop/open/paste actions and the recent media and folder shelves |
 | `MediaPlayerOverlays` | Slideshow settings popover, in-window context menu and modal prompts/Save As card; the two Save As fields are aliased back for seeding and focus |
