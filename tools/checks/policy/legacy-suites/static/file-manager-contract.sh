@@ -395,7 +395,7 @@ t_file_contains "the address validator rejects non-network schemes" 'if (!root._
 
 t_section "data integrity and destructive actions"
 t_file_contains "trash rows restore" "restoreTrash" "$WINDOW"
-t_file_contains "restore is gated on a selection" 'present: root.trashOpen && root.selectedCount > 0' "$WINDOW"
+t_file_contains "restore is gated on a selection" 'present: root.window.trashOpen && root.window.selectedCount > 0' "$FM/FileManagerHeader.qml"
 t_file_contains "the trash menu empties permanently" "Empty Trash" "$WINDOW"
 t_file_contains "trash restores everything from blank space" 'function _restoreAllTrash()' "$WINDOW"
 t_file_contains "trash double click does not restore" $'if (root.trashOpen) return\n    if (root._denyRestrictedFolder(row)) return' "$WINDOW"
