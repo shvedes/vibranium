@@ -9,10 +9,15 @@ uses = []
 root = "shell/features/pickers"
 source = [
   "shell/features/pickers/cursor/**",
+  "shell/features/pickers/cursor/CursorPicker.unit.json",
   "shell/features/pickers/emoji/**",
+  "shell/features/pickers/emoji/EmojiPicker.unit.json",
   "shell/features/pickers/font/**",
+  "shell/features/pickers/font/FontPicker.unit.json",
   "shell/features/pickers/module.toml",
   "shell/features/pickers/theme/**",
+  "shell/features/pickers/theme/ThemePicker.unit.json",
+  "shell/features/pickers/theme/ThemeRemover.unit.json",
 ]
 tests = [
   "shell/features/pickers/tests/component/file-picker-window-test.sh",

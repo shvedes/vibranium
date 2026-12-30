@@ -7,6 +7,9 @@ owner = "default"
 api = []
 uses = []
 root = "shell/features/wallpaper"
-source = ["shell/features/wallpaper/**"]
+source = [
+  "shell/features/wallpaper/**",
+  "shell/features/wallpaper/Wallpaper.unit.json",
+]
 tests = []
 fixtures = []
