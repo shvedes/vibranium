@@ -3,10 +3,9 @@
 The scheduler owns: the execution plan (targets + artifact builds),
 concurrency/resource budgets, per-target private services (a session
 bus), supervisor processes, and cancellation. It never cleans up a
-target's descendants itself in the normal path — that is the
-supervisor's boundary (see supervisor.py). The only scheduler-side
-sweep is the run-level fallback for a supervisor that died without a
-result, and it only touches processes demonstrably owned by this run
+target's descendants in the normal path — that is the supervisor's
+boundary (see supervisor.py). Its only sweep is the run-level fallback
+for a dead supervisor, touching only processes owned by this run
 (threads/recorded pgid + this run's per-target token).
 """
 from __future__ import annotations
@@ -20,11 +19,10 @@ import sys
 import tempfile
 import time
 
-# supervisor.py is import-safe in-process: its top level is imports,
-# constants and definitions only (main is argv-driven and guarded
-# by __main__), verified by importing it without side effects. The
-# scheduler therefore reuses its single /proc identity implementation
-# instead of carrying a second copy of proc parsing here.
+# supervisor.py is import-safe in-process (main guarded by __main__), so
+# the scheduler reuses its single /proc identity implementation instead of
+# carrying a second copy of proc parsing here.
+from . import adapter_exec as adapter_exec_mod
 from . import artifacts as artifacts_mod
 from . import catalog as catalog_mod
 from . import collector as collector_mod
@@ -148,6 +146,7 @@ class Task:
         self.result_file = None
         self.log_path = None
         self.tsv_path = None
+        self.adapter_manifest = ""
         self.private_root = None
         self.bus = None               # isolation.PrivateBus (pid+starttime)
         self.bus_pid = None           # mirrors bus.pid (kept for callers)
@@ -336,9 +335,8 @@ class Scheduler:
         except OSError:
             pass
 
-        # Every target gets its own session bus, not only the targets
-        # that declare one: an undeclared target must not discover or
-        # autolaunch the host bus either.
+        # Every target gets its own session bus so an undeclared target
+        # cannot discover or autolaunch the host bus either.
         task.bus = isolation_mod.start_private_bus(task.private_root)
         bus_address = task.bus.address
         task.bus_pid, task.bus_address = task.bus.pid, bus_address
@@ -373,8 +371,9 @@ class Scheduler:
         os.makedirs(jobdir, exist_ok=True)
         task.job_file = os.path.join(jobdir, flat + ".job.json")
         task.result_file = os.path.join(jobdir, flat + ".result.json")
+        argv = adapter_exec_mod.target_argv(self, target, task, task.tsv_path)
         job = {
-            "id": task.id, "argv": self._target_argv(target), "env": env,
+            "id": task.id, "argv": argv, "env": env,
             "cwd": os.path.join(task.private_root, "work"),
             "log_path": task.log_path, "result_path": task.result_file,
             "deadline_s": float(target.deadline_s), "grace_s": 2.0,
@@ -613,13 +612,14 @@ class Scheduler:
         status, info = collector_mod.classify(
             supervisor_record=supervisor_record, tsv_path=task.tsv_path,
             xfails=self.xfails, target_id=target.id)
+        status, info = adapter_exec_mod.verify(
+            task, status, info, task.log_path)
         if supervisor_record and supervisor_record.get("reason") == "cancelled" and _cancel["signum"]:
             status, info = "CANCELLED", {**info, "reason": f"cancelled by signal {_cancel['signum']}"}
-        # Structured internal-check accounting from the wrapper
-        # sidecar (native units, template engine, runner self-tests).
-        # Fail closed: a malformed sidecar, wrapper rows exceeding the
-        # harness rows they claim to summarize, or a wrapped suite
-        # reporting zero internal checks can never pass silently.
+        # Structured internal-check accounting from the wrapper sidecar
+        # (native units, template engine, runner self-tests). Fail closed:
+        # malformed sidecars, excess wrapper rows or zero internal checks
+        # can never pass silently.
         internal, ierr = collector_mod.read_internal_counts(task.tsv_path)
         internal_kw = {}
         if ierr:
