@@ -32,6 +32,7 @@ internal FileManagerStatusBar FileManagerStatusBar.qml
 internal FileManagerRootWarningBanner FileManagerRootWarningBanner.qml
 internal FileManagerPreviewPane FileManagerPreviewPane.qml
 internal FileManagerPromptCard FileManagerPromptCard.qml
+internal FileManagerDialogs FileManagerDialogs.qml
 internal FileManagerHeader FileManagerHeader.qml
 internal FileManagerNoticePile FileManagerNoticePile.qml
 internal FileManagerSidebar FileManagerSidebar.qml

@@ -155,3 +155,9 @@ compact reveal and bookmark drop fact and forwards `_bookmarkDropAt` to the
 sidebar. The pure width clamp and bookmark insertion-line geometry live in
 `FileManagerSidebarLayout.js` and are covered by
 `tests/unit/file-manager-sidebar-layout.test.mjs`.
+`FileManagerDialogs.qml` renders the bookmark, network, settings, diagnostics,
+archive, shred, mount-point and Open with overlays plus the cold-loaded bulk
+rename and print loaders and their backend Connections. The window keeps the
+authoritative `_activeDialog` claim, drafts, reveal values and print status,
+and forwards each dialog handle through a read-only alias so all state reads
+and writes go through `window`.
