@@ -30,6 +30,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       binutils \
       ccache \
       clang \
+      cmake \
       cups \
       dbus \
       diffutils \
