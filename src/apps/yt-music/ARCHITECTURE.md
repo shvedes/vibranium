@@ -1264,6 +1264,16 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
     (explore landing, track-list metadata and generic page state);
     pure layout, ordering, disc and projection helpers live in
     `YtMusicPageLayout.js` (node-vm unit suite `yt-music-page-layout`).
+    A second split adds `YtMusicLibrary.qml` (library/history segments,
+    liked-songs page, warm sidebar playlists, locally played episodes,
+    the hidden overlay and applied-write marks, and `_onForceFetch` /
+    `_onLibraryChanged` broadcast reconciliation),
+    `YtMusicAccountWrites.qml` (like/dislike overrides, library and
+    subscription saves, playlist create/edit, recommendation feedback
+    and credits dialog) and `YtMusicPlaylistWrites.qml` (owned-playlist
+    row edits, history removal, playlist deletion and suggestions);
+    pure segment, episode, optimistic-playlist and override projections
+    live in `YtMusicLibrary.js` (node-vm unit suite `yt-music-library`).
     External inputs arrive only through controller-forwarded
     replies/events; IPC, RequestGate scopes, notifications, IPC
     `_call`/`_fail`, the playback clock and session restore stay with
