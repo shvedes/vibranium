@@ -566,6 +566,7 @@ Item {
       root.likedLoading = false
       root._likedLoaded = false
       root._hiddenState = Hidden.emptyState()
+      root._hiddenApplied = []
       // Warm page cache holds account-annotated pages: none of it
       // may survive into the signed-out (or next-account) session.
       root._cacheForgetAll()
@@ -1023,9 +1024,10 @@ Item {
   // the entry, not the song), "hist:<feedbackToken>" for history
   // rows (scoped to history items by the token itself), else
   // "<kind>:<id>". Artist hides live in their own id/name sets.
-  // The single replacement value for the hidden overlay and our own
-  // applied-write marks; Hidden.js never mutates it in place.
+  // The single replacement value for the hidden overlay; applied-write
+  // marks live separately so bookkeeping never re-evaluates row bindings.
   property var _hiddenState: Hidden.emptyState()
+  property var _hiddenApplied: []
   // Maintained alongside the sets so per-delegate isItemHidden
   // bindings on huge resident lists answer in one check.
   readonly property bool _hasHiddenItems: Hidden.hasHidden(root._hiddenState)
@@ -1050,10 +1052,6 @@ Item {
     return next.changed
   }
 
-  function _refreshHasHiddenItems() {
-    // Derived from _hiddenState; kept for existing internal callers.
-  }
-
   function visibleItems(items) {
     return Hidden.visibleItems(root._hiddenState, items)
   }
@@ -1063,18 +1061,18 @@ Item {
   }
 
   function _markApplied(command, scopes) {
-    const next = Hidden.markApplied(root._hiddenState, command, scopes)
-    root._hiddenState = next.state
+    const next = Hidden.markApplied(root._hiddenApplied, command, scopes)
+    root._hiddenApplied = next.marks
     return next.mark
   }
 
   function _clearApplied(mark) {
-    root._hiddenState = Hidden.clearApplied(root._hiddenState, mark)
+    root._hiddenApplied = Hidden.clearApplied(root._hiddenApplied, mark)
   }
 
   function _consumeApplied(command, scopes) {
-    const next = Hidden.consumeApplied(root._hiddenState, command, scopes)
-    root._hiddenState = next.state
+    const next = Hidden.consumeApplied(root._hiddenApplied, command, scopes)
+    root._hiddenApplied = next.marks
     return next.consumed
   }
 

@@ -52,8 +52,12 @@ eq('a hidden artist id hides by artistId',
   Hidden.isItemHidden(byId, { kind: 'track', id: 'v1', artistId: 'UC1' }), true)
 eq('the id rule does not also record a name rule',
   Hidden.isItemHidden(byId, { kind: 'track', id: 'v2', artist: 'Artist' }), false)
+eq('hiding the same artist twice keeps identity',
+  Hidden.hideArtist(byId, 'UC1', 'Artist') === byId, true)
 const unhidden = Hidden.unhideArtist(byId, 'UC1', 'Artist')
 eq('unhiding the artist clears its id', Hidden.hasHidden(unhidden), false)
+eq('unhiding an absent artist keeps identity',
+  Hidden.unhideArtist(unhidden, 'UC1', 'Artist') === unhidden, true)
 const byName = Hidden.hideArtist(empty, '', 'Only Name')
 eq('name-only hides match non-artist rows',
   Hidden.isItemHidden(byName, { kind: 'track', id: 'v1', artist: 'Only Name' }), true)
@@ -84,24 +88,26 @@ eq('empty lists are not all hidden', Hidden.allItemsHidden(state, []), false)
 section('applied-write marks')
 eq('playlist scopes carry the VL prefix',
   Hidden.playlistScopes('PL1'), ['playlist:VLPL1', 'library:playlists'])
-const marked = Hidden.markApplied(empty, 'playlistEdit', ['playlist:VL1', 'library:playlists'])
+const marked = Hidden.markApplied([], 'playlistEdit', ['playlist:VL1', 'library:playlists'])
 const mark = marked.mark
+eq('applied bookkeeping is separate from the hidden state',
+  'applied' in empty, false)
 eq('marks cap at eight entries',
   (function() {
-    let s = empty
-    for (let i = 0; i < 12; i++) s = Hidden.markApplied(s, 'op' + i, ['s']).state
-    return s.applied.length
+    let s = []
+    for (let i = 0; i < 12; i++) s = Hidden.markApplied(s, 'op' + i, ['s']).marks
+    return s.length
   })(), 8)
-const consumed = Hidden.consumeApplied(marked.state, 'playlistEdit',
+const consumed = Hidden.consumeApplied(marked.marks, 'playlistEdit',
   ['library:playlists', 'playlist:VL1'])
 eq('a matching command and scopes consume the mark', consumed.consumed, true)
-eq('consuming removes only that mark', consumed.state.applied, [])
+eq('consuming removes only that mark', consumed.marks, [])
 eq('different scopes do not consume',
-  Hidden.consumeApplied(marked.state, 'playlistEdit', ['history']).consumed, false)
+  Hidden.consumeApplied(marked.marks, 'playlistEdit', ['history']).consumed, false)
 eq('different commands do not consume',
-  Hidden.consumeApplied(marked.state, 'historyRemove', mark.scopes).consumed, false)
+  Hidden.consumeApplied(marked.marks, 'historyRemove', mark.scopes).consumed, false)
 eq('clearing a mark removes it by identity',
-  Hidden.clearApplied(marked.state, mark).applied, [])
-eq('clearing null is a no-op', Hidden.clearApplied(marked.state, null), marked.state)
+  Hidden.clearApplied(marked.marks, mark), [])
+eq('clearing null is a no-op', Hidden.clearApplied(marked.marks, null), marked.marks)
 
 finish()
