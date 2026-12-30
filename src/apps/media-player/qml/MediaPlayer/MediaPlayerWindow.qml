@@ -16,7 +16,7 @@ import "lib/PhotoAdjust.js" as PhotoAdjust
 import "lib/ShotLib.js" as ShotLib
 import "../Vibranium/Common/Core/text/StringUtils.js" as SU
 import "../Vibranium/Common/Core/text/Format.js" as Format
-import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
+import "lib/RevisionCache.js" as RevisionCache
 
 // The media player window: one image, its neighbours in the folder, a
 // full-width toolbar that can auto-hide, and a status bar over the bottom of
@@ -190,24 +190,23 @@ QtObject {
   // Saved-file thumbnail revisions (the holder-scoped copy of the
   // shell facade's cache): the pixmap cache outlives the window, so
   // a save bumps the revision and a stale preview cannot win.
+  readonly property MediaPlayerThumbnailQueue thumbnails: MediaPlayerThumbnailQueue {
+    window: root
+    backend: root.backend
+    thumbnailRevisionSeq: root._thumbnailRevisionSeq
+  }
   property var _thumbnailRevisions: null
   property int _thumbnailRevisionSeq: 0
+
+  function fileUrl(path) { return Paths.toFileUrl(path) }
+  function normalizeFileUrl(url) { return Paths.normalizeFileUrl(url) }
 
   function _invalidateThumbnail(path) {
     const url = Paths.toFileUrl(path)
     if (url === "") return
-    const revisions = root._thumbnailRevisions ?? BoundedCache.create(64)
-    BoundedCache.put(revisions, url, Date.now() + "-" + root._thumbnailRevisionSeq)
-    root._thumbnailRevisions = revisions
+    root._thumbnailRevisions = RevisionCache.invalidate(root._thumbnailRevisions,
+      url, Date.now() + "-" + root._thumbnailRevisionSeq)
     root._thumbnailRevisionSeq++
-  }
-
-  function _thumbnailUrl(source) {
-    if (source === "" || root._thumbnailRevisionSeq === 0) return source
-    const url = Paths.normalizeFileUrl(source)
-    const revision = BoundedCache.get(root._thumbnailRevisions, url)
-    // The local reader ignores the query; the pixmap cache includes it.
-    return revision === undefined ? source : url + "?vb-thumbnail=" + revision
   }
 
   // Whether the controller currently presents this holder. A holder
@@ -2204,160 +2203,23 @@ QtObject {
     }
   }
 
-  // Qt loads local asynchronous images on one reader thread. Keep at most
-  // one thumbnail in that thread's queue so opening a picture can jump in
-  // between previews and recently visible cards can overtake buffered cells.
-  property var _pendingThumbnails: []
-  property Item _decodingThumbnail: null
-  property VideoPreviewQueue videoPreviews: VideoPreviewQueue {
-    backend: root.backend
-  }
-  property Timer thumbnailWatchdog: Timer {
-    id: thumbnailWatchdog
+  // The thumbnail queue and its shared card types live in
+  // MediaPlayerThumbnailQueue.qml; the window owns the revision sequence and
+  // the backend that the queue's requests are routed through.
+  property alias _decodingThumbnail: root.thumbnails.decodingThumbnail
+  property alias _pendingThumbnails: root.thumbnails.pendingThumbnails
+  readonly property var videoPreviews: root.thumbnails.videoPreviews
 
-    interval: 12000
-    onTriggered: {
-      const stalled = root._decodingThumbnail
-      if (stalled === null) return
-      root._decodingThumbnail = null
-      // Detach the source so its late Ready cannot paint into a card that has
-      // moved on, then let the next queued preview take the slot.
-      if (stalled.status !== Image.Ready && stalled.status !== Image.Error)
-        stalled._decodeSource = ""
-      if (root._pendingThumbnails.length > 0) Qt.callLater(root._startThumbnail)
-    }
+  function _queueThumbnail(item) { root.thumbnails.queueThumbnail(item) }
+  function _retireThumbnail(item) { root.thumbnails.retireThumbnail(item) }
+  function _startThumbnail() { root.thumbnails.startThumbnail() }
+
+  component ThumbnailImage: MediaPlayerThumbnailImage {
+    queue: root.thumbnails
   }
 
-  function _queueThumbnail(item) {
-    root._retireThumbnail(item)
-    if (String(item.versionedSource) === "") return
-    root._pendingThumbnails.push(item)
-    Qt.callLater(root._startThumbnail)
-  }
-
-  function _retireThumbnail(item) {
-    const index = root._pendingThumbnails.indexOf(item)
-    if (index >= 0) root._pendingThumbnails.splice(index, 1)
-    if (root._decodingThumbnail !== item) return
-    root._decodingThumbnail = null
-    thumbnailWatchdog.stop()
-    if (root._pendingThumbnails.length > 0) Qt.callLater(root._startThumbnail)
-  }
-
-  function _startThumbnail() {
-    if (root._destroying || root._decodingThumbnail !== null) return
-    const pending = root._pendingThumbnails
-    if (pending.length === 0) return
-    let next = 0
-    for (let i = 1; i < pending.length; i++) {
-      if (pending[i].decodePriority < pending[next].decodePriority) next = i
-    }
-    const item = pending.splice(next, 1)[0]
-    root._decodingThumbnail = item
-    // One unreadable or stalled source owns the single reader thread until
-    // it reports a terminal status. Cap that wait so a bad file cannot freeze
-    // every thumbnail behind it.
-    thumbnailWatchdog.restart()
-    item.startDecode()
-  }
-
-  component ThumbnailImage: Image {
-    id: thumbnail
-
-    property url requestedSource
-    readonly property url versionedSource: root._thumbnailUrl(String(thumbnail.requestedSource))
-    property int decodePriority: 0
-    property bool fadeIn: false
-    // Keep the Qt source stable until this delegate's request owns the slot.
-    property url _decodeSource
-
-    // PreserveAspectCrop expands the decode request to cover the sourceSize
-    // box. Keep the decode bounded and cover the clipped card at paint time.
-    readonly property real coverScale: implicitWidth > 0 && implicitHeight > 0
-      ? Math.max(parent.width / implicitWidth, parent.height / implicitHeight) : 0
-    anchors.centerIn: parent
-    width: implicitWidth * coverScale
-    height: implicitHeight * coverScale
-    fillMode: Image.Stretch
-    asynchronous: true
-    cache: true
-    source: _decodeSource
-    opacity: status === Image.Ready ? 1 : 0
-    Behavior on opacity {
-      enabled: thumbnail.fadeIn && root.animOn && thumbnail.status === Image.Ready
-      NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-    }
-
-    // Photograph thumbnails come from the backend's libvips
-    // shrink-on-load decoder (no full-resolution frontend decode, disk
-    // cache shared across visits); video posters keep the FFmpeg lane
-    // in VideoCardPreview. Any backend failure falls back to the Qt
-    // decode below, so a missing backend degrades, never blanks.
-    function startDecode() {
-      const wanted = String(thumbnail.requestedSource)
-      const path = wanted !== "" ? root.pathOf(wanted) : ""
-      const backend = root.backend
-      if (backend !== null && backend !== undefined && path.startsWith("/")
-          && !Meta.isMedia(path) && !Meta.isAudio(path)) {
-        // Cards are ~104-200px on screen; the tall sourceSize boxes are
-        // cover-crop headroom for Qt's decoder, not display resolution.
-        // Cap the backend request at a 512 bucket (still 2×+ the card
-        // at DPR 2) — generation cost scales with decoded pixels.
-        const edge = Math.min(512, Math.max(thumbnail.sourceSize.width || 0,
-                                            thumbnail.sourceSize.height || 0))
-        backend.imageThumb(path, edge > 0 ? edge : 512, function(result) {
-          if (String(thumbnail.requestedSource) !== wanted) return
-          const file = String(result?.path ?? "")
-          thumbnail._decodeSource = file !== ""
-            ? Paths.toFileUrl(file) : thumbnail.versionedSource
-          thumbnail.finishDecode()
-        }, function() {
-          if (String(thumbnail.requestedSource) !== wanted) return
-          thumbnail._decodeSource = thumbnail.versionedSource
-          thumbnail.finishDecode()
-        })
-        return
-      }
-      thumbnail._decodeSource = thumbnail.versionedSource
-      // A pixmap-cache hit can be Ready in this turn.
-      thumbnail.finishDecode()
-    }
-
-    function finishDecode() {
-      if (root._decodingThumbnail === thumbnail
-          && (thumbnail.status === Image.Ready || thumbnail.status === Image.Error)) {
-        root._retireThumbnail(thumbnail)
-      }
-    }
-
-    onVersionedSourceChanged: {
-      thumbnail._decodeSource = ""
-      root._queueThumbnail(thumbnail)
-    }
-    onStatusChanged: thumbnail.finishDecode()
-    Component.onCompleted: root._queueThumbnail(thumbnail)
-    Component.onDestruction: root._retireThumbnail(thumbnail)
-  }
-
-  component VideoCardPreview: Loader {
-    id: cardPreview
-
-    required property string path
-    required property bool requested
-
-    readonly property bool ready: item?.status === Image.Ready
-    active: Meta.isMedia(cardPreview.path)
-    anchors.fill: parent
-
-    sourceComponent: VideoPreview {
-      queue: root.videoPreviews
-      path: cardPreview.path
-      // An audio container has no video frame to decode. Asking the poster
-      // queue anyway paid a full ffmpeg start per card that could only fail;
-      // the music glyph is the card's preview.
-      requested: cardPreview.requested && !Meta.isAudio(cardPreview.path)
-      fillMode: Image.PreserveAspectCrop
-    }
+  component VideoCardPreview: MediaPlayerVideoCardPreview {
+    queue: root.thumbnails
   }
 
   component WelcomePreviewCard: Rectangle {

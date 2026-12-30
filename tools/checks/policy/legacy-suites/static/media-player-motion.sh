@@ -63,6 +63,9 @@ ANN_SRC="$(<"$ANNOTATIONS")"
 META_SRC="$(<"$META")"
 INFO_SERVICE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoService.qml")"
 EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerExporter.qml")"
+THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"
+THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+THUMB_SPLIT_SRC="$SRC$THUMB_QUEUE_SRC$THUMB_IMAGE_SRC"
 IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/src/imageworker.cpp")"
 MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 CATALOG_SRC="$(<"$CATALOG")"
@@ -1219,17 +1222,17 @@ t_contains "recent previews decode at a bounded size" \
 t_contains "portrait previews also have a height bound" \
   "sourceSize.height: 960" "$SRC"
 t_contains "preview cover sizing happens after the decode" \
-  "width: implicitWidth * coverScale" "$SRC"
+  "width: implicitWidth * coverScale" "$THUMB_IMAGE_SRC"
 t_contains "shelf previews wait until the card enters the viewport" \
   "if (previewVisible && sessionActive) previewRequested = true" "$SRC"
 t_contains "recent previews only load while the welcome is up" \
   "root.pageShift > 0.5" "$SRC"
 t_contains "recent previews start hidden and fade when ready" \
-  "opacity: status === Image.Ready ? 1 : 0" "$SRC"
+  "opacity: status === Image.Ready ? 1 : 0" "$THUMB_IMAGE_SRC"
 t_contains "a warm thumbnail releases the slot immediately" \
-  "thumbnail.finishDecode()" "$SRC"
+  "thumbnail.finishDecode()" "$THUMB_IMAGE_SRC"
 t_contains "the preview queue admits only one decode at a time" \
-  "root._decodingThumbnail !== null" "$SRC"
+  "root.decodingThumbnail !== null" "$THUMB_QUEUE_SRC"
 t_contains "the shelf is capped at eight previews" \
   "list.length > 8 ? list.slice(0, 8)" "$SRC"
 t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.recentFiles.length))" "$SRC"
@@ -1464,7 +1467,7 @@ t_contains "visible strip previews survive a file switch" \
 t_not_contains "no hidden preloader queues ahead of the visible row" \
   "function _stripPreloadIndices()" "$SRC"
 t_contains "a recycled strip cell starts its fade again" \
-  'thumbnail._decodeSource = ""' "$SRC"
+  'thumbnail._decodeSource = ""' "$THUMB_IMAGE_SRC"
 t_contains "the current frame is scrolled into view" \
   "root._stripScrollTo(root._stripCenterX(i))" "$SRC"
 t_contains "a reveal snaps to the current frame" \
@@ -1504,10 +1507,12 @@ t_contains "visible row decodes are the strip's first jobs" \
   "queued ahead of its visible cells" "$SRC"
 t_contains "the row still warms its neighbours" \
   "cacheBuffer: 480" "$SRC"
-t_eq "the strip and the bounded shelves use the shared thumbnail type" "3" \
+t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" \
   "$(grep -c 'ThumbnailImage {' "$WINDOW")"
 t_eq "the shared thumbnail type enables the pixmap cache" "1" \
-  "$(grep -c 'cache: true' "$WINDOW")"
+  "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+t_contains "the split thumbnail cards read the window's queue" \
+  "queue: root.thumbnails" "$SRC"
 SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^            }/ { exit }' "$WINDOW")"
 t_contains "the bounded outgoing slide stays out of the pixmap cache" \
   "cache: false" "$SLIDE_PICTURE"

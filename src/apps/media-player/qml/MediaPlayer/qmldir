@@ -19,3 +19,6 @@ MediaPlayerBackend 1.0 MediaPlayerBackend.qml
 MediaPlayerExporter 1.0 MediaPlayerExporter.qml
 MediaPlayerInfoService 1.0 MediaPlayerInfoService.qml
 MediaPlayerTileGrid 1.0 MediaPlayerTileGrid.qml
+MediaPlayerThumbnailQueue 1.0 MediaPlayerThumbnailQueue.qml
+MediaPlayerThumbnailImage 1.0 MediaPlayerThumbnailImage.qml
+MediaPlayerVideoCardPreview 1.0 MediaPlayerVideoCardPreview.qml
