@@ -204,7 +204,7 @@ Rectangle {
         visible: part !== null
         spacing: 6
         Text {
-          objectName: statusPart.part !== null && index > 0 && statusPart.part.target !== true
+          objectName: statusPart.part !== null && statusPart.index > 0 && statusPart.part.target !== true
             ? "fileManagerStatusSeparator" : ""
           // The symlink target is a suffix of the filename, not a
           // second metadata column, so it gets no pipe before it.
@@ -217,17 +217,17 @@ Rectangle {
         }
         Text {
           objectName: statusPart.part === null ? "" : statusPart.part.target === true
-            ? "fileManagerStatusSelectedTarget" : index === 0 ? "fileManagerStatusSelectedLabel" : ""
+            ? "fileManagerStatusSelectedTarget" : statusPart.index === 0 ? "fileManagerStatusSelectedLabel" : ""
           width: Math.min(implicitWidth, selectedStatusModule.partWidth)
           text: String(statusPart.part?.text ?? "")
           color: statusPart.part?.broken === true ? Ui.tint("red", 0.6)
-            : index === 0 ? Ui.tint("foreground_0", 0.78)
+            : statusPart.index === 0 ? Ui.tint("foreground_0", 0.78)
             : Ui.tint("foreground_1", 0.58)
           font.family: Ui.fontFamily
           font.pixelSize: Ui.fontXs
           font.italic: statusPart.part?.italic === true
           horizontalAlignment: Text.AlignRight
-          elide: index === 0 || statusPart.part?.target === true
+          elide: statusPart.index === 0 || statusPart.part?.target === true
             ? Text.ElideMiddle : Text.ElideRight
           textFormat: Text.PlainText
         }

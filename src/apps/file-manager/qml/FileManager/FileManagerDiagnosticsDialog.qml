@@ -321,6 +321,7 @@ Item {
         Repeater {
           model: dialog.groups
           delegate: Column {
+            id: diagnosticGroup
             required property var modelData
             width: diagnosticsGroups.width
             spacing: 0
@@ -329,14 +330,14 @@ Item {
               objectName: "fileManagerSettingsSectionHeader"
               labelObjectName: "fileManagerSettingsSectionTitle"
               ruleObjectName: "fileManagerSettingsSectionRule"
-              text: String(modelData.title ?? "")
+              text: String(diagnosticGroup.modelData.title ?? "")
               air: Ui.l
             }
 
             Repeater {
               // Nested JSON arrays reach QML as sequences, so this is a
               // plain model assignment rather than an Array.isArray test.
-              model: modelData.checks ?? []
+              model: diagnosticGroup.modelData.checks ?? []
               delegate: Column {
                 id: diagnosticCheck
                 required property var modelData

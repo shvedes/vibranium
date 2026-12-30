@@ -8,6 +8,7 @@ import Vibranium.Common.Ui 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 import "FileManagerGrouping.js" as Grouping
+import "FileManagerProbe.js" as Probe
 
 // The File Manager's resident facade. It owns the open-window list, the
 // per-window request queue and the presentation preferences. Each window
@@ -1660,22 +1661,6 @@ QtObject {
     vbFileManager.quitNow()
   }
 
-  function _probeFindItem(item, name) {
-    if (!item || !item.children)
-      return null
-    for (let i = 0; i < item.children.length; i++) {
-      const child = item.children[i]
-      if (!child)
-        continue
-      if (child.objectName === name)
-        return child
-      const nested = root._probeFindItem(child, name)
-      if (nested)
-        return nested
-    }
-    return null
-  }
-
   function _probeCountItems(item, name) {
     if (!item || !item.children)
       return 0
@@ -1707,7 +1692,7 @@ QtObject {
     }
     const surface = win.window
     const content = surface ? surface.contentItem : null
-    const find = name => content ? root._probeFindItem(content, name) : null
+    const find = name => content ? Probe.findItem(content, name) : null
     const page = find("fileManagerDevicePropertiesPage")
     const titleItem = find("fileManagerDevicePropertiesTitle")
     const popupName = find("fileManagerDevicePropertiesName")
@@ -1836,7 +1821,7 @@ QtObject {
     const content = surface ? surface.contentItem : null
     if (!win || !content)
       return null
-    return root._probeFindItem(content, "fileManagerMountPointDialog")
+    return Probe.findItem(content, "fileManagerMountPointDialog")
   }
 
   function _probeMountPointSnapshot(tag) {
@@ -1847,7 +1832,7 @@ QtObject {
     }
     const surface = win.window
     const content = surface ? surface.contentItem : null
-    const find = name => content ? root._probeFindItem(content, name) : null
+    const find = name => content ? Probe.findItem(content, name) : null
     const dlg = find("fileManagerMountPointDialog")
     const frame = find("fileManagerMountPointFrame")
     const pathField = find("fileManagerMountPointPath")
@@ -2102,7 +2087,7 @@ QtObject {
       }
       console.log("KV step" + root._driveIndex + "_mount_fill=" + String(!!dlg))
     } else if (doWhat === "mountPointScroll") {
-      const settings = root._probeFindItem(
+      const settings = Probe.findItem(
         root._activeWindow()?.window?.contentItem, "fileManagerMountPointSettings")
       if (settings)
         settings.contentY = Number(step.y ?? 100)
@@ -2110,7 +2095,7 @@ QtObject {
     } else if (doWhat === "mountPointSave") {
       const dlg = root._probeMountPointDialog()
       const content = root._activeWindow()?.window?.contentItem
-      const save = content ? root._probeFindItem(content, "fileManagerMountPointSave") : null
+      const save = content ? Probe.findItem(content, "fileManagerMountPointSave") : null
       console.log("KV step" + root._driveIndex + "_mount_save_enabled="
         + String(!!(save && save.enabled === true)))
       if (dlg)
@@ -2156,49 +2141,8 @@ QtObject {
       } else {
         console.log("KV step" + root._driveIndex + "_grab=no-window")
       }
-    } else if (doWhat === "settingsOpen") {
-      const win = root._activeWindow()
-      if (win && typeof win._openSettings === "function")
-        win._openSettings()
-      console.log("KV step" + root._driveIndex + "_settings_open="
-        + String(!!(win && win.settingsOpen === true)))
-      wait = true
-    } else if (doWhat === "settingsChoose") {
-      const content = root._activeWindow()?.window?.contentItem
-      const mode = String(step.mode ?? "")
-      const item = content ? root._probeFindItem(content,
-        "fileManagerStartupChoice_" + mode) : null
-      if (item && typeof item.activate === "function") item.activate()
-      console.log("KV step" + root._driveIndex + "_settings_choice="
-        + String(!!item))
-      wait = true
-    } else if (doWhat === "settingsToggle") {
-      const content = root._activeWindow()?.window?.contentItem
-      const pref = String(step.preference ?? "")
-      const toggle = content ? root._probeFindItem(content,
-        "fileManagerSettingsToggle_" + pref) : null
-      const wanted = step.checked === true
-      if (toggle && typeof toggle.toggled === "function") toggle.toggled(wanted)
-      console.log("KV step" + root._driveIndex + "_settings_toggle="
-        + String(!!toggle))
-      wait = true
-    } else if (doWhat === "settingsState") {
-      const win = root._activeWindow()
-      const content = win?.window?.contentItem
-      const mode = String(step.mode ?? "")
-      const pref = String(step.preference ?? "")
-      const choice = content ? root._probeFindItem(content,
-        "fileManagerStartupChoice_" + mode) : null
-      const toggle = content ? root._probeFindItem(content,
-        "fileManagerSettingsToggle_" + pref) : null
-      console.log("KV step" + root._driveIndex + "_settings_state="
-        + JSON.stringify({
-          open: win?.settingsOpen === true,
-          startupMode: String(win?.prefs?.startupMode ?? ""),
-          thumbnailImages: win?.prefs?.thumbnailImages === true,
-          choiceSelected: choice?.selected === true,
-          toggleChecked: toggle?.checked === true
-        }))
+    } else if (doWhat.startsWith("settings")) {
+      Probe.settingsStep(root, doWhat, step)
       wait = true
     } else if (doWhat === "gitUi") {
       const win = root._activeWindow()
