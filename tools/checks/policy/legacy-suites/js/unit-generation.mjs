@@ -487,6 +487,12 @@ group('an explicitly referenced tree checks cleanly without mutation', () => {
   eq('reconciled --check exits zero', result.ok, true)
   contains('reconciliation is reported', result.stdout, '52 declarations and 5 hook paths reconciled with module.toml')
   eq('no file was written', snapshot(root), before)
+  // A stray copy outside shell/ is not an ownership input.
+  const stray = path.join(root, 'scratch')
+  fs.mkdirSync(stray, { recursive: true })
+  fs.copyFileSync(path.join(root, 'shell/boot/module.toml'), path.join(stray, 'module.toml'))
+  const strayResult = run(root, ['--check'])
+  eq('a copied manifest outside shell is ignored', strayResult.ok, true)
   fs.rmSync(root, { recursive: true, force: true })
 })
 group('undeclared, stale, duplicated and uncovered paths fail both modes', () => {
