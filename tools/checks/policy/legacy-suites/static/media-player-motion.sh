@@ -66,6 +66,8 @@ EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlay
 THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"
 THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
 THUMB_SPLIT_SRC="$SRC$THUMB_QUEUE_SRC$THUMB_IMAGE_SRC"
+RECENT_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/RecentList.js"
+RECENT_LIB_SRC="$(<"$RECENT_LIB")"
 IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/src/imageworker.cpp")"
 MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 CATALOG_SRC="$(<"$CATALOG")"
@@ -1151,7 +1153,7 @@ t_contains "a recent card opens its file" \
 t_contains "folders opened from the welcome are recorded" \
   "root._noteRecentFolder(request.dir)" "$SRC"
 t_contains "folders persist under their own key" \
-  'ShellState.updateSection("mediaPlayer", { folders: list })' "$SRC"
+  'ShellState.updateSection("mediaPlayer", { folders: next })' "$SRC"
 t_contains "folders get their own recent shelf" 'text: "RECENT FOLDERS"' "$SRC"
 t_contains "a recent folder opens its folder" \
   "root.openFolder(folderCard.path)" "$SRC"
@@ -1202,13 +1204,13 @@ t_contains "opening a folder turns the strip on" \
 t_contains "disk arrays are normalized before the shelves read them" \
   "function _pathList(value)" "$SRC"
 t_contains "the normalizer round-trips the sequence wrapper" \
-  "JSON.parse(JSON.stringify(list))" "$SRC"
+  "JSON.parse(JSON.stringify(list))" "$RECENT_LIB_SRC"
 t_contains "the file shelf uses an incremental model" \
   "property ListModel recentModel" "$SRC"
 t_contains "deleting one row reuses the other previews" \
-  "model.move(found, target, 1)" "$SRC"
+  "model.move(found, target, 1)" "$RECENT_LIB_SRC"
 t_contains "only the rows that left the list are removed" \
-  "while (model.count > wanted.length) model.remove(model.count - 1)" "$SRC"
+  "while (model.count > wanted.length) model.remove(model.count - 1)" "$RECENT_LIB_SRC"
 t_contains "a surviving row keeps its path role" \
   "required property string path" "$SRC"
 t_contains "an empty folder ends the folder session" \
@@ -1234,7 +1236,7 @@ t_contains "a warm thumbnail releases the slot immediately" \
 t_contains "the preview queue admits only one decode at a time" \
   "root.decodingThumbnail !== null" "$THUMB_QUEUE_SRC"
 t_contains "the shelf is capped at eight previews" \
-  "list.length > 8 ? list.slice(0, 8)" "$SRC"
+  "list.length > CAP ? list.slice(0, CAP)" "$RECENT_LIB_SRC"
 t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.recentFiles.length))" "$SRC"
 t_not_contains "recent entries have no delete glyph" 'name: "remove"' "$SRC"
 t_contains "a folder session stays out of the file shelf" \
@@ -1244,7 +1246,7 @@ t_contains "opening a folder starts a folder session" \
 t_contains "the folder shelf reads an incremental projection of saved state" \
   "model: root.recentFolderModel" "$SRC"
 t_contains "every shown file is recorded once, newest first" \
-  'ShellState.updateSection("mediaPlayer", { recent: list })' "$SRC"
+  'ShellState.updateSection("mediaPlayer", { recent: next })' "$SRC"
 t_contains "Open keeps the default surface" \
   'label: "Open"' "$SRC"
 t_not_match "Open is not accent-filled" \
