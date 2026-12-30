@@ -242,7 +242,6 @@ Item {
   function _pathAccept() { pathController._pathAccept() }
   function _pathNavKey(key) { pathController._pathNavKey(key) }
 
-
   // Seeded from the persisted preference at construction so the first
   // paint already carries the restored width; _begin re-syncs it in case
   // prefs changed while closed, and drag commits write back via setPref.
@@ -411,7 +410,6 @@ Item {
   property real _rubberStartY: 0
   property real _rubberX: 0
   property real _rubberY: 0
-
 
   readonly property var stats: {
     let folders = 0
@@ -683,7 +681,6 @@ Item {
     }
     if (root._presented) content.forceActiveFocus()
   }
-
 
   // ------------------------------------------------------------ navigation
 
@@ -3582,6 +3579,7 @@ Item {
       PickerSidebar {
         id: sidebarPanel
         picker: root
+        z: root.compactLayout ? 40 : 1
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -4234,6 +4232,8 @@ Item {
       PickerPathPopup {
         id: pathPopup
         picker: root
+        anchors.fill: parent
+        z: 30
         anchorBar: pathBar
         scrimTop: header.height
         scrimBottomInset: Math.max(0, content.height - footer.y)

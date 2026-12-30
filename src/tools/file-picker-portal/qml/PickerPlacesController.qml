@@ -96,9 +96,11 @@ QtObject {
     root._networkConnected, root._networkDiscovered,
     function(uri) { return root._locationName(uri) })
 
-  readonly property var networkRows: PlacesLogic.networkOnlyRows(root.allNetworkRows)
+  readonly property var networkRows: PlacesLogic.networkOnlyRows(
+    root.allNetworkRows, row => root._portableRow(row))
 
-  readonly property var portableDevices: PlacesLogic.portableRows(root.allNetworkRows)
+  readonly property var portableDevices: PlacesLogic.portableRows(
+    root.allNetworkRows, row => root._portableRow(row))
 
   readonly property var orderedDevices: PlacesLogic.orderedDevices(
     root._devicesBackend, window.prefs.deviceOrder,

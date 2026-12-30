@@ -5217,6 +5217,24 @@ adapter = "native-contract"
 owner = "default"
 
 [[target]]
+id = "tool/file-picker-portal/unit/picker-places-logic"
+file = "src/tools/file-picker-portal/tests/unit/picker-places-logic.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "tool/file-picker-portal"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
 id = "tool/screenshot/contract/screenshot-flow"
 file = "src/tools/screenshot/tests/contract/screenshot-flow-test.sh"
 category = "cli"
