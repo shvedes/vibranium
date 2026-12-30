@@ -118,6 +118,12 @@ Item {
     ticker.running = false
     kv("probe.steps.planned", probe.steps.length)
     kv("probe.steps.ran", probe.ran)
+    // Read at the end, after every FilePresence step has tracked and
+    // released its paths: the binding-loop leak only grows the catalog
+    // observer count on later track/release cycles, so an early read
+    // (in pathDerivation) would still show 1 with the bug present.
+    const shareDiag = Paths.shareCatalogPath !== "" ? FilePresence.diagnostics()[Paths.shareCatalogPath] : null
+    kv("derive.shareCatalog.observers", shareDiag ? String(shareDiag.observers) : "-1")
     console.log("##DONE##")
   }
 
@@ -341,8 +347,8 @@ Item {
     // binding re-evaluation would show up here as observers > 1.
     kv("derive.generationRoot.staged", Paths.generationRoot !== "" && Paths.shareRoot === Paths.generationRoot + "/share/vibranium")
     kv("derive.settingsCatalogPath.underShareOrCheckout", Paths.shareCatalogPath !== "" ? Paths.settingsCatalogPath.indexOf(Paths.shareRoot + "/") === 0 : Paths.settingsCatalogPath.indexOf("/shell/common/settings/") > 0)
-    const shareDiag = Paths.shareCatalogPath !== "" ? FilePresence.diagnostics()[Paths.shareCatalogPath] : null
-    kv("derive.shareCatalog.observers", shareDiag ? String(shareDiag.observers) : "-1")
+    // derive.shareCatalog.observers is emitted by finish(): only the
+    // end-of-run count catches the track-in-binding leak.
 
     kv("derive.runtimeEnvFile.under", under(Paths.vibraniumRuntime, Paths.runtimeEnvFile))
     kv("derive.runtimeEnvFile.suffix", Paths.runtimeEnvFile === Paths.vibraniumRuntime + "/settings.env")
