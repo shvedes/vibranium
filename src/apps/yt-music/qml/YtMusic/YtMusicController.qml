@@ -6,6 +6,9 @@ import Vibranium.Common.Core 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Ui/NowPlaying.js" as NP
 import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
+import "YtMusicPlayback.js" as Playback
+import "YtMusicBrowse.js" as Browse
+import "YtMusicHidden.js" as Hidden
 
 // The YT Music controller: the single owner between the resident
 // backend and whatever window is currently showing it.
@@ -78,11 +81,10 @@ Item {
   // queue track's own duration is known from the start, so a zero
   // snapshot duration falls back to it (a real 0-length source has
   // neither, and still reads 0).
-  readonly property real durationSec: root._snapshotDuration(root.snapshot)
+  readonly property real durationSec: Playback.snapshotDuration(root.snapshot)
 
   function _snapshotDuration(snapshot) {
-    const duration = root._num(snapshot.durationSec, 0)
-    return duration > 0 ? duration : root._num(snapshot.track?.durationSec, 0)
+    return Playback.snapshotDuration(snapshot)
   }
   // Volume and mute mirror the live PipeWire/WirePlumber stream node;
   // the app keeps no software level of its own.
@@ -100,12 +102,9 @@ Item {
   readonly property string errorScope: String(root.snapshot.errorScope ?? "")
   // One wording for the scope label, shared by the playback bar and
   // the queue's current entry (both read this, neither re-derives it).
-  readonly property string errorScopeLabel: root.errorScope === "track" ? "This track"
-    : root.errorScope === "provider" ? "Provider"
-    : root.errorScope === "request" ? "Request" : ""
-  readonly property string playbackErrorText: root.errorString === "" ? ""
-    : (root.errorScopeLabel !== "" ? root.errorScopeLabel + ": " + root.errorString
-       : root.errorString)
+  readonly property string errorScopeLabel: Playback.labelForErrorScope(root.errorScope)
+  readonly property string playbackErrorText: Playback.errorText(
+    root.errorString, root.errorScopeLabel)
   readonly property bool canConfirmContent: root.errorCode === "content-confirmation-required"
   // Manual signed retry is offered only for an age-restricted error with
   // a verified session and the backend's signed-playback capability
@@ -141,13 +140,8 @@ Item {
   readonly property bool accountAuthenticated: root.authenticated
   // Why login-gated controls are inert, in one wording every surface
   // shows as its disabled tip. Empty while authenticated.
-  readonly property string signInRequiredReason: root.accountAuthenticated ? ""
-    : root.accountState === "invalid"
-      ? (root.accountReason === "verification-failed" || root.accountReason === "verification-timeout"
-         ? "Couldn't verify sign-in — sign in again in Settings"
-         : "Session expired — sign in again in Settings")
-    : root.accountState === "verifying" ? "Checking sign-in…"
-    : "Sign in in Settings to use this"
+  readonly property string signInRequiredReason: Playback.signInRequiredReason(
+    root.accountAuthenticated ? { authenticated: true } : root.account)
   readonly property string accountPersistence: String(root.account.persistence ?? "")
   // Display name when the backend publishes one (account.name);
   // empty on backends that only carry the verified state.
@@ -202,84 +196,36 @@ Item {
   }
   // The recents page projects these as typed sections in chip
   // order (songs list, collection tiles,...), like All results.
-  readonly property var recentSections: {
-    const order = root.searchTypeList
-      .map(function(e) { return e.t })
-      .filter(function(t) { return t !== "all" })
-      .concat(["all"])
-    const labels = {}
-    for (let i = 0; i < root.searchTypeList.length; i++)
-      labels[root.searchTypeList[i].t] = root.searchTypeList[i].label
-    const byType = {}
-    const all = root.recentSearches
-    for (let i = 0; i < all.length; i++) {
-      const t = all[i].t
-      if (byType[t] === undefined) byType[t] = []
-      byType[t].push(all[i])
-    }
-    const out = []
-    for (let i = 0; i < order.length; i++) {
-      const t = order[i]
-      if (byType[t] !== undefined && byType[t].length > 0)
-        out.push({ type: t, label: labels[t], entries: byType[t] })
-    }
-    return out
-  }
+  readonly property var recentSections: Browse.recentSections(
+    root.recentSearches, root.searchTypeList)
 
   function _recentEntry(value) {
-    if (typeof value === "string") {
-      const q = value.trim()
-      return q !== "" ? { q: q, t: "all" } : null
-    }
-    if (value === null || value === undefined || typeof value !== "object")
-      return null
-    const q = String(value.q ?? "").trim()
-    if (q === "") return null
-    return { q: q, t: root._normalizeSearchType(String(value.t ?? "all")) }
+    return Browse.recentEntry(value, root._normalizeSearchType)
   }
 
   function _recordRecentSearch(query, type) {
-    const q = String(query ?? "").trim()
-    if (q === "") return
-    const t = root._normalizeSearchType(
-      type !== null && type !== undefined ? type : root.searchType)
-    const lower = q.toLowerCase()
-    const kept = root.recentSearches.filter(function(prev) {
-      return !(String(prev.q).toLowerCase() === lower && prev.t === t)
-    })
-    kept.unshift({ q: q, t: t })
-    root.setSetting("recentSearches", kept.slice(0, 24))
+    const next = Browse.recordRecent(root.recentSearches, query,
+      type !== null && type !== undefined ? type : root.searchType,
+      root._normalizeSearchType)
+    if (next !== null) root.setSetting("recentSearches", next)
   }
 
   function removeRecentSearch(entry) {
-    const norm = root._recentEntry(
+    const next = Browse.removeRecent(root.recentSearches,
       entry !== null && entry !== undefined && typeof entry === "object"
-        ? entry : String(entry ?? ""))
-    if (norm === null) return
-    const lower = norm.q.toLowerCase()
-    root.setSetting("recentSearches", root.recentSearches.filter(function(prev) {
-      return !(String(prev.q).toLowerCase() === lower && prev.t === norm.t)
-    }))
+        ? entry : String(entry ?? ""), root._normalizeSearchType)
+    if (next !== null) root.setSetting("recentSearches", next)
   }
 
   // "All" clears everything; any other type clears only its own.
   function clearRecentSearches(type) {
-    const t = type !== null && type !== undefined ? String(type) : "all"
-    if (t === "all") {
-      root.setSetting("recentSearches", [])
-      return
-    }
-    root.setSetting("recentSearches", root.recentSearches.filter(function(e) {
-      return e.t !== t
-    }))
+    root.setSetting("recentSearches", Browse.clearRecent(root.recentSearches, type))
   }
 
   // Recents as the page shows them for a chip: every type grouped
   // for "all", only that type's section otherwise (live binding).
   function recentSectionsFor(type) {
-    const t = String(type ?? "all")
-    if (t === "all") return root.recentSections
-    return root.recentSections.filter(function(sec) { return sec.type === t })
+    return Browse.recentSectionsFor(root.recentSections, type)
   }
 
   function submitRecentSearch(entry) {
@@ -292,11 +238,7 @@ Item {
     root.runSearch(true)
   }
   readonly property string playbackUnavailableText: root.canPlay ? ""
-    : String(root.capabilities.playbackReason ?? "") === "no-authorized-source"
-      ? "Playback is unavailable: YouTube Music offers no authorized audio source for native playback. Browsing and search still work."
-      : String(root.capabilities.playbackReason ?? "") === "fixture-media-unconfigured"
-        ? "Playback is unavailable: no fixture media source is configured."
-        : "Playback is unavailable for this provider."
+    : Playback.playbackUnavailableText(root.capabilities)
   readonly property bool backendReady: root.backend !== null && root.backend.ready === true
   readonly property bool backendFailed: root.backend !== null && root.backend.failed === true
   readonly property string backendFailure: root.backend !== null ? String(root.backend.failure ?? "") : ""
@@ -316,18 +258,7 @@ Item {
   readonly property real position: {
     const tick = root._tick
     void tick
-    if (root._seekTargetSec >= 0) {
-      const targetDuration = root.durationSec
-      return targetDuration > 0
-        ? Math.min(root._seekTargetSec, targetDuration)
-        : root._seekTargetSec
-    }
-    const sample = root.snapshot
-    const base = root._num(sample.positionSec, 0)
-    if (sample.state !== "playing" || sample._receivedAtMs === undefined) return base
-    const advanced = base + (Date.now() - sample._receivedAtMs) / 1000
-    const duration = root._snapshotDuration(sample)
-    return duration > 0 ? Math.min(advanced, duration) : advanced
+    return Playback.position(root.snapshot, root._seekTargetSec, root.durationSec)
   }
 
   // Buffered-ahead extent from the snapshot's bufferedMs: the
@@ -341,12 +272,9 @@ Item {
   // (reset on track change or repeat wrap, in _onSnapshot).
   property real _bufferedEndMax: -1
   property string _bufferedEndTrackId: ""
-  readonly property real bufferedEndSec: {
-    const end = Math.max(root.position + root.bufferedSec,
-      root._bufferedEndMax)
-    const duration = root.durationSec
-    return duration > 0 ? Math.min(end, duration) : end
-  }
+  readonly property real bufferedEndSec: Playback.bufferedEndSec(
+    root.position, root._num(root.snapshot.bufferedMs, 0),
+    root._bufferedEndMax, root.durationSec)
 
   property Connections clock: Connections {
     target: PlaybackClock
@@ -637,11 +565,7 @@ Item {
       root.likedPage = null
       root.likedLoading = false
       root._likedLoaded = false
-      root._hiddenKeys = ({})
-      root._hiddenArtistIds = ({})
-      root._hiddenArtistNames = ({})
-      root._hasHiddenItems = false
-      root._appliedWrites = []
+      root._hiddenState = Hidden.emptyState()
       // Warm page cache holds account-annotated pages: none of it
       // may survive into the signed-out (or next-account) session.
       root._cacheForgetAll()
@@ -757,15 +681,14 @@ Item {
 
   function seekTo(seconds) {
     const level = Math.max(0, Number(seconds) || 0)
+    const state = Playback.pendingValue(
+      root._seekInFlight, root._seekPendingValue, level)
     // The elapsed bar follows the target instantly, even while
     // the seek itself is still in flight behind an earlier one.
     root._seekTargetSec = level
-    if (root._seekInFlight) {
-      root._seekPendingValue = level
-      return
-    }
-    root._seekInFlight = true
-    root._seekPendingValue = -1
+    root._seekInFlight = state.inFlight
+    root._seekPendingValue = state.pending
+    if (!state.send) return
     root._call("seek", { positionSec: level },
       function() {
         root._seekInFlight = false
@@ -796,17 +719,16 @@ Item {
 
   // Shared-kit volume intent: YT levels are already normalized 0..1.
   function setVolume01(value01) {
-    root.setVolume(Math.max(0, Math.min(1, Number(value01) || 0)))
+    root.setVolume(Playback.clamp01(value01))
   }
 
   function setVolume(value) {
-    const level = Math.max(0, Math.min(1, Number(value) || 0))
-    if (root._volumeInFlight) {
-      root._volumePendingValue = level
-      return
-    }
-    root._volumeInFlight = true
-    root._volumePendingValue = -1
+    const level = Playback.clamp01(value)
+    const state = Playback.pendingValue(
+      root._volumeInFlight, root._volumePendingValue, level)
+    root._volumeInFlight = state.inFlight
+    root._volumePendingValue = state.pending
+    if (!state.send) return
     root._call("setVolume", { volume: level },
       function() {
         root._volumeInFlight = false
@@ -833,14 +755,12 @@ Item {
   }
 
   function setRepeat(mode) {
-    const allowed = ["off", "all", "one"]
-    root._call("setRepeat", { mode: allowed.indexOf(mode) >= 0 ? mode : "off" },
+    root._call("setRepeat", { mode: Playback.normalizeRepeat(mode) },
       function() { }, null)
   }
 
   function cycleRepeat() {
-    const mode = root.repeat
-    root.setRepeat(mode === "off" ? "all" : mode === "all" ? "one" : "off")
+    root.setRepeat(Playback.cycleRepeat(root.repeat))
   }
 
   // Error recovery intents. The surfaces gate these on the snapshot
@@ -860,90 +780,24 @@ Item {
 
   // --- track payloads and playback intents -----------------------------------
 
-  // Credits sanitize mirrors the backend caps (Track::fromJson
-  // re-validates regardless): array, max 16, each a non-empty
-  // trimmed name ≤256 chars, id only when UC/MPSP-prefixed ≤64.
-  // Junk entries coerce out; the key is omitted entirely when
-  // nothing valid remains.
   function _artistsPayload(track) {
-    // Duck-typed, not Array.isArray: row objects delivered through QML
-    // list delegates carry `artists` as a sequence (V4Sequence) where
-    // Array.isArray is false; queuing those rows must keep the credits.
-    const list = track.artists
-    const count = list !== null && list !== undefined
-      && typeof list.length === "number" ? list.length : 0
-    const out = []
-    for (let i = 0; i < count && out.length < 16; i++) {
-      const entry = list[i]
-      if (entry === null || entry === undefined || typeof entry !== "object"
-          || typeof entry.name !== "string")
-        continue
-      const name = entry.name.trim()
-      if (name === "") continue
-      const clean = { name: name.slice(0, 256) }
-      const id = String(entry.id ?? "")
-      if ((id.startsWith("UC") || id.startsWith("MPSP")) && id.length <= 64)
-        clean.id = id
-      out.push(clean)
-    }
-    return out.length > 0 ? out : null
+    return Playback.artistsPayload(track)
   }
 
   function _trackPayload(track) {
-    const t = track && typeof track === "object" ? track : ({})
-    const payload = {
-      id: String(t.id ?? ""),
-      title: String(t.title ?? ""),
-      artist: String(t.artist ?? t.subtitle ?? ""),
-      album: String(t.album ?? ""),
-      artistId: String(t.artistId ?? ""),
-      albumId: String(t.albumId ?? ""),
-      durationSec: Number(t.durationSec ?? 0) || 0,
-      artworkUrl: String(t.artworkUrl ?? ""),
-      kind: "track"
-    }
-    // Per-artist credits and the explicit badge must survive
-    // frontend queueing (row play, queue append, downloads) —
-    // dropping them left restored queue entries credit-less.
-    const artists = root._artistsPayload(t)
-    if (artists !== null) payload.artists = artists
-    if (t.explicit === true) payload.explicit = true
-    // Release type drives the title-click rule (album page vs
-    // track page for singles/EPs); forward it like the credits.
-    const itemType = String(t.itemType ?? "")
-    if (itemType !== "") payload.itemType = itemType
-    const videoType = String(t.videoType ?? "")
-    if (videoType !== "") payload.videoType = videoType
-    // Episode identity must survive queueing so the player
-    // panel can route the show name to the podcast page.
-    const podcastId = String(t.podcastId ?? "")
-    if (podcastId.startsWith("MPSP") && podcastId.length <= 64)
-      payload.podcastId = podcastId
-    const podcast = String(t.podcast ?? "")
-    if (podcast !== "") payload.podcast = podcast.slice(0, 256)
-    const episodeId = String(t.episodeId ?? "")
-    if (episodeId.startsWith("MPED") && episodeId.length <= 64)
-      payload.episodeId = episodeId
-    return payload
+    return Playback.trackPayload(track)
   }
 
   function _isTrack(item) {
-    return item !== null && item !== undefined
-      && String(item.kind ?? "track") === "track"
+    return Playback.isTrack(item)
   }
 
   function _sameItem(a, b) {
-    if (a === b) return true
-    if (a === null || b === null || a === undefined || b === undefined) return false
-    const aid = String(a.id ?? "")
-    if (aid !== "" && aid === String(b.id ?? "")) return true
-    return String(a.title ?? "") !== ""
-      && String(a.title ?? "") === String(b.title ?? "")
-      && String(a.artist ?? a.subtitle ?? "") === String(b.artist ?? b.subtitle ?? "")
+    return Playback.sameItem(a, b)
   }
 
   function _queueable(item) {
-    return root._isTrack(item) && String(item.id ?? "") !== "" && item.playable !== false
+    return Playback.queueable(item)
   }
 
   // A download needs a playable provider id, the same identity rule
@@ -1075,30 +929,12 @@ Item {
   readonly property bool offline: root.snapshot.network === "offline"
   signal itemMenuRequested(var item, var siblings, Item anchor, real x, real y)
 
-  // The one action predicate (backend "Actions" rule): the holder
-  // (a browse item, or a page header's info) structurally offers the
-  // id in its `actions` list AND the snapshot publishes it available
-  // (and not hidden). Menu entries, header buttons and the writes
-  // behind them all gate on this, so shown and runnable agree.
-  // The list read is duck-typed (length + index), not Array.isArray:
-  // lists arriving as QML `var` arrays from other contexts can fail
-  // Array.isArray while being perfectly good arrays.
   function _actionsInclude(holder, id) {
-    if (holder === null || holder === undefined || typeof holder !== "object")
-      return false
-    const actions = holder.actions
-    if (actions === null || actions === undefined
-        || typeof actions.length !== "number") return false
-    for (let i = 0; i < actions.length; i++) {
-      if (String(actions[i] ?? "") === String(id ?? "")) return true
-    }
-    return false
+    return Playback.actionsInclude(holder, id)
   }
 
   function _snapshotActionAvailable(id) {
-    const action = root.snapshot.actions?.[String(id ?? "")]
-    return action !== null && action !== undefined
-      && action.available === true && action.hidden !== true
+    return Playback.snapshotActionAvailable(root.snapshot, id)
   }
 
   function hasAction(holder, id) {
@@ -1187,142 +1023,63 @@ Item {
   // the entry, not the song), "hist:<feedbackToken>" for history
   // rows (scoped to history items by the token itself), else
   // "<kind>:<id>". Artist hides live in their own id/name sets.
-  property var _hiddenKeys: ({})
-  property var _hiddenArtistIds: ({})
-  property var _hiddenArtistNames: ({})
+  // The single replacement value for the hidden overlay and our own
+  // applied-write marks; Hidden.js never mutates it in place.
+  property var _hiddenState: Hidden.emptyState()
   // Maintained alongside the sets so per-delegate isItemHidden
   // bindings on huge resident lists answer in one check.
-  property bool _hasHiddenItems: false
-  property var _appliedWrites: []
+  readonly property bool _hasHiddenItems: Hidden.hasHidden(root._hiddenState)
 
   function hiddenKeyFor(item) {
-    if (item === null || item === undefined || typeof item !== "object")
-      return ""
-    const setId = String(item.setVideoId ?? "")
-    if (setId !== "") return "set:" + setId
-    const id = String(item.id ?? "")
-    return id !== "" ? String(item.kind ?? "track") + ":" + id : ""
+    return Hidden.hiddenKeyFor(item)
   }
 
   function isItemHidden(item) {
-    if (item === null || item === undefined || typeof item !== "object")
-      return false
-    // Fast path (hot per-delegate bindings on huge lists): with
-    // nothing hidden at all, most lists answer in one check.
-    if (!root._hasHiddenItems) return false
-    const setId = String(item.setVideoId ?? "")
-    if (setId !== "")
-      return root._hiddenKeys["set:" + setId] === true
-    const token = String(item.feedbackToken ?? "")
-    if (token !== "" && root._hiddenKeys["hist:" + token] === true)
-      return true
-    const key = root.hiddenKeyFor(item)
-    if (key !== "" && root._hiddenKeys[key] === true) return true
-    const hiddenIds = root._hiddenArtistIds
-    if (Object.keys(hiddenIds).length > 0) {
-      if (String(item.kind ?? "") === "artist"
-          && hiddenIds[String(item.id ?? "")] === true) return true
-      if (String(item.artistId ?? "") !== ""
-          && hiddenIds[String(item.artistId)] === true) return true
-      const credits = item.artists !== null && item.artists !== undefined
-        && typeof item.artists.length === "number" ? item.artists : []
-      for (let i = 0; i < credits.length; i++) {
-        if (hiddenIds[String(credits[i]?.id ?? "")] === true) return true
-      }
-    }
-    if (String(item.kind ?? "") !== "artist"
-        && root._hiddenArtistNames[String(item.artist ?? "")] === true)
-      return true
-    return false
+    return Hidden.isItemHidden(root._hiddenState, item)
   }
 
   function _hideKey(key) {
-    const k = String(key ?? "")
-    if (k === "" || root._hiddenKeys[k] === true) return false
-    const next = Object.assign({}, root._hiddenKeys)
-    next[k] = true
-    root._hiddenKeys = next
-    root._hasHiddenItems = true
-    return true
+    const next = Hidden.hideKey(root._hiddenState, key)
+    root._hiddenState = next.state
+    return next.changed
   }
 
   function _unhideKey(key) {
-    const k = String(key ?? "")
-    if (k === "" || root._hiddenKeys[k] !== true) return false
-    const next = Object.assign({}, root._hiddenKeys)
-    delete next[k]
-    root._hiddenKeys = next
-    root._refreshHasHiddenItems()
-    return true
+    const next = Hidden.unhideKey(root._hiddenState, key)
+    root._hiddenState = next.state
+    return next.changed
   }
 
   function _refreshHasHiddenItems() {
-    root._hasHiddenItems = Object.keys(root._hiddenKeys).length > 0
-      || Object.keys(root._hiddenArtistIds).length > 0
-      || Object.keys(root._hiddenArtistNames).length > 0
+    // Derived from _hiddenState; kept for existing internal callers.
   }
 
   function visibleItems(items) {
-    if (items === null || items === undefined
-        || typeof items.length !== "number") return []
-    // Identity fast path: with nothing hidden the caller's own
-    // array is returned untouched (delegate/sibling bindings
-    // keyed on it never churn).
-    let anyHidden = false
-    for (let i = 0; i < items.length; i++) {
-      if (root.isItemHidden(items[i])) { anyHidden = true; break }
-    }
-    if (!anyHidden) return items
-    const out = []
-    for (let i = 0; i < items.length; i++) {
-      if (!root.isItemHidden(items[i])) out.push(items[i])
-    }
-    return out
+    return Hidden.visibleItems(root._hiddenState, items)
   }
 
   function allItemsHidden(items) {
-    if (items === null || items === undefined
-        || typeof items.length !== "number" || items.length === 0)
-      return false
-    for (let i = 0; i < items.length; i++) {
-      if (!root.isItemHidden(items[i])) return false
-    }
-    return true
+    return Hidden.allItemsHidden(root._hiddenState, items)
   }
 
   function _markApplied(command, scopes) {
-    const mark = { command: String(command ?? ""),
-      scopes: (scopes ?? []).map(function(s) { return String(s ?? "") }) }
-    root._appliedWrites = root._appliedWrites.concat([mark]).slice(-8)
-    return mark
+    const next = Hidden.markApplied(root._hiddenState, command, scopes)
+    root._hiddenState = next.state
+    return next.mark
   }
 
   function _clearApplied(mark) {
-    if (mark === null || mark === undefined) return
-    root._appliedWrites = root._appliedWrites.filter(
-      function(m) { return m !== mark })
+    root._hiddenState = Hidden.clearApplied(root._hiddenState, mark)
   }
 
   function _consumeApplied(command, scopes) {
-    const list = root._appliedWrites
-    for (let i = 0; i < list.length; i++) {
-      const m = list[i]
-      if (m.command !== String(command ?? "")) continue
-      if (m.scopes.length !== scopes.length) continue
-      let same = true
-      for (let j = 0; j < scopes.length; j++) {
-        if (m.scopes.indexOf(String(scopes[j] ?? "")) < 0) { same = false; break }
-      }
-      if (!same) continue
-      root._appliedWrites = list.slice(0, i).concat(list.slice(i + 1))
-      return true
-    }
-    return false
+    const next = Hidden.consumeApplied(root._hiddenState, command, scopes)
+    root._hiddenState = next.state
+    return next.consumed
   }
 
   function _playlistScopes(playlistId) {
-    return ["playlist:VL" + root._barePlaylistId(playlistId),
-      "library:playlists"]
+    return Hidden.playlistScopes(root._barePlaylistId(playlistId))
   }
 
   // --- owned-playlist row edits + history removal ------------------------------
@@ -1819,84 +1576,40 @@ Item {
   }
 
   function _browseArgs(kind, id, query, continuation, searchType, sub) {
-    const args = { kind: kind, replaceKey: kind === "search" || kind === "home" ? kind
-      : kind === "library" ? "library-" + String(sub ?? "playlists")
-      : kind === "history" ? "history"
-      : (kind === "page" || kind === "track") ? "page"
-      : kind === "radio" ? "radio" : "detail" }
-    if (id !== null && id !== undefined && String(id) !== "") args.browseId = String(id)
-    if (query !== null && query !== undefined && String(query) !== "") args.query = String(query)
-    if (continuation !== null && continuation !== undefined && String(continuation) !== "")
-      args.continuation = String(continuation)
-    if (sub !== null && sub !== undefined && String(sub) !== "") args.sub = String(sub)
-    // The backend reads this on search only: "songs" keeps the songs
-    // filter, "all" asks for the unfiltered typed shelves.
-    if (kind === "search")
-      args.searchType = root._normalizeSearchType(searchType)
-    return args
+    return Browse.browseArgs(kind, id, query, continuation, searchType, sub,
+      root._normalizeSearchType)
   }
 
   // The one search-type list: chips, recents sections and the
   // normalizer all derive from it, so a new type lands everywhere.
-  readonly property var searchTypeList: [
-    { t: "all", label: "All" }, { t: "songs", label: "Songs" },
-    { t: "videos", label: "Videos" }, { t: "artists", label: "Artists" },
-    { t: "albums", label: "Albums" }, { t: "playlists", label: "Playlists" },
-    { t: "podcasts", label: "Podcasts" }, { t: "episodes", label: "Episodes" }]
+  readonly property var searchTypeList: Browse.SEARCH_TYPES
 
   function _normalizeSearchType(value) {
-    const type = String(value ?? "")
-    return root.searchTypeList.some(function(e) { return e.t === type })
-      ? type : "songs"
+    return Browse.normalizeSearchType(value, root.searchTypeList)
   }
 
   function searchTypeLabel(type) {
-    const found = root.searchTypeList.find(function(e) {
-      return e.t === String(type ?? "")
-    })
-    return found !== undefined ? found.label : ""
+    return Browse.searchTypeLabel(type, root.searchTypeList)
   }
 
   function _sections(result) {
-    return result && Array.isArray(result.sections) ? result.sections : []
+    return Browse.sections(result)
   }
 
   function _flatten(sections) {
-    const out = []
-    for (let s = 0; s < (sections ?? []).length; s++) {
-      const items = sections[s].items ?? []
-      for (let i = 0; i < items.length; i++)
-        out.push(items[i])
-    }
-    return out
+    return Browse.flatten(sections)
   }
 
   function _flattenKind(sections, kind) {
-    const out = []
-    for (const section of sections ?? []) {
-      for (const item of section.items ?? []) {
-        if (String(item.kind ?? "track") === kind) out.push(item)
-      }
-    }
-    return out
+    return Browse.flattenKind(sections, kind)
   }
 
   function _itemKey(item) {
-    return String(item.kind ?? "track") + ":" + String(item.id ?? item.title ?? "")
+    return Browse.itemKey(item)
   }
 
   function _dedupeAppend(existing, incoming) {
-    const seen = ({})
-    for (let i = 0; i < existing.length; i++)
-      seen[root._itemKey(existing[i])] = true
-    const out = existing.slice()
-    for (let j = 0; j < incoming.length; j++) {
-      const key = root._itemKey(incoming[j])
-      if (seen[key] === true) continue
-      seen[key] = true
-      out.push(incoming[j])
-    }
-    return out
+    return Browse.dedupeAppend(existing, incoming)
   }
 
   // Bounded model residency (windowing): appends trim the oldest
@@ -1910,33 +1623,11 @@ Item {
   readonly property int queueResidentLimit: 1000
 
   function _trimFront(items, limit) {
-    return items.length > limit ? items.slice(items.length - limit) : items
+    return Browse.trimFront(items, limit)
   }
 
   function _trimSections(sections, limit) {
-    let total = 0
-    for (let i = 0; i < sections.length; i++)
-      total += Array.isArray(sections[i].items) ? sections[i].items.length : 0
-    if (total <= limit) return sections
-    let excess = total - limit
-    const out = []
-    for (let i = 0; i < sections.length; i++) {
-      const sec = sections[i]
-      const items = Array.isArray(sec.items) ? sec.items : []
-      if (excess >= items.length) {
-        excess -= items.length
-        continue
-      }
-      if (excess > 0) {
-        const copy = Object.assign({}, sec)
-        copy.items = items.slice(excess)
-        excess = 0
-        out.push(copy)
-      } else {
-        out.push(sec)
-      }
-    }
-    return out
+    return Browse.trimSections(sections, limit)
   }
 
   // Home (paginated: the backend returns home in pages of
@@ -2095,7 +1786,7 @@ Item {
   }
 
   function _looksLikeMusicUri(query) {
-    return /^(ytmusic:|https?:\/\/music\.youtube\.com(?:[:/?#]|$))/i.test(query)
+    return Browse.looksLikeMusicUri(query)
   }
 
   function openUri(uri) {
@@ -5735,39 +5426,11 @@ Item {
   }
 
   function hideArtistLocally(artistId, artistName) {
-    const aid = String(artistId ?? "")
-    const aname = String(artistName ?? "")
-    if (aid !== "" && root._hiddenArtistIds[aid] !== true) {
-      const next = Object.assign({}, root._hiddenArtistIds)
-      next[aid] = true
-      root._hiddenArtistIds = next
-    }
-    // The name rule only ever applied with no artist id (the
-    // byline text was the only identity available).
-    if (aid === "" && aname !== ""
-        && root._hiddenArtistNames[aname] !== true) {
-      const nextNames = Object.assign({}, root._hiddenArtistNames)
-      nextNames[aname] = true
-      root._hiddenArtistNames = nextNames
-    }
-    root._refreshHasHiddenItems()
+    root._hiddenState = Hidden.hideArtist(root._hiddenState, artistId, artistName)
   }
 
   function unhideArtistLocally(artistId, artistName) {
-    const aid = String(artistId ?? "")
-    const aname = String(artistName ?? "")
-    if (aid !== "" && root._hiddenArtistIds[aid] === true) {
-      const next = Object.assign({}, root._hiddenArtistIds)
-      delete next[aid]
-      root._hiddenArtistIds = next
-    }
-    if (aid === "" && aname !== ""
-        && root._hiddenArtistNames[aname] === true) {
-      const nextNames = Object.assign({}, root._hiddenArtistNames)
-      delete nextNames[aname]
-      root._hiddenArtistNames = nextNames
-    }
-    root._refreshHasHiddenItems()
+    root._hiddenState = Hidden.unhideArtist(root._hiddenState, artistId, artistName)
   }
 
   function _feedback(token, onDone) {
