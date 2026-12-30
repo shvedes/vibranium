@@ -46,6 +46,10 @@ make_targets = ["all"]
 
 [artifacts."app/document-viewer"]
 component = "src/apps/document-viewer"
+builder = "make"
+env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
+produces = ["bin/vb-app-document-viewer", "qml/DocumentViewer/DocumentViewerWindow.qml"]
+make_targets = ["all"]
 
 [artifacts."app/file-manager"]
 component = "src/apps/file-manager"

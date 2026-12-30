@@ -44,6 +44,7 @@ export VB_FP_TMP="$FP_TMP"
 # Launch 2 unsets these; launch 3 restores the session values.
 _SAVED_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
 _SAVED_XDG_CACHE_HOME="${XDG_CACHE_HOME:-}"
+_SAVED_VIBRANIUM_PATH="${VIBRANIUM_PATH:-}"
 FP_FIXTURES=(present.txt empty.txt peers.txt refcount.txt)
 printf 'present content\n' >"$FP_TMP/present.txt"
 : >"$FP_TMP/empty.txt"
@@ -88,7 +89,7 @@ DERIVED_PATHS=(
 # does, because a root carrying one would double it in everything derived from
 # it. The two XDG homes are kept apart: they are empty in the fallback launch by
 # construction, so only the doubled-separator rule applies to them there.
-ROOT_PATHS=(home vibraniumHome vibraniumCache vibraniumState vibraniumRuntime)
+ROOT_PATHS=(home vibraniumHome binRoot vibraniumCache vibraniumState vibraniumRuntime)
 ROOT_PATHS_OPTIONAL=(xdgConfigHome xdgCacheHome)
 
 # ---------------------------------------------------------------------------
@@ -648,7 +649,7 @@ assert_paths_files_untouched "session"
 # QS_CONFIG_PATH is unset for the same reason: generationRoot must stay
 # empty instead of throwing on a null method call.
 # ---------------------------------------------------------------------------
-unset XDG_CONFIG_HOME XDG_CACHE_HOME QS_CONFIG_PATH
+unset XDG_CONFIG_HOME XDG_CACHE_HOME QS_CONFIG_PATH VIBRANIUM_PATH
 
 t_section "the probe runs again with the XDG homes unset"
 if ! qp_run "$PROBE" 40; then
@@ -664,6 +665,8 @@ t_eq "the fallback launch skipped the filesystem half" "fallback launch" "$(qp_g
 t_section "the StandardPaths fallback still produces plain absolute paths"
 assert_fallback_shape
 assert_separator_hygiene
+qp_assert "an unset VIBRANIUM_PATH falls back to the Vibranium bin root" \
+  "derive.binRoot.envOrFallback" "true"
 
 t_section "the fallback leaves every derivation consistent"
 assert_derivation
@@ -743,6 +746,9 @@ if [[ -n $_SAVED_XDG_CONFIG_HOME ]]; then
 fi
 if [[ -n $_SAVED_XDG_CACHE_HOME ]]; then
   export XDG_CACHE_HOME="$_SAVED_XDG_CACHE_HOME"
+fi
+if [[ -n $_SAVED_VIBRANIUM_PATH ]]; then
+  export VIBRANIUM_PATH="$_SAVED_VIBRANIUM_PATH"
 fi
 export QS_CONFIG_PATH="$GEN_TMP/shell"
 _QP_CFG="$GEN_TMP/shell"

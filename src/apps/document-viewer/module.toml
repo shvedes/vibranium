@@ -14,3 +14,7 @@ fixtures = []
 [build]
 builder = "make"
 component = "src/apps/document-viewer"
+env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
+description = "Document Viewer application (vb-app-document-viewer) and its bundle QML"
+produces = ["bin/vb-app-document-viewer", "qml/DocumentViewer/DocumentViewerWindow.qml"]
+make_targets = ["all"]

@@ -183,6 +183,7 @@ Item {
   readonly property var roots: ({
     home: Paths.home,
     vibraniumHome: Paths.vibraniumHome,
+    binRoot: Paths.binRoot,
     xdgConfigHome: Paths.xdgConfigHome,
     xdgCacheHome: Paths.xdgCacheHome,
     vibraniumCache: Paths.vibraniumCache,
@@ -349,6 +350,8 @@ Item {
     kv("derive.settingsCatalogPath.underShareOrCheckout", Paths.shareCatalogPath !== "" ? Paths.settingsCatalogPath.indexOf(Paths.shareRoot + "/") === 0 : Paths.settingsCatalogPath.indexOf("/shell/common/settings/") > 0)
     // derive.shareCatalog.observers is emitted by finish(): only the
     // end-of-run count catches the track-in-binding leak.
+
+    kv("derive.binRoot.envOrFallback", Paths.binRoot === Paths.vibraniumHome + "/bin" || Paths.binRoot === String(Quickshell.env("VIBRANIUM_PATH") ?? "").replace(/\/+$/, ""))
 
     kv("derive.runtimeEnvFile.under", under(Paths.vibraniumRuntime, Paths.runtimeEnvFile))
     kv("derive.runtimeEnvFile.suffix", Paths.runtimeEnvFile === Paths.vibraniumRuntime + "/settings.env")

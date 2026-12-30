@@ -49,6 +49,8 @@ t_file "the package uwsm env template is staged" "$USR/share/vibranium/default/u
 t_file "hidden desktop shadows are staged in the share tree" "$USR/share/vibranium/applications/hidden/foot.desktop"
 t_file "the Text Editor desktop entry is installed in /usr/share/applications" "$USR/share/applications/org.vibranium.TextEditor.desktop"
 t_file "the D-Bus activation service is installed" "$USR/share/dbus-1/services/org.vibranium.TextEditor.service"
+t_file "the Document Viewer desktop entry is installed" "$USR/share/applications/org.vibranium.DocumentViewer.desktop"
+t_file "the Document Viewer D-Bus activation service is installed" "$USR/share/dbus-1/services/org.vibranium.DocumentViewer.service"
 t_file "the portal activation service is installed" "$USR/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service"
 t_file "the ALPM hook is installed" "$USR/share/libalpm/hooks/vibranium-desktop.hook"
 t_file "the refresh helper is installed under libexec" "$USR/libexec/vibranium/vibranium-refresh-databases"
@@ -57,6 +59,8 @@ t_section "paths contain no checkout or home leftovers"
 HELLO="$USR/lib/systemd/user/vibranium-shell.service"
 t_contains "the shell unit owns QS_CONFIG_PATH" "Environment=\"QS_CONFIG_PATH=/usr/share/vibranium/shell\"" "$(<"$HELLO")"
 t_contains "the shell unit owns QML_IMPORT_PATH" "Environment=\"QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host\"" "$(<"$HELLO")"
+t_contains "the shell unit uses valid jemalloc syntax" "dirty_decay_ms:3000" "$(<"$HELLO")"
+t_not_contains "the shell unit has no malformed jemalloc key" "dirty_decay_ms=3000" "$(<"$HELLO")"
 t_not_contains "the shell unit has no generation stop hook" "ExecStopPost" "$(<"$HELLO")"
 t_not_contains "the shell unit has no checkout path" "%h/.local" "$(<"$HELLO")"
 LEFT="$(grep -R -n -E '%h/\.local|VIBRANIUM_NATIVE_ROOT|@EXECUTABLE@|@BINDIR@' "$USR/lib/systemd" "$USR/share/applications" "$USR/share/dbus-1" 2>/dev/null || true)"
@@ -66,6 +70,8 @@ t_contains "app units execute the packaged binary" "ExecStart=/usr/bin/vb-app-te
 t_contains "the daemon unit executes /usr/bin/vibranium" "ExecStart=/usr/bin/vibranium --daemon" \
   "$(<"$USR/lib/systemd/user/vibranium.service")"
 t_contains "the preset enables the shell" "enable vibranium-shell.service" \
+  "$(<"$USR/lib/systemd/user-preset/00-vibranium.preset")"
+t_not_contains "the preset leaves the checkout update timer disabled" "vibranium-update.timer" \
   "$(<"$USR/lib/systemd/user-preset/00-vibranium.preset")"
 t_contains "the package uwsm env points VIBRANIUM at the share root" 'export VIBRANIUM="/usr/share/vibranium"' \
   "$(<"$USR/share/vibranium/default/uwsm/env")"
@@ -119,6 +125,9 @@ PY
 cat > "$SETUP/fakebin/xdg-mime" <<'PY'
 #!/bin/sh
 printf '%s\n' "$*" >> "${FAKE_XDG_MIME_LOG:?}"
+if [ "${1:-}" = "query" ] && [ "${2:-}" = "default" ] && [ "${3:-}" = "x-scheme-handler/http" ]; then
+  printf '%s\n' "firefox.desktop"
+fi
 exit 0
 PY
 chmod +x "$SETUP/fakebin/"*
@@ -129,8 +138,13 @@ run_setup() {
     "FAKE_SYSTEMCTL_LOG=$SETUP/systemctl.log" "FAKE_XDG_MIME_LOG=$SETUP/xdg-mime.log" \
     "$USR/bin/vb-setup" "$@"
 }
+mkdir -p "$SETUP/home/.config"
+ln -s /nonexistent/vibranium-test-target "$SETUP/home/.config/starship.toml"
 run_setup install > "$SETUP/install.log" 2>&1
 t_eq "vb-setup install succeeds" "0" "$?"
+t_true "a symlinked destination is skipped, not overwritten" test -L "$SETUP/home/.config/starship.toml"
+t_eq "the symlinked destination still points at its target" \
+  "/nonexistent/vibranium-test-target" "$(readlink "$SETUP/home/.config/starship.toml")"
 t_file "vb-setup installs the uwsm env from the package share" "$SETUP/home/.config/uwsm/env"
 t_file "vb-setup installs default dotfiles" "$SETUP/home/.config/vibranium/environment"
 t_file "vb-setup installs hidden desktop shadows" "$SETUP/home/.local/share/applications/foot.desktop"
@@ -145,15 +159,45 @@ t_contains "vb-setup masks at-spi for the pilot" "--user mask at-spi-dbus-bus.se
   "$(<"$SETUP/systemctl.log")"
 t_contains "first-run MIME defaults include the packaged editor id" \
   "default org.vibranium.TextEditor.desktop text/plain" "$(<"$SETUP/xdg-mime.log")"
+t_contains "first-run MIME defaults check existing associations first" \
+  "query default x-scheme-handler/http" "$(<"$SETUP/xdg-mime.log")"
+t_eq "an existing browser default is preserved" "0" \
+  "$(grep -c '^default chromium\.desktop x-scheme-handler/http$' "$SETUP/xdg-mime.log" || true)"
 printf 'user edit\n' > "$SETUP/home/.config/uwsm/env"
 run_setup install > "$SETUP/install2.log" 2>&1
 t_eq "a second install succeeds" "0" "$?"
 t_eq "vb-setup never overwrites an existing user file" "user edit" \
   "$(cat "$SETUP/home/.config/uwsm/env")"
 t_contains "status reports the modified file" "modified" "$(run_setup status 2>&1)"
+rm -f "$SETUP/home/.config/vibranium/environment"
+printf 'user foot edit\n' > "$SETUP/home/.config/foot/foot.ini"
+printf '\n# packaged template update\n' >> "$USR/share/vibranium/config/foot/foot.ini"
+run_setup install > "$SETUP/install3.log" 2>&1
+t_eq "an install after a deleted managed file succeeds" "0" "$?"
+t_false "a deleted managed file is not recreated" test -e "$SETUP/home/.config/vibranium/environment"
+t_file "a changed template offers a .vbnew for a modified file" "$SETUP/home/.config/foot/foot.ini.vbnew"
+rm -f "$SETUP/home/.config/foot/foot.ini.vbnew"
+run_setup install > "$SETUP/install4.log" 2>&1
+t_eq "a repeat install succeeds" "0" "$?"
+t_false "a deleted .vbnew is not recreated for the same template" test -e "$SETUP/home/.config/foot/foot.ini.vbnew"
 run_setup remove > "$SETUP/remove.log" 2>&1
 t_eq "vb-setup remove succeeds" "0" "$?"
 t_file "remove keeps the user-modified file" "$SETUP/home/.config/uwsm/env"
 t_false "remove deletes unmodified managed files" test -e "$SETUP/home/.config/vibranium/environment"
+
+t_section "vb-setup keeps its manifest when installation stops halfway"
+PARTIAL="$TMP/partial-world"
+mkdir -p "$PARTIAL/home/.config/alacritty/alacritty.toml"
+set +e
+env -i "PATH=$USR/bin:/usr/bin:/bin" "HOME=$PARTIAL/home" \
+  "XDG_CONFIG_HOME=$PARTIAL/home/.config" "XDG_DATA_HOME=$PARTIAL/home/.local/share" \
+  "XDG_STATE_HOME=$PARTIAL/home/.local/state" "VB_SETUP_SKIP_SYSTEMD=1" \
+  "$USR/bin/vb-setup" install > "$PARTIAL/install.log" 2>&1
+PARTIAL_RC=$?
+set -e
+t_ne "a failing install exits nonzero" "0" "$PARTIAL_RC"
+t_file "the partial-run manifest was saved" "$PARTIAL/home/.local/state/vibranium/setup/installed.tsv"
+t_contains "the partial-run manifest records files copied before the failure" \
+  "uwsm/env" "$(<"$PARTIAL/home/.local/state/vibranium/setup/installed.tsv")"
 
 t_summary

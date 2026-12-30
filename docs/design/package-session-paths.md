@@ -27,10 +27,14 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 `~/.config/uwsm/env`, user desktop shadows overrides, MIME XML and first-run
 MIME defaults; it records managed files in
 `$VIBRANIUM_STATE/setup/installed.tsv` and keeps pristine copies for update
-detection. Updates never overwrite an existing user file: changed templates
-produce `<file>.vbnew`, and `remove` deletes only unmodified managed files and
-leaves user edits/data. It enables the preset user units (and keeps the pilot
-`at-spi-dbus-bus` mask) when `systemctl --user` is available.
+detection. It saves the manifest on exit so a partial install stays tracked,
+skips symlinked destinations instead of following them, keeps user-deleted
+managed files and `.vbnew` offers deleted (no resurrection on later installs),
+and preserves existing MIME defaults. Updates never overwrite an existing user
+file: changed templates produce `<file>.vbnew`, and `remove` deletes only
+unmodified managed files and leaves user edits/data. It enables the preset
+user units (and keeps the pilot `at-spi-dbus-bus` mask) when `systemctl --user`
+is available.
 
 The package `vibranium-shell.service` carries
 `QS_CONFIG_PATH=/usr/share/vibranium/shell` and
@@ -61,7 +65,7 @@ units execute the `/usr/bin` commands directly.
 ## Verification
 
 `shell/boot/tests/contract/package-paths-test.sh` stages a disposable
-`<prefix>/usr` tree with a prepared Text Editor artifact and runs 51 checks:
+`<prefix>/usr` tree with a prepared Text Editor artifact and runs 68 checks:
 layout/ownership of units, presets, QML, desktop entries, D-Bus/portal files,
 ALPM hook, package env and vb-setup; it launches the staged Text Editor with an
 empty HOME and no `VIBRANIUM`, `QML_IMPORT_PATH` or checkout, checks
@@ -85,3 +89,6 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   without touching user homes.
 * First-run hook marker hardening, migration runner, privilege helper and
   rollback implementation remain M12.
+* Package-mode checkout updates are deferred: `vb-update`/`vb-update-fetch`
+  still assume the checkout layout, so the package preset does not enable
+  `vibranium-update.timer` until the package update path lands.

@@ -5,5 +5,4 @@ enable vibranium-shell.service
 enable vibranium-audio.service
 enable vibranium-audio.path
 enable vibranium-equalizer.service
-enable vibranium-update.timer
 enable fetch-arch-updates.timer
