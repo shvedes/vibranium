@@ -399,6 +399,24 @@ adapter = "node-vm"
 owner = "default"
 
 [[target]]
+id = "app/file-manager/component/file-manager-prompt-focus"
+file = "src/apps/file-manager/tests/component/file-manager-prompt-test.sh"
+category = "qml-headless"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "app/file-manager/component/file-manager-standalone"
 file = "src/apps/file-manager/tests/component/file-manager-standalone-test.sh"
 category = "qml-headless"

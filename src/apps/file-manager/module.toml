@@ -19,6 +19,7 @@ source = [
 ]
 tests = [
   "src/apps/file-manager/tests/component/file-manager-standalone-test.sh",
+  "src/apps/file-manager/tests/component/file-manager-prompt-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-backend-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-contract-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-migration-test.sh",
@@ -157,3 +158,13 @@ adapter = "node-vm"
 deadline_s = 90
 initial_estimate_s = 2
 # END MIGRATED TARGETS
+
+[[target]]
+id = "app/file-manager/component/file-manager-prompt-focus"
+file = "src/apps/file-manager/tests/component/file-manager-prompt-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+capabilities = ["filesystem"]
+deadline_s = 180
+initial_estimate_s = 10
