@@ -31,6 +31,10 @@ container from `ci/Dockerfile` or inside a disposable QEMU VM.
   is the sole authority for the exact-once aggregate verdict.
 * `ci/summary.py` only renders runner records and the runner's aggregate
   JSON; it never re-classifies assertions or targets.
+* Shard and provider result artifacts include `github.run_attempt`;
+  `ci/select_artifacts.py` selects the highest attempt per shard/provider for
+  the aggregate, and the history job records only shards from the current
+  attempt so a re-run cannot be shadowed by stale results or double-count them.
 
 ## Providers (Phase 5)
 
