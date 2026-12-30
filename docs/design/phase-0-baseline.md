@@ -71,8 +71,9 @@ above are the state of `master` at `0e2f0f6b` before the branch.
   ref checked out at `ci-base/` with no persisted credentials; the static plan
   is produced inside the `checks` container and consumed through
   `checks-provenance` with an interface version; history updates require
-  `refs/heads/master`. The PR-controlled workflow file and `ci/Dockerfile`
-  remain the recorded residual trust gap (`ci/README.md`).
+  `refs/heads/master`. The PR-controlled workflow file, `ci/Dockerfile` and
+  PR-produced `static-plan.json` / shard results remain the recorded residual
+  trust gap (`ci/README.md`).
 - **Contracts and decisions:** Phase 0 decisions are in `docs/decisions/` and
   the transport/API inventory is in `docs/design/transport-inventory.md`.
 
@@ -84,6 +85,11 @@ above are the state of `master` at `0e2f0f6b` before the branch.
   workflow pins only the two direct MkDocs packages until the transitive
   lockfile/Zensical evaluation in
   [`docs/decisions/0001-docs-publication.md`](../decisions/0001-docs-publication.md).
+- M4 trust-boundary follow-up: compare the PR plan's target ids against the
+  trusted base plan and `tests/retirement.toml`, failing the gate when a
+  target disappears without a retirement-ledger entry. Base gate scripts
+  currently validate only the shape/interface of PR-produced
+  `static-plan.json` and shard results.
 - All 60 manifests still declare empty `api` and `uses`; import enforcement,
   populated pilot dependencies, and CMake builders are later work. The schema
   delta is recorded in `docs/decisions/0003-manifest-schema-delta.md`; move
