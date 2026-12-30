@@ -138,14 +138,22 @@ root chrome and the window contract; the places/devices/networks sidebar
 folder loading and streamed listing projection
 (`PickerListingController.qml`, `PickerListingLogic.js`), and selection with
 the stat-validated accept path (`PickerSelectionController.qml`,
-`PickerSelectionLogic.js`) are extracted siblings staged alongside it. The
+`PickerSelectionLogic.js`), modal dialogs (`PickerDialogsController.qml`,
+`PickerDialogs.qml`) and context menus (`PickerMenusController.qml`,
+`PickerContextMenus.qml`) are extracted siblings staged alongside it. The
 listing controller owns the generation-guarded `list` stream, backend
 sort/filter parameters, tail-aware `ListModel` projection and directory-change
 patches; the selection controller owns the authoritative selection and
 save-target probe/accept gates, calling the window's navigation, notice,
-preview and settlement edges. Every probe-visible property and function stays
-aliased or forwarded on the window root, so the window is still the one
-authority for navigation, notices and settlement.
+preview and settlement edges. The dialogs controller owns the shared appear
+progress state, delete/new-folder/network-drive/properties actions while
+`PickerDialogs.qml` renders the six cards over one scrim; the menus controller
+owns menu entries, targets, choice state and the escape path while
+`PickerContextMenus.qml` renders the four `ContextMenu` instances and their
+dismiss scrim (menu geometry is emitted through signals handled by the
+window). Every probe-visible property and function stays aliased or forwarded
+on the window root, so the window is still the one authority for navigation,
+notices and settlement.
 All requests (portal and internal alike) filter and sort in the
 backend before paging: portal patterns verbatim (exact globs with
 character classes, case-sensitive, MIME patterns), legacy internal

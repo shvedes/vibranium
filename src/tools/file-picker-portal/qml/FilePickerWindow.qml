@@ -15,9 +15,11 @@ import Vibranium.Common.Io 1.0
 // own picker session (FilePickerBackend): streamed listings, stat probes,
 // places/devices, mkdir, media facts and thumbnails. This file owns
 // presentation, navigation history, notices, preview and settlement; folder
-// loading/projection (PickerListingController) and selection/accept
-// (PickerSelectionController) are extracted siblings whose state is aliased
-// and functions forwarded here. The accept path stat-validates the final
+// loading/projection (PickerListingController), selection/accept
+// (PickerSelectionController), modal dialogs (PickerDialogsController,
+// PickerDialogs) and context menus (PickerMenusController,
+// PickerContextMenus) are extracted siblings whose state is aliased and
+// functions forwarded here. The accept path stat-validates the final
 // selection against current filesystem state before settling a request.
 // The content the portal host window (PickerHost.qml, a VbAppWindow)
 // hosts: this item fills the window, and `window` is that window. The
@@ -155,10 +157,12 @@ Item {
     id: placesController
     window: root
     onFocusAuthPassword: {
-      if (authPasswordBox.visible) authPasswordBox.input.forceActiveFocus()
+      if (root._dialogsView.authPasswordBoxVisible)
+        root._dialogsView.authPasswordInput.forceActiveFocus()
     }
     onFocusUnlockSecret: {
-      if (unlockBox.visible) unlockBox.input.forceActiveFocus()
+      if (root._dialogsView.unlockBoxVisible)
+        root._dialogsView.unlockInput.forceActiveFocus()
     }
   }
   property alias _placesBackend: placesController._placesBackend
@@ -284,6 +288,14 @@ Item {
     enabled: MotionPolicy.enabled
     NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
   }
+  onMenusOpenChanged: {
+    if (root.menusOpen) {
+      root._overlayBlocked = true
+      root._overlayOpen = false
+    } else if (!root._edgeHovered) {
+      root._overlayBlocked = false
+    }
+  }
   // Every modal dialog shares one appear progress, matching the File
   // Manager's prompt and network dialogs: the scrim fades while the card
   // grows from 0.97 and settles 8px upward. The kind stays set until the
@@ -316,15 +328,8 @@ Item {
   on_DialogRevealChanged: {
     if (root._dialogReveal <= 0.001 && !root._dialogOpen) root._dialogKind = ""
   }
+
   onCompactLayoutChanged: root._overlayOpen = false
-  onMenusOpenChanged: {
-    if (root.menusOpen) {
-      root._overlayBlocked = true
-      root._overlayOpen = false
-    } else if (!root._edgeHovered) {
-      root._overlayBlocked = false
-    }
-  }
   property real _resizeSceneX: 0
   property real _resizeStartWidth: 202
   // The file projection never paints against the panel edges.
@@ -833,6 +838,127 @@ Item {
   function _selectAllRows() { root._selectionCtl._selectAllRows() }
   function _selectAllRowsNow() { root._selectionCtl._selectAllRowsNow() }
 
+  // Modal dialogs and context menus: one controller owns the dialog state
+  // and another owns menu entries/activation; their cards and menu items
+  // are visual siblings under `content`. Every probe-visible property and
+  // function stays aliased or forwarded here so navigation, notices and
+  // settlement remain owned by this root.
+  property PickerDialogsController _dialogsCtl: PickerDialogsController {
+    id: dialogsController
+    window: root
+  }
+  readonly property Item _dialogsView: dialogsView
+  readonly property Item _menusView: contextMenusView
+  property alias newFolderOpen: dialogsController.newFolderOpen
+  property alias newFolderName: dialogsController.newFolderName
+  property alias deleteOpen: dialogsController.deleteOpen
+  property alias _deleteTargets: dialogsController._deleteTargets
+  property alias _deleting: dialogsController._deleting
+  readonly property alias _deleteMessage: dialogsController._deleteMessage
+  property alias driveOpen: dialogsController.driveOpen
+  property alias _driveMode: dialogsController._driveMode
+  property alias _driveEditId: dialogsController._driveEditId
+  property alias _driveLabel: dialogsController._driveLabel
+  property alias _driveUri: dialogsController._driveUri
+  property alias _driveUsername: dialogsController._driveUsername
+  property alias _driveSecret: dialogsController._driveSecret
+  property alias _driveError: dialogsController._driveError
+  property alias propsOpen: dialogsController.propsOpen
+  property alias _propsTitle: dialogsController._propsTitle
+  property alias _propsRows: dialogsController._propsRows
+
+  property PickerMenusController _menusCtl: PickerMenusController {
+    id: menusController
+    window: root
+    onOpenFolderMenu: (x, y) => root._menusView.openFolderMenuAt(x, y)
+    onOpenChoiceMenu: (entries, rect, minWidth) =>
+      root._menusView.openChoiceMenuFor(rect, entries, minWidth)
+    onOpenSortMenu: (entries, rect) => root._menusView.openSortMenuFor(rect, entries)
+  }
+  property alias _menuEntries: menusController._menuEntries
+  property alias _menuTarget: menusController._menuTarget
+  property alias _choiceMenuId: menusController._choiceMenuId
+  readonly property alias _canCreateHere: menusController._canCreateHere
+  readonly property bool menusOpen: root._menusView.anyOpen
+
+  function _focusNewFolderField() {
+    Qt.callLater(function() {
+      if (root._dialogsView.newFolderFieldItem.visible)
+        root._dialogsView.newFolderFieldItem.grabFocus()
+    })
+  }
+  function _focusDriveUriField() {
+    Qt.callLater(function() {
+      if (root._dialogsView.driveUriFieldItem.visible)
+        root._dialogsView.driveUriFieldItem.grabFocus()
+    })
+  }
+  function _menuAnchorForRow(row) {
+    const index = root.rows.indexOf(row)
+    const view = root.prefs.view === "icons" ? gridView
+      : root.prefs.view === "list" ? listGrid : listView
+    const item = view !== null && view !== undefined ? view.itemAtIndex(index) : null
+    return item ? item.mapToItem(content, item.width / 2, item.height / 2) : null
+  }
+  function _listingCenterPoint() {
+    return listingArea.mapToItem(content, listingArea.width / 2, listingArea.height / 2)
+  }
+
+  function _openNewFolder() { root._dialogsCtl._openNewFolder() }
+  function _createFolder() { root._dialogsCtl._createFolder() }
+  function _deleteTarget(row) { return root._dialogsCtl._deleteTarget(row) }
+  function _deleteArg(row) { return root._dialogsCtl._deleteArg(row) }
+  function _selectedDeleteRows() { return root._dialogsCtl._selectedDeleteRows() }
+  function _trashSelection(rows) { root._dialogsCtl._trashSelection(rows) }
+  function _confirmDelete(rows) { root._dialogsCtl._confirmDelete(rows) }
+  function _cancelDelete() { root._dialogsCtl._cancelDelete() }
+  function _deleteConfirmed() { root._dialogsCtl._deleteConfirmed() }
+  function _forgetDeleted(rows) { root._dialogsCtl._forgetDeleted(rows) }
+  function _removeRows(rows, command) { root._dialogsCtl._removeRows(rows, command) }
+  function _openDriveDialog(mode, row) { root._dialogsCtl._openDriveDialog(mode, row) }
+  function _savedDrives() { return root._dialogsCtl._savedDrives() }
+  function _submitDrive() { root._dialogsCtl._submitDrive() }
+  function _removeDrive(row) { root._dialogsCtl._removeDrive(row) }
+  function _showProperties(title, rows) { root._dialogsCtl._showProperties(title, rows) }
+  function _showRowProperties(row) { root._dialogsCtl._showRowProperties(row) }
+  function _showFolderProperties() { root._dialogsCtl._showFolderProperties() }
+  function _showDeviceProperties(device) { root._dialogsCtl._showDeviceProperties(device) }
+
+  function _openChoiceMenu(choiceId, fieldItem) {
+    root._menusCtl._openChoiceMenu(choiceId, fieldItem)
+  }
+  function _choiceMenuActivated(entry) { root._menusCtl._choiceMenuActivated(entry) }
+  function _openKeyboardMenu() { root._menusCtl._openKeyboardMenu() }
+  function _openFolderMenu(row, point) { root._menusCtl._openFolderMenu(row, point) }
+  function _openBookmarkMenu(bookmark, point) {
+    root._menusCtl._openBookmarkMenu(bookmark, point)
+  }
+  function _openPlaceMenu(place, point) { root._menusCtl._openPlaceMenu(place, point) }
+  function _openNetworkAdd() { root._menusCtl._openNetworkAdd() }
+  function _openNetworkHeaderMenu(point) {
+    root._menusCtl._openNetworkHeaderMenu(point)
+  }
+  function _openNetworkMenu(row, point) { root._menusCtl._openNetworkMenu(row, point) }
+  function _openDeviceMenu(device, point) { root._menusCtl._openDeviceMenu(device, point) }
+  function _openDeviceHeaderMenu(point) {
+    root._menusCtl._openDeviceHeaderMenu(point)
+  }
+  function _openEmptyMenu(point) { root._menusCtl._openEmptyMenu(point) }
+  function _copyPaths(paths) { root._menusCtl._copyPaths(paths) }
+  function _menuActivated(entry) { root._menusCtl._menuActivated(entry) }
+  function _openColumnsMenu(point) { root._menusCtl._openColumnsMenu(point) }
+  function _toggleColumn(key) { root._menusCtl._toggleColumn(key) }
+  function _openSortMenu(rect) { root._menusCtl._openSortMenu(rect) }
+  function _escape() { root._menusCtl._escape() }
+  function _closeMenus() { root._menusView.closeAll() }
+
+  function _modifiedLabel(ms) {
+    // The Modified column always names the day as well as the clock,
+    // including for an entry changed today (the File Manager's rule):
+    // `now` pinned to the epoch takes the formatter's other-day branch.
+    return Number(ms) > 0 ? Clock.formatTime(Number(ms), 0, root.use12h) : ""
+  }
+
   // --------------------------------------------------------------- preview
 
   function _isText(row) {
@@ -981,51 +1107,16 @@ Item {
     // onPrefsChanged re-sorts the in-memory projection; no rescan.
   }
 
-  function _openColumnsMenu(point) {
-    const entries = []
-    for (let i = 0; i < root._allColumns.length; i++) {
-      const col = root._allColumns[i]
-      entries.push({
-        label: col.label,
-        indicator: "check",
-        checked: root._svc.prefs.columnVisible?.[col.key] === true,
-        payload: "col:" + col.key
-      })
+  function _warmFileIcons() {
+    const names = ["file-folder", "file", "file-code", "file-image", "file-music",
+      "file-archive", "file-pdf", "file-font", "file-xls", "file-db", "file-diff",
+      "file-svg", "file-network"]
+    const list = []
+    for (let i = 0; i < names.length; i++) {
+      list.push({ name: names[i], colorKey: "foreground_1" })
+      if (names[i] === "file-folder") list.push({ name: names[i], colorKey: "accent" })
     }
-    root._menuTarget = { kind: "columns" }
-    root._menuEntries = entries
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _toggleColumn(key) {
-    const next = Object.assign({}, root._svc.prefs.columnVisible)
-    next[key] = next[key] !== true
-    root._svc.setPref("columnVisible", next)
-  }
-
-  function _openSortMenu(rect) {
-    sortMenu.entries = [
-      { label: "Name", icon: "text", indicator: "radio", checked: root.prefs.sortKey === "name", payload: "name" },
-      { label: "Size", icon: "package", indicator: "radio", checked: root.prefs.sortKey === "size", payload: "size" },
-      { label: "Modified", icon: "clock", indicator: "radio", checked: root.prefs.sortKey === "modified", payload: "modified" },
-      { label: "Type", icon: "file", indicator: "radio", checked: root.prefs.sortKey === "type", payload: "type" },
-      { separator: true },
-      { label: "Hidden files last", icon: "eye-closed", indicator: "check",
-        checked: root.prefs.hiddenLast === true, payload: "hiddenLast" },
-      { label: "Folders first", icon: "file-folder", indicator: "check",
-        checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" },
-      { separator: true },
-      { label: root.prefs.sortDescending ? "Ascending" : "Descending",
-        icon: "sort", payload: "direction" }
-    ]
-    sortMenu.openFor(rect)
-  }
-
-  function _modifiedLabel(ms) {
-    // The Modified column always names the day as well as the clock,
-    // including for an entry changed today (the File Manager's rule):
-    // `now` pinned to the epoch takes the formatter's other-day branch.
-    return Number(ms) > 0 ? Clock.formatTime(Number(ms), 0, root.use12h) : ""
+    fileIconWarmer.warm(list)
   }
 
   // -------------------------------------------------------------- scrolling
@@ -1108,688 +1199,7 @@ Item {
     gridScrollX.stop()
   }
 
-  // -------------------------------------------------------------- new folder
 
-  function _openNewFolder() {
-    if (root.dir === "") return
-    root.newFolderName = ""
-    root.newFolderOpen = true
-    Qt.callLater(function() { if (newFolderField.visible) newFolderField.grabFocus() })
-  }
-
-  function _createFolder() {
-    const name = FilePickerModel.cleanName(root.newFolderName)
-    if (name === "") {
-      root._showNotice("Choose a folder name")
-      return
-    }
-    const target = FilePickerModel.joinPath(root.dir, name)
-    root._request("mkdir", { path: target }, result => {
-      root.newFolderOpen = false
-      const created = String(result.entry?.path ?? target)
-      root._navigate(created, true)
-    }, error => {
-      root._showNotice(String(error.message ?? "Could not create the folder"))
-    })
-  }
-
-  // ---------------------------------------------------------------- deleting
-
-  property bool deleteOpen: false
-  property var _deleteTargets: []
-  property bool _deleting: false
-
-  readonly property string _deleteMessage: {
-    const rows = Array.isArray(root._deleteTargets) ? root._deleteTargets : []
-    if (rows.length === 1) {
-      return "Delete \"" + String(rows[0]?.name ?? "")
-        + "\" permanently? This cannot be undone."
-    }
-    if (rows.length > 1)
-      return "Delete " + rows.length + " selected items permanently? This cannot be undone."
-    return ""
-  }
-
-  function _deleteTarget(row) {
-    return {
-      name: String(row?.name ?? ""),
-      path: String(row?.path ?? ""),
-      pathKey: String(row?.pathKey ?? ""),
-      isDir: row?.isDir === true
-    }
-  }
-
-  function _deleteArg(row) {
-    const key = String(row?.pathKey ?? "")
-    if (key !== "") {
-      return { path: String(row?.path ?? ""), pathKey: key }
-    }
-    return String(row?.path ?? "")
-  }
-
-  function _selectedDeleteRows() {
-    const out = []
-    for (let i = 0; i < root.selectedPaths.length; i++) {
-      const row = root._rowForPath(root.selectedPaths[i])
-      if (row !== null) out.push(root._deleteTarget(row))
-    }
-    if (out.length === 0 && root.selectedRow !== null && root.selectedRow !== undefined)
-      out.push(root._deleteTarget(root.selectedRow))
-    return out
-  }
-
-  function _trashSelection(rows) {
-    const targets = Array.isArray(rows) ? rows : root._selectedDeleteRows()
-    root._removeRows(targets, "trash")
-  }
-
-  function _confirmDelete(rows) {
-    const targets = Array.isArray(rows) ? rows : root._selectedDeleteRows()
-    if (targets.length === 0) return
-    root._deleteTargets = targets
-    root.deleteOpen = true
-  }
-
-  function _cancelDelete() {
-    root.deleteOpen = false
-  }
-
-  function _deleteConfirmed() {
-    const targets = root._deleteTargets
-    root.deleteOpen = false
-    root._removeRows(targets, "delete")
-  }
-
-  function _forgetDeleted(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return
-    const gone = Object.create(null)
-    for (let i = 0; i < rows.length; i++) {
-      const path = String(rows[i]?.path ?? "")
-      if (path !== "") gone[path] = true
-    }
-    const kept = root.selectedPaths.filter(function(p) { return gone[p] !== true })
-    const wasSelected = root.selectedPath !== "" && gone[root.selectedPath] === true
-    root.selectedPaths = kept
-    if (wasSelected)
-      root.selectedPath = kept.length > 0 ? kept[kept.length - 1] : ""
-    if (root.anchorPath !== "" && gone[root.anchorPath] === true) {
-      root.anchorIndex = -1
-      root.anchorPath = ""
-    }
-    root._loadDir()
-  }
-
-  function _removeRows(rows, command) {
-    if (root._deleting) return
-    const targets = Array.isArray(rows)
-      ? rows.filter(function(row) { return String(row?.path ?? "") !== "" }) : []
-    if (targets.length === 0) return
-    if (!root._canCreateHere) {
-      root._showNotice(root.dir === "" ? "No folder is open" : "This folder is read-only")
-      return
-    }
-    const trash = command === "trash"
-    const visit = root._svc.current
-    const paths = targets.map(function(row) { return root._deleteArg(row) })
-    root._deleting = true
-    root._request(command, { paths: paths }, function(result) {
-      root._deleting = false
-      if (visit === null || root._svc.current !== visit) return
-      const failed = Array.isArray(result?.failed) ? result.failed : []
-      const failedPaths = Object.create(null)
-      const failedKeys = Object.create(null)
-      for (let i = 0; i < failed.length; i++) {
-        const path = String(failed[i]?.path ?? "")
-        const key = String(failed[i]?.pathKey ?? "")
-        if (path !== "") failedPaths[path] = true
-        if (key !== "") failedKeys[key] = true
-      }
-      const gone = targets.filter(function(row) {
-        return failedPaths[String(row.path ?? "")] !== true
-          && (String(row.pathKey ?? "") === "" || failedKeys[String(row.pathKey)] !== true)
-      })
-      if (gone.length > 0) root._forgetDeleted(gone)
-      if (failed.length > 0) {
-        const message = String(failed[0]?.message ?? "")
-        const prefix = failed.length === 1
-          ? (trash ? "Could not move to the Trash" : "Could not delete")
-          : failed.length + (trash ? " items could not be moved to the Trash"
-            : " items could not be deleted")
-        root._showNotice(message !== "" ? prefix + ": " + message : prefix)
-      } else if (gone.length === 1) {
-        root._showNotice(trash
-          ? "Moved " + String(gone[0].name ?? "") + " to the Trash"
-          : "Deleted " + String(gone[0].name ?? ""))
-      } else if (gone.length > 1) {
-        root._showNotice(trash
-          ? "Moved " + gone.length + " items to the Trash"
-          : "Deleted " + gone.length + " items")
-      }
-    }, function(error) {
-      root._deleting = false
-      if (visit === null || root._svc.current !== visit) return
-      root._showNotice(String(error?.message
-        ?? (trash ? "Could not move to the Trash" : "Could not delete")))
-    })
-  }
-
-  // ----------------------------------------------------------------- menus
-
-  property var _menuEntries: []
-  readonly property bool menusOpen: folderMenu.open || filterMenu.open
-    || sortMenu.open || choiceMenu.open
-  property var _menuTarget: null
-
-  property string _choiceMenuId: ""
-
-  function _openChoiceMenu(choiceId, fieldItem) {
-    const choice = root.choices.find(function(c) { return String(c?.id ?? "") === choiceId })
-    if (choice === undefined) return
-    root._choiceMenuId = choiceId
-    const entries = []
-    const options = Array.isArray(choice.options) ? choice.options : []
-    for (let i = 0; i < options.length; i++) {
-      entries.push({
-        label: String(options[i].label ?? options[i].id ?? ""),
-        indicator: "radio",
-        checked: String(options[i].id ?? "") === String(root._choiceSelections[choiceId] ?? ""),
-        payload: choiceId + "|" + String(options[i].id ?? "")
-      })
-    }
-    choiceMenu.entries = entries
-    choiceMenu.minWidth = fieldItem.width
-    choiceMenu.openFor(fieldItem.mapToItem(content, 0, 0, fieldItem.width, fieldItem.height))
-  }
-
-  function _choiceMenuActivated(entry) {
-    const payload = String(entry?.payload ?? "")
-    const at = payload.indexOf("|")
-    if (at < 0) return
-    const next = Object.assign({}, root._choiceSelections)
-    next[payload.substring(0, at)] = payload.substring(at + 1)
-    root._choiceSelections = next
-  }
-
-  function _warmFileIcons() {
-    const names = ["file-folder", "file", "file-code", "file-image", "file-music",
-      "file-archive", "file-pdf", "file-font", "file-xls", "file-db", "file-diff",
-      "file-svg", "file-network"]
-    const list = []
-    for (let i = 0; i < names.length; i++) {
-      list.push({ name: names[i], colorKey: "foreground_1" })
-      if (names[i] === "file-folder") list.push({ name: names[i], colorKey: "accent" })
-    }
-    fileIconWarmer.warm(list)
-  }
-
-  function _openKeyboardMenu() {
-    if (root.newFolderOpen || root.propsOpen || root.unlockOpen || root.authOpen
-        || root.driveOpen || root.deleteOpen) return
-    const row = root.selectedRow
-    let point = null
-    if (row !== null) {
-      const index = root.rows.indexOf(row)
-      const view = root.prefs.view === "icons" ? gridView
-        : root.prefs.view === "list" ? listGrid : listView
-      const item = view !== null && view !== undefined ? view.itemAtIndex(index) : null
-      if (item)
-        point = item.mapToItem(content, item.width / 2, item.height / 2)
-    }
-    if (point === null) {
-      if (row !== null) {
-        root._openFolderMenu(row, listingArea.mapToItem(content, listingArea.width / 2, listingArea.height / 2))
-        return
-      }
-      point = listingArea.mapToItem(content, listingArea.width / 2, listingArea.height / 2)
-    }
-    if (row !== null) root._openFolderMenu(row, point)
-    else root._openEmptyMenu(point)
-  }
-
-  function _openFolderMenu(row, point) {
-    if (!row) return
-    root._focusView()
-    if (root.selectedPaths.indexOf(row.path) === -1) {
-      for (let i = 0; i < root.rows.length; i++) {
-        if (root.rows[i].path === row.path) {
-          root._selectIndex(i, 0, true)
-          break
-        }
-      }
-    }
-    const bookmarkPath = row.isDir === true ? row.path : FilePickerModel.parentPath(row.path)
-    if (bookmarkPath === "") return
-    const bookmarkLabel = row.isDir === true ? row.name : FilePickerModel.basename(bookmarkPath)
-    const prefix = row.isDir === true ? "" : "parent folder "
-    const multiple = root.selectedPaths.length > 1
-    const items = []
-    if (row.isDir === true) {
-      items.push({ label: "Open in This Window", icon: "file-folder", payload: "open" })
-    } else {
-      items.push({ label: "Open", icon: "file", payload: "openFile" })
-    }
-    items.push({ label: multiple ? "Copy All Paths" : "Copy Path",
-      icon: "text-input", payload: "copyPath" })
-    items.push({ label: "Properties", icon: "info", payload: "properties" })
-    items.push({ separator: true })
-    if (root._svc.isBookmarked(bookmarkPath)) {
-      items.push({ label: "Remove " + prefix + "bookmark", icon: "book", payload: "remove" })
-    } else {
-      items.push({ label: "Add " + prefix + "to bookmarks", icon: "book", payload: "add" })
-    }
-    const canDelete = root._canCreateHere && !root._deleting
-    const deleteTip = root._canCreateHere ? "" : "This folder is read-only"
-    items.push({ separator: true })
-    items.push({ label: "Move to Trash", icon: "trash", payload: "trash",
-      enabled: canDelete, disabledTip: deleteTip })
-    items.push({ label: "Delete Permanently", icon: "trash", iconColor: "red",
-      payload: "delete", enabled: canDelete, disabledTip: deleteTip })
-    root._menuEntries = items
-    root._menuTarget = { kind: "row", path: bookmarkPath, label: bookmarkLabel,
-      row: row, rows: root.selectedPaths.slice() }
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openBookmarkMenu(bookmark, point) {
-    root._menuEntries = [
-      { label: "Open", icon: "file-folder", payload: "open" },
-      { label: "Copy Path", icon: "text-input", payload: "copyPath" },
-      { separator: true },
-      { label: "Remove Bookmark", icon: "book", payload: "remove" }
-    ]
-    root._menuTarget = { kind: "bookmark", path: bookmark.path, label: bookmark.label }
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openPlaceMenu(place, point) {
-    root._menuEntries = [
-      { label: "Open", icon: "file-folder", payload: "open" },
-      { label: "Copy Path", icon: "text-input", payload: "copyPath" }
-    ]
-    root._menuTarget = { kind: "place", path: place.path, label: place.label }
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openNetworkAdd() {
-    if (!root._networkAvailable) return
-    root._openDriveDialog("add", null)
-  }
-
-  function _openNetworkHeaderMenu(point) {
-    root._menuTarget = { kind: "networksHeader" }
-    root._menuEntries = [
-      { label: "Add Network Drive...", icon: "link", payload: "driveAdd" }
-    ]
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openDriveDialog(mode, row) {
-    root._driveMode = mode === "edit" ? "edit" : "add"
-    root._driveEditId = mode === "edit" ? String(row?.id ?? "") : ""
-    root._driveLabel = mode === "edit" ? String(row?.label ?? "") : ""
-    root._driveUri = String(row?.uri ?? "")
-    root._driveUsername = mode === "edit" && String(row?.username ?? "") !== ""
-      ? String(row.username) : root._networkUsername(row?.uri)
-    root._driveSecret = ""
-    root._driveError = ""
-    root.driveOpen = true
-    Qt.callLater(function() {
-      if (driveUriField.visible) driveUriField.grabFocus()
-    })
-  }
-
-  function _savedDrives() {
-    return root._listOf(root._svc.savedNetworks)
-  }
-
-  function _submitDrive() {
-    const uri = String(root._driveUri ?? "").trim()
-    const username = String(root._driveUsername ?? "").trim()
-    if (!NetworkDrives.isRemoteUri(uri)) {
-      root._driveError = "Enter a network address such as smb://server/share"
-      return
-    }
-    const scheme = NetworkDrives.schemeOf(uri)
-    const rest = uri.substring(uri.indexOf("://") + 3)
-    const authority = rest.split(/[/?#]/)[0]
-    if (scheme === "" || authority === "") {
-      root._driveError = "This address is incomplete"
-      return
-    }
-    if (root._networkSchemes.length > 0 && !root._networkSchemes.includes(scheme)) {
-      root._driveError = "This protocol is not available on this system"
-      return
-    }
-    const entry = {
-      id: root._driveEditId !== "" ? root._driveEditId : NetworkDrives.uriKey(uri),
-      label: String(root._driveLabel ?? "").trim() !== ""
-        ? String(root._driveLabel).trim() : root._locationName(uri),
-      uri: uri,
-      username: username
-    }
-    const wasAdd = root._driveMode === "add"
-    const secret = String(root._driveSecret ?? "")
-    // Saved drives are read-only in the picker (the File Manager owns
-    // the list); connecting still works for a fresh entry.
-    const saved = root._svc.saveNetworkDrive(entry)
-    root.driveOpen = false
-    root._loadNetworks()
-    if (!saved)
-      root._showNotice("Saved drives are managed in the File Manager")
-    if (wasAdd)
-      root._connectNetwork(entry, username, secret)
-  }
-
-  function _removeDrive(row) {
-    const uri = String(row?.uri ?? "")
-    if (uri === "") return
-    // Read-only here: removal happens in the File Manager.
-    if (!root._svc.removeNetworkDrive(uri)) {
-      root._showNotice("Saved drives are managed in the File Manager")
-      return
-    }
-    root._loadNetworks()
-    root._showNotice("Removed " + String(row.label ?? root._locationName(uri)))
-  }
-
-  property bool driveOpen: false
-  property string _driveMode: "add"
-  property string _driveEditId: ""
-  property string _driveLabel: ""
-  property string _driveUri: ""
-  property string _driveUsername: ""
-  property string _driveSecret: ""
-  property string _driveError: ""
-
-  function _openNetworkMenu(row, point) {
-    if (!row) return
-    const connected = row.mounted === true
-    root._menuTarget = { kind: "network", device: row }
-    root._menuEntries = [
-      { label: connected ? "Open" : "Connect", icon: connected ? "file-folder" : "link",
-        payload: "deviceOpen" },
-      { label: "Copy Path", icon: "text-input", payload: "copyUri" },
-      ...(row.pinned === true ? [
-        { separator: true },
-        { label: "Edit Drive...", icon: "edit", payload: "driveEdit" },
-        { label: "Remove Drive", icon: "xmark", payload: "driveRemove" }
-      ] : []),
-      { separator: true },
-      { label: "Properties", icon: "info", payload: "deviceProperties" }
-    ]
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openDeviceMenu(device, point) {
-    if (!device) return
-    if (root._devicePortable(device)) {
-      root._openNetworkMenu(device, point)
-      return
-    }
-    const mounted = device.mounted !== false
-    const hidden = root._deviceHidden(device)
-    const entries = []
-    if (mounted) {
-      entries.push({ label: "Open", icon: "file-folder", payload: "deviceOpen" })
-      if (device.system !== true) {
-        entries.push({ separator: true })
-        entries.push({ label: "Unmount", icon: "hard-drive", payload: "deviceUnmount" })
-      }
-    } else if (device.locked === true) {
-      entries.push({ label: "Unlock", icon: "lock", payload: "deviceUnlock" })
-    } else {
-      entries.push({ label: "Mount", icon: "hard-drive", payload: "deviceMount" })
-    }
-    entries.push({ separator: true })
-    entries.push({ label: "Properties", icon: "info", payload: "deviceProperties" })
-    entries.push({ label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" })
-    // Removable media is transient, so it has no permanent sidebar slot to
-    // hide; only fixed disks and the system row offer the hide entry.
-    if (device.removable !== true) {
-      entries.push({ separator: true })
-      entries.push(hidden
-        ? { label: "Unhide", icon: "eye", payload: "deviceUnhide" }
-        : { label: "Hide from sidebar", icon: "eye-closed", payload: "deviceHide" })
-    }
-    root._menuTarget = { kind: "device", device: device }
-    root._menuEntries = entries
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openDeviceHeaderMenu(point) {
-    root._menuTarget = { kind: "devicesHeader" }
-    root._menuEntries = [
-      { label: root.showHiddenDevices ? "Hide hidden disks" : "Show hidden disks",
-        icon: root.showHiddenDevices ? "eye-closed" : "eye",
-        indicator: "check", checked: root.showHiddenDevices === true,
-        payload: "showHiddenDevices", enabled: root.hiddenDeviceCount > 0 },
-      { separator: true },
-      { label: "Refresh Disks", icon: "rotate-cw", payload: "refreshDevices" }
-    ]
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  function _openEmptyMenu(point) {
-    root._menuTarget = { kind: "empty" }
-    root._menuEntries = [
-      { label: "Create New Folder", icon: "file-folder", payload: "mkdir",
-        enabled: root._canCreateHere },
-      { separator: true },
-      { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
-      { label: "Select All", icon: "selection", payload: "selectAll",
-        enabled: root.multiple },
-      { label: "Show Hidden Files", icon: root.prefs.showHidden ? "eye" : "eye-closed",
-        indicator: "check", checked: root.prefs.showHidden === true,
-        payload: "toggleHidden" },
-      { separator: true },
-      { label: "Properties", icon: "info", payload: "folderProperties" }
-    ]
-    folderMenu.openAt(point.x, point.y)
-  }
-
-  readonly property bool _canCreateHere: root.dir !== "" && root.dirWritable
-
-  function _copyPaths(paths) {
-    const clean = (paths ?? []).filter(function(p) { return String(p ?? "") !== "" })
-    if (clean.length === 0) return
-    root._svc.setClipboard(clean.join("\n"))
-    root._showNotice(clean.length === 1 ? "Copied path" : "Copied " + clean.length + " paths")
-  }
-
-  function _menuActivated(entry) {
-    const target = root._menuTarget
-    if (!entry || target === null) return
-    if (String(entry.payload ?? "").startsWith("col:")) {
-      root._toggleColumn(String(entry.payload).substring(4))
-      return
-    }
-    switch (String(entry.payload ?? "")) {
-    case "open":
-      if (target.path) root._navigate(target.path, true)
-      break
-    case "openFile":
-      if (target.row) root._activateRow(target.row)
-      break
-    case "add":
-      root._svc.addBookmark(target.path, target.label)
-      break
-    case "remove":
-      root._svc.removeBookmark(target.path)
-      break
-    case "copyPath":
-      if (target.kind === "row")
-        root._copyPaths(target.rows && target.rows.length > 0 ? target.rows : [target.row?.path])
-      else if (target.path)
-        root._copyPaths([target.path])
-      break
-    case "copyCurrentPath":
-      root._copyPaths([root.dir])
-      break
-    case "selectAll":
-      root._selectAllRows()
-      break
-    case "toggleHidden":
-      root._toggleHidden()
-      break
-    case "mkdir":
-      root._openNewFolder()
-      break
-    case "trash":
-      root._trashSelection()
-      break
-    case "delete":
-      root._confirmDelete()
-      break
-    case "properties":
-      if (target.row) root._showRowProperties(target.row)
-      break
-    case "folderProperties":
-      root._showFolderProperties()
-      break
-    case "deviceOpen":
-      if (target.device) root._activateDevice(target.device)
-      break
-    case "driveAdd":
-      root._openNetworkAdd()
-      break
-    case "driveEdit":
-      if (target.device) root._openDriveDialog("edit", target.device)
-      break
-    case "driveRemove":
-      if (target.device) root._removeDrive(target.device)
-      break
-    case "copyUri":
-      if (target.device?.uri) root._copyPaths([String(target.device.uri)])
-      else if (target.device?.path) root._copyPaths([String(target.device.path)])
-      break
-    case "deviceMount":
-      if (target.device) root._mountDevice(target.device)
-      break
-    case "deviceUnlock":
-      if (target.device) root._promptUnlock(target.device)
-      break
-    case "deviceUnmount":
-      if (target.device) root._unmountDevice(target.device)
-      break
-    case "deviceProperties":
-      if (target.device) root._showDeviceProperties(target.device)
-      break
-    case "refreshDevices":
-      root._loadPlaces()
-      break
-    case "showHiddenDevices":
-      root._toggleHiddenDrives()
-      break
-    case "deviceHide":
-      if (target.device?.removable !== true)
-        root._setDeviceHidden(target.device, true)
-      break
-    case "deviceUnhide":
-      root._setDeviceHidden(target.device, false)
-      break
-    }
-  }
-
-  function _showProperties(title, rows) {
-    root._propsTitle = String(title ?? "")
-    root._propsRows = rows ?? []
-    root.propsOpen = true
-  }
-
-  function _showRowProperties(row) {
-    const apply = facts => {
-      const isDir = facts?.isDir === true || row.isDir === true
-      root._showProperties(row.name, [
-        { label: "Path", value: row.path },
-        { label: "Type", value: String(facts?.typeLabel ?? row.typeLabel ?? "") },
-        { label: "MIME Type", value: String(facts?.mime ?? row.mime ?? "") },
-        ...(isDir ? [] : [{ label: "Size", value: FilePickerModel.formatSize(Number(facts?.size ?? row.size)) }]),
-        { label: "Modified", value: facts?.modified ? root._modifiedLabel(Number(facts.modified)) : "" },
-        { label: "Created", value: facts?.created ? root._modifiedLabel(Number(facts.created)) : "" },
-        { label: "Permissions", value: String(facts?.permissions ?? row.permissions ?? "") },
-        { label: "Owner", value: String(facts?.owner ?? row.owner ?? "") },
-        { label: "Group", value: String(facts?.group ?? row.group ?? "") },
-        ...(facts?.isSymlink === true || row.isSymlink === true
-          ? [{ label: "Link Target", value: String(facts?.target ?? row.target ?? "") }] : [])
-      ].filter(function(r) { return String(r.value ?? "") !== "" }))
-    }
-    if (String(row.pathKey ?? "") !== "" || String(row.path ?? "") !== "")
-      root._statEntry(row, (facts, error) => apply(error === null ? facts : row))
-    else
-      apply(row)
-  }
-
-  function _showFolderProperties() {
-    root._statEntry({ path: root.dir, pathKey: "" }, (facts, error) => {
-      if (error !== null || facts === null) {
-        root._showNotice(String(error?.message ?? "Could not read this folder"))
-        return
-      }
-      root._showRowProperties(Object.assign({}, facts, { name: FilePickerModel.basename(root.dir) || root.dir }))
-    })
-  }
-
-  function _showDeviceProperties(device) {
-    const total = Number(device.totalBytes)
-    const free = Number(device.freeBytes)
-    root._showProperties(root._deviceLabel(device), [
-      { label: "Device", value: String(device.device ?? "") },
-      { label: "File System", value: String(device.fstype ?? "") },
-      { label: "Mount Point", value: String(device.mountPath ?? device.path ?? "") },
-      { label: "State", value: device.mounted === false ? "Not mounted" : "Mounted" },
-      ...(total > 0 ? [{ label: "Capacity", value: FilePickerModel.formatSize(total) }] : []),
-      ...(free >= 0 && total > 0 ? [{ label: "Free Space", value: FilePickerModel.formatSize(free) }] : [])
-    ].filter(function(r) { return String(r.value ?? "") !== "" }))
-  }
-
-  property bool propsOpen: false
-  property string _propsTitle: ""
-  property var _propsRows: []
-
-  function _closeMenus() {
-    if (folderMenu.open) folderMenu.open = false
-    if (filterMenu.open) filterMenu.open = false
-    if (sortMenu.open) sortMenu.open = false
-    if (choiceMenu.open) choiceMenu.open = false
-  }
-
-  function _escape() {
-    if (root.deleteOpen) {
-      root._cancelDelete()
-      return
-    }
-    if (root.driveOpen) {
-      root.driveOpen = false
-      return
-    }
-    if (root.authOpen) {
-      root.authOpen = false
-      return
-    }
-    if (root.unlockOpen) {
-      root.unlockOpen = false
-      return
-    }
-    if (root.propsOpen) {
-      root.propsOpen = false
-      return
-    }
-    if (root.newFolderOpen) {
-      root.newFolderOpen = false
-      return
-    }
-    if (root.pathPopupOpen) {
-      root._closePathPopup()
-      return
-    }
-    if (folderMenu.open || filterMenu.open || sortMenu.open || choiceMenu.open) {
-      root._closeMenus()
-      return
-    }
-    root._svc.dismiss()
-  }
-
-  // ------------------------------------------------------------------ keys
 
   function _keyPressed(event) {
     if (event.key === Qt.Key_Escape) {
@@ -1845,10 +1255,13 @@ Item {
       root._openKeyboardMenu()
       return
     }
-    if (pathField.focused || pathSuggestField.focused || newFolderField.focused
-        || (unlockBox.visible && unlockBox.input.activeFocus)
-        || (authPasswordBox.visible && authPasswordBox.input.activeFocus)
-        || (driveUriField.visible && driveUriField.focused)) return
+    if (pathField.focused || pathSuggestField.focused
+        || root._dialogsView.newFolderFieldItem.focused
+        || (root._dialogsView.unlockBoxVisible && root._dialogsView.unlockInput.activeFocus)
+        || (root._dialogsView.authPasswordBoxVisible
+          && root._dialogsView.authPasswordInput.activeFocus)
+        || (root._dialogsView.driveUriFieldItem.visible
+          && root._dialogsView.driveUriFieldItem.focused)) return
     if (event.key === Qt.Key_Down) {
       event.accepted = true
       root._step(1)
@@ -2062,9 +1475,6 @@ Item {
     default: return ""
     }
   }
-
-  property bool newFolderOpen: false
-  property string newFolderName: ""
 
   property Timer _noticeTimer: Timer {
     id: noticeTimer
@@ -2780,12 +2190,12 @@ Item {
             tip: "Sort: " + (root.prefs.sortKey === "name" ? "Name"
               : root.prefs.sortKey === "size" ? "Size"
               : root.prefs.sortKey === "modified" ? "Modified" : "Type")
-            active: sortMenu.open
-            suppressed: sortMenu.open
+            active: root._menusView.sortMenuObj.open
+            suppressed: root._menusView.sortMenuObj.open
             onClicked: {
               root._focusView()
-              if (sortMenu.open) {
-                sortMenu.close()
+              if (root._menusView.sortMenuObj.open) {
+                root._menusView.sortMenuObj.close()
                 return
               }
               root._openSortMenu(sortButton.mapToItem(content, 0, 0, sortButton.width, sortButton.height))
@@ -3566,10 +2976,10 @@ Item {
                       height: 26
                       anchors.verticalCenter: parent.verticalCenter
                       radius: RoundingPolicy.radius
-                      color: choiceHover.containsMouse || choiceMenu.open
+                      color: choiceHover.containsMouse || root._menusView.choiceMenuObj.open
                         ? Ui.tint("foreground_1", 0.1) : Ui.solid("background_0")
                       border.width: 1
-                      border.color: choiceHover.containsMouse || choiceMenu.open
+                      border.color: choiceHover.containsMouse || root._menusView.choiceMenuObj.open
                         ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
 
                       Text {
@@ -3592,7 +3002,8 @@ Item {
                         size: 12
                         name: "chevron-right"
                         colorKey: "foreground_1"
-                        rotation: choiceMenu.open && root._choiceMenuId === choiceRow.choiceId ? -90 : 90
+                        rotation: root._menusView.choiceMenuObj.open
+                          && root._choiceMenuId === choiceRow.choiceId ? -90 : 90
                       }
                       MouseArea {
                         id: choiceHover
@@ -3745,10 +3156,10 @@ Item {
                   - actionButton.width - 4 * Ui.s - 160)) : 0
               height: 28
               radius: RoundingPolicy.radius
-              color: filterFooterHover.containsMouse || filterMenu.open
+              color: filterFooterHover.containsMouse || root._menusView.filterMenuObj.open
                 ? Ui.tint("foreground_1", 0.1) : Ui.solid("background_1")
               border.width: 1
-              border.color: filterFooterHover.containsMouse || filterMenu.open
+              border.color: filterFooterHover.containsMouse || root._menusView.filterMenuObj.open
                 ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
 
               Row {
@@ -3777,7 +3188,7 @@ Item {
                   size: 12
                   name: "chevron-right"
                   colorKey: "foreground_1"
-                  rotation: filterMenu.open ? -90 : 90
+                  rotation: root._menusView.filterMenuObj.open ? -90 : 90
                 }
               }
 
@@ -3787,8 +3198,8 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.ArrowCursor
                 onClicked: {
-                  if (filterMenu.open) {
-                    filterMenu.close()
+                  if (root._menusView.filterMenuObj.open) {
+                    root._menusView.closeFilterMenu()
                     return
                   }
                   const entries = []
@@ -3800,8 +3211,9 @@ Item {
                       payload: i
                     })
                   }
-                  filterMenu.entries = entries
-                  filterMenu.openFor(filterField.mapToItem(content, 0, 0, filterField.width, filterField.height))
+                  root._menusView.openFilterMenuFor(
+                    filterField.mapToItem(content, 0, 0, filterField.width, filterField.height),
+                    entries, filterField.width)
                 }
               }
               ToolTip {
@@ -3809,7 +3221,7 @@ Item {
                 anchorItem: filterFooterHover
                 text: "File type filter"
                 open: filterFooterHover.containsMouse
-                suppressed: filterMenu.open
+                suppressed: root._menusView.filterMenuObj.open
                 side: "top"
                 maxWidth: 180
               }
@@ -3871,553 +3283,17 @@ Item {
         }
       }
 
-      // ------------------------------------------------------------ popups
-      Rectangle {
-        objectName: "filePickerPopupScrim"
-        visible: root._dialogKind !== "" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        anchors.fill: parent
+      PickerContextMenus {
+        id: contextMenusView
+        picker: root
+        z: 42
+        filterMinWidth: filterField.width
+      }
+
+      PickerDialogs {
+        id: dialogsView
+        picker: root
         z: 44
-        color: "#66000000"
-
-        MouseArea {
-          anchors.fill: parent
-          enabled: root._dialogOpen
-          onClicked: {
-            root.propsOpen = false
-            root.unlockOpen = false
-            root.authOpen = false
-            root.driveOpen = false
-            root.newFolderOpen = false
-            root._cancelDelete()
-          }
-        }
-      }
-
-      Rectangle {
-        objectName: "filePickerPropsCard"
-        visible: root._dialogKind === "props" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 440
-        height: propsColumn.implicitHeight + Ui.m * 2
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.propsOpen }
-
-        Column {
-          id: propsColumn
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            width: parent.width
-            text: root._propsTitle
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-
-          Repeater {
-            model: root._propsRows
-            delegate: Row {
-              required property var modelData
-              width: parent.width
-              spacing: Ui.s
-              Text {
-                width: 110
-                text: modelData.label + ":"
-                color: Ui.tint("foreground_1", 0.6)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontS
-                textFormat: Text.PlainText
-              }
-              Text {
-                width: parent.width - 110 - Ui.s
-                text: modelData.value
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontS
-                elide: Text.ElideMiddle
-                textFormat: Text.PlainText
-              }
-            }
-          }
-
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-            Button {
-              height: 28
-              variant: "primary"
-              label: "Close"
-              onClicked: root.propsOpen = false
-            }
-          }
-        }
-      }
-
-      Rectangle {
-        objectName: "filePickerDeleteCard"
-        visible: root._dialogKind === "delete" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 400
-        height: deleteColumn.implicitHeight + Ui.m * 2
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.deleteOpen }
-
-        Column {
-          id: deleteColumn
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            objectName: "filePickerDeleteTitle"
-            width: parent.width
-            text: "Delete permanently"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Text {
-            objectName: "filePickerDeleteMessage"
-            width: parent.width
-            text: root._deleteMessage
-            color: Ui.tint("foreground_1", 0.72)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-            Button {
-              objectName: "filePickerDeleteCancel"
-              height: 28
-              variant: "outline"
-              label: "Cancel"
-              onClicked: root._cancelDelete()
-            }
-            Button {
-              objectName: "filePickerDeleteConfirm"
-              height: 28
-              variant: "primary"
-              danger: true
-              label: "Delete"
-              onClicked: root._deleteConfirmed()
-            }
-          }
-        }
-      }
-
-      Rectangle {
-        objectName: "filePickerUnlockCard"
-        visible: root._dialogKind === "unlock" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 372
-        height: unlockColumn.implicitHeight + Ui.m * 2
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.unlockOpen }
-
-        Column {
-          id: unlockColumn
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            text: "Unlock volume"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Text {
-            width: parent.width
-            text: root._unlockTarget !== null
-              ? "Enter the passphrase for " + root._deviceLabel(root._unlockTarget) + "."
-              : ""
-            color: Ui.tint("foreground_1", 0.6)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-          PasswordBox {
-            id: unlockBox
-            width: parent.width
-            height: 44
-            text: root._unlockSecret
-            onEdited: (text) => { root._unlockSecret = text }
-            onSubmitted: (text) => root._submitUnlock(text)
-          }
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-            Button {
-              height: 28
-              variant: "outline"
-              label: "Cancel"
-              onClicked: root.unlockOpen = false
-            }
-            Button {
-              height: 28
-              variant: "primary"
-              label: "Unlock"
-              enabled: root._unlockSecret !== ""
-              onClicked: root._submitUnlock(root._unlockSecret)
-            }
-          }
-        }
-      }
-
-      Rectangle {
-        objectName: "filePickerAuthCard"
-        visible: root._dialogKind === "auth" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 372
-        height: authColumn.implicitHeight + Ui.m * 2
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.authOpen }
-
-        Column {
-          id: authColumn
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            text: "Connect to network location"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Text {
-            width: parent.width
-            text: root._authRow !== null ? String(root._authRow.uri ?? "") : ""
-            color: Ui.tint("foreground_1", 0.6)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-          InputField {
-            width: parent.width
-            height: 30
-            placeholder: "Username"
-            fieldColor: Ui.solid("background_0")
-            clearable: false
-            fontSize: Ui.fontS
-            value: root._authUsername
-            onEdited: (text) => { root._authUsername = text }
-          }
-          PasswordBox {
-            id: authPasswordBox
-            width: parent.width
-            height: 44
-            text: root._authSecret
-            onEdited: (text) => { root._authSecret = text }
-            onSubmitted: (text) => root._connectNetwork(root._authRow, root._authUsername, text)
-          }
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-            Button {
-              height: 28
-              variant: "outline"
-              label: "Cancel"
-              onClicked: root.authOpen = false
-            }
-            Button {
-              height: 28
-              variant: "primary"
-              label: "Connect"
-              onClicked: root._connectNetwork(root._authRow, root._authUsername, root._authSecret)
-            }
-          }
-        }
-      }
-
-      Rectangle {
-        objectName: "filePickerDriveCard"
-        visible: root._dialogKind === "drive" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 400
-        height: driveColumn.implicitHeight + Ui.m * 2
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.driveOpen }
-
-        Column {
-          id: driveColumn
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            text: root._driveMode === "edit" ? "Edit Network Drive" : "Add Network Drive"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          InputField {
-            width: parent.width
-            height: 30
-            placeholder: "Label (optional)"
-            fieldColor: Ui.solid("background_0")
-            clearable: false
-            fontSize: Ui.fontS
-            value: root._driveLabel
-            onEdited: (text) => { root._driveLabel = text }
-          }
-          InputField {
-            id: driveUriField
-            width: parent.width
-            height: 30
-            placeholder: "Address, e.g. smb://server/share"
-            leadingIcon: "link"
-            fieldColor: Ui.solid("background_0")
-            clearable: false
-            fontSize: Ui.fontS
-            value: root._driveUri
-            onEdited: (text) => { root._driveUri = text; root._driveError = "" }
-            onAccepted: root._submitDrive()
-            onEscaped: root.driveOpen = false
-          }
-          InputField {
-            width: parent.width
-            height: 30
-            placeholder: "Username (optional)"
-            fieldColor: Ui.solid("background_0")
-            clearable: false
-            fontSize: Ui.fontS
-            value: root._driveUsername
-            onEdited: (text) => { root._driveUsername = text }
-          }
-          PasswordBox {
-            width: parent.width
-            height: 44
-            text: root._driveSecret
-            onEdited: (text) => { root._driveSecret = text }
-            onSubmitted: (text) => root._submitDrive()
-          }
-          Text {
-            visible: root._driveError !== ""
-            width: parent.width
-            text: root._driveError
-            color: Ui.solid("red")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-            Button {
-              height: 28
-              variant: "outline"
-              label: "Cancel"
-              onClicked: root.driveOpen = false
-            }
-            Button {
-              height: 28
-              variant: "primary"
-              label: root._driveMode === "edit" ? "Save" : "Add and Connect"
-              onClicked: root._submitDrive()
-            }
-          }
-        }
-      }
-
-      // ---------------------------------------------------------- new folder
-      Rectangle {
-        objectName: "filePickerNewFolderCard"
-        visible: root._dialogKind === "newFolder" && root._dialogReveal > 0.001
-        opacity: root._dialogReveal
-        scale: 0.97 + 0.03 * root._dialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root._dialogReveal) }
-        anchors.centerIn: parent
-        width: 360
-        height: 158
-        z: 45
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-
-        MouseArea { anchors.fill: parent; enabled: root.newFolderOpen }
-
-        Column {
-          anchors.fill: parent
-          anchors.margins: Ui.m
-          spacing: Ui.s
-
-          Text {
-            text: "New folder in " + root.dir
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontM
-            font.bold: true
-            elide: Text.ElideMiddle
-            width: parent.width
-            textFormat: Text.PlainText
-          }
-
-          InputField {
-            id: newFolderField
-            width: parent.width
-            height: 30
-            placeholder: "Folder name"
-            leadingIcon: "file-folder"
-            fieldColor: Ui.solid("background_0")
-            clearable: false
-            fontSize: Ui.fontS
-            value: root.newFolderName
-            onEdited: (text) => { root.newFolderName = text }
-            onAccepted: root._createFolder()
-            onEscaped: root.newFolderOpen = false
-          }
-
-          Row {
-            anchors.right: parent.right
-            spacing: Ui.s
-
-            Button {
-              height: 28
-              variant: "outline"
-              label: "Cancel"
-              onClicked: root.newFolderOpen = false
-            }
-            Button {
-              height: 28
-              variant: "primary"
-              label: "Create"
-              enabled: FilePickerModel.cleanName(root.newFolderName) !== ""
-              onClicked: root._createFolder()
-            }
-          }
-        }
-      }
-
-      MouseArea {
-        visible: folderMenu.open || filterMenu.open || sortMenu.open || choiceMenu.open
-        anchors.fill: parent
-        z: 40
-        onClicked: root._closeMenus()
-        onWheel: (wheel) => wheel.accepted = true
-      }
-
-      ContextMenu {
-        id: folderMenu
-        objectName: "filePickerFolderMenu"
-        entries: root._menuEntries
-        boundWidth: content.width
-        boundHeight: content.height
-        z: 41
-        onActivated: (entry) => root._menuActivated(entry)
-      }
-
-      ContextMenu {
-        id: filterMenu
-        objectName: "filePickerFilterMenu"
-        entries: []
-        minWidth: filterField.width
-        boundWidth: content.width
-        boundHeight: content.height
-        preferred: "top"
-        align: "right"
-        gap: 4
-        z: 41
-        onActivated: (entry) => root._setFilter(Number(entry.payload))
-      }
-
-      ContextMenu {
-        id: sortMenu
-        objectName: "filePickerSortMenu"
-        entries: []
-        boundWidth: content.width
-        boundHeight: content.height
-        z: 41
-        onActivated: (entry) => {
-          if (entry.payload === "direction") {
-            root._svc.setPref("sortDescending", root._svc.prefs.sortDescending !== true)
-          } else if (entry.payload === "hiddenLast") {
-            root._svc.setPref("hiddenLast", root._svc.prefs.hiddenLast !== true)
-          } else if (entry.payload === "foldersFirst") {
-            root._svc.setPref("foldersFirst", root._svc.prefs.foldersFirst === false)
-          } else {
-            root._setSort(String(entry.payload))
-          }
-        }
-      }
-
-      ContextMenu {
-        id: choiceMenu
-        objectName: "filePickerChoiceMenu"
-        entries: []
-        boundWidth: content.width
-        boundHeight: content.height
-        preferred: "top"
-        gap: 4
-        z: 41
-        onActivated: (entry) => root._choiceMenuActivated(entry)
       }
     }
 }
