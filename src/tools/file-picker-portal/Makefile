@@ -223,6 +223,8 @@ stage-qml:
 		$(STAGE_QML)/PickerSelectionController.qml $(STAGE_QML)/PickerSelectionLogic.js \
 		$(STAGE_QML)/PickerDialogs.qml $(STAGE_QML)/PickerDialogsController.qml \
 		$(STAGE_QML)/PickerContextMenus.qml $(STAGE_QML)/PickerMenusController.qml \
+		$(STAGE_QML)/PickerHeader.qml $(STAGE_QML)/PickerListingView.qml \
+		$(STAGE_QML)/PickerPreviewPane.qml $(STAGE_QML)/PickerFooter.qml \
 		$(STAGE_QML)/Vibranium/Common $(STAGE_QML)/Vibranium/Host
 	cp -a $(COMPONENT_DIR)/qml/PickerHost.qml $(COMPONENT_DIR)/qml/PickerService.qml \
 		$(COMPONENT_DIR)/qml/FilePickerWindow.qml $(COMPONENT_DIR)/qml/PickerIcons.qml \
@@ -240,6 +242,10 @@ stage-qml:
 		$(COMPONENT_DIR)/qml/PickerDialogsController.qml \
 		$(COMPONENT_DIR)/qml/PickerContextMenus.qml \
 		$(COMPONENT_DIR)/qml/PickerMenusController.qml \
+		$(COMPONENT_DIR)/qml/PickerHeader.qml \
+		$(COMPONENT_DIR)/qml/PickerListingView.qml \
+		$(COMPONENT_DIR)/qml/PickerPreviewPane.qml \
+		$(COMPONENT_DIR)/qml/PickerFooter.qml \
 		$(STAGE_QML)/
 	cp -a $(COMMON_QML) $(STAGE_QML)/Vibranium/Common
 
