@@ -4,7 +4,10 @@ singleton Paths 1.0 Paths.qml
 singleton ShellState 1.0 ShellState.qml
 singleton Icons 1.0 Icons.qml
 singleton TextEditorBackend 1.0 TextEditorBackend.qml
+TextEditorAppMenu 1.0 TextEditorAppMenu.qml
 TextEditorController 1.0 TextEditorController.qml
+TextEditorDialogs 1.0 TextEditorDialogs.qml
+TextEditorShortcuts 1.0 TextEditorShortcuts.qml
 TextEditorSurface 1.0 TextEditorSurface.qml
 AppWindow 1.0 AppWindow.qml
 TextEditorWindow 1.0 TextEditorWindow.qml

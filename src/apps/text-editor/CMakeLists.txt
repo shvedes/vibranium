@@ -116,9 +116,12 @@ set(TE_QML_FILES
     qml/TextEditor/Icons.qml
     qml/TextEditor/Paths.qml
     qml/TextEditor/ShellState.qml
+    qml/TextEditor/TextEditorAppMenu.qml
     qml/TextEditor/TextEditorBackend.qml
     qml/TextEditor/TextEditorController.qml
+    qml/TextEditor/TextEditorDialogs.qml
     qml/TextEditor/TextEditorFindBar.qml
+    qml/TextEditor/TextEditorShortcuts.qml
     qml/TextEditor/TextEditorPipeline.qml
     qml/TextEditor/TextEditorSettingsPanel.qml
     qml/TextEditor/TextEditorStatusBar.qml
