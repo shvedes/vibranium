@@ -906,7 +906,7 @@ rm -f "$POLICY_OUT" "$POLICY_ERR" "$POLICY_RUN"
 t_contains "eligibility is a native policy" "class NotificationPolicy" "$(<"$FM_BACKEND/src/notificationpolicy.h")"
 t_contains "silent progress is still streamed" '{QStringLiteral("notice"), eligible}' "$(<"$FM_BACKEND/src/operationprogress.h")"
 t_file_contains "the window imports the reading-time policy" 'import "NotificationTimeout.js" as NotificationTimeout' "$WINDOW"
-t_file_contains "settled cards use the content-aware dwell" 'entry.dwellMs = root._noticeDwellForTask(notice)' "$WINDOW"
+t_file_contains "settled cards use the content-aware dwell" 'entry.dwellMs = root._noticeDwellForTask(notice)' "$FM/FileManagerNoticePile.qml"
 t_contains "the quiet windows are centralized" "RunningQuietMs = 450" "$(<"$FM_BACKEND/src/notificationpolicy.h")"
 
 t_section "the native backend reports busy through AppControl1"
