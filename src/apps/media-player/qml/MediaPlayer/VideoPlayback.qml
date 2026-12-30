@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
-import QtQuick.Layouts
 import QtMultimedia as MM
 import Vibranium.Common.Ui 1.0
 import Vibranium.Host 1.0
@@ -11,10 +10,7 @@ import "../Vibranium/Common/Ui/NowPlaying.js" as NP
 import "lib/AnnotationCatalog.js" as Catalog
 import "lib/PhotoAdjust.js" as PhotoAdjust
 import "../Vibranium/Common/Core/math/Range.js" as Range
-import "../Vibranium/Common/Core/text/Duration.js" as Duration
-import "../Vibranium/Common/Core/text/Format.js" as Format
 import "../Vibranium/Common/Core/text/StringUtils.js" as SU
-import "../Vibranium/Common/Core/theme/DeviceIcons.js" as DeviceIcons
 import "MediaPlayerMeta.js" as Meta
 
 Item {
@@ -198,16 +194,14 @@ Item {
       || md.stringValue(MM.MediaMetaData.Author) || "").trim()
   }
   readonly property bool controlsShown: root.chromeAllowed && (!root.autoHideControls
-    || bottomHover.hovered || controlsHover.hovered || seek.busy || volumeBar.pressed
-    || trimBar.dragging !== "" || (root.hasVideo && (root.videoEnded
+    || transport.hovered || transport.busy || (root.hasVideo && (root.videoEnded
       || player.playbackState === MM.MediaPlayer.PausedState)))
   property real controlsReveal: root.controlsShown ? 1 : 0
   // The inset is animated rather than switched with `autoHideControls`: a
   // bare mode change moves the video a whole bar height in one frame, which
   // reads as a jump next to every other tween in the viewer.
   property real controlsReservation: !root.autoHideControls && root.chromeAllowed ? 1 : 0
-  readonly property real controlsInset: controls.height * root.controlsReservation
-  readonly property real transportHoverHeight: root.chromeAllowed ? Math.max(28, controls.height) : 0
+  readonly property real controlsInset: transport.barHeight * root.controlsReservation
   property real trimReveal: root.trimOpen ? 1 : 0
 
   // A natural end and an explicit paused seek to the final frame share the
@@ -611,7 +605,8 @@ Item {
   }
 
   function _resumeTimelineIfIdle() {
-    if (!decodePriority.running && !seek?.pressed && trimBar?.dragging !== "play")
+    if (!decodePriority.running && !transport.seekPressed
+        && transport.trimDragging !== "play")
       root.previewQueue?.deferTimeline(false)
   }
 
@@ -624,45 +619,9 @@ Item {
     if (player.hasAudio) root.setVolume(root.volume + direction * root.volumeStep)
   }
 
-  function clock(ms) {
-    return Duration.formatClock(ms / 1000)
-  }
-
   function toggleTimeDisplay() {
     root.showRemaining = !root.showRemaining
     ShellState.updateSection("mediaPlayerVideo", { timeRemaining: root.showRemaining })
-  }
-
-  // The hover/timeline previews ask the queue for the second that contains
-  // the pointer. At the very end that second is the duration, where a decoder
-  // produces no frame; keep the request on the last millisecond so the last
-  // window still has a tile to show.
-  // Hover timestamps stay millisecond-precise: the strip floors them
-  // to its 1-second tile internally, and the settled exact layer frames
-  // on the precise instant (see VideoPreview).
-  function previewTime(ms) {
-    const last = Math.max(0, player.duration - 1)
-    return Math.min(last, Math.max(0, Math.round(Number(ms) || 0)))
-  }
-
-  function trimClock(ms) {
-    return root.clock(ms) + "." + String(ms % 1000).padStart(3, "0")
-  }
-
-  // A popover anchor in the player's own coordinates. `mapToItem` is a C++
-  // hel, so a binding that calls it does not see the x/y reads inside and
-  // keeps its first point when the lane moves. Summing the live offsets makes
-  // the anchor follow a resize and the controls' own layout.
-  function _controlsPoint(item, x, y) {
-    let px = x
-    let py = y
-    let node = item
-    while (node !== null && node !== undefined && node !== controls) {
-      px += node.x
-      py += node.y
-      node = node.parent
-    }
-    return Qt.point(controls.x + px, controls.y + py)
   }
 
   function cycleSpeed(direction) {
@@ -1037,6 +996,7 @@ Item {
 
   onSourceChanged: {
     decodePriority.stop()
+    transport.reset()
     root._tracedVideoFirstFrame = false
     root._warmIdentity = ""
     root._timelineHovered = false
@@ -1738,7 +1698,7 @@ Item {
     parent: root.adjustmentDockHost
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: controls.height * root.controlsReveal
+    anchors.bottomMargin: transport.barHeight * root.controlsReveal
     anchors.right: parent.right
     width: enabled ? root.adjustmentDockFullWidth : 0
     enabled: root.adjustmentsOpen && root.canAdjust && root.chromeAllowed
@@ -1876,515 +1836,81 @@ Item {
     }
   }
 
-  // The hover target that brings the bar back is the bar's own footprint, not
-  // a fixed strip at the window edge: a shorter target leaves the lower half
-  // of the hidden controls a dead zone, so the pointer must drift below where
-  // the UI appears before it shows.
-  Item {
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.bottom: parent.bottom
-    height: root.transportHoverHeight
-    HoverHandler { id: bottomHover }
-  }
+  // The transport owns the seek/trim lanes, their hover previews and the
+  // bottom bar; the player owns the media state, persisted preferences and
+  // backend probes. Every user gesture arrives as a signal and routes through
+  // the player's single named action, so the bar holds no second copy of the
+  // playhead, trim bounds or volume.
+  MediaPlayerVideoTransport {
+    id: transport
 
-  Rectangle {
-    id: controls
-    anchors.left: parent.left
-    anchors.right: parent.right
-    y: root.height - height * root.controlsReveal
-    height: controlLayout.implicitHeight
-      + controlLayout.anchors.topMargin + controlLayout.anchors.bottomMargin
-      + trimHost.height
-    visible: root.controlsReveal > 0
-    enabled: root.controlsShown
-    color: Ui.solid("background_0")
+    anchors.fill: parent
+    previewQueue: root.previewQueue
+    previewPath: root.previewPath
+    overlayParent: root.adjustmentDockHost
+    playbackOrigin: root.playbackOrigin
 
-    HoverHandler { id: controlsHover }
+    reveal: root.controlsReveal
+    shown: root.controlsShown
+    chromeAllowed: root.chromeAllowed
+    trimReveal: root.trimReveal
+    trimOpen: root.trimOpen
+    hasVideo: root.hasVideo
+    hasAudio: player.hasAudio
+    ready: root.ready
+    playing: player.playing
+    transportPlaying: root.transportPlaying
+    canSeek: root.canSeek
+    canSaveTrim: root.canSaveTrim
+    trimPickerBusy: root.trimPickerBusy
+    canStepPrevious: root.canStepPrevious
+    canStepNext: root.canStepNext
+    fullscreen: root.fullscreen
+    showRemaining: root.showRemaining
+    viewModified: root.videoViewModified
+    waitingForFrame: decodePriority.running
+    audioMuted: audio.muted
+    volumeBand: root.volumeBand
+    volume: root.volume
+    maxVolume: root.maxVolume
+    volumeStep: root.volumeStep
+    speeds: root.speeds
+    playbackRate: player.playbackRate
+    trimStart: root.trimStart
+    trimEnd: root.trimEnd
+    trimJob: root.trimJob
+    rangeEnd: root.rangeEnd
+    duration: player.duration
+    position: player.position
+    bufferProgress: player.bufferProgress
+    frameSize: root.frameSize
+    probeHover: root._probeHover
+    probeHoverMs: root._probeHoverMs
+    probePreviewVisible: root._probeHover
 
-    // The same hairline edge the status bar wears: the bar closes the window
-    // instead of floating over the picture as a second surface.
-    Rectangle {
-      width: parent.width
-      height: 1
-      color: Ui.tint("foreground_0", 0.14)
+    onTogglePlaybackRequested: root.togglePlayback()
+    onPreviousRequested: root.previousRequested()
+    onNextRequested: root.nextRequested()
+    onFullscreenRequested: root.fullscreenRequested()
+    onToggleTrimRequested: root.trimOpen = !root.trimOpen
+    onRotateVideoRequested: direction => root.rotateVideo(direction)
+    onCycleSpeedRequested: direction => root.cycleSpeed(direction)
+    onToggleTimeDisplayRequested: root.toggleTimeDisplay()
+    onSetVolumeRequested: value => root.setVolume(value)
+    onToggleMuteRequested: audio.muted = !audio.muted
+    onSeekRequested: position => root.seekTo(position)
+    onSeekByRequested: ms => root.seekBy(ms)
+    onScrubChanged: pressed => {
+      if (pressed) root._beginScrub()
+      else root._endScrub()
     }
-
-    ColumnLayout {
-      id: controlLayout
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.leftMargin: 14
-      anchors.rightMargin: 14
-      anchors.topMargin: 8
-      anchors.bottomMargin: 10
-      spacing: 6
-
-      Item {
-        id: seekSlot
-        readonly property real reveal: 1 - root.trimReveal
-        Layout.fillWidth: true
-        Layout.preferredHeight: seek.implicitHeight
-
-        SeekBar {
-          id: seek
-          anchors.fill: parent
-          position: player.position
-          duration: player.duration
-          bufferProgress: player.bufferProgress
-          trimReveal: root.trimReveal
-          trimStart: root.trimStart
-          trimEnd: root.rangeEnd
-          waitingForFrame: root.hasVideo && !player.playing && decodePriority.running
-          opacity: root.canSeek ? 1 : Ui.disabledOpacity
-          interactive: root.canSeek && !root.trimOpen
-          onSeekRequested: position => root.seekTo(position)
-          onPressedChanged: {
-            if (pressed) root._beginScrub()
-            else {
-              root._endScrub()
-              Qt.callLater(root._resumeTimelineIfIdle)
-            }
-          }
-
-          WheelHandler {
-            enabled: seek.interactive
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: function(event) {
-              const delta = event.angleDelta.y || event.angleDelta.x
-              if (delta !== 0) root.seekBy(5000 * delta / 120)
-            }
-          }
-        }
-
-        TrimBar {
-          id: trimBar
-          anchors.fill: parent
-          visible: root.trimReveal > 0
-          opacity: root.trimReveal * (root.canSeek ? 1 : Ui.disabledOpacity)
-          duration: Math.max(1, player.duration)
-          startValue: root.trimStart
-          endValue: root.rangeEnd
-          position: player.position
-          interactive: root.canSeek && root.trimOpen
-          onStartRequested: value => root.trimStart = Math.round(value)
-          onEndRequested: value => root.trimEnd = Math.round(value)
-          onSeekRequested: value => root.seekTo(value)
-          onDraggingChanged: if (dragging !== "play") Qt.callLater(root._resumeTimelineIfIdle)
-        }
-      }
-
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-
-        // The file step sits in the transport lane, not the top bar: media
-        // playback groups prev/play/next as one gesture, the way the Now
-        // Playing island does.
-        IconButton {
-          name: "skip-back"
-          Accessible.name: "Previous file"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          enabled: root.canStepPrevious
-          onClicked: root.previousRequested()
-        }
-
-        IconButton {
-          // Play/pause is the only transport control with no hint: its two
-          // glyphs are the whole instruction. Accessible.name still names it
-          // for assistive technology.
-          Accessible.name: root.transportPlaying ? "Pause" : "Play"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          // Do not gate the button on hasAudio/hasVideo having landed. A
-          // source can be playable while those flags are still false, and a
-          // disabled play button then looks like the player refused the file.
-          enabled: root.source.toString() !== "" && player.error === MM.MediaPlayer.NoError
-            && player.mediaStatus !== MM.MediaPlayer.InvalidMedia
-          onClicked: root.togglePlayback()
-
-          CrossfadeIcon {
-            anchors.centerIn: parent
-            name: root.transportPlaying ? "pause" : "play"
-            size: 18
-            slideX: 3
-            durationMs: Ui.fastMs
-            animate: MotionPolicy.enabled
-          }
-        }
-
-        IconButton {
-          name: "skip-forward"
-          Accessible.name: "Next file"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          enabled: root.canStepNext
-          onClicked: root.nextRequested()
-        }
-
-        VideoLabel {
-          id: timeReadout
-          text: {
-            const total = Number.isFinite(player.duration) && player.duration > 0
-              ? player.duration : 0
-            const current = Math.max(0, Math.min(total,
-              seek.busy ? seek.shownRatio * total : player.position))
-            return (root.showRemaining ? "-" + root.clock(total - current) : root.clock(current))
-              + " / " + root.clock(total)
-          }
-          font.features: ({ "tnum": 1 })
-          Accessible.role: Accessible.Button
-          Accessible.name: root.showRemaining
-            ? "Show elapsed playback time" : "Show remaining playback time"
-
-          HoverHandler { cursorShape: Qt.ArrowCursor }
-          TapHandler {
-            acceptedButtons: Qt.LeftButton
-            onTapped: root.toggleTimeDisplay()
-          }
-        }
-
-        Item { Layout.fillWidth: true }
-
-        // Speed is a cycling selector, not a toggle: the label fades from one
-        // rate to the next like the play/pause glyph does, and the button
-        // carries no focus ring for the same reason the transport does not -
-        // a bordered pill beside flat icons reads as a different kind of
-        // control.
-        Button {
-          id: speedButton
-          label: ""
-          variant: "ghost"
-          focusRing: false
-          tabStop: false
-          takesFocus: false
-          enabled: root.ready
-          // A fixed slot keeps the right-hand controls still while the rate
-          // label moves between "1×" and "1.25×"; the label is centred in it.
-          implicitWidth: 56
-          onClicked: root.cycleSpeed(1)
-
-          // The rate flip is the shared text slidefade, held to a pure
-          // crossfade: the glyph is one line in a row, so vertical travel
-          // would read as the row itself moving.
-          SlideSwap {
-            id: speedLabel
-            anchors.centerIn: parent
-            text: player.playbackRate + "×"
-            color: Math.abs(player.playbackRate - 1) > 0.001
-              ? Ui.solid("accent") : Ui.solid("foreground_0")
-            fontSize: Ui.fontS
-            slide: 0
-            duration: Ui.fastMs
-            horizontalAlignment: Text.AlignHCenter
-          }
-
-          // Right-click walks the list the other way; the same cycle, just
-          // reversed, so there is no second order to learn.
-          TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: root.cycleSpeed(-1)
-          }
-        }
-
-        IconButton {
-          name: "crop"
-          Accessible.name: root.trimOpen ? "Close trimmer" : "Trim video"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          bright: root.trimOpen
-          colorKey: root.trimOpen ? "accent" : "foreground_0"
-          enabled: root.trimOpen || (root.canSeek && root.hasVideo)
-          onClicked: root.trimOpen = !root.trimOpen
-        }
-
-        IconButton {
-          name: "rotate-cw"
-          Accessible.name: "Rotate video clockwise; right-click rotates counter-clockwise"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          visible: root.hasVideo
-          enabled: root.hasVideo && !root.trimOpen
-          colorKey: root.videoViewModified ? "accent" : "foreground_0"
-          onClicked: root.rotateVideo(1)
-
-          TapHandler {
-            enabled: !root.trimOpen
-            acceptedButtons: Qt.RightButton
-            onTapped: root.rotateVideo(-1)
-          }
-        }
-
-        RowLayout {
-          id: volumeControls
-          spacing: 4
-
-          HoverHandler { id: volumeHover }
-
-          IconButton {
-            id: volumeIcon
-
-            // The boosted variant tags only its two wave arcs as indicators,
-            // so the body keeps the foreground ink and the arcs carry the
-            // warning band. Mute still owns the whole glyph in red.
-            name: root.volumeBand !== "" && !DeviceIcons.silentFor(root.volume, audio.muted)
-              ? "volume-max-band" : DeviceIcons.volumeIconFor(Math.min(1, root.volume), audio.muted)
-            dimTiers: DeviceIcons.volumeDimTiersFor(Math.min(1, root.volume), audio.muted)
-            accentKey: DeviceIcons.silentFor(root.volume, audio.muted) ? "red" : root.volumeBand
-            Accessible.name: audio.muted ? "Unmute" : "Mute"
-            slotSize: 28
-            flat: true
-            takesFocus: false
-            enabled: player.hasAudio
-            onClicked: audio.muted = !audio.muted
-          }
-
-          PlaybackVolumeSlider {
-            id: volumeBar
-            Layout.preferredWidth: 120
-            Layout.alignment: Qt.AlignVCenter
-            enabled: player.hasAudio
-            mutedFill: audio.muted
-            value: root.volume
-            to: root.maxVolume
-            stepSize: root.volumeStep
-            onMoved: value => root.setVolume(value)
-          }
-        }
-
-        // Fullscreen closes the utility side of the lane. It follows the
-        // live compositor state, so Alt+F11 and window rules keep the glyph
-        // honest even when the button was never pressed.
-        IconButton {
-          name: root.fullscreen ? "minimize" : "maximize"
-          Accessible.name: root.fullscreen ? "Leave fullscreen" : "Fullscreen"
-          slotSize: 32
-          flat: true
-          takesFocus: false
-          onClicked: root.fullscreenRequested()
-        }
-      }
-    }
-
-    Item {
-      id: trimHost
-      anchors.left: controlLayout.left
-      anchors.right: controlLayout.right
-      anchors.top: controlLayout.bottom
-      height: root.trimReveal * trimContent.implicitHeight
-      visible: root.trimReveal > 0
-      opacity: root.trimReveal
-      clip: true
-      enabled: root.trimOpen
-
-      ColumnLayout {
-        id: trimContent
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        spacing: 6
-
-        Rectangle {
-          Layout.fillWidth: true
-          Layout.topMargin: 2
-          Layout.preferredHeight: 1
-          color: Ui.tint("foreground_0", 0.14)
-        }
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: 6
-
-          VideoLabel {
-            text: root.trimClock(root.trimStart) + " – " + root.trimClock(root.rangeEnd)
-            font.features: ({ "tnum": 1 })
-          }
-          Item { Layout.fillWidth: true }
-
-          // Reset is the icon-only counterpart of Save: filled, quiet and
-          // directly in front of the export it undoes. No tooltip: the
-          // glyph is the whole instruction. With the picker open it takes
-          // the same disabled ground as the Save action beside it.
-          IconButton {
-            id: trimReset
-            name: "undo-2"
-            colorKey: trimReset.enabled ? "background_0" : "foreground_0"
-            slotSize: 28
-            flat: true
-            takesFocus: false
-            Accessible.name: "Reset trim"
-            enabled: root.trimJob === null && !root.trimPickerBusy
-              && (root.trimStart > 0 || root.trimEnd >= 0)
-            color: !trimReset.enabled ? Ui.tint("foreground_0", 0.05)
-              : trimReset.pressed ? Qt.darker(Ui.solid("accent"), 1.15)
-              : trimReset.hovered ? Qt.lighter(Ui.solid("accent"), 1.08)
-              : Ui.solid("accent")
-            onClicked: root.resetTrim()
-          }
-
-          Button {
-            id: trimSave
-            label: root.trimJob === null ? "Save clip" : "Saving clip…"
-            icon: "save"
-            // A disabled primary would keep its accent wash. Switching to
-            // the outline variant gives the export the neutral disabled
-            // surface the welcome Open actions use while the picker is open.
-            variant: trimSave.enabled ? "primary" : "outline"
-            color: trimSave.enabled
-              ? (trimSave.pressed ? Qt.darker(Ui.solid("accent"), 1.2)
-                : trimSave.hovered ? Qt.lighter(Ui.solid("accent"), 1.08)
-                : Ui.solid("accent"))
-              : Ui.tint("foreground_0", 0.05)
-            labelColor: Ui.solid("foreground_0")
-            tabStop: false
-            takesFocus: false
-            enabled: root.canSaveTrim && !root.trimPickerBusy
-            onClicked: root.trimRequested(root.trimStart, root.rangeEnd)
-          }
-        }
-      }
-    }
-  }
-
-  Item {
-    id: transportOverlays
-    // Keep popovers over the raised dock, with placement and clipping
-    // following the player while its viewport moves.
-    parent: root.adjustmentDockHost
-    x: root.playbackOrigin.x
-    y: root.playbackOrigin.y
-    width: root.width
-    height: root.height
-    clip: true
-    // Above the bottom bar and the dock: hover previews sit right over
-    // the video at the seek lane, never underneath the chrome.
-    z: 30
-  }
-
-  // Follow the moving seek lane while keeping the frame above the pointer.
-  TimelinePreview {
-    id: seekPreview
-    parent: transportOverlays
-    anchorX: root._controlsPoint(seek, seek.hoverX, 0).x
-    anchorY: root._controlsPoint(seek, 0, 0).y
-    visible: root.hasVideo && ((seek.hovered && seek.pointerMoved
-      && seek.interactive && !seek.busy && root.controlsShown && seekSlot.reveal > 0.9)
-      || root._probeHover)
-    z: 20
-    milliseconds: root._probeHover ? root.previewTime(root._probeHoverMs)
-      : root.previewTime(seek.hoverRatio * player.duration)
-    requested: seekPreview.visible
-    debounceMs: 25
-    warmOverview: true
-  }
-
-  // Dragging a trim anchor previews the exact frame under the hand. The box
-  // is anchored to the anchor's own x, which is where the pointer is while
-  // the anchor is held.
-  TimelinePreview {
-    id: trimPreview
-    parent: transportOverlays
-    anchorX: root._controlsPoint(trimBar, trimBar.activeX, 0).x
-    anchorY: root._controlsPoint(trimBar, 0, 0).y
-    readonly property bool held: root.trimOpen && trimBar.dragging !== ""
-    visible: held && root.hasVideo && root.controlsShown
-    z: 20
-    milliseconds: root.previewTime(trimBar.dragging === "start" ? root.trimStart
-      : trimBar.dragging === "end" ? root.rangeEnd : player.position)
-    requested: trimPreview.held
-    debounceMs: 0
-  }
-
-  ToolTip {
-    anchorItem: volumeIcon
-    side: "top"
-    open: root.controlsShown && player.hasAudio && volumeHover.hovered
-    text: audio.muted ? "Muted · " + Format.percent(root.volume) : Format.percent(root.volume)
-  }
-
-  // One frame-box for both timeline lanes. The seek lane follows the pointer;
-  // the trim lane follows the held anchor. Only the anchor, the second and the
-  // debounce differ between them, so the chrome lives here once.
-  component TimelinePreview: Item {
-    id: preview
-
-    property real anchorX: 0
-    property real anchorY: 0
-    property int milliseconds: 0
-    property bool requested: false
-    property int debounceMs: 0
-    property bool warmOverview: false
-
-    onRequestedChanged: {
-      if (preview.requested && preview.warmOverview)
-        root._noteTimelinePreviewRequested()
-    }
-
-    readonly property real aspect: root.frameSize.height > 0 && root.frameSize.width > 0
-      ? root.frameSize.width / root.frameSize.height : 16 / 9
-
-    width: Math.min(168, 112 * aspect)
-    height: width / aspect
-    x: Range.clamp(Math.round(anchorX - width / 2), 0, Math.max(0, root.width - width))
-    // Just above the bottom bar (3px gap), never over it: the seek
-    // lane's own y sits inside the bar, so anchor to the bar's top
-    // edge instead, following its live reveal geometry.
-    y: Math.max(0, Math.min(anchorY - height, controls.y - 3 - height))
-
-    // The shell's soft halo, declared before the frame so it paints
-    // behind it (SoftShadow's own contract).
-    SoftShadow {
-      host: previewFrame
-    }
-
-    VideoPreview {
-      id: previewFrame
-
-      anchors.fill: parent
-      queue: root.previewQueue
-      path: root.previewPath
-      milliseconds: preview.milliseconds
-      requested: preview.requested
-      debounceMs: preview.debounceMs
-      visible: status === Image.Ready
-      // Rounded corners to match the border/shadow below, masked the
-      // same way the welcome cards mask theirs.
-      layer.enabled: visible && RoundingPolicy.radius > 0
-      layer.smooth: true
-      layer.effect: MultiEffect {
-        maskEnabled: true
-        maskSource: previewMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 0.5
-      }
-    }
-
-    Rectangle {
-      id: previewMask
-
-      anchors.fill: previewFrame
-      radius: RoundingPolicy.radius
-      color: "#000000"
-      visible: false
-      layer.enabled: previewFrame.layer.enabled
-      layer.smooth: true
-    }
-
-    Rectangle {
-      anchors.fill: previewFrame
-      visible: previewFrame.visible
-      radius: RoundingPolicy.radius
-      color: "transparent"
-      border.width: 1
-      border.color: Ui.tint("foreground_0", 0.22)
-    }
+    onTrimStartRequested: value => root.trimStart = Math.round(value)
+    onTrimEndRequested: value => root.trimEnd = Math.round(value)
+    onSaveTrimRequested: root.trimRequested(root.trimStart, root.rangeEnd)
+    onResetTrimRequested: root.resetTrim()
+    onTimelineWarm: ms => root._warmTimelinePreview(ms)
+    onTimelinePreviewRequested: root._noteTimelinePreviewRequested()
+    onResumeTimelineRequested: root._resumeTimelineIfIdle()
   }
 
   component VideoPanDrag: DragHandler {
@@ -2406,490 +1932,5 @@ Item {
       root.videoPanX = Range.clamp(pan.startPanX + pan.translation.x, -lx, lx)
       root.videoPanY = Range.clamp(pan.startPanY + pan.translation.y, -ly, ly)
     }
-  }
-
-  component VideoLabel: Text {
-    color: Ui.solid("foreground_0")
-    font.family: Ui.fontFamily
-    font.pixelSize: Ui.fontM
-  }
-
-  // Compact track-only volume control, in the same idiom as SliderRow: a
-  // press is a jump the fill glides after, and past the drag threshold the
-  // pointer owns the value and the fill follows directly.
-  component PlaybackVolumeSlider: Item {
-    id: slider
-
-    property real value: 0
-    property real from: 0
-    property real to: 1
-    property real stepSize: 0.05
-    property bool mutedFill: false
-    property bool dragging: false
-    property real pressX: 0
-    property real ratio: slider.to > slider.from
-      ? Range.clamp01((slider.value - slider.from) / (slider.to - slider.from)) : 0
-    // The fill's own value. Mute is a level change too, so it travels with
-    // the same tween as a click on the track instead of the bar vanishing.
-    property real shownRatio: slider.mutedFill ? 0 : slider.ratio
-    // The fill is a track-relative spectrum: unity is the midpoint, the
-    // yellow band starts at 101%, and red starts at 151%. The gradient runs
-    // across the whole width at full value but is clipped to the fill, so its
-    // stop positions are expressed in fill-relative units.
-    readonly property real fillRatio: Math.max(0.0001, slider.shownRatio)
-    readonly property bool yellowBand: slider.shownRatio >= 0.505
-    readonly property bool redBand: slider.shownRatio >= 0.755
-    readonly property bool pressed: ma.pressed
-
-    signal moved(real value)
-
-    implicitWidth: 120
-    implicitHeight: 20
-    opacity: slider.enabled ? 1 : Ui.disabledOpacity
-
-    Behavior on shownRatio {
-      enabled: !slider.dragging && slider.enabled && MotionPolicy.enabled
-      Glide { ms: Ui.fastMs }
-    }
-
-    function _rounded(v) {
-      const step = slider.stepSize > 0 ? slider.stepSize : 0.05
-      return Range.clamp(Math.round(v / step) * step,
-        Math.min(slider.from, slider.to), Math.max(slider.from, slider.to))
-    }
-
-    function _setAt(x) {
-      if (!slider.enabled || slider.width <= 0) return
-      const r = Range.clamp01(x / slider.width)
-      const next = slider._rounded(slider.from + r * (slider.to - slider.from))
-      if (next !== slider.value) slider.moved(next)
-    }
-
-    Rectangle {
-      id: track
-
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      height: 6
-      radius: RoundingPolicy.radius
-      color: Ui.solid("background_2")
-
-      Rectangle {
-        width: slider.shownRatio * parent.width
-        height: parent.height
-        radius: parent.radius
-        gradient: Gradient {
-          orientation: Gradient.Horizontal
-          GradientStop { position: 0; color: Ui.solid("accent") }
-          GradientStop { position: Math.min(1, 0.505 / slider.fillRatio); color: Ui.solid("accent") }
-          GradientStop {
-            position: slider.yellowBand ? Math.min(1, 0.505 / slider.fillRatio + 0.0001) : 1
-            color: slider.yellowBand ? Ui.solid("yellow") : Ui.solid("accent")
-          }
-          GradientStop {
-            position: slider.yellowBand ? Math.min(1, 0.755 / slider.fillRatio) : 1
-            color: slider.yellowBand ? Ui.solid("yellow") : Ui.solid("accent")
-          }
-          GradientStop {
-            position: slider.redBand ? Math.min(1, 0.755 / slider.fillRatio + 0.0001) : 1
-            color: slider.redBand ? Ui.solid("red")
-              : slider.yellowBand ? Ui.solid("yellow") : Ui.solid("accent")
-          }
-          GradientStop {
-            position: 1
-            color: slider.redBand ? Ui.solid("red")
-              : slider.yellowBand ? Ui.solid("yellow") : Ui.solid("accent")
-          }
-        }
-      }
-
-      // Unity mark: above 100% the slider is a boost lane, and the tick is
-      // what makes the extra range legible at a glance.
-      Rectangle {
-        visible: slider.to > 1
-        x: parent.width * (1 - slider.from) / (slider.to - slider.from) - width / 2
-        y: -2
-        width: 2
-        height: parent.height + 4
-        radius: 1
-        color: Ui.tint("foreground_0", 0.55)
-      }
-
-      // The red threshold is the same 151% that turns the icon's waves red.
-      // Stating it on the track means the color change has a visible edge to
-      // cross, not just a hue that appears somewhere in the upper range.
-      Rectangle {
-        visible: slider.to > 1.51
-        x: parent.width * (1.51 - slider.from) / (slider.to - slider.from) - width / 2
-        y: -2
-        width: 2
-        height: parent.height + 4
-        radius: 1
-        color: Ui.solid("red")
-      }
-    }
-
-    MouseArea {
-      id: ma
-
-      anchors.fill: parent
-      enabled: slider.enabled
-      hoverEnabled: true
-      acceptedButtons: Qt.LeftButton
-      cursorShape: slider.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-      onPressed: function(mouse) {
-        if (mouse.button !== Qt.LeftButton) return
-        slider.dragging = false
-        slider.pressX = mouse.x
-        slider._setAt(mouse.x)
-      }
-      onPositionChanged: function(mouse) {
-        if (!(mouse.buttons & Qt.LeftButton)) return
-        if (!slider.dragging && Math.abs(mouse.x - slider.pressX) > 6)
-          slider.dragging = true
-        if (slider.dragging) slider._setAt(mouse.x)
-      }
-      onReleased: function(mouse) {
-        if (mouse.button === Qt.LeftButton && slider.dragging) slider._setAt(mouse.x)
-        slider.dragging = false
-      }
-      onCanceled: slider.dragging = false
-    }
-
-    WheelHandler {
-      enabled: slider.enabled
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) {
-        if (event.angleDelta.y === 0) return
-        slider.moved(slider._rounded(slider.value
-          + (event.angleDelta.y > 0 ? slider.stepSize : -slider.stepSize)))
-      }
-    }
-
-    Accessible.role: Accessible.Slider
-    Accessible.name: "Volume"
-    Accessible.description: Format.percent(slider.value)
-  }
-
-  // The trim lane. A click anywhere on the track is a seek; the range only
-  // changes when one of the two anchors is held. Scrolling over an anchor
-  // nudges it by a small step, which is the keyboard-less fine adjustment.
-  component TrimBar: Item {
-    id: bar
-
-    property real duration: 1
-    property real startValue: 0
-    property real endValue: 0
-    property real position: 0
-    property bool interactive: true
-    readonly property real handleWidth: 9
-    readonly property real startX: bar._ratio(bar.startValue) * bar.width
-    readonly property real endX: bar._ratio(bar.endValue) * bar.width
-    readonly property real playX: bar._ratio(bar.position) * bar.width
-    // Where the held point is, for the preview box above the bar.
-    readonly property real activeX: bar.dragging === "start" ? bar.startX
-      : bar.dragging === "end" ? bar.endX
-      : bar.dragging === "play" ? bar.playX : bar.startX
-    property string dragging: ""
-    property real hoverX: 0
-
-    signal startRequested(real value)
-    signal endRequested(real value)
-    signal seekRequested(real value)
-
-    implicitHeight: 24
-    opacity: bar.interactive ? 1 : Ui.disabledOpacity
-    Accessible.role: Accessible.Slider
-    Accessible.name: "Trim range"
-
-    function _ratio(value) {
-      return Range.clamp01(bar.duration > 0 ? value / bar.duration : 0)
-    }
-
-    function _valueAt(x) {
-      return Range.clamp01(x / Math.max(1, bar.width)) * bar.duration
-    }
-
-    // The anchors are the trim targets. Twelve pixels is a generous hand
-    // target on a 9px handle without turning the whole track into one. The
-    // playhead is a third, narrower grab: it scrubs, and only when no anchor
-    // is closer, so a trim handle parked at the playhead keeps its own grab.
-    function _anchorAt(x) {
-      const ds = Math.abs(x - bar.startX)
-      const de = Math.abs(x - bar.endX)
-      if (ds <= 12 && ds <= de) return "start"
-      if (de <= 12) return "end"
-      if (Math.abs(x - bar.playX) <= 12) return "play"
-      return ""
-    }
-
-    // Anchors, painted over the track's ends. The start anchor is green and
-    // the finish anchor red, so which edge is which stays legible at a glance;
-    // both corners follow the shell's global rounding setting.
-    Rectangle {
-      x: Range.clamp(bar.startX - width / 2, 0, bar.width - width)
-      y: (bar.height - height) / 2
-      width: bar.handleWidth
-      height: 20
-      radius: RoundingPolicy.radius
-      color: Ui.solid("green")
-    }
-
-    Rectangle {
-      x: Range.clamp(bar.endX - width / 2, 0, bar.width - width)
-      y: (bar.height - height) / 2
-      width: bar.handleWidth
-      height: 20
-      radius: RoundingPolicy.radius
-      color: Ui.solid("red")
-    }
-
-    MouseArea {
-      id: ma
-
-      anchors.fill: parent
-      enabled: bar.interactive
-      hoverEnabled: true
-      acceptedButtons: Qt.LeftButton
-      cursorShape: bar.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-      onPressed: function(mouse) {
-        if (mouse.button !== Qt.LeftButton) return
-        bar.dragging = bar._anchorAt(mouse.x)
-        // A press on the playhead takes the hand, and a press anywhere else
-        // is the old click-to-seek. Both commit the same value; only the
-        // drag that follows differs.
-        if (bar.dragging !== "start" && bar.dragging !== "end")
-          bar.seekRequested(bar._valueAt(mouse.x))
-      }
-      onPositionChanged: function(mouse) {
-        bar.hoverX = mouse.x
-        if (bar.dragging === "") return
-        const value = bar._valueAt(mouse.x)
-        if (bar.dragging === "play")
-          bar.seekRequested(value)
-        else if (bar.dragging === "start")
-          bar.startRequested(Math.min(bar.endValue - 1, Math.max(0, value)))
-        else
-          bar.endRequested(Math.max(bar.startValue + 1,
-            Math.min(bar.duration, value)))
-      }
-      onReleased: bar.dragging = ""
-      onCanceled: bar.dragging = ""
-    }
-
-    WheelHandler {
-      id: trimWheel
-      enabled: bar.interactive
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) {
-        const delta = event.angleDelta.y || event.angleDelta.x
-        if (delta === 0) return
-        const anchor = bar._anchorAt(trimWheel.point.position.x)
-        const step = 100 * (delta > 0 ? 1 : -1)
-        if (anchor === "start")
-          bar.startRequested(Range.clamp(bar.startValue + step, 0, bar.endValue - 1))
-        else if (anchor === "end")
-          bar.endRequested(Range.clamp(bar.endValue + step,
-            bar.startValue + 1, bar.duration))
-        else
-          root.seekBy(5000 * delta / 120)
-        event.accepted = true
-      }
-    }
-  }
-
-  // The pointer owns the playhead during a drag. A paused seek flushes the
-  // decoder, so let its frame land before sending the latest held position.
-  // Release still commits the exact position immediately.
-  component SeekBar: Item {
-    id: bar
-
-    property real position: 0
-    property real duration: 1
-    property real bufferProgress: 0
-    property real trimReveal: 0
-    property real trimStart: 0
-    property real trimEnd: 0
-    property bool interactive: true
-    property bool waitingForFrame: false
-    readonly property real progress: bar.duration > 0
-      ? Range.clamp01(bar.position / bar.duration) : 0
-    readonly property real shownRatio: bar.pressed || bar.settling ? bar.requestedRatio : bar.progress
-    // Qt exposes a fill fraction, not a buffered time range. Treat the filled
-    // part as extending from the playhead to the end; for a local file the
-    // backend reports 1, which is exactly the YouTube-style filled remainder.
-    readonly property real bufferedRatio: {
-      const filled = Number.isFinite(bar.bufferProgress) ? Range.clamp01(bar.bufferProgress) : 0
-      return Math.min(1, bar.shownRatio + (1 - bar.shownRatio) * filled)
-    }
-    property real requestedRatio: 0
-    property int lastSeekPosition: -1
-    property real hoverX: 0
-    property bool settling: false
-    readonly property bool pressed: ma.pressed
-    readonly property bool hovered: ma.containsMouse && bar.interactive
-    // A bar that slides up under a resting pointer is hovered before the
-    // pointer moves, so a preview keyed on hover alone flashes a frame during
-    // the reveal. The preview waits for a real motion event once the controls
-    // are fully open.
-    property bool pointerMoved: false
-    readonly property bool busy: bar.pressed || bar.settling
-    readonly property real hoverRatio: bar.ratioAt(bar.hoverX)
-
-    signal seekRequested(real position)
-
-    implicitHeight: 30
-    opacity: bar.interactive ? 1 : Ui.disabledOpacity
-
-    onInteractiveChanged: {
-      if (bar.interactive) return
-      bar.pointerMoved = false
-      scrubTick.stop()
-    }
-
-    onWaitingForFrameChanged: {
-      if (!bar.waitingForFrame && bar.pressed && bar.interactive && !scrubTick.running
-          && Math.round(bar.requestedRatio * bar.duration) !== bar.lastSeekPosition)
-        scrubTick.start()
-    }
-
-    Connections {
-      target: root
-      function onControlsRevealChanged() {
-        if (root.controlsReveal < 0.999) bar.pointerMoved = false
-      }
-      function onSourceChanged() {
-        scrubTick.stop()
-        seekSettle.stop()
-        bar.settling = false
-      }
-    }
-
-    function ratioAt(x) {
-      return Range.clamp01(bar.width > 0 ? x / bar.width : 0)
-    }
-
-    function _seekLatest() {
-      const target = Math.round(bar.requestedRatio * bar.duration)
-      if (target === bar.lastSeekPosition) return
-      bar.lastSeekPosition = target
-      bar.seekRequested(target)
-    }
-
-    function _commit(ratio) {
-      scrubTick.stop()
-      bar.requestedRatio = ratio
-      bar.settling = Math.abs(bar.position - ratio * bar.duration) > 1
-      if (bar.settling) seekSettle.restart()
-      bar._seekLatest()
-    }
-
-    onProgressChanged: {
-      if (!bar.settling || Math.abs(bar.position - bar.requestedRatio * bar.duration) > 1) return
-      bar.settling = false
-      seekSettle.stop()
-    }
-    onDurationChanged: {
-      seekSettle.stop()
-      bar.settling = false
-    }
-
-    Timer {
-      id: seekSettle
-      interval: 150
-      onTriggered: bar.settling = false
-    }
-
-    Timer {
-      id: scrubTick
-      interval: 32
-      onTriggered: if (bar.pressed && bar.interactive && !bar.waitingForFrame) bar._seekLatest()
-    }
-
-    Rectangle {
-      id: track
-
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      height: 10
-      radius: RoundingPolicy.radius
-      color: Ui.solid("background_2")
-
-      // The buffered remainder sits a step above the empty track, under the
-      // played accent, so the lane reads like a video site's three tones.
-      Rectangle {
-        visible: bar.duration > 0 && bar.bufferedRatio > bar.shownRatio + 0.0005
-        x: bar.shownRatio * parent.width
-        width: Math.max(0, bar.bufferedRatio - bar.shownRatio) * parent.width
-        height: parent.height
-        radius: parent.radius
-        color: Ui.solid("background_3")
-      }
-
-      Rectangle {
-        readonly property real startRatio: bar.trimReveal * Range.clamp01(bar.trimStart / Math.max(1, bar.duration))
-        readonly property real endRatio: (1 - bar.trimReveal) * bar.shownRatio
-          + bar.trimReveal * Range.clamp01(bar.trimEnd / Math.max(1, bar.duration))
-        x: startRatio * parent.width
-        width: Math.max(0, endRatio - startRatio) * parent.width
-        height: parent.height
-        radius: parent.radius
-        color: Ui.solid("accent")
-      }
-
-      // The playhead is the equalizer band's terminator turned upright: a
-      // simple 2px line at the value edge, brighter than the fill, so the
-      // exact second is legible without a thumb this bar never had.
-      Rectangle {
-        width: 2
-        height: parent.height + 10
-        y: (parent.height - height) / 2
-        x: Range.clamp(bar.shownRatio * parent.width - width / 2, 0, parent.width - width)
-        radius: 1
-        color: Ui.solid("foreground_0")
-      }
-    }
-
-    MouseArea {
-      id: ma
-
-      anchors.fill: parent
-      enabled: bar.interactive
-      hoverEnabled: true
-      acceptedButtons: Qt.LeftButton
-      cursorShape: bar.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-      // A bar that slides under a resting pointer has no move event to seed
-      // the preview; the entry point is the pointer's own position.
-      onEntered: bar.hoverX = ma.mouseX
-      onContainsMouseChanged: {
-        if (ma.containsMouse)
-          root._warmTimelinePreview(root.previewTime(bar.ratioAt(ma.mouseX) * player.duration))
-      }
-      onExited: bar.pointerMoved = false
-      onPressed: function(mouse) {
-        bar.requestedRatio = bar.ratioAt(mouse.x)
-        bar.settling = false
-        seekSettle.stop()
-        bar.lastSeekPosition = -1
-        bar._seekLatest()
-      }
-      onPositionChanged: function(mouse) {
-        bar.hoverX = mouse.x
-        if (root.controlsReveal >= 0.999) bar.pointerMoved = true
-        if (!(mouse.buttons & Qt.LeftButton)) return
-        bar.requestedRatio = bar.ratioAt(mouse.x)
-        if (!bar.waitingForFrame && !scrubTick.running) scrubTick.start()
-      }
-      onReleased: mouse => bar._commit(bar.ratioAt(mouse.x))
-      onCanceled: scrubTick.stop()
-    }
-
-    Accessible.role: Accessible.Slider
-    Accessible.name: "Playback position"
   }
 }

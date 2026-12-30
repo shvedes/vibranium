@@ -1816,13 +1816,13 @@ t_section "video mode"
 t_contains "video is loaded on demand" 'source: Qt.resolvedUrl("VideoPlayback.qml")' "$SRC"
 t_contains "photos bypass the video loader" "active: root.isMedia && !root._homeTransition && win.visible" "$SRC"
 t_contains "video selection gates out the photo decoder" 'source: root.isMedia || root.isAnimated || root._tilesMode' "$SRC"
-VIDEO_SRC="$(cat "$(dirname "$WINDOW")/VideoPlayback.qml")"
+VIDEO_SRC="$(cat "$(dirname "$WINDOW")"/{VideoPlayback,MediaPlayerVideoTransport,MediaPlayerVideoSeekBar,MediaPlayerVideoTrimBar,MediaPlayerVideoVolumeSlider}.qml)"
 t_contains "a seek click or drag commits immediately on release" \
-  "onReleased: mouse => bar._commit(bar.ratioAt(mouse.x))" "$VIDEO_SRC"
+  "onReleased: mouse => root._commit(root.ratioAt(mouse.x))" "$VIDEO_SRC"
 t_contains "the seek fill follows the pointer until the backend catches up" \
-  "bar.pressed || bar.settling ? bar.requestedRatio : bar.progress" "$VIDEO_SRC"
+  "? root.requestedRatio : root.progress" "$VIDEO_SRC"
 t_contains "trim transforms the same seek fill" \
-  "readonly property real endRatio: (1 - bar.trimReveal) * bar.shownRatio" "$VIDEO_SRC"
+  "readonly property real endRatio: (1 - root.trimReveal) * root.shownRatio" "$VIDEO_SRC"
 t_contains "video controls follow the viewer's auto-hide policy" \
   "item.autoHideControls = Qt.binding(() => !root.chromePinned)" "$SRC"
 t_contains "video blur samples the decoded output" "sourceItem: output" "$VIDEO_SRC"
@@ -1850,7 +1850,7 @@ t_contains "trim mode accents the trim control" \
 t_contains "a modified video view is one state" \
   "readonly property bool videoViewModified: root.hasVideo" "$VIDEO_SRC"
 t_contains "a modified video view accents the rotate control" \
-  'colorKey: root.videoViewModified ? "accent" : "foreground_0"' "$VIDEO_SRC"
+  'colorKey: root.viewModified ? "accent" : "foreground_0"' "$VIDEO_SRC"
 t_not_contains "the rotate control keeps its ground for hover" \
   "bright: root.videoViewModified" "$VIDEO_SRC"
 t_contains "the time readout toggles on click" \
@@ -1866,7 +1866,7 @@ t_contains "the transport glyph follows pending autoplay" \
 t_contains "the seekbar receives buffer progress" \
   "bufferProgress: player.bufferProgress" "$VIDEO_SRC"
 t_contains "the seekbar paints the buffered remainder" \
-  "bar.bufferedRatio > bar.shownRatio" "$VIDEO_SRC"
+  "root.bufferedRatio > root.shownRatio" "$VIDEO_SRC"
 t_contains "Ctrl+R rotates clockwise everywhere" \
   'sequence: "Ctrl+R"' "$SRC"
 t_contains "Ctrl+Shift+R rotates counter-clockwise everywhere" \
