@@ -78,6 +78,12 @@ above are the state of `master` at `0e2f0f6b` before the branch.
 
 ## Known gaps carried into later milestones
 
+- CI follow-ups: `tests/shell/runner/aggregate.py` does not assert the frozen
+  plan's `interface_version` yet (deferred until the trusted base emits it;
+  the Phase 0 rollout run freezes with the old base helper), and the docs
+  workflow pins only the two direct MkDocs packages until the transitive
+  lockfile/Zensical evaluation in
+  [`docs/decisions/0001-docs-publication.md`](../decisions/0001-docs-publication.md).
 - All 60 manifests still declare empty `api` and `uses`; import enforcement,
   populated pilot dependencies, and CMake builders are later work. The schema
   delta is recorded in `docs/decisions/0003-manifest-schema-delta.md`; move

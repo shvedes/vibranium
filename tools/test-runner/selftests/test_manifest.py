@@ -185,6 +185,10 @@ class ValidCase(RepoCase):
         path.write_text("# Guide without markers\n", encoding="utf-8")
         self.assertEqual(mf.main(["--root", str(self.root),
                                   "--agents", str(path)]), 1)
+        with self.assertRaises(SystemExit) as cm:
+            mf.main(["--root", str(self.root), "--agents", str(path),
+                     "--check-agents", str(path)])
+        self.assertEqual(cm.exception.code, 2)
 
     def test_generated_catalog_loads_in_runner_and_check_drift(self):
         mods, gov, plan, errors = self.validate()
@@ -359,6 +363,11 @@ removed_at = 2026-12-01
         self.write("src/apps/x/module.toml", MOD_X.replace('root = "src/apps/x"',
                                                              'root = "../outside"'))
         self.assertErr("invalid root")
+
+    def test_manifest_discovery_requires_exact_module_toml_name(self):
+        self.write("src/apps/x/evilmodule.toml", "not = [valid\n")
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

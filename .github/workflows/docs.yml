@@ -1,6 +1,11 @@
-name: Deploy documentation
+name: Documentation
 
 on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - ".github/workflows/docs.yml"
   push:
     branches:
       - master
@@ -12,18 +17,44 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: docs-pr-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # actions/setup-python v7.1.0
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned MkDocs dependencies
+        run: pip install mkdocs==1.6.1 mkdocs-material==9.8.3
+
+      - name: Build documentation (strict)
+        run: mkdocs build --strict
+
   deploy:
     runs-on: ubuntu-latest
-    # Deploy only from master; a manual dispatch from another branch is skipped.
-    if: github.ref == 'refs/heads/master'
+    # Deploy only from master; PRs and non-master dispatches are skipped.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -32,7 +32,12 @@ or mismatched inputs.
   `head_sha`, `merge_group_sha`, `source_sha`, image/bundle/package digests).
   The static plan and case manifest are generated inside the container and
   must declare the current `interface_version`; missing or mismatched
-  versions fail closed.
+  versions fail closed. Rollout exception: the Phase 0 PR that introduced
+  `interface_version` runs the pre-change base checkout, which neither emits
+  nor checks the field, and its shards run the PR runner against that old
+  frozen plan. The check binds from the next run after merge; adding an
+  `interface_version` assertion to `aggregate.load_plan` is a follow-up once
+  the trusted base emits the field.
 * Shards consume the frozen plan with `--shard I/N`;
   `tests/shell/runner/aggregate.py` / `python3 -m tests.shell.runner --aggregate`
   is the sole authority for the exact-once aggregate verdict.
@@ -82,6 +87,10 @@ quarantined results are visible non-blocking `QUARANTINED_FAIL`/
   checkout pinned to the PR base SHA (`persist-credentials: false`); PR
   artifacts/plans are passed as data across the versioned interface and
   missing/mismatched inputs fail closed.
+* The history job is the one host gate exception: `ci/test_history.py` runs
+  from the default checkout, which is necessarily `master` because the job,
+  its steps and the script's `--trusted` check all require
+  `refs/heads/master`; a non-master or PR run cannot reach it.
 * No host-side PR binaries, no secrets/tokens inside containers,
   unprivileged UID/GID with `--network none`, `--cap-drop ALL`,
   `no-new-privileges:true`, read-only checkout.
