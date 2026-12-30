@@ -123,6 +123,25 @@ session with an open file (`_editPanelUsed`) and stays loaded across later
 toggles; its properties are bound and its signals connected in `onLoaded`.
 The empty viewer therefore compiles and constructs no edit-panel subtree.
 
+`MediaPlayerWindow.qml` is the holder: it owns every probe-visible property,
+function, alias and state write, and exposes the native `Window`. Its visual
+and input responsibilities are split into sibling types registered in
+`qml/MediaPlayer/qmldir`, each taking the holder through a required `holder`
+property and routing actions back without duplicating state:
+
+| Component | Responsibility |
+| --- | --- |
+| `MediaPlayerShortcuts` | All window `Shortcut` objects and the focus-bearing key handler (`keyHandler`), with live loader/surface inputs supplied by the holder |
+| `MediaPlayerWelcome` | The scrollable welcome page, drop/open/paste actions and the recent media and folder shelves |
+| `MediaPlayerOverlays` | Slideshow settings popover, in-window context menu and modal prompts/Save As card; the two Save As fields are aliased back for seeding and focus |
+| `MediaPlayerDialogButton` | Shared welcome/prompt button with one hover, icon-cycle and motion-policy rule |
+| `MediaPlayerStrip` | Folder filmstrip list, single scroll clock, wheel browsing and extent clamping, publishing `mounted` and `inset` |
+| `MediaPlayerEditPanel` / `MediaPlayerInfoPanel` | Demand-loaded edit dock and MediaInfo sidebar |
+
+The slideshow popover follows the toolbar's live `y + height` rather than
+anchoring across the component boundary; every other overlay binds to the
+holder's state or to its own content geometry.
+
 ## Lanes and workers
 
 The bridge worker `QThread` owns admission, supersession

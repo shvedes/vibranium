@@ -128,7 +128,8 @@ t_section "every consumer uses the shared library"
 CANVAS="$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasWindow.qml"
 CANVAS_SRC="$(<"$CANVAS")"
 MEDIA="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
-MEDIA_SRC="$(<"$MEDIA")"
+MEDIA_OVERLAYS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerOverlays.qml"
+MEDIA_SRC="$(<"$MEDIA")$(<"$MEDIA_OVERLAYS")"
 WALLPAPER="$SHELL_DIR/features/wallpaper/WallpaperView.qml"
 WALLPAPER_SRC="$(<"$WALLPAPER")"
 TRAY="$SHELL_DIR/features/bar/modules/Tray/TrayMenu.qml"
@@ -150,7 +151,7 @@ t_contains "the viewer declares the shared card" \
   "objectName: \"mediaContextMenu\"" "$MEDIA_SRC"
 t_not_contains "and has no legacy mode switch" "managed:" "$MEDIA_SRC"
 t_contains "with the viewer action table as its records" \
-  "entries: root.menuEntries" "$MEDIA_SRC"
+  "entries: root.holder.menuEntries" "$MEDIA_SRC"
 t_contains "the viewer closes through its own action flag" \
   "autoClose: false" "$MEDIA_SRC"
 t_not_contains "the viewer's clamp arithmetic is gone" \
