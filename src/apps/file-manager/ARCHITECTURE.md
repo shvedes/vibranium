@@ -132,3 +132,19 @@ traversed so the repository status popover can show per-folder summaries
 without walking the tree again. The Metadata lane request is queued behind
 listing work, and stale replies carry their request identity so a newer
 selection discards them.
+
+## Window presentation split
+
+`qml/FileManager/FileManagerWindow.qml` remains the single owner of
+navigation, selection, listing, dialog and operation state; internal QML
+types under the same directory render focused surface areas and route
+intents back through `window`. `FileManagerHeader.qml` renders the toolbar
+and dual breadcrumb/path bars, `FileManagerPromptCard.qml` renders the modal
+prompt and disk-properties overlay, and `FileManagerNoticePile.qml` renders
+operation progress notices and drag feedback and owns the `NoticeEntry`
+type, the backend task lifecycle Connections and the notice stack geometry
+functions. The window keeps the authoritative `notices`, row mirror, stack
+offsets and text-notice properties and forwards its notice entry points to
+the pile; split components keep no parallel state store. The pure
+bottom-anchored stack-offset arithmetic lives in `FileManagerNoticeLayout.js`
+and is covered by `tests/unit/file-manager-notice-layout.test.mjs`.
