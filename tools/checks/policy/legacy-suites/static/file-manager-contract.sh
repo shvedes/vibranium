@@ -339,7 +339,7 @@ t_file_not_contains "the status bar carries no hint" 'Click again or Enter to op
 t_file_contains "the settings heading has one shared definition in Vibranium.Common.Ui" \
   'SettingsSection 1.0 SettingsSection.qml' "$COMMON_QMLDIR"
 t_file_contains "the file manager keeps its heading probe identity" \
-  'labelObjectName: "fileManagerSettingsSectionTitle"' "$WINDOW"
+  'labelObjectName: "fileManagerSettingsSectionTitle"' "$FM/FileManagerSettingsDialog.qml"
 t_file_not_contains "the window no longer defines its own heading" \
   "component SettingsSectionTitle" "$WINDOW"
 t_file_not_contains "the window no longer defines its own section heading" \
