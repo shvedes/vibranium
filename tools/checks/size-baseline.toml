@@ -623,7 +623,7 @@ lines = 1581
 
 [[file]]
 path = "src/tools/file-picker-portal/qml/FilePickerWindow.qml"
-lines = 5173
+lines = 4423
 
 [[file]]
 path = "tests/shell/demos/notification-showcase.sh"

@@ -21,8 +21,8 @@
 #
 # The bundle staging (COMPONENT_BUNDLE) copies qml/ (PickerHost.qml,
 # PickerService.qml, FilePickerWindow.qml, PickerIcons.qml and the
-# extracted Picker* components/helpers) plus the pinned Vibranium.Common
-# tree into the generation; stage-qml below is the same layout under
+# extracted Picker* controllers/components/helpers) plus the pinned
+# Vibranium.Common tree into the generation; stage-qml below is the same layout under
 # BUILD_DIR so the in-tree binary runs from its build directory (the
 # host's bundle-dir derivation finds ../qml).
 #
@@ -219,6 +219,8 @@ stage-qml:
 		$(STAGE_QML)/PickerPlacesController.qml $(STAGE_QML)/PickerPlacesLogic.js \
 		$(STAGE_QML)/PickerSidebar.qml $(STAGE_QML)/PickerPathController.qml \
 		$(STAGE_QML)/PickerPathLogic.js $(STAGE_QML)/PickerPathPopup.qml \
+		$(STAGE_QML)/PickerListingController.qml $(STAGE_QML)/PickerListingLogic.js \
+		$(STAGE_QML)/PickerSelectionController.qml $(STAGE_QML)/PickerSelectionLogic.js \
 		$(STAGE_QML)/Vibranium/Common $(STAGE_QML)/Vibranium/Host
 	cp -a $(COMPONENT_DIR)/qml/PickerHost.qml $(COMPONENT_DIR)/qml/PickerService.qml \
 		$(COMPONENT_DIR)/qml/FilePickerWindow.qml $(COMPONENT_DIR)/qml/PickerIcons.qml \
@@ -228,6 +230,10 @@ stage-qml:
 		$(COMPONENT_DIR)/qml/PickerPathController.qml \
 		$(COMPONENT_DIR)/qml/PickerPathLogic.js \
 		$(COMPONENT_DIR)/qml/PickerPathPopup.qml \
+		$(COMPONENT_DIR)/qml/PickerListingController.qml \
+		$(COMPONENT_DIR)/qml/PickerListingLogic.js \
+		$(COMPONENT_DIR)/qml/PickerSelectionController.qml \
+		$(COMPONENT_DIR)/qml/PickerSelectionLogic.js \
 		$(STAGE_QML)/
 	cp -a $(COMMON_QML) $(STAGE_QML)/Vibranium/Common
 
