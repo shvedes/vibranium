@@ -11,4 +11,5 @@ TextEditorWindow 1.0 TextEditorWindow.qml
 TextEditorFindBar 1.0 TextEditorFindBar.qml
 TextEditorPipeline 1.0 TextEditorPipeline.qml
 TextEditorSettingsPanel 1.0 TextEditorSettingsPanel.qml
+TextEditorStatusBar 1.0 TextEditorStatusBar.qml
 VirtualTextEdit 1.0 VirtualTextEdit.qml
