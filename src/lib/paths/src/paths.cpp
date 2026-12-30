@@ -141,14 +141,44 @@ std::string generationRoot()
     return generationRootForExecutable("/proc/self/exe");
 }
 
+std::string binRootForGeneration(const std::string &root)
+{
+    return root.empty() ? std::string() : join(root, "bin");
+}
+
+std::string libRootForGeneration(const std::string &root)
+{
+    return root.empty() ? std::string() : join(root, "lib");
+}
+
+std::string shareRootForGeneration(const std::string &root)
+{
+    return root.empty() ? std::string() : join(root, "share/vibranium");
+}
+
+std::string binRoot()
+{
+    return binRootForGeneration(generationRoot());
+}
+
+std::string libRoot()
+{
+    return libRootForGeneration(generationRoot());
+}
+
+std::string shareRoot()
+{
+    return shareRootForGeneration(generationRoot());
+}
+
 std::string assetForGeneration(const std::string &root, std::string_view relative)
 {
-    if (root.empty())
-        return {};
+    const std::string share =
+        root.empty() ? std::string("share/vibranium") : shareRootForGeneration(root);
     std::string relativePath(relative);
     while (!relativePath.empty() && relativePath.front() == '/')
         relativePath.erase(0, 1);
-    return join(join(root, "share/vibranium"), relativePath);
+    return join(share, relativePath);
 }
 
 std::string asset(std::string_view relative)

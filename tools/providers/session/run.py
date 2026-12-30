@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from qemu import SESSION_HOOKS, VMProfile, make_record, run_profile
+from qemu import SESSION_HOOKS, load_profile, make_record, run_profile
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,10 +19,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     hooks = args.hook or ["boot", "install-packages", "run-compositor"]
     if args.profile:
-        profile = VMProfile(**{
-            **json.loads(Path(args.profile).read_text(encoding="utf-8")),
-            "extra": tuple(json.loads(Path(args.profile).read_text(encoding="utf-8")).get("extra", ())),
-        })
+        try:
+            profile = load_profile(Path(args.profile))
+        except ValueError as exc:
+            print(f"session provider: {exc}", file=sys.stderr)
+            return 2
         rows = [run_profile(profile, hook=h) for h in hooks]
     else:
         pkgs = Path(args.packages_dir)

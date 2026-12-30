@@ -28,10 +28,14 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("src/tools/screenshot/main.cpp", "module", "tool/screenshot")
         self.assertOwner("src/lib/host/qml/vb.qml", "module", "lib/host")
         self.assertOwner("qml/Vibranium/Common/Core/text/StringUtils.js",
-                         "module", "qml-common/Core")
-        self.assertOwner("qml/Vibranium/Common/Ui/qmldir", "module", "qml-common/Ui")
+                         "module", "qml-common/core")
+        self.assertOwner("qml/Vibranium/Common/Ui/qmldir", "module", "qml-common/ui")
         self.assertOwner("shell/features/menu/MenuPanel.qml",
                          "module", "shell-feature/menu")
+        self.assertOwner("shell/features/colorPicker/ColorPickerController.qml",
+                         "module", "shell-feature/colorpicker")
+        self.assertOwner("shell/features/powerMenu/PowerMenu.qml",
+                         "module", "shell-feature/powermenu")
         self.assertOwner("shell/services/audio/Audio.qml",
                          "module", "shell-service/audio")
         self.assertOwner("shell/common/Exec.qml", "module", "shell-common")

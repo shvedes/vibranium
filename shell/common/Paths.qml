@@ -11,17 +11,43 @@ Singleton {
   readonly property string home: Quickshell.env("HOME")
   readonly property string xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME")
   readonly property string xdgCacheHome: Quickshell.env("XDG_CACHE_HOME")
-  readonly property string vibraniumCache: Quickshell.env("VIBRANIUM_CACHE")
-  readonly property string vibraniumState: Quickshell.env("VIBRANIUM_STATE")
-  readonly property string vibraniumHome: Quickshell.env("VIBRANIUM")
-  readonly property string vibraniumRuntime: Quickshell.env("VIBRANIUM_RUNTIME")
+  readonly property string xdgDataHome: Quickshell.env("XDG_DATA_HOME")
+  readonly property string xdgStateHome: Quickshell.env("XDG_STATE_HOME")
+  readonly property string xdgRuntimeDir: Quickshell.env("XDG_RUNTIME_DIR")
+  readonly property string vibraniumHome: {
+    const env = Quickshell.env("VIBRANIUM")
+    return env !== "" ? env : root.dataHome + "/vibranium"
+  }
+  readonly property string vibraniumState: {
+    const env = Quickshell.env("VIBRANIUM_STATE")
+    return env !== "" ? env : root.stateHome + "/vibranium"
+  }
+  readonly property string vibraniumCache: {
+    const env = Quickshell.env("VIBRANIUM_CACHE")
+    return env !== "" ? env : root.cacheHome + "/vibranium"
+  }
+  readonly property string vibraniumRuntime: {
+    const env = Quickshell.env("VIBRANIUM_RUNTIME")
+    return env !== "" ? env : (root.xdgRuntimeDir !== "" ? root.xdgRuntimeDir + "/vibranium" : "")
+  }
 
   // XDG home with native fallback: explicit env wins, otherwise the
   // platform default. writableLocation may return a file:// URL on some
   // builds, so strip the scheme to keep a plain path.
   readonly property string configHome: root.xdgConfigHome !== "" ? root.xdgConfigHome : String(StandardPaths.writableLocation(StandardPaths.ConfigLocation)).replace(/^file:\/\//, "")
   readonly property string cacheHome: root.xdgCacheHome !== "" ? root.xdgCacheHome : String(StandardPaths.writableLocation(StandardPaths.GenericCacheLocation)).replace(/^file:\/\//, "")
+  readonly property string dataHome: root.xdgDataHome !== "" ? root.xdgDataHome : root.home + "/.local/share"
+  readonly property string stateHome: root.xdgStateHome !== "" ? root.xdgStateHome : root.home + "/.local/state"
   readonly property string themesUserRoot: root.configHome + "/vibranium/themes"
+
+  // Three-root runtime layout: a Quickshell process points QS_CONFIG_PATH at
+  // <generation>/shell, so the generation and its share root are derivable
+  // without VIBRANIUM; development checkouts fall back to VIBRANIUM.
+  readonly property string generationRoot: {
+    const cfg = Quickshell.env("QS_CONFIG_PATH")
+    return cfg !== "" && cfg.endsWith("/shell") ? cfg.slice(0, -6) : ""
+  }
+  readonly property string shareRoot: root.generationRoot !== "" ? root.generationRoot + "/share/vibranium" : ""
 
   // Shell-managed settings, edited by components themselves.
   readonly property string settingsFile: root.configHome + "/vibranium/settings.json"
@@ -35,7 +61,7 @@ Singleton {
   // Schema-driven settings catalog: single source of truth for every
   // managed option and its generated menu pages. One file next to the
   // shell that reads it: settings `pages` plus menu `menus`.
-  readonly property string settingsSchemaDir: root.vibraniumHome + "/shell/common/settings"
+  readonly property string settingsSchemaDir: root.shareRoot !== "" ? root.shareRoot + "/shell/common/settings" : root.vibraniumHome + "/shell/common/settings"
   // The path that means "the settings bundle" to the menu. The menu renders
   // the live bundle the store builds, not this file's text, so the file is a
   // handle rather than a source: the pickers open it to route into the

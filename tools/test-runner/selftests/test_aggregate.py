@@ -35,9 +35,12 @@ class AggregateCase(unittest.TestCase):
 
     def results(self, records, name="results.jsonl"):
         p = self.root / name
+        prov = dict(self.plan["provenance"])
+        prov["plan_digest"] = self.plan["digest"]
         with p.open("w", encoding="utf-8") as fh:
             for r in records:
-                fh.write(json.dumps({"type": "result", **r}) + "\n")
+                merged = {**prov, **r, "type": "result"}
+                fh.write(json.dumps(merged) + "\n")
         return p
 
     def test_plan_digest_and_shard_exact_once(self):

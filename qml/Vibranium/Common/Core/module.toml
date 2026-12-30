@@ -4,7 +4,17 @@ id = "qml-common/core"
 kind = "qml-module"
 summary = "qml-common/Core module"
 owner = "default"
-api = []
+api = [
+  "qml/Vibranium/Common/Core/qmldir",
+  "qml/Vibranium/Common/Core/collections/BoundedCache.js",
+  "qml/Vibranium/Common/Core/math/Color.js",
+  "qml/Vibranium/Common/Core/math/Range.js",
+  "qml/Vibranium/Common/Core/text/Duration.js",
+  "qml/Vibranium/Common/Core/text/EditUtils.js",
+  "qml/Vibranium/Common/Core/text/FileUri.js",
+  "qml/Vibranium/Common/Core/text/Format.js",
+  "qml/Vibranium/Common/Core/text/StringUtils.js",
+]
 uses = []
 root = "qml/Vibranium/Common/Core"
 source = [

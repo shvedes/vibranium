@@ -411,6 +411,45 @@ def scan_file(root: Path, rel: str, target: str,
     return []
 
 
+_DELEGATED_SUITE = re.compile(
+    r"tools/checks/policy/legacy-suites/[A-Za-z0-9_./-]+\.(?:sh|mjs|py)"
+)
+
+
+def _delegated_findings(root: Path, rel: str, target: str) -> list[Finding]:
+    """Follow one level of wrapper delegation to legacy-suite implementations.
+
+    The wrapper itself is held to the direct scanner; when it delegates to a
+    policy-plane implementation, that implementation is scanned under the
+    wrapper's target and represented by one content-addressed finding so any
+    new product-source read in the delegated suite changes the site hash.
+    """
+    try:
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    delegated = sorted({
+        m.group(0) for m in _DELEGATED_SUITE.finditer(text)
+        if (root / m.group(0)).is_file()
+    })
+    out: list[Finding] = []
+    for impl in delegated:
+        inner = scan_file(root, impl, target, {})
+        if not inner:
+            continue
+        signature = "\0".join(sorted(f.site for f in inner))
+        site = _fingerprint("delegated-legacy-suite", f"{impl}\0{signature}", 0)
+        out.append(Finding(
+            target=target,
+            file=rel,
+            kind="delegated-legacy-suite",
+            site=site,
+            line=1,
+            excerpt=f"{len(inner)} delegated match(es) in {impl}",
+        ))
+    return out
+
+
 def scan_repo(root: Path) -> list[Finding]:
     catalog_map = _targets_from_catalog(root)
     occurrences: dict[tuple[str, str], int] = {}
@@ -418,6 +457,7 @@ def scan_repo(root: Path) -> list[Finding]:
     for rel in _walk_tests(root):
         target = _target_for(rel, catalog_map)
         findings.extend(scan_file(root, rel, target, occurrences))
+        findings.extend(_delegated_findings(root, rel, target))
     findings.sort(key=lambda f: (f.target, f.file, f.kind, f.site))
     return findings
 
