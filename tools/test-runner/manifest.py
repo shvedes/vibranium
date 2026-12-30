@@ -53,11 +53,12 @@ TARGET_FIELDS = {
     "initial_estimate_s", "manual", "scenario", "vm_profile", "scope",
     "non_vacuity", "discovery",
 }
-RETIREMENT_FIELDS = {"schema", "retired"}
+RETIREMENT_FIELDS = {"schema", "retired", "moved"}
 RETIRED_FIELDS = {
     "kind", "id", "owner", "reason", "successors", "no_successor_reason",
     "removed_at",
 }
+MOVED_FIELDS = {"kind", "from", "to", "owner", "reason", "moved_at"}
 
 MODULE_KINDS = {
     "app", "service", "tool", "lib", "qml-module", "shell-feature",
@@ -76,6 +77,8 @@ ADAPTERS = {
 PROFILES = {"headless", "checks", "package", "compositor", "session", "all", "benchmark", "clean-build"}
 GITHUB_HANDLE_RE = re.compile(r"^@[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$")
 MODULE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*$")
+TARGET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+$")
+SIMPLE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 ENV_VAR_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 LOADER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*:[A-Za-z_][A-Za-z0-9_.-]*$")
 FROZEN_ENV_WORDS = {
@@ -205,6 +208,22 @@ def _under_path(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "/")
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _contained(root: Path, rel: str, root_res: Path) -> bool:
+    try:
+        (root / rel).resolve().relative_to(root_res)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _files(root: Path) -> list[str]:
     try:
         out = subprocess.run(
@@ -255,7 +274,7 @@ def load_governance(root: Path) -> tuple[Governance, list[str]]:
     unknown = set(raw) - GOVERNANCE_FIELDS
     if unknown:
         errors.append(f"governance.toml: unknown fields {sorted(unknown)}")
-    if raw.get("schema") != 1:
+    if not _is_int(raw.get("schema")) or raw.get("schema") != 1:
         errors.append("governance.toml: schema must be 1")
     maintainers = raw.get("maintainers", [])
     if not isinstance(maintainers, list) or not maintainers:
@@ -345,7 +364,7 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
     for req in ("schema", "id", "kind", "summary", "owner", "source", "tests"):
         if req not in raw:
             errors.append(f"{where}: missing required field {req!r}")
-    if raw.get("schema") != 1:
+    if not _is_int(raw.get("schema")) or raw.get("schema") != 1:
         errors.append(f"{where}: schema must be 1")
     mid = raw.get("id", "")
     if not isinstance(mid, str) or not MODULE_ID_RE.match(mid):
@@ -382,6 +401,8 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
         full = root / r
         if not (full.is_dir() or full.is_file()):
             errors.append(f"{where}: module root does not exist: {r}")
+        elif not _contained(root, r, root.resolve()):
+            errors.append(f"{where}: module root escapes repository via symlink: {r}")
 
     api = _validate_paths(raw.get("api", []), "api", where, errors)
     uses = _as_str_list(raw.get("uses", []), "uses", where, errors)
@@ -406,7 +427,7 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
             if req not in item:
                 errors.append(f"{where}: data #{i}: missing {req!r}")
         did = item.get("id", "")
-        if not isinstance(did, str) or not did:
+        if not isinstance(did, str) or not SIMPLE_ID_RE.match(did):
             errors.append(f"{where}: data #{i}: invalid id {did!r}")
             did = ""
         if did in seen_data_ids:
@@ -465,7 +486,12 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
             if not isinstance(make_vars_raw, dict):
                 errors.append(f"{where}: build.make_vars must be a table")
                 make_vars_raw = {}
-            make_vars = {str(k): str(v) for k, v in make_vars_raw.items()}
+            make_vars: dict[str, str] = {}
+            for k, v in make_vars_raw.items():
+                if not isinstance(k, str) or not isinstance(v, str):
+                    errors.append(f"{where}: build.make_vars must map strings to strings")
+                    continue
+                make_vars[k] = v
             output_env_raw = raw_build.get("output_env", {})
             if not isinstance(output_env_raw, dict):
                 errors.append(f"{where}: build.output_env must be a table")
@@ -474,7 +500,9 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
             for k, v in output_env_raw.items():
                 if not isinstance(k, str) or not ENV_VAR_RE.match(k):
                     errors.append(f"{where}: build.output_env invalid key {k!r}")
-                if not isinstance(v, str) or v not in produces:
+                if not isinstance(v, str) or not any(
+                    v == prod or _matches(v, [prod]) for prod in produces
+                ):
                     errors.append(
                         f"{where}: build.output_env {k!r} names {v!r}, not in produces"
                     )
@@ -500,8 +528,8 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
         if unknown:
             errors.append(f"{where}: target #{i}: unknown fields {sorted(unknown)}")
         tid = item.get("id", "")
-        if not isinstance(tid, str) or not tid:
-            errors.append(f"{where}: target #{i}: missing/invalid id")
+        if not isinstance(tid, str) or not TARGET_ID_RE.match(tid):
+            errors.append(f"{where}: target #{i}: missing/invalid id {tid!r}")
             continue
         file_rel = _norm_rel(item.get("file", ""))
         if file_rel is None:
@@ -561,15 +589,19 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
         for nf in ("exclusive", "manual"):
             if nf in item and not isinstance(item[nf], bool):
                 errors.append(f"{where}: target {tid!r}: {nf} must be bool")
-        if "weight" in item and (not isinstance(item["weight"], int) or item["weight"] < 1):
+        if "weight" in item and (not _is_int(item["weight"]) or item["weight"] < 1):
             errors.append(f"{where}: target {tid!r}: weight must be a positive integer")
         for nf in ("deadline_s", "initial_estimate_s"):
-            if nf in item and not isinstance(item[nf], (int, float)):
-                errors.append(f"{where}: target {tid!r}: {nf} must be numeric")
+            if nf in item and (not _is_number(item[nf]) or item[nf] <= 0):
+                errors.append(f"{where}: target {tid!r}: {nf} must be a positive number")
         if "profiles" in item:
-            for p in item.get("profiles", []):
-                if p not in PROFILES:
-                    errors.append(f"{where}: target {tid!r}: unknown profile {p!r}")
+            plist = item.get("profiles", [])
+            if isinstance(plist, list) and not plist:
+                errors.append(f"{where}: target {tid!r}: profiles must not be empty")
+            elif isinstance(plist, list):
+                for p in plist:
+                    if p not in PROFILES:
+                        errors.append(f"{where}: target {tid!r}: unknown profile {p!r}")
         targets.append(TargetSpec(tid, file_rel, level, plane, adapter, dict(item)))
 
     return ModuleSpec(
@@ -674,28 +706,49 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
 
     # file roles and test discovery
     governance_owner = governance
+    root_res = root.resolve()
+    role_claims: dict[str, list[tuple[str, str]]] = {}
     for m in modules:
         where = m.path
-        # api subset of source
+        if m.kind != "bucket":
+            for role_name, entries in (("source", m.source), ("api", m.api),
+                                       ("fixtures", m.fixtures),
+                                       ("data", [p for d in m.data for p in d.paths])):
+                for entry in entries:
+                    if not any(_under_path(entry, r) for r in m.paths):
+                        errors.append(
+                            f"{where}: {role_name} path {entry!r} is outside module roots"
+                        )
+        # api subset of source: every published path is within the module
+        # roots and every matched file is claimed as source.
         for ap in m.api:
-            if not _matches(ap, m.source) and ap not in m.source and not any(
-                _matches(f, m.source) for f in all_files if _matches(f, [ap])
-            ):
-                errors.append(f"{where}: api {ap!r} is not covered by source globs")
-        # fixture/source/data/tests role overlap
+            if not any(_under_path(ap, r) for r in m.paths):
+                errors.append(f"{where}: api {ap!r} is outside module roots")
+            api_files = [f for f in all_files if _matches(f, [ap])]
+            uncovered = [f for f in api_files if not _matches(f, m.source)]
+            if uncovered:
+                errors.append(
+                    f"{where}: api {ap!r} is not covered by source globs: {uncovered[0]}"
+                )
+        # fixture/source/data/tests role overlap and symlink containment
         for f in all_files:
             src = _matches(f, m.source)
             fixture = _matches(f, m.fixtures)
             data = any(_matches(f, d.paths) for d in m.data)
             tests = _matches(f, m.tests)
+            api_hit = _matches(f, m.api)
+            if (src or fixture or data or tests or api_hit) and not _contained(root, f, root_res):
+                errors.append(f"{where}: path escapes repository via symlink: {f}")
+            for role_name, hit in (("source", src), ("api", api_hit),
+                                   ("fixtures", fixture), ("data", data)):
+                if hit:
+                    role_claims.setdefault(f, []).append((m.id, role_name))
             if fixture and (src or data or tests):
                 errors.append(f"{where}: fixture overlaps source/data/tests role: {f}")
             if src and (data or tests):
                 errors.append(f"{where}: source overlaps data/tests role: {f}")
             if data and tests:
                 errors.append(f"{where}: data overlaps tests role: {f}")
-            if src and _matches(f, m.fixtures):
-                pass  # already reported above
         # test-shaped discovery under module tests roots
         declared_files = {t.file for t in m.targets if t.file}
         for t in m.targets:
@@ -737,6 +790,65 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                     errors.append(
                         f"{where}: data {d.id!r}: loader module {loader_mod!r} unknown"
                     )
+                elif loader_mod != m.id and loader_mod not in m.uses:
+                    errors.append(
+                        f"{where}: data {d.id!r}: loader module {loader_mod!r} not in uses"
+                    )
+
+    # cross-module role disjointness: one tracked file cannot be claimed by
+    # two modules in source/api/fixtures/data roles (shared test wrappers in
+    # the tests role are allowed).
+    for f, claims in sorted(role_claims.items()):
+        owners = sorted({mid for mid, _ in claims})
+        if len(owners) > 1:
+            errors.append(
+                f"cross-module role overlap: {f}: "
+                + ", ".join(f"{mid}({role})" for mid, role in sorted(claims))
+            )
+
+    # build produces: glob syntax, no overlap with another module's
+    # source/data/produces, and valid output_env coverage.
+    produces_by_mod: list[tuple[str, str]] = []
+    for m in modules:
+        if not m.build:
+            continue
+        for prod in m.build.produces:
+            norm = _norm_rel(prod)
+            if norm is None or "[" in prod or "]" in prod or "{" in prod:
+                errors.append(f"{m.path}: build.produces has invalid path/glob {prod!r}")
+                continue
+            if norm != prod:
+                errors.append(f"{m.path}: build.produces must be repository-relative: {prod!r}")
+        for prod in m.build.produces:
+            for other in modules:
+                if other.id == m.id:
+                    continue
+                hits = [f for f in all_files
+                        if _matches(f, [prod])
+                        and (_matches(f, other.source)
+                             or any(_matches(f, d.paths) for d in other.data))]
+                if hits:
+                    errors.append(
+                        f"{m.path}: build.produces {prod!r} overlaps {other.id} "
+                        f"source/data ({hits[0]})"
+                    )
+                    break
+        for prod in m.build.produces:
+            produces_by_mod.append((m.id, prod))
+    for i, (mid, prod) in enumerate(produces_by_mod):
+        for oid, oprod in produces_by_mod[i + 1:]:
+            if mid == oid:
+                continue
+            overlap = prod == oprod
+            if not overlap and "*" in oprod and not any(ch in prod for ch in "*?"):
+                overlap = _matches(prod, [oprod])
+            if not overlap and "*" in prod and not any(ch in oprod for ch in "*?"):
+                overlap = _matches(oprod, [prod])
+            if overlap:
+                errors.append(
+                    f"build.produces overlap between {mid} ({prod!r}) and "
+                    f"{oid} ({oprod!r})"
+                )
 
     # duplicate build env vars across modules, output env collisions
     env_vars: dict[str, str] = {}
@@ -754,8 +866,19 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                 errors.append(f"duplicate build env var {var!r}: {env_vars[var]} and {m.id}")
             env_vars[var] = m.id
 
-    # retirement ledger
+    # retirement and move lineage ledger
     retired_ids: set[tuple[str, str]] = set()
+    retired_successors: dict[str, list[str]] = {}
+    policy_ids: set[str] = set()
+    registry_path = root / "tools/checks/registry.toml"
+    if registry_path.is_file():
+        try:
+            registry = _load_toml(registry_path)
+            for entry in registry.get("check", []) if isinstance(registry, dict) else []:
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                    policy_ids.add(entry["id"])
+        except Exception:  # noqa: BLE001 - registry validation belongs to harness
+            policy_ids = set()
     retirement_path = root / "tests/retirement.toml"
     if retirement_path.is_file():
         try:
@@ -769,7 +892,7 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
         unknown = set(ret) - RETIREMENT_FIELDS
         if unknown:
             errors.append(f"tests/retirement.toml: unknown fields {sorted(unknown)}")
-        if ret.get("schema") != 1:
+        if not _is_int(ret.get("schema")) or ret.get("schema") != 1:
             errors.append("tests/retirement.toml: schema must be 1")
         raw_retired = ret.get("retired", [])
         if not isinstance(raw_retired, list):
@@ -792,8 +915,8 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
             if kind not in ("target", "case"):
                 errors.append(f"tests/retirement.toml: retired #{i}: invalid kind {kind!r}")
             rid = item.get("id")
-            if not isinstance(rid, str) or not rid:
-                errors.append(f"tests/retirement.toml: retired #{i}: invalid id")
+            if not isinstance(rid, str) or not TARGET_ID_RE.match(rid):
+                errors.append(f"tests/retirement.toml: retired #{i}: invalid id {rid!r}")
                 continue
             key = (str(kind), rid)
             if key in seen_ret:
@@ -813,14 +936,200 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                 errors.append(
                     f"tests/retirement.toml: retired {rid!r}: empty successors requires no_successor_reason"
                 )
+            for s in successors:
+                if not TARGET_ID_RE.match(s) and s not in policy_ids:
+                    errors.append(
+                        f"tests/retirement.toml: retired {rid!r}: invalid successor id {s!r}"
+                    )
+            if kind == "target":
+                retired_successors[rid] = list(successors)
             try:
-                datetime.date.fromisoformat(str(item.get("removed_at")))
+                moved_date = datetime.date.fromisoformat(str(item.get("removed_at")))
+                if moved_date > datetime.date.today():
+                    errors.append(f"tests/retirement.toml: retired {rid!r}: removed_at is in the future")
             except ValueError:
                 errors.append(f"tests/retirement.toml: retired {rid!r}: invalid removed_at date")
+
+        # Successor references must resolve to a live target, a registered
+        # policy check, or another retired entry whose chain terminates.
+        if retired_successors:
+            visiting: set[str] = set()
+            resolved: dict[str, str] = {}
+
+            def resolve_successor(sid: str) -> str:
+                if sid in target_ids:
+                    return "ok"
+                if sid in policy_ids:
+                    return "ok"
+                if sid not in retired_successors:
+                    return f"unknown successor {sid!r}"
+                if sid in visiting:
+                    return f"successor cycle at {sid!r}"
+                if sid in resolved:
+                    return resolved[sid]
+                visiting.add(sid)
+                result = "ok"
+                for nxt in retired_successors.get(sid, []):
+                    outcome = resolve_successor(nxt)
+                    if outcome != "ok":
+                        result = outcome
+                        break
+                visiting.remove(sid)
+                resolved[sid] = result
+                return result
+
+            for rid, successors in sorted(retired_successors.items()):
+                for s in successors:
+                    outcome = resolve_successor(s)
+                    if outcome != "ok":
+                        errors.append(
+                            f"tests/retirement.toml: retired {rid!r}: {outcome}"
+                        )
+
+        raw_moved = ret.get("moved", [])
+        if not isinstance(raw_moved, list):
+            errors.append("tests/retirement.toml: moved must be an array of tables")
+            raw_moved = []
+        seen_moved: set[tuple[str, str]] = set()
+        moved_edges: list[tuple[str, str, list[str]]] = []
+        moved_target_sources: set[str] = set()
+        moved_module_sources: set[str] = set()
+        for i, item in enumerate(raw_moved):
+            if not isinstance(item, dict):
+                errors.append(f"tests/retirement.toml: moved #{i} not a table")
+                continue
+            unknown = set(item) - MOVED_FIELDS
+            if unknown:
+                errors.append(f"tests/retirement.toml: moved #{i}: unknown fields {sorted(unknown)}")
+            missing = [k for k in ("kind", "from", "to", "owner", "reason", "moved_at")
+                       if k not in item]
+            if missing:
+                errors.append(f"tests/retirement.toml: moved #{i}: missing {sorted(missing)}")
+                continue
+            kind = item.get("kind")
+            if kind not in ("module", "target", "file"):
+                errors.append(f"tests/retirement.toml: moved #{i}: invalid kind {kind!r}")
+                continue
+            src = item.get("from")
+            if kind == "file":
+                src_norm = _norm_rel(src)
+                if src_norm is None:
+                    errors.append(f"tests/retirement.toml: moved #{i}: invalid from {src!r}")
+                    continue
+            else:
+                src_norm = src if isinstance(src, str) else ""
+                id_re = MODULE_ID_RE if kind == "module" else TARGET_ID_RE
+                if not id_re.match(src_norm):
+                    errors.append(f"tests/retirement.toml: moved #{i}: invalid from {src!r}")
+                    continue
+            dests = item.get("to")
+            if not isinstance(dests, list) or not dests or not all(isinstance(d, str) for d in dests):
+                errors.append(f"tests/retirement.toml: moved #{i}: to must be a nonempty string list")
+                continue
+            if kind in ("module", "target") and len(dests) != 1:
+                errors.append(f"tests/retirement.toml: moved #{i}: {kind} move needs one destination")
+                continue
+            dest_norms: list[str] = []
+            bad_dest = False
+            dest_re = MODULE_ID_RE if kind == "module" else TARGET_ID_RE
+            for dest in dests:
+                dn = _norm_rel(dest) if kind == "file" else dest
+                if dn is None or (kind != "file" and not dest_re.match(dn)):
+                    errors.append(f"tests/retirement.toml: moved #{i}: invalid to {dest!r}")
+                    bad_dest = True
+                    break
+                dest_norms.append(dn)
+            if bad_dest:
+                continue
+            key = (kind, src_norm)
+            if key in seen_moved:
+                errors.append(f"tests/retirement.toml: duplicate moved {key}")
+            seen_moved.add(key)
+            if kind == "target":
+                moved_target_sources.add(src_norm)
+            elif kind == "module":
+                moved_module_sources.add(src_norm)
+            owner = item.get("owner")
+            if not isinstance(owner, str) or not (
+                governance_owner.resolve(owner) or owner in governance_owner.maintainers
+            ):
+                errors.append(f"tests/retirement.toml: moved {src_norm!r}: unknown owner {owner!r}")
+            if not isinstance(item.get("reason"), str) or not item["reason"].strip():
+                errors.append(f"tests/retirement.toml: moved {src_norm!r}: reason must be nonempty")
+            try:
+                moved_on = datetime.date.fromisoformat(str(item.get("moved_at")))
+                if moved_on > datetime.date.today():
+                    errors.append(f"tests/retirement.toml: moved {src_norm!r}: moved_at is in the future")
+            except ValueError:
+                errors.append(f"tests/retirement.toml: moved {src_norm!r}: invalid moved_at date")
+            moved_edges.append((kind, src_norm, dest_norms))
+
+        # Moved lineage: from must be gone, destinations must exist and (for
+        # files) be source-owned; chains and cycles are validated per kind.
+        for kind, src_norm, dest_norms in moved_edges:
+            if kind == "file":
+                if src_norm in all_files:
+                    errors.append(f"tests/retirement.toml: moved file source still exists: {src_norm}")
+                for dest in dest_norms:
+                    if dest == src_norm:
+                        errors.append(f"tests/retirement.toml: moved file {src_norm!r} maps to itself")
+                    elif dest not in all_files and (kind, dest) not in seen_moved:
+                        errors.append(
+                            f"tests/retirement.toml: moved file destination missing: {dest}"
+                        )
+                    elif dest in all_files and not any(_matches(dest, m.source) for m in modules):
+                        errors.append(
+                            f"tests/retirement.toml: moved file destination not source-owned: {dest}"
+                        )
+            elif kind == "module":
+                if src_norm in by_id:
+                    errors.append(f"tests/retirement.toml: moved module still exists: {src_norm}")
+                for dest in dest_norms:
+                    if dest not in by_id:
+                        errors.append(f"tests/retirement.toml: moved module destination missing: {dest}")
+            elif kind == "target":
+                if src_norm in target_ids:
+                    errors.append(f"tests/retirement.toml: moved target still exists: {src_norm}")
+                for dest in dest_norms:
+                    if dest not in target_ids:
+                        errors.append(f"tests/retirement.toml: moved target destination missing: {dest}")
+            if src_norm in dest_norms:
+                errors.append(f"tests/retirement.toml: moved {kind} {src_norm!r} maps to itself")
+        for kind in ("module", "target", "file"):
+            graph = {src: [d for d in dests] for k, src, dests in moved_edges if k == kind}
+            state: dict[str, int] = {}
+
+            def walk(node: str, trail: list[str]) -> None:
+                if state.get(node) == 2:
+                    return
+                if state.get(node) == 1:
+                    errors.append(
+                        "tests/retirement.toml: moved cycle: " + " -> ".join(trail + [node])
+                    )
+                    return
+                state[node] = 1
+                for nxt in graph.get(node, []):
+                    walk(nxt, trail + [node])
+                state[node] = 2
+
+            for node in sorted(graph):
+                walk(node, [])
 
     for tid in target_ids:
         if ("target", tid) in retired_ids:
             errors.append(f"target id {tid!r} is retired and cannot be reused")
+        if tid in moved_target_sources:
+            errors.append(f"target id {tid!r} was moved and cannot be reused")
+    for mid in by_id:
+        if mid in moved_module_sources:
+            errors.append(f"module id {mid!r} was moved and cannot be reused")
+    for old_mod in sorted(moved_module_sources):
+        prefix = old_mod + "/"
+        stale = sorted(tid for tid in target_ids if tid.startswith(prefix))
+        if stale:
+            errors.append(
+                f"moved module {old_mod!r} still has live target ids: {stale[0]}"
+            )
 
     plan = _make_plan(modules, governance)
     return modules, governance, plan, errors
@@ -876,7 +1185,10 @@ def _make_plan(modules: list[ModuleSpec], governance: Governance) -> dict:
             overrides = t.raw
             level = t.level
             plane = t.plane
-            profiles = overrides.get("profiles") or _derive_profiles(level, plane, t.adapter)
+            explicit_profiles = overrides.get("profiles")
+            profiles = (explicit_profiles
+                        if isinstance(explicit_profiles, list) and explicit_profiles
+                        else _derive_profiles(level, plane, t.adapter))
             owner_key = overrides.get("owner", m.owner)
             targets.append({
                 "id": t.id,
@@ -918,8 +1230,8 @@ def _make_plan(modules: list[ModuleSpec], governance: Governance) -> dict:
         },
         "module_targets": [
             {
-                "id": m.id, "path": m.path, "root": m.root, "kind": m.kind,
-                "owner": m.owner, "uses": m.uses, "api": m.api,
+                "id": m.id, "path": m.path, "root": m.root, "paths": m.paths,
+                "kind": m.kind, "owner": m.owner, "uses": m.uses, "api": m.api,
                 "build": None if not m.build else {
                     "builder": m.build.builder,
                     "component": m.build.component,
@@ -991,20 +1303,9 @@ def generate_codeowners(root: Path, modules: list[ModuleSpec],
         "# and governance.toml. Do not edit; CI checks generation drift.",
         "",
     ]
-    # Modules first (specific module roots; neither overlaps buckets)
-    for m in sorted(modules, key=lambda x: x.id):
-        handles = governance.resolve(m.owner)
-        if not handles:
-            errors.append(f"CODEOWNERS: module {m.id}: owner {m.owner!r} unresolved")
-            continue
-        joined = " ".join(handles)
-        for path in sorted(m.paths):
-            if (root / path).is_dir():
-                pattern = f"/{path.rstrip('/')}/"
-            else:
-                pattern = f"/{path}"
-            lines.append(f"{pattern} {joined}")
-    # Buckets present in tracked files
+    # CODEOWNERS uses last-match-wins: broad buckets first, specific module
+    # roots after them, so a broad bucket can never shadow a module.
+    bucket_lines: list[str] = []
     present_buckets = set()
     root_files = []
     for rel, owner in result.owners.items():
@@ -1024,10 +1325,25 @@ def generate_codeowners(root: Path, modules: list[ModuleSpec],
         joined = " ".join(handles)
         if bucket == "root-files":
             for rel in sorted(root_files):
-                lines.append(f"/{rel} {joined}")
+                bucket_lines.append(f"/{rel} {joined}")
         else:
             for pattern in _BUCKET_CODEOWNERS.get(bucket, []):
-                lines.append(f"{pattern} {joined}")
+                bucket_lines.append(f"{pattern} {joined}")
+    module_lines: list[str] = []
+    for m in sorted(modules, key=lambda x: x.id):
+        handles = governance.resolve(m.owner)
+        if not handles:
+            errors.append(f"CODEOWNERS: module {m.id}: owner {m.owner!r} unresolved")
+            continue
+        joined = " ".join(handles)
+        for path in sorted(m.paths):
+            if (root / path).is_dir():
+                pattern = f"/{path.rstrip('/')}/"
+            else:
+                pattern = f"/{path}"
+            module_lines.append(f"{pattern} {joined}")
+    lines.extend(bucket_lines)
+    lines.extend(module_lines)
     if errors:
         return None, errors
     lines.append("")

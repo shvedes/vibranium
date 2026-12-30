@@ -151,6 +151,14 @@ moved_at = "2027-01-05"
 - M4 can implement dependency checks, size ratchet, builder migration and
   lineage validation without inventing contracts; M8 can introduce the CMake
   builder under a published contract.
+- **Phase 1 implementation status:** `manifest.py` now validates strict
+  numeric types, IDs, API subsets, symlink containment, cross-module role and
+  `produces` overlaps, retirement successor chains/cycles and `[[moved]]`
+  lineage; `static/size-ratchet` enforces the 800-line/new-file and
+  shrink-only baseline rules; `architecture/dependencies` enforces declared
+  `uses`/published `api` for the pilot subgraph with a legacy-module/exemption
+  ledger. `builder = "cmake"` and remaining module migrations stay in later
+  phases as documented in the baseline gaps.
 - Phase 0 leaves module schema validation, catalog generation and
   CODEOWNERS ownership behavior unchanged apart from the file-move and
   `AGENTS.md` map updates noted in Status; `api`/`uses` remain empty until

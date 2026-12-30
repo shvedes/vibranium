@@ -27,6 +27,15 @@ std::string appState(std::string_view appId);
 std::string generationRoot();
 std::string generationRootForExecutable(const std::string &executable);
 
+// Three-root runtime layout derived from a generation root:
+// <root>/bin, <root>/lib, <root>/share/vibranium. Empty root yields empty.
+std::string binRoot();
+std::string libRoot();
+std::string shareRoot();
+std::string binRootForGeneration(const std::string &root);
+std::string libRootForGeneration(const std::string &root);
+std::string shareRootForGeneration(const std::string &root);
+
 std::string asset(std::string_view relative);
 std::string assetForGeneration(const std::string &root, std::string_view relative);
 

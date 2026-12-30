@@ -16,11 +16,17 @@ link it directly.
 | `vibraniumCache()` | `cacheHome()/vibranium` | `VIBRANIUM_CACHE` (names the Vibranium cache directory itself) |
 | `appState(appId)` | `vibraniumState()/apps/<appId>` | — |
 | `generationRoot()` | parent of the canonical executable's `bin/` | — |
-| `asset(relative)` | `generationRoot()/share/vibranium/<relative>` | — |
+| `binRoot()` | `generationRoot()/bin` | — |
+| `libRoot()` | `generationRoot()/lib` | — |
+| `shareRoot()` | `generationRoot()/share/vibranium` | — |
+| `asset(relative)` | `shareRoot()/<relative>` | — |
 
-`generationRootForExecutable(executable)` and
+`generationRootForExecutable(executable)`, `binRootForGeneration(root)`,
+`libRootForGeneration(root)`, `shareRootForGeneration(root)` and
 `assetForGeneration(root, relative)` expose the same derivation for tests
-and synthetic inputs.
+and synthetic inputs. The generation three-root layout is `<root>/bin`,
+`<root>/lib` and `<root>/share/vibranium`; package installation maps the same
+three roots under the package prefix (see packaging decisions).
 
 No function reads the checkout, the cwd or `~/.local/share/vibranium`.
 A process keeps its generation assets when `current` moves. The `VbPaths`

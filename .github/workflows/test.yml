@@ -238,6 +238,7 @@ jobs:
         run: |
           set -euo pipefail
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
           docker run --rm \
@@ -316,6 +317,7 @@ jobs:
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
           set -o pipefail
@@ -446,6 +448,7 @@ jobs:
       - name: Build artifacts, test bundle and case manifest
         run: |
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
           docker run --rm \
@@ -454,6 +457,7 @@ jobs:
             --security-opt no-new-privileges:true \
             -e HOME=/scratch/home \
             -e PYTHONDONTWRITEBYTECODE=1 \
+            -e GITHUB_SHA="${{ needs.checks.outputs.source_sha }}" \
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
             -e PATH=/usr/lib/ccache/bin:/usr/local/sbin:/usr/local/bin:/usr/bin \
@@ -477,7 +481,7 @@ jobs:
           # Build/packaging/migration inputs require cold build on PRs;
           # full required gates always verify a cold build.
           if [ "${{ needs.checks.outputs.gate_kind }}" = "pr" ]; then
-            if ! git diff --name-only "${{ needs.checks.outputs.base_sha }}...${{ needs.checks.outputs.head_sha }}" | grep -Eq '^(Makefile|src/build/|install/|install\.sh|migrations/)'; then
+            if ! git diff --name-only "${{ needs.checks.outputs.base_sha }}...${{ needs.checks.outputs.head_sha }}" | grep -Eq '^(Makefile|src/build/|src/[^/]+/[^/]+/(Makefile|.*\.mk)$|.*\.mk$|install/|install\.sh|migrations/)'; then
               echo "result=not-required" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -493,6 +497,7 @@ jobs:
           sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
             "$CI_SCRATCH/repo/qml/Vibranium/Host/qmldir"
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
           docker run --rm \
@@ -621,6 +626,9 @@ jobs:
             --provenance "image_digest=${{ needs.prepare-image.outputs.image_digest }}" \
             --provenance "bundle_digest=${{ needs.build.outputs.bundle_digest }}" \
             --provenance "packages_digest=${{ needs.build.outputs.packages_digest }}" \
+            --provenance "manifest_digest=${{ needs.checks.outputs.manifest_digest }}" \
+            --provenance "dependency_digest=${{ needs.checks.outputs.dockerfile_digest }}" \
+            --provenance "clean_build=${{ needs.build.outputs.clean_build }}" \
             --out "$RUNNER_TEMP/ci/plan/frozen.json" --digest \
             > "$RUNNER_TEMP/ci/plan/digest.txt"
           # Independently verify the aggregate module accepts the frozen plan.
@@ -723,6 +731,7 @@ jobs:
       - name: Run headless shard (unprivileged, offline)
         run: |
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
+          printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
           set +e
           docker run --rm \
@@ -748,6 +757,7 @@ jobs:
               --source-sha "${{ needs.checks.outputs.source_sha }}" \
               --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
               --bundle-digest "${{ needs.build.outputs.bundle_digest }}" \
+              --packages-digest "${{ needs.build.outputs.packages_digest }}" \
               --manifest-digest "${{ needs.checks.outputs.manifest_digest }}" \
               --dependency-digest "${{ needs.checks.outputs.dockerfile_digest }}" \
             2>&1 | tee "$CI_SCRATCH/diag/test-stdout.log"
@@ -1014,7 +1024,7 @@ jobs:
                      "${{ needs.build.result }}" "${{ needs.plan.result }}" \
                      "${{ needs.headless.result }}" "${{ needs.package.result }}" \
                      "${{ needs.session.result }}"; do
-            if [ "$job" != "success" ] && [ "$job" != "skipped" ]; then
+            if [ "$job" != "success" ]; then
               agg_rc=2
             fi
           done
@@ -1104,7 +1114,7 @@ jobs:
             --github-ref "${{ github.ref }}" \
             --history-dir "$GITHUB_WORKSPACE/ci-history" \
             "${results[@]}" \
-            --image-digest "sha256:${{ needs.checks.outputs.dockerfile_digest }}" \
+            --image-digest "${{ needs.prepare-image.outputs.image_digest }}" \
             --source-sha "${{ needs.checks.outputs.source_sha }}" \
             --run-id "${{ github.run_id }}-${{ github.run_attempt }}" \
             --gate-result "${{ needs.aggregate.result }}"

@@ -28,10 +28,10 @@ FAIL_STATUSES = {"FAIL", "XPASS"}
 # are bound to the exact event, image, bundle and frozen plan.
 RESULT_PROVENANCE_KEYS = frozenset({
     "gate_kind", "base_sha", "head_sha", "merge_group_sha", "source_sha",
-    "image_digest", "bundle_digest", "manifest_digest", "dependency_digest",
-    "plan_digest", "shard", "selection_kind", "selection_reason",
-    "affected_range", "affected_all_required", "affected_changed",
-    "affected_non_gate",
+    "image_digest", "bundle_digest", "packages_digest", "manifest_digest",
+    "dependency_digest", "plan_digest", "shard", "selection_kind",
+    "selection_reason", "affected_range", "affected_all_required",
+    "affected_changed", "affected_non_gate",
 })
 
 _COLORS = {

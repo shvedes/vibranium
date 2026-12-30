@@ -5,7 +5,16 @@ kind = "app"
 summary = "app/text-editor module"
 owner = "default"
 api = []
-uses = []
+uses = [
+  "lib/host",
+  "lib/ipc",
+  "lib/paths",
+  "lib/session",
+  "qml-common/context",
+  "qml-common/core",
+  "qml-common/io",
+  "qml-common/ui",
+]
 root = "src/apps/text-editor"
 source = [
   "src/apps/text-editor/ARCHITECTURE.md",

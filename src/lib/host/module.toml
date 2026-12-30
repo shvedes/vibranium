@@ -4,8 +4,16 @@ id = "lib/host"
 kind = "lib"
 summary = "lib/host module"
 owner = "default"
-api = []
-uses = []
+api = [
+  "src/lib/host/include/vb/host/vbhost.h",
+  "src/lib/host/qmlmodule/qmldir",
+]
+uses = [
+  "lib/daemonclient",
+  "lib/paths",
+  "lib/portalclient",
+  "lib/session",
+]
 root = "src/lib/host"
 source = [
   "src/lib/host/ARCHITECTURE.md",

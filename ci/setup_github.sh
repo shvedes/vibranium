@@ -9,6 +9,22 @@ branch="${2:-master}"
 aggregate_check="Aggregate verdict (required check)"
 ruleset_name="master protection"
 
+# Approval separation follows governance.toml: with one maintainer GitHub
+# cannot accept a self-approval, so the ruleset leaves approvals and Code Owner
+# review off; when a second maintainer is added it turns them on.
+maintainer_count="$(python3 - <<'PY' 2>/dev/null || echo 1
+import tomllib
+print(max(1, len(tomllib.load(open("governance.toml", "rb")).get("maintainers", []))))
+PY
+)"
+if [ "$maintainer_count" -gt 1 ]; then
+  required_approvals=1
+  require_code_owner_review=true
+else
+  required_approvals=0
+  require_code_owner_review=false
+fi
+
 # Ensure test-history exists as a true orphan branch with the three history
 # files the trusted master/nightly update job expects.
 if ! gh api "repos/$repo/branches/test-history" >/dev/null 2>&1; then
@@ -72,9 +88,9 @@ cat > "$payload_file" <<JSON
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 0,
+        "required_approving_review_count": $required_approvals,
         "dismiss_stale_reviews_on_push": true,
-        "require_code_owner_review": false,
+        "require_code_owner_review": $require_code_owner_review,
         "require_last_push_approval": false,
         "required_review_thread_resolution": false,
         "allowed_merge_methods": ["merge", "squash", "rebase"]
@@ -109,10 +125,15 @@ apply_ruleset() {
   fi
 }
 
+fallback_used=0
 if ! apply_ruleset "$payload_file" 2>"$err_file"; then
-  # Merge queues may be unavailable on the repository plan. In that case
-  # proposal-v5 falls back to requiring the full aggregate gate on every pull
-  # request (the workflow runs the full frozen plan on PRs, never affected-only).
+  # Only a merge-queue-unsupported response permits the proposal-v5 fallback:
+  # require the full aggregate gate on every pull request. Any other API error
+  # fails loudly instead of silently stripping the rule.
+  if ! grep -Eqi 'merge[ _-]?queue' "$err_file"; then
+    cat "$err_file" >&2
+    exit 1
+  fi
   python3 - "$payload_file" <<'RULESET_PY'
 import json, sys
 path = sys.argv[1]
@@ -124,9 +145,35 @@ RULESET_PY
     cat "$err_file" >&2
     exit 1
   fi
+  fallback_used=1
   echo "merge queue rule unavailable; full aggregate gate remains required on every PR" >&2
 fi
 if [ -n "$ruleset_id" ]; then
+  ruleset_json="$(gh api "repos/$repo/rulesets/$ruleset_id")" || {
+    echo "could not read back ruleset '$ruleset_name' ($ruleset_id)" >&2
+    exit 1
+  }
+  if ! printf '%s' "$ruleset_json" | python3 - "$aggregate_check" "$fallback_used" <<'RULESET_READBACK'
+import json, sys
+check, fallback = sys.argv[1], sys.argv[2] == "1"
+data = json.load(sys.stdin)
+rules = data.get("rules", [])
+types = {r.get("type") for r in rules}
+checks = set()
+for rule in rules:
+    if rule.get("type") == "required_status_checks":
+        params = rule.get("parameters", {})
+        for item in params.get("required_status_checks", []):
+            if isinstance(item, dict) and isinstance(item.get("context"), str):
+                checks.add(item["context"])
+if check not in checks:
+    raise SystemExit(f"ruleset read-back missing required check {check!r}")
+if not fallback and "merge_queue" not in types:
+    raise SystemExit("ruleset read-back missing merge_queue rule")
+RULESET_READBACK
+  then
+    exit 1
+  fi
   echo "configured ruleset '$ruleset_name' ($ruleset_id) for $repo@$branch"
 fi
 echo "required aggregate check: $aggregate_check"

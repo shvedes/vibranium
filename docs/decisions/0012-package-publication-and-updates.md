@@ -1,0 +1,58 @@
+# 0012 — Package publication, update flow and dependencies
+
+**Status:** Accepted (Phase 1, 2026-12-30)
+
+## Context
+
+Package publication for `.pkg.tar.zst` files is on hold pending a repository
+or other hosting decision. Accepted while on hold: local `makepkg` with one
+password prompt per update via `sudo pacman -U`; `Update Vibranium` and
+`Update system` stay separate; full `-Syu` belongs to `Update system`; the
+meta package always pulls the same themes and `Update Vibranium` updates them.
+Current scripts use git/`8.8.8.8` fetches, `vb-pkg-update`/`install` use
+`-Sy`/targeted installs, and several bootstrap scripts pipe unpinned remote
+code to `sudo bash`.
+
+## Decision
+
+1. **Publication stays on hold.** The local build path is the contract until a
+   repository/hosting exists. Revisit when hosting is available; adoption
+   requires a decision covering signing/keyring, `SigLevel`, revocation,
+   verification in `Update Vibranium`, and whether the password prompt
+   remains. Do not silently switch package sources.
+2. **Local `Update Vibranium` flow.** Check installed Qt/Quickshell/Hyprland
+   compatibility against package metadata before changing anything. Build
+   Vibranium packages from the selected release/upstream source as the user
+   with `makepkg`, then run `sudo pacman -U` over only Vibranium packages
+   with one password prompt. Refuse if the transaction would touch another
+   package or the system versions do not match; offer `Update system`
+   instead. Never refresh system repos or perform a partial upgrade.
+3. **`Update system` stays full `-Syu`.** `vb-pkg-update` and `vb-pkg-install`
+   are fenced/removed in package mode so the two update actions cannot be
+   confused. `release`/`upstream` map to package channels; branch/stashed
+   developer state uses the developer overlay or local build.
+4. **Fetch/timer contract.** Replace the git-based `vb-update-fetch` timer
+   contract and the `8.8.8.8` ping loop with bounded metadata/version checks
+   that do not block boot; `vibranium-update.service` must not retry
+   unboundedly offline. Package paths replace `%h/.local/share/vibranium/bin/`
+   in timers/units; `Update.qml` and `vb-version` consume the same status
+   file.
+5. **Dependencies and rollback details.** Pin or remove remote-code-as-root
+   bootstraps and AUR-only candidates (`app2unit`, `ly`, `bluetui`, `compsize`,
+   `wshift`): packages use distribution packages or pinned commits only;
+   `wshift` is optional until pinned. Keep `--allow-downgrade` explicit,
+   set paccache/cache retention in `vb-update` policy, and define backup scope
+   separately from migration backups. `--previous` states that it cannot undo
+   pacman/systemctl side effects.
+6. **Provider harness readiness.** Package and VM provider harness capability
+   (writable systemd/nspawn container, real package build/install/remove/upgrade
+   scenarios, Hyprland launch and pinned image) is required before Step 8
+   proof; until then `BLOCK` is explicit gate debt (informational through
+   Step 5 per #35 §5, blocking or waived before Step 8).
+
+## Consequences
+
+- The local update story is explicit and keeps updates to Vibranium packages
+  atomic; publication can be adopted later behind a defined decision.
+- Unpinned remote-code-as-root paths and partial-upgrade commands have a
+  concrete retirement target before switch-over.

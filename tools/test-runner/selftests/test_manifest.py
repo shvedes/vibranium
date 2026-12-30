@@ -230,6 +230,119 @@ class ValidationCase(RepoCase):
         self.write("src/apps/x/module.toml", text)
         self.assertErr("fixture overlaps")
 
+    def test_api_glob_covers_every_matched_source_file(self):
+        self.write("src/apps/x/qml/Y.qml", "x\n")
+        text = MOD_X.replace(
+            'source = ["src/apps/x/src/**", "src/apps/x/qml/**"]',
+            'source = ["src/apps/x/src/**", "src/apps/x/qml/X.qml"]',
+        ).replace(
+            'api = ["src/apps/x/qml/X.qml"]',
+            'api = ["src/apps/x/qml"]',
+        )
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("api 'src/apps/x/qml' is not covered by source globs")
+        text = MOD_X.replace('api = ["src/apps/x/qml/X.qml"]',
+                             'api = ["outside/X.qml"]')
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("api 'outside/X.qml' is outside module roots")
+
+    def test_numeric_boolean_negative_and_empty_profiles_rejected(self):
+        cases = [
+            (MOD_X.replace("schema = 1", "schema = true", 1), "schema must be 1"),
+            (MOD_X.replace("deadline_s = 240", "deadline_s = true"),
+             "deadline_s must be a positive number"),
+            (MOD_X.replace("deadline_s = 240", "deadline_s = -1"),
+             "deadline_s must be a positive number"),
+            (MOD_X.replace("deadline_s = 240", "weight = true"),
+             "weight must be a positive integer"),
+            (MOD_X.replace("deadline_s = 240", "profiles = []"),
+             "profiles must not be empty"),
+        ]
+        for text, needle in cases:
+            self.write("src/apps/x/module.toml", text)
+            self.assertErr(needle)
+
+    def test_target_id_charset_rejected(self):
+        self.write("src/apps/x/module.toml",
+                   MOD_X.replace('id = "x/unit/doc"', 'id = "x/unit/Doc"'))
+        self.assertErr("missing/invalid id")
+
+    def test_symlink_escape_rejected(self):
+        with tempfile.TemporaryDirectory() as other:
+            outside = Path(other) / "escape.cpp"
+            outside.write_text("x\n", encoding="utf-8")
+            (self.root / "src/apps/x/src/escape.cpp").symlink_to(outside)
+            self.assertErr("escapes repository via symlink")
+
+    def test_retirement_successor_must_resolve_without_cycle(self):
+        ret = '''schema = 1
+[[retired]]
+kind = "target"
+id = "x/unit/old"
+owner = "test-governance"
+reason = "replaced"
+successors = ["x/unit/missing"]
+removed_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", ret)
+        self.assertErr("unknown successor 'x/unit/missing'")
+        cycle = '''schema = 1
+[[retired]]
+kind = "target"
+id = "x/unit/old"
+owner = "test-governance"
+reason = "replaced"
+successors = ["x/unit/older"]
+removed_at = 2026-12-01
+[[retired]]
+kind = "target"
+id = "x/unit/older"
+owner = "test-governance"
+reason = "replaced"
+successors = ["x/unit/old"]
+removed_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", cycle)
+        self.assertErr("successor cycle")
+
+    def test_moved_file_lineage_validates_paths_and_cycles(self):
+        moved = '''schema = 1
+[[moved]]
+kind = "file"
+from = "src/apps/x/src/main.cpp"
+to = ["src/apps/x/src/moved.cpp"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", moved)
+        self.assertErr("moved file source still exists")
+        self.write("src/apps/x/src/moved.cpp", "x\n")
+        (self.root / "src/apps/x/src/main.cpp").unlink()
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+        moved_missing = moved.replace("src/apps/x/src/moved.cpp", "src/apps/x/src/gone.cpp")
+        self.write("tests/retirement.toml", moved_missing)
+        self.assertErr("moved file destination missing")
+        cycle = '''schema = 1
+[[moved]]
+kind = "file"
+from = "src/apps/x/old-a"
+to = ["src/apps/x/old-b"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+[[moved]]
+kind = "file"
+from = "src/apps/x/old-b"
+to = ["src/apps/x/old-a"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", cycle)
+        self.assertErr("moved cycle")
+
     def test_undeclared_test_shaped_file_rejected(self):
         self.write("src/apps/x/tests/unit/extra_test.cpp", "x")
         self.assertErr("undeclared test-shaped file")
@@ -363,6 +476,73 @@ removed_at = 2026-12-01
         self.write("src/apps/x/module.toml", MOD_X.replace('root = "src/apps/x"',
                                                              'root = "../outside"'))
         self.assertErr("invalid root")
+
+    def test_cross_module_role_overlap_rejected(self):
+        text = MOD_X.replace(
+            'source = ["src/apps/x/src/**", "src/apps/x/qml/**"]',
+            'source = ["src/apps/x/src/**", "src/apps/x/qml/**", "src/lib/y/src/y.cpp"]',
+        )
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("cross-module role overlap")
+
+    def test_produces_overlap_and_glob_output_env(self):
+        text = MOD_X.replace(
+            'produces = ["bin/vb-app-x", "tests/x-unit"]',
+            'produces = ["bin/vb-app-x", "tests/x-unit", "src/lib/y/src/y.cpp"]',
+        )
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("overlaps y source/data")
+        text = MOD_X.replace(
+            'produces = ["bin/vb-app-x", "tests/x-unit"]',
+            'produces = ["bin/vb-app-x", "tests/x-unit-*"]',
+        ).replace('output_env = { VB_X_UNIT_BIN = "tests/x-unit" }',
+                  'output_env = { VB_X_UNIT_BIN = "tests/x-unit-1" }')
+        self.write("src/apps/x/module.toml", text)
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+
+    def test_data_loader_requires_uses(self):
+        text = MOD_X.replace('loader = "x:loadSchema"', 'loader = "y:loadSchema"').replace(
+            'uses = ["y"]', 'uses = []')
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("loader module 'y' not in uses")
+
+    def test_moved_target_lineage_and_reuse(self):
+        moved = '''schema = 1
+[[moved]]
+kind = "target"
+from = "x/unit/old"
+to = ["x/unit/doc"]
+owner = "test-governance"
+reason = "renamed"
+moved_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", moved)
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+        reused = MOD_X + '''
+[[target]]
+id = "x/unit/old"
+file = "src/apps/x/tests/unit/doc_test.cpp"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+'''
+        self.write("src/apps/x/module.toml", reused)
+        self.assertErr("was moved and cannot be reused")
+
+    def test_moved_module_source_must_be_gone(self):
+        moved = '''schema = 1
+[[moved]]
+kind = "module"
+from = "x"
+to = ["y"]
+owner = "test-governance"
+reason = "renamed"
+moved_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", moved)
+        self.assertErr("moved module still exists")
 
     def test_manifest_discovery_requires_exact_module_toml_name(self):
         self.write("src/apps/x/evilmodule.toml", "not = [valid\n")

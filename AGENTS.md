@@ -119,26 +119,26 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `app/media-player` | app | @shvedes | `src/apps/media-player` | 5 | — | — | app/media-player module |
 | `app/mpd-player` | app | @shvedes | `src/apps/mpd-player` | 2 | — | — | app/mpd-player module |
 | `app/paint` | app | @shvedes | `src/apps/paint` | 4 | — | — | app/paint module |
-| `app/text-editor` | app | @shvedes | `src/apps/text-editor` | 5 | — | — | app/text-editor module |
+| `app/text-editor` | app | @shvedes | `src/apps/text-editor` | 5 | `lib/host`, `lib/ipc`, `lib/paths`, `lib/session`, `qml-common/context`, `qml-common/core`, `qml-common/io`, `qml-common/ui` | — | app/text-editor module |
 | `app/yt-music` | app | @shvedes | `src/apps/yt-music` | 6 | — | — | app/yt-music module |
 | `lib/cli` | lib | @shvedes | `src/lib/cli` | 0 | — | — | lib/cli module |
-| `lib/daemonclient` | lib | @shvedes | `src/lib/daemonclient` | 0 | — | — | lib/daemonclient module |
-| `lib/host` | lib | @shvedes | `src/lib/host` | 1 | — | — | lib/host module |
+| `lib/daemonclient` | lib | @shvedes | `src/lib/daemonclient` | 0 | `lib/paths` | `src/lib/daemonclient/include/vb/daemonclient/vbdaemonclient.h` | lib/daemonclient module |
+| `lib/host` | lib | @shvedes | `src/lib/host` | 1 | `lib/daemonclient`, `lib/paths`, `lib/portalclient`, `lib/session` | `src/lib/host/include/vb/host/vbhost.h`, `src/lib/host/qmlmodule/qmldir` | lib/host module |
 | `lib/image` | lib | @shvedes | `src/lib/image` | 0 | — | — | lib/image module |
-| `lib/ipc` | lib | @shvedes | `src/lib/ipc` | 0 | — | — | lib/ipc module |
+| `lib/ipc` | lib | @shvedes | `src/lib/ipc` | 0 | — | `src/lib/ipc/include/vb/ipc/reply.h` | lib/ipc module |
 | `lib/layershell` | lib | @shvedes | `src/lib/layershell` | 1 | — | — | lib/layershell module |
 | `lib/lyrics` | lib | @shvedes | `src/lib/lyrics` | 0 | — | — | lib/lyrics module |
 | `lib/mediainfo` | lib | @shvedes | `src/lib/mediainfo` | 0 | — | — | lib/mediainfo module |
-| `lib/paths` | lib | @shvedes | `src/lib/paths` | 0 | — | — | lib/paths module |
-| `lib/portalclient` | lib | @shvedes | `src/lib/portalclient` | 2 | — | — | lib/portalclient module |
-| `lib/session` | lib | @shvedes | `src/lib/session` | 0 | — | — | lib/session module |
-| `qml-common/context` | qml-module | @shvedes | `qml/Vibranium/Common/Context` | 0 | — | — | qml-common/Context module |
-| `qml-common/core` | qml-module | @shvedes | `qml/Vibranium/Common/Core` | 8 | — | — | qml-common/Core module |
+| `lib/paths` | lib | @shvedes | `src/lib/paths` | 0 | — | `src/lib/paths/include/vb/paths/paths.h` | lib/paths module |
+| `lib/portalclient` | lib | @shvedes | `src/lib/portalclient` | 2 | — | `src/lib/portalclient/include/vb/portalclient/vbchooser.h` | lib/portalclient module |
+| `lib/session` | lib | @shvedes | `src/lib/session` | 0 | — | `src/lib/session/include/vb/session/appcontrol.h`, `src/lib/session/include/vb/session/applicationadaptor.h`, `src/lib/session/include/vb/session/launchintent.h`, `src/lib/session/include/vb/session/scope.h`, `src/lib/session/include/vb/session/sessionservice.h` | lib/session module |
+| `qml-common/context` | qml-module | @shvedes | `qml/Vibranium/Common/Context` | 0 | — | `qml/Vibranium/Common/Context/qmldir` | qml-common/Context module |
+| `qml-common/core` | qml-module | @shvedes | `qml/Vibranium/Common/Core` | 8 | — | `qml/Vibranium/Common/Core/qmldir`, `qml/Vibranium/Common/Core/collections/BoundedCache.js`, `qml/Vibranium/Common/Core/math/Color.js`, `qml/Vibranium/Common/Core/math/Range.js`, `qml/Vibranium/Common/Core/text/Duration.js`, `qml/Vibranium/Common/Core/text/EditUtils.js`, `qml/Vibranium/Common/Core/text/FileUri.js`, `qml/Vibranium/Common/Core/text/Format.js`, `qml/Vibranium/Common/Core/text/StringUtils.js` | qml-common/Core module |
 | `qml-common/graph` | qml-module | @shvedes | `qml/Vibranium/Common/Graph` | 3 | — | — | qml-common/Graph module |
-| `qml-common/io` | qml-module | @shvedes | `qml/Vibranium/Common/Io` | 1 | — | — | qml-common/Io module |
+| `qml-common/io` | qml-module | @shvedes | `qml/Vibranium/Common/Io` | 1 | `lib/host`, `qml-common/context`, `qml-common/core` | `qml/Vibranium/Common/Io/qmldir` | qml-common/Io module |
 | `qml-common/menu` | qml-module | @shvedes | `qml/Vibranium/Common/Menu` | 2 | — | — | qml-common/Menu module |
 | `qml-common/music` | qml-module | @shvedes | `qml/Vibranium/Common/Music` | 0 | — | — | qml-common/Music module |
-| `qml-common/ui` | qml-module | @shvedes | `qml/Vibranium/Common/Ui` | 26 | — | — | qml-common/Ui module |
+| `qml-common/ui` | qml-module | @shvedes | `qml/Vibranium/Common/Ui` | 26 | `qml-common/context`, `qml-common/core` | `qml/Vibranium/Common/Ui/qmldir` | qml-common/Ui module |
 | `service/clipboard` | service | @shvedes | `src/services/clipboard` | 2 | — | — | service/clipboard module |
 | `service/vibranium` | service | @shvedes | `src/services/vibranium` | 8 | — | — | service/vibranium module |
 | `shell-common` | qml-module | @shvedes | `shell/common` | 40 | — | — | shell-common module |

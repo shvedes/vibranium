@@ -82,13 +82,13 @@ def _module_owner(path: str) -> Owner | None:
     if len(parts) >= 3 and parts != ("shell", "services", "qmldir"):
         prefix = "/".join(parts[:2])
         if prefix in MODULE_ROOT_SEGMENTS and parts[2]:
-            return Owner("module", f"{MODULE_ROOT_SEGMENTS[prefix]}/{parts[2]}")
+            return Owner("module", f"{MODULE_ROOT_SEGMENTS[prefix]}/{parts[2].lower()}")
     if len(parts) >= 1 and parts[0] == "qml":
         # qml/Vibranium/Common/<tier>/... ; only the tier is a module.
         if len(parts) >= 4 and parts[1:3] == ("Vibranium", "Common") and parts[3]:
             if len(parts) == 4:
                 return None  # directory itself is not a tracked file
-            return Owner("module", f"qml-common/{parts[3]}")
+            return Owner("module", f"qml-common/{parts[3].lower()}")
         return None
     # shell modules
     if len(parts) >= 3 and parts[0] == "shell":

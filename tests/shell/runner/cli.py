@@ -111,7 +111,7 @@ def build_parser():
                          "changed files (requires frozen --plan and --gate-kind pr)")
     for flag in ("--gate-kind", "--base-sha", "--head-sha", "--merge-sha",
                  "--source-sha", "--image-digest", "--bundle-digest",
-                 "--manifest-digest", "--dependency-digest"):
+                 "--packages-digest", "--manifest-digest", "--dependency-digest"):
         ap.add_argument(flag, default=None)
     return ap
 
@@ -259,6 +259,7 @@ def main(argv=None):
         "source_sha": args.source_sha,
         "image_digest": args.image_digest,
         "bundle_digest": args.bundle_digest,
+        "packages_digest": args.packages_digest,
         "manifest_digest": args.manifest_digest,
         "dependency_digest": args.dependency_digest,
     }
