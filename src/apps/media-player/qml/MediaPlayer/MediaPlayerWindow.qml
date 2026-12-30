@@ -4763,9 +4763,9 @@ QtObject {
 
               Repeater {
                 model: root.recentModel
-
                 // qmllint disable property-override
                 delegate: MediaPlayerRecentMediaCard {
+                  shelfCount: root.recentFiles.length
                   thumbnails: root.thumbnails
                   animOn: root.animOn
                   sessionActive: root._welcomeSessionActive
@@ -4829,9 +4829,9 @@ QtObject {
 
               Repeater {
                 model: root.recentFolderModel
-
                 // qmllint disable property-override
                 delegate: MediaPlayerRecentFolderCard {
+                  shelfCount: root.recentFolders.length
                   thumbnails: root.thumbnails
                   animOn: root.animOn
                   sessionActive: root._welcomeSessionActive

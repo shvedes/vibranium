@@ -63,13 +63,9 @@ ANN_SRC="$(<"$ANNOTATIONS")"
 META_SRC="$(<"$META")"
 INFO_SERVICE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoService.qml")"
 EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerExporter.qml")"
-THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"
-THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
-THUMB_SPLIT_SRC="$SRC$THUMB_QUEUE_SRC$THUMB_IMAGE_SRC"
-RECENT_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/RecentList.js"
-RECENT_LIB_SRC="$(<"$RECENT_LIB")"
-RECENT_MEDIA_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentMediaCard.qml"
-RECENT_FOLDER_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentFolderCard.qml"
+THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"; THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+RECENT_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/RecentList.js"; RECENT_LIB_SRC="$(<"$RECENT_LIB")"
+RECENT_MEDIA_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentMediaCard.qml"; RECENT_FOLDER_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentFolderCard.qml"
 WELCOME_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcomePreviewCard.qml"
 
 IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/src/imageworker.cpp")"
@@ -1152,23 +1148,19 @@ t_contains "the empty state still invites a drop" \
 t_not_contains "the keycap hints are gone" "KeyCap" "$SRC"
 t_contains "the welcome screen is a recent shelf" 'text: "RECENT MEDIA"' "$SRC"
 t_contains "the shelf reads the incremental model" "model: root.recentModel" "$SRC"
-t_contains "a recent card opens its file" \
-  "recentCard.openPath(recentCard.path)" "$(<"$RECENT_MEDIA_CARD")"
+t_contains "a recent card opens its file" "recentCard.openPath(recentCard.path)" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "folders opened from the welcome are recorded" \
   "root._noteRecentFolder(request.dir)" "$SRC"
-t_contains "folders persist under their own key" \
-  'ShellState.updateSection("mediaPlayer", { folders: next })' "$SRC"
+t_contains "folders persist under their own key" 'ShellState.updateSection("mediaPlayer", { folders: next })' "$SRC"
 t_contains "folders get their own recent shelf" 'text: "RECENT FOLDERS"' "$SRC"
-t_contains "a recent folder opens its folder" \
-  "folderCard.openFolder(folderCard.path)" "$(<"$RECENT_FOLDER_CARD")"
+t_contains "a recent folder opens its folder" "folderCard.openFolder(folderCard.path)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder uses the picture card's plate" \
   "size: Math.round(folderCard.width * 0.23)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the folder glyph is muted, not accented" \
   "colorKey: \"foreground_0\"" "$SRC"
 t_contains "the folder plate follows the card rounding" \
   "radius: RoundingPolicy.radius" "$SRC"
-t_contains "the folder previews are masked to the card" \
-  "maskSource: folderPlateMask" "$(<"$RECENT_FOLDER_CARD")"
+t_contains "the folder previews are masked to the card" "maskSource: folderPlateMask" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a folder's name rides a full-width translucent foot" \
   "// One full-width strip at the foot, exactly like a" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder lists its pictures" \
@@ -1513,13 +1505,9 @@ t_contains "visible row decodes are the strip's first jobs" \
   "queued ahead of its visible cells" "$SRC"
 t_contains "the row still warms its neighbours" \
   "cacheBuffer: 480" "$SRC"
-t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" \
-  "$(cat "$WINDOW" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" \
-    | grep -c 'ThumbnailImage {')"
-t_eq "the shared thumbnail type enables the pixmap cache" "1" \
-  "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
-t_contains "the split thumbnail cards read the window's queue" \
-  "queue: root.thumbnails" "$SRC"
+t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" "$(cat "$WINDOW" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" | grep -c 'ThumbnailImage {')"
+t_eq "the shared thumbnail type enables the pixmap cache" "1" "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+t_contains "the split thumbnail cards read the window's queue" "queue: root.thumbnails" "$SRC"
 SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^            }/ { exit }' "$WINDOW")"
 t_contains "the bounded outgoing slide stays out of the pixmap cache" \
   "cache: false" "$SLIDE_PICTURE"

@@ -771,7 +771,7 @@ lines = 924
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/static/media-player-motion.sh"
-lines = 1898
+lines = 1886
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/static/themes.py"
