@@ -155,9 +155,11 @@ moved_at = "2027-01-05"
   numeric types, IDs, API subsets, symlink containment, cross-module role and
   `produces` overlaps, retirement successor chains/cycles and `[[moved]]`
   lineage; `static/size-ratchet` enforces the 800-line/new-file rule
-  (pinned in the check) and exact snapshot totals against the committed
-  shrink-only baseline (base-relative entry comparison is review-visible
-  only, as documented in the check); `architecture/dependencies` enforces declared
+  (pinned in the check), exact snapshot totals against the committed
+  shrink-only baseline, and — when `GITHUB_BASE_SHA` is set, as the CI
+  policy job does — base-relative cap/entry comparison (local runs
+  without the variable apply the snapshot rules only);
+  `architecture/dependencies` enforces declared
   `uses`/published `api` for the pilot subgraph with a legacy-module/exemption
   ledger. `builder = "cmake"` and remaining module migrations stay in later
   phases as documented in the baseline gaps.

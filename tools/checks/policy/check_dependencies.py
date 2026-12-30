@@ -37,13 +37,13 @@ LEGACY_FIELDS = {"module", "owner", "reason", "retires_when"}
 EXEMPTION_FIELDS = {"module", "kind", "scope", "owner", "reason", "retires_when"}
 
 CPP_INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
-CPP_INCLUDE_IDENT = re.compile(r'^\s*#\s*include\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?://.*)?$')
+CPP_INCLUDE_IDENT = re.compile(r'^\s*#\s*include\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?://.*|/\*.*)?$')
 CPP_DEFINE = re.compile(r'^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\s+[<"]([^>"]+)[>"]')
 QML_URI_IMPORT = re.compile(
-    r'^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+[0-9]+(?:\.[0-9]+)?)?(?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$'
+    r'^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+[0-9]+(?:\.[0-9]+)?)?(?:\s+as\s+\w+)?\s*;?\s*(?://.*|/\*.*)?$'
 )
-QML_REL_IMPORT = re.compile(r'^\s*import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$')
-QML_JS_IMPORT = re.compile(r'^\s*\.import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$')
+QML_REL_IMPORT = re.compile(r'^\s*import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*|/\*.*)?$')
+QML_JS_IMPORT = re.compile(r'^\s*\.import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*|/\*.*)?$')
 JS_IMPORT = re.compile(r'\bimport\s+(?:[^"\']*?\s+from\s+)?["\']([^"\']+)["\']')
 JS_EXPORT_FROM = re.compile(r'\bexport\s+(?:[^"\']*?\s+from\s+)["\']([^"\']+)["\']')
 JS_DYNAMIC_LITERAL = re.compile(r'\bimport\s*\(\s*["\']([^"\']+)["\']\s*\)')
