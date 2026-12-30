@@ -32,4 +32,6 @@ internal FileManagerStatusBar FileManagerStatusBar.qml
 internal FileManagerRootWarningBanner FileManagerRootWarningBanner.qml
 internal FileManagerPreviewPane FileManagerPreviewPane.qml
 internal FileManagerSettingsDialog FileManagerSettingsDialog.qml
+internal FileManagerToolbarButton FileManagerToolbarButton.qml
+internal FileManagerToolbarSeparator FileManagerToolbarSeparator.qml
 SidebarReorderColumn 1.0 SidebarReorderColumn.qml
