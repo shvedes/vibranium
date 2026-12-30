@@ -17605,6 +17605,7 @@ QtObject {
         // chrome. The window owns every fact; see FileManagerSidebar.qml.
         FileManagerSidebar {
           id: sidebarPane
+          anchors.fill: parent
           window: root
           content: content
           panelReveal: sidebarPanelReveal
