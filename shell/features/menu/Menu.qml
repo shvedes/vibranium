@@ -3312,7 +3312,9 @@ Singleton {
     return r.rec
   }
 
-  function _mintRowRef(item, page, ancestors, searchHit) {
+  function _mintRowRef(item, page, ancestors, searchHit, draft) {
+    if (draft) return MenuRefs.mintRowRefDraft(draft, item, page, ancestors,
+      searchHit, IpcRouter.incarnation, root.openGeneration, MenuIpc.ref)
     const r = MenuRefs.mintRowRef(root._refState(), item, page, ancestors,
       searchHit, IpcRouter.incarnation, root.openGeneration,
       MenuIpc.ref)
@@ -3400,10 +3402,11 @@ Singleton {
     return out
   }
 
-  function _rowRecord(item, page, ancestors, depth, ref, searchProxy) {
+  function _rowRecord(item, page, ancestors, depth, ref, searchProxy, draft) {
     const state = root.stateOf(item)
     const parent = ancestors && ancestors.length > 0
-      ? root._mintRowRef(ancestors[ancestors.length - 1], page, ancestors.slice(0, -1)) : null
+      ? root._mintRowRef(ancestors[ancestors.length - 1], page,
+        ancestors.slice(0, -1), false, draft) : null
     const protectedRow = MenuIpc.isProtectedRow(item, page)
     return MenuIpc.rowRecord({
       ref: ref, uid: item.uid, id: item.id, page: page ? page.id : root.pageId,
@@ -3417,12 +3420,14 @@ Singleton {
   function _currentRows() {
     if (!root.open) return []
     const panel = root.panel || root.probeSource
+    const draft = MenuRefs.begin(root._refState())
     const out = []
+    const finish = function () { if (draft._dirty) root._publishRefState(draft); return out }
     const seen = Object.create(null)
     const emit = function (item, page, ancestors, depth, proxy) {
       if (!item || !root.isListed(item)) return
-      const ref = root._mintRowRef(item, page, ancestors, proxy === true)
-      const rec = root._rowRecord(item, page, ancestors, depth, ref, proxy)
+      const ref = root._mintRowRef(item, page, ancestors, proxy === true, draft)
+      const rec = root._rowRecord(item, page, ancestors, depth, ref, proxy, draft)
       out.push(rec)
       seen[item.uid] = true
       // Expanded children are appended in displayed order, using the same
@@ -3446,7 +3451,7 @@ Singleton {
         if (!loc) continue
         emit(loc.item, loc.page, loc.ancestors, loc.depth, false)
       }
-      return out
+      return finish()
     }
     // Without a mounted panel the ranked window is the only rendered view;
     // project it as result proxies, the same rows a panel would install.
@@ -3458,14 +3463,14 @@ Singleton {
         const it = pg && Array.isArray(pg.items) ? pg.items[Number(hit.row)] : null
         if (it) emit(it, pg, [], 0, true)
       }
-      return out
+      return finish()
     }
     const page = root.pageById(root.pageId)
-    if (!page) return out
+    if (!page) return finish()
     root._walkPage(page, function (it, ancestors, depth, pg) {
       emit(it, pg, ancestors, depth, false)
     }, [], 0)
-    return out
+    return finish()
   }
 
   function ipcList(pageId) {
@@ -3478,10 +3483,12 @@ Singleton {
       if (MenuIpc.isProtectedPage(String(pageId)))
         return MenuIpc.fail("unsupported", "protected page")
       const out = []
+      const draft = MenuRefs.begin(root._refState())
       root._walkPage(page, function (it, ancestors, depth, pg) {
         out.push(root._rowRecord(it, pg, ancestors, depth,
-          root._mintRowRef(it, pg, ancestors), false))
+          root._mintRowRef(it, pg, ancestors, false, draft), false, draft))
       }, [], 0)
+      if (draft._dirty) root._publishRefState(draft)
       return MenuIpc.ok(out)
     }
     if (MenuIpc.isProtectedPage(root.pageId)) return MenuIpc.ok([])

@@ -313,7 +313,7 @@ Item {
       // jump/push/grabList switch focus mid-delivery otherwise, and the
       // same Enter re-fires on whatever row ends up under the cursor.
       panel.pendingResult = hit
-      Qt.callLater(root.consumePendingResult)
+      Qt.callLater(panel.consumePendingResult)
       return
     }
     // Generic confirm (recording stop etc.) lives in same slot as dropdown
