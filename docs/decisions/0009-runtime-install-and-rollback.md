@@ -28,7 +28,7 @@ assets through `vb::paths`.
    executable where already used.
 2. **Keep the three-root resolver as the only path API.** `vb::paths` exposes
    `binRoot()`, `libRoot()`, `shareRoot()` and their explicit-root variants
-   (implemented in M6); QML uses `Paths.qml` (shell, including
+   (implemented in M6); QML uses `shell/common/Paths.qml` (shell, including
    `QS_CONFIG_PATH` generation fallback) and `VbPaths` (apps). No new code
    reads a checkout or `$HOME/.local/share/vibranium` at runtime. The shell
    catalog resolves from the generation/share root first, then the
@@ -58,6 +58,12 @@ assets through `vb::paths`.
 5. **Busy checks and pending writes.** Busy checks cover every Vibranium app
    plus the daemon, not only File Manager/Text Editor/File Picker/Media
    Player; `_pending_write` recovery stays authoritative during replacement.
+6. **`vb-lib-*` resolution contract.** `source vb-lib-*` is a PATH-resolved
+   contract: packages install the libraries in `/usr/bin` (generation mode
+   keeps its scripts directory on `PATH`), and `vb-native`'s `BASH_SOURCE`
+   fallback remains for direct invocation. Moving `bin/` to `src/commands`
+   must either preserve that PATH contract or rewrite every `source` with the
+   same fallback; no partial move is allowed.
 
 ## Consequences
 

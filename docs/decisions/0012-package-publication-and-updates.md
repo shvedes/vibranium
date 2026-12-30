@@ -35,7 +35,7 @@ code to `sudo bash`.
    contract and the `8.8.8.8` ping loop with bounded metadata/version checks
    that do not block boot; `vibranium-update.service` must not retry
    unboundedly offline. Package paths replace `%h/.local/share/vibranium/bin/`
-   in timers/units; `Update.qml` and `vb-version` consume the same status
+   in timers/units; `shell/services/system/Update.qml` and `vb-version` consume the same status
    file.
 5. **Dependencies and rollback details.** Pin or remove remote-code-as-root
    bootstraps and AUR-only candidates (`app2unit`, `ly`, `bluetui`, `compsize`,

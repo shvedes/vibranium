@@ -11,7 +11,7 @@ and derives names from git HEAD time. Migrations run from
 `install/post-install/40-migrations.sh` and `bin/vb-update`; no migrate unit
 exists. `vb-setup` has no root rights. `extras/usr/local/bin/su-bridge`
 exports the whole session environment to root and selects a user heuristically;
-foreign-package ALPM hooks call it, and `70-spotify.hook` changes `/opt`.
+foreign-package ALPM hooks call it, and `extras/etc/pacman.d/hooks/70-spotify.hook` changes `/opt`.
 
 ## Decision
 

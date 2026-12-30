@@ -21,6 +21,7 @@ import re
 import sys
 from pathlib import Path
 
+CI_INTERFACE_VERSION = 1
 KNOWN_STATUSES = {
     "OK", "FAIL", "SKIP", "BLOCK", "TIMEOUT", "ERROR", "CANCELLED",
     "EMPTY", "XFAIL", "XPASS", "MALFORMED", "CRASH",
@@ -112,6 +113,9 @@ def load_plan(path: Path) -> tuple[dict | None, list[str]]:
         return None, [f"plan cannot be loaded: {exc}"]
     if not isinstance(plan, dict) or plan.get("schema") != 1:
         return None, ["plan has unsupported schema"]
+    if plan.get("interface_version") != CI_INTERFACE_VERSION:
+        return None, [f"plan has missing/mismatched interface_version "
+                      f"(expected {CI_INTERFACE_VERSION})"]
     if not isinstance(plan.get("targets"), list):
         return None, ["plan targets must be a list"]
     seen = set()
@@ -146,6 +150,8 @@ def make_plan(targets: list[dict], **extra) -> dict:
     """Build a canonical plan dict with digest (tests/planner helper)."""
     if "provenance" not in extra:
         extra["provenance"] = dict(DEFAULT_PROVENANCE)
+    if "interface_version" not in extra:
+        extra["interface_version"] = CI_INTERFACE_VERSION
     plan = {"schema": 1, "targets": targets, **extra}
     plan["digest"] = canonical_plan_digest(plan)
     return plan

@@ -67,6 +67,31 @@ class AggregateCase(unittest.TestCase):
         _, errs = agg.load_plan(path)
         self.assertTrue(any("no targets" in e for e in errs), errs)
 
+    def test_interface_version_provenance_and_headless_skip_rejected(self):
+        bad = dict(self.plan)
+        bad.pop("interface_version")
+        bad["digest"] = agg.canonical_plan_digest(bad)
+        path = self.root / "no-interface.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("interface_version" in e for e in errs), errs)
+
+        missing = dict(self.plan)
+        missing["provenance"] = dict(self.plan["provenance"])
+        missing["provenance"].pop("bundle_digest")
+        missing["digest"] = agg.canonical_plan_digest(missing)
+        path = self.root / "no-provenance.json"
+        path.write_text(json.dumps(missing), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("bundle_digest" in e for e in errs), errs)
+
+        ids = [t["id"] for t in self.plan["targets"]]
+        recs = [{"id": tid, "status": "SKIP" if i == 0 else "OK"}
+                for i, tid in enumerate(ids)]
+        code, summary, errors = agg.aggregate(self.plan, [self.results(recs)])
+        self.assertEqual(code, 2)
+        self.assertTrue(any("headless target" in e for e in errors), errors)
+
     def test_exact_once_and_status_precedence(self):
         ids = [t["id"] for t in self.plan["targets"]]
         recs = [{"id": ids[0], "status": "OK"}, {"id": ids[1], "status": "XFAIL"},
