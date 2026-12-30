@@ -12,7 +12,6 @@ import Vibranium.Common.Ui 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Core/theme/FileIcons.js" as FileIcons
 import "../Vibranium/Common/Core/text/Clock.js" as ClockFmt
-import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 import "../Vibranium/Common/Core/text/ImageExts.js" as ImageExts
 import Vibranium.Common.Io 1.0
 import "FileManagerGit.js" as GitSigns
@@ -23,6 +22,7 @@ import "FileManagerNetworkProtocols.js" as NetworkProtocols
 import "FileManagerOperations.js" as Operations
 import "FileManagerDiagnostics.js" as Diagnostics
 import "FileManagerMenuEntries.js" as MenuEntries
+import "FileManagerDragDrop.js" as DragDrop
 import "NotificationTimeout.js" as NotificationTimeout
 import "../Vibranium/Common/Ui/NetworkDrives.js" as NetworkDrives
 import "../Vibranium/Common/Ui/FileListLayout.js" as FileListLayout
@@ -12276,378 +12276,45 @@ QtObject {
     bookmarkRemoveTimer.restart()
   }
 
-  // Ends the drag interaction. The card's last identity and destination stay
-  // published so its fade-out keeps showing the drag that just ended; every
-  // consumer outside the card gates on `_dragActive`, and the next activation
-  // overwrites them before the card maps again.
-  function _dragReset() {
-    root._dragCandidatePaths = []
-    root._dragSourcePane = ""
-    root._clearDragTab()
-    root._dragActive = false
-    root._bookmarkDragHot = false
-    root._bookmarkDropIndex = -1
-    root._bookmarkDropLineY = -1
-  }
-
-  function _dragPathsForPane(pane, index) {
-    const row = root._hitRow(index, pane === "split")
-    if (!row) return []
-    const path = String(row.path ?? "")
-    const selected = pane === "split"
-      ? root.splitSelectedPaths : root.selectedPaths
-    if (selected.indexOf(path) >= 0) return selected.slice()
-    return path !== "" ? [path] : []
-  }
-
-  function _dragCanStart(pane) {
-    return pane === "split" ? root.splitOpen && root.splitDir !== ""
-        && !root.splitRootBrowseActive
-      : !root.trashOpen && !root.rootBrowseActive && root.dir !== ""
-  }
-
-  // The text/uri-list payload for a native drag: local paths encoded
-  // per segment (spaces, #, non-ASCII survive), network URIs as written
-  // (GVfs already percent-encoded them). CRLF per RFC 2483.
-  function _externalFileUris(paths) {
-    if (paths.length === 0) return ""
-    const uris = []
-    for (const path of paths) {
-      const text = String(path ?? "")
-      if (text.startsWith("/")) uris.push(FileUri.toUri(text))
-      else if (root._isRemoteUri(text)) uris.push(text)
-      else return ""
-    }
-    return uris.join("\r\n") + "\r\n"
-  }
-
-  property bool _externalDragActive: false
-
-  function _updateFileDrag(source, mouse) {
-    // No publishing from the originating grab while the native drag
-    // runs: outside this window its reported position is clamped to
-    // the window, which teleported the card away from the pointer.
-    // DropAreas own FM territory; the compositor cursor feed owns
-    // everything else (one publisher at a time, see FileDragPreview).
-    if (root._externalDragActive && source.pressed) return true
-    if (root._dragCandidatePaths.length === 0 || !source.pressed) return false
-    if (!root._dragActive) {
-      const dx = mouse.x - root._dragPressX
-      const dy = mouse.y - root._dragPressY
-      if (dx * dx + dy * dy <= 49) return false
-      root._dragActive = true
-      root._dragPaths = root._dragCandidatePaths.slice()
-      root._dragPath = root._dragPaths.length === 1 ? root._dragPaths[0] : ""
-      root._dragName = root._dragPath !== "" ? FilePickerModel.basename(root._dragPath)
-        : root._dragPaths.length + " items"
-      const row = root._rowForPathIn(root._dragPath, root._dragSourcePane === "split")
-      root._dragIcon = row ? root._iconOf(row) : "selection"
-      root._dragIsDir = row?.isDir === true
-    }
-    const at = source.mapToItem(content, mouse.x, mouse.y)
-    if (!content.contains(at)) {
-      const payload = root._externalFileUris(root._dragPaths)
-      if (payload !== "") {
-        // Hand the existing pointer gesture to the platform once it leaves
-        // the window. Pane and bookmark targets use the local gesture.
-        // The in-window preview cannot paint out here, so the shared
-        // preview card takes over from the boundary point; the native
-        // drag's own lifecycle ends it on drop or cancel.
-        const globalAt = content.mapToGlobal(at.x, at.y)
-        FileDragPreview.begin(root._windowKey, root._dragName, root._dragIcon,
-          root._dragIsDir, root._dragPaths.length, globalAt.x, globalAt.y)
-        root._externalDragActive = true
-        root._dragReset()
-        externalFileDrag.Drag.mimeData = { "text/uri-list": payload }
-        externalFileDrag.Drag.active = true
-        return true
-      }
-    }
-    root._dragContentX = at.x
-    root._dragContentY = at.y
-    root._updateDragDropTarget(at.x, at.y)
-    root._dragCopyMode = (mouse.modifiers & Qt.ControlModifier) !== 0
-    root._bookmarkDragHot = root._dragDropPane === "" && root._dragPath !== ""
-      && root._bookmarkDropAt(at.x, at.y)
-    return true
-  }
-
-  function _contentRect(item) {
-    const point = item.mapToItem(content, 0, 0)
-    return { x: point.x, y: point.y, width: item.width, height: item.height }
-  }
-
-  function _pointInRect(rect, x, y) {
-    return x >= rect.x && y >= rect.y
-      && x <= rect.x + rect.width && y <= rect.y + rect.height
-  }
-
-  function _dragDropPaneAt(x, y) {
-    if (!root.splitOpen || root.splitVisibleWidth < 1) return ""
-    const mainRect = root._contentRect(listingArea)
-    const splitRect = root._contentRect(splitPane)
-    // A tab is its own target; the file-view highlight starts underneath it.
-    const splitTop = splitRect.y + splitTabStrip.height + splitRootStrip.height
-    if (root._dragSourcePane === "main"
-        && x >= splitRect.x && x <= splitRect.x + splitRect.width
-        && y >= splitTop && y <= splitRect.y + splitRect.height) return "split"
-    if (root._dragSourcePane === "split"
-        && root._pointInRect(mainRect, x, y)) return "main"
-    return ""
-  }
-
-  function _dragTabAt(x, y) {
-    if (!root.splitOpen) return null
-    const mainHit = tabStrip.tabAtContentPoint(x, y)
-    const splitHit = splitTabStrip.tabAtContentPoint(x, y)
-    const hit = mainHit !== null ? mainHit : splitHit
-    if (hit === null || hit.trash === true) return null
-    if (hit.pane === root._dragSourcePane) return null
-    return hit
-  }
-
-  function _clearDragTab() {
-    dragTabTimer.stop()
-    root._dragTabPane = ""
-    root._dragTabId = ""
-    root._dragTabDir = ""
-  }
-
-  function _updateDragTab(x, y) {
-    const hit = root._dragTabAt(x, y)
-    if (hit === null) {
-      root._clearDragTab()
-      return false
-    }
-    const changed = hit.id !== root._dragTabId
-    root._dragTabPane = hit.pane
-    root._dragTabId = hit.id
-    root._dragTabDir = hit.dir
-    if (hit.current) dragTabTimer.stop()
-    else if (changed || !dragTabTimer.running) dragTabTimer.restart()
-    return true
-  }
-
-  function _openDragTab() {
-    if (!root._dragActive || root._dragTabId === "") return
-    if (root._dragTabPane === "split") root._activateSplitTab(root._dragTabId)
-    else root._activateTab(root._dragTabId)
-  }
-
-  // Whether a path can be the destination of the current drag. It must not be
-  // one of the dragged folders or inside one, and at least one dragged entry
-  // must actually leave its current folder; a folder already holding every
-  // entry is not a move.
-  function _dragDropFolderValid(path) {
-    const target = String(path ?? "")
-    if (target === "") return false
-    let moves = 0
-    for (let i = 0; i < root._dragPaths.length; i++) {
-      const source = root._dragPaths[i]
-      if (root._pathNestsIn(source, target)) return false
-      if (FilePickerModel.parentPath(source) !== target) moves++
-    }
-    return moves > 0
-  }
-
-  // The directory row under the pointer, as a drop destination. A folder the
-  // entry already sits in, and a folder that holds any dragged entry, are not
-  // destinations: the first is not a move and the second would move a folder
-  // into itself or one of its descendants.
-  function _dragFolderAt(x, y) {
-    const panes = ["main", "split"]
-    for (let i = 0; i < panes.length; i++) {
-      const pane = panes[i]
-      if (pane === "split" && (!root.splitOpen || root.splitVisibleWidth < 1))
-        continue
-      const local = pane === "split"
-        ? splitRubberBand.mapFromItem(content, x, y)
-        : rubberBand.mapFromItem(content, x, y)
-      const index = pane === "split"
-        ? root._splitRowIndexAt(local.x, local.y)
-        : root._rowIndexAt(local.x, local.y)
-      if (index === null || index < 0) continue
-      const row = root._hitRow(index, pane === "split")
-      if (row?.isDir !== true) continue
-      // A folder that refuses creation is not a drop destination; the
-      // row's own write fact is exactly the create-inside capability.
-      if (row.writable === false) continue
-      const path = String(row.path ?? "")
-      if (!root._dragDropFolderValid(path)) return null
-      return { path: path, pane: pane }
-    }
-    return null
-  }
-
-  function _updateDragDropTarget(x, y) {
-    if (root._updateDragTab(x, y)) {
-      root._dragDropPane = root._dragTabPane
-      root._dragDropFolder = ""
-      root._dragDropFolderPane = ""
-      return
-    }
-    const folder = root._dragFolderAt(x, y)
-    root._dragDropFolder = folder === null ? "" : folder.path
-    root._dragDropFolderPane = folder === null ? "" : folder.pane
-    root._dragDropPane = root._dragDropPaneAt(x, y)
-  }
-
+  // Drag and drop routing lives in FileManagerDragRouting.qml (pure rules in
+  // FileManagerDragDrop.js); the window stays the single owner of every drag
+  // fact and forwards these entry points to the router.
   function _pathNestsIn(path, folder) {
-    const clean = FilePickerModel.normalizePath(String(path ?? ""))
-    const target = FilePickerModel.normalizePath(String(folder ?? ""))
-    if (clean === "" || target === "") return false
-    return target === clean || target.startsWith(clean + "/")
+    return DragDrop.pathNestsIn(path, folder, FilePickerModel.normalizePath)
   }
-
-  // Resolve the dragged entries onto a destination folder. A row under the
-  // pointer wins over the containing pane's directory, so a same-pane drop
-  // and a cross-pane drop land where the pointer points. Conflict checking,
-  // the transfer and the error notices are Paste's own path.
+  function _dragReset() { content.dragRouting._dragReset() }
+  function _dragPathsForPane(pane, index) {
+    return content.dragRouting._dragPathsForPane(pane, index)
+  }
+  function _dragCanStart(pane) { return content.dragRouting._dragCanStart(pane) }
+  function _externalFileUris(paths) { return content.dragRouting._externalFileUris(paths) }
+  function _updateFileDrag(source, mouse) {
+    return content.dragRouting._updateFileDrag(source, mouse)
+  }
+  function _contentRect(item) { return content.dragRouting._contentRect(item) }
+  function _pointInRect(rect, x, y) {
+    return content.dragRouting._pointInRect(rect, x, y)
+  }
+  function _dragDropPaneAt(x, y) { return content.dragRouting._dragDropPaneAt(x, y) }
+  function _dragTabAt(x, y) { return content.dragRouting._dragTabAt(x, y) }
+  function _clearDragTab() { content.dragRouting._clearDragTab() }
+  function _updateDragTab(x, y) { return content.dragRouting._updateDragTab(x, y) }
+  function _openDragTab() { content.dragRouting._openDragTab() }
+  function _dragDropFolderValid(path) {
+    return content.dragRouting._dragDropFolderValid(path)
+  }
+  function _dragFolderAt(x, y) { return content.dragRouting._dragFolderAt(x, y) }
+  function _updateDragDropTarget(x, y) {
+    content.dragRouting._updateDragDropTarget(x, y)
+  }
   function _dropOnOtherPane(modifiers) {
-    if (root._dragPaths.length === 0) return false
-    const folder = root._dragDropFolder
-    const pane = folder !== "" ? root._dragDropFolderPane : root._dragDropPane
-    if (pane === "") return false
-    if (pane === "main" && (root.trashOpen || root.rootBrowseActive)) {
-      root._showNotice("Open a normal folder in the left pane first", true)
-      return true
-    }
-    if (folder === "" && pane === "split" && root._dragTabDir === ""
-        && !root.splitDirWritable) {
-      root._showNotice(root.splitCreateBlockReason, true)
-      return true
-    }
-    if (folder === "" && pane === "main" && root._dragTabDir === ""
-        && !root.canCreateHere) {
-      root._showNotice(root.createBlockReason, true)
-      return true
-    }
-    if (root.operationBusy) {
-      root._showNotice("Wait for the current operation to finish")
-      return true
-    }
-    const destination = folder !== "" ? folder
-      : (root._dragTabDir !== "" ? root._dragTabDir
-        : (pane === "split" ? root.splitDir : root.dir))
-    if (destination === "" || destination === "trash:") return false
-    for (let i = 0; i < root._dragPaths.length; i++) {
-      if (root._pathNestsIn(root._dragPaths[i], destination)) {
-        root._showNotice("A folder cannot be moved into itself", true)
-        return true
-      }
-    }
-    // An entry already in the destination has nothing to do; the rest of the
-    // selection still moves. Without this a drop on the entry's own folder
-    // would ask the backend to move a path onto itself.
-    const sources = root._dragPaths.filter(path =>
-      FilePickerModel.parentPath(path) !== destination)
-    if (sources.length === 0) return true
-    // Dragging between panes moves by default, the conventional two-pane
-    // workflow. Holding Ctrl copies instead; the pointer label follows the
-    // modifier before the drop.
-    root._transferDropped(sources, destination, modifiers)
-    return true
+    return content.dragRouting._dropOnOtherPane(modifiers)
   }
-
-  // The one conflict-checked transfer every drop lands through (pane
-  // drops and native drops alike). Conflict checking is the same pass
-  // Paste uses, so an existing name opens the rename/overwrite prompt
-  // instead of being silently replaced or skipped.
   function _transferDropped(sources, destination, modifiers, cutOverride) {
-    const cut = cutOverride !== undefined
-      ? cutOverride === true : (modifiers & Qt.ControlModifier) === 0
-    root._request("conflicts", {
-      sources: sources,
-      destination: destination
-    }, result => {
-      const conflicts = Array.isArray(result.conflicts) ? result.conflicts : []
-      if (conflicts.length === 0) {
-        root._runTransfer(sources, destination, cut)
-        return
-      }
-      root._showPasteConflict(sources, destination, cut, conflicts)
-    }, error => {
-      root._showNotice(error.message ?? "Could not check the destination", true)
-    })
+    content.dragRouting._transferDropped(sources, destination, modifiers, cutOverride)
   }
-
-  // A native drop (another application, or a sibling File Manager
-  // window's external drag) resolves its destination under the pointer:
-  // a writable folder row wins, otherwise the pane directory, judged by
-  // the same creation capability as every other write. External drops
-  // copy, never move: the source application keeps its files.
   function _dropExternalUrls(urls, x, y, modifiers) {
-    const paths = []
-    for (const url of (urls ?? [])) {
-      const text = String(url ?? "")
-      if (FileUri.isFileUri(text)) {
-        const local = FileUri.fromUri(text)
-        if (local !== "") paths.push(local)
-      } else if (root._isRemoteUri(text)) {
-        paths.push(text)
-      }
-    }
-    if (paths.length === 0) return false
-    if (root.trashOpen || root.dir === "") return false
-    if (root.operationBusy) {
-      root._showNotice("Wait for the current operation to finish")
-      return true
-    }
-    let destination = ""
-    let pane = "main"
-    const panes = ["main", "split"]
-    for (const candidate of panes) {
-      if (candidate === "split" && (!root.splitOpen || root.splitVisibleWidth < 1))
-        continue
-      const local = candidate === "split"
-        ? splitRubberBand.mapFromItem(content, x, y)
-        : rubberBand.mapFromItem(content, x, y)
-      const index = candidate === "split"
-        ? root._splitRowIndexAt(local.x, local.y) : root._rowIndexAt(local.x, local.y)
-      if (index === null || index < 0) continue
-      const row = root._hitRow(index, candidate === "split")
-      if (row?.isDir !== true || row.writable === false) continue
-      const folder = String(row.path ?? "")
-      let valid = folder !== ""
-      let moves = false
-      for (const source of paths) {
-        if (root._pathNestsIn(source, folder)) { valid = false; break }
-        if (root._parentLocation(source) !== folder) moves = true
-      }
-      if (valid && moves) {
-        destination = folder
-        pane = candidate
-        break
-      }
-    }
-    if (destination === "") {
-      const splitRect = root.splitOpen ? root._contentRect(splitPane) : null
-      const inSplit = splitRect !== null && x >= splitRect.x
-        && x <= splitRect.x + splitRect.width && y >= splitRect.y
-        && y <= splitRect.y + splitRect.height
-      pane = inSplit ? "split" : "main"
-      destination = pane === "split" ? root.splitDir : root.dir
-    }
-    if (pane === "main" && root.rootBrowseActive) return false
-    if (pane === "main" && destination === root.dir && !root.canCreateHere) {
-      root._showNotice(root.createBlockReason, true)
-      return true
-    }
-    if (pane === "split" && destination === root.splitDir && !root.splitDirWritable) {
-      root._showNotice(root.splitCreateBlockReason, true)
-      return true
-    }
-    if (destination === "" || destination === "trash:") return false
-    for (const source of paths) {
-      if (root._pathNestsIn(source, destination)) {
-        root._showNotice("A folder cannot be moved into itself", true)
-        return true
-      }
-    }
-    const sources = paths.filter(path => root._parentLocation(path) !== destination)
-    if (sources.length === 0) return true
-    root._transferDropped(sources, destination, modifiers, false)
-    return true
+    return content.dragRouting._dropExternalUrls(urls, x, y, modifiers)
   }
 
   function _openBookmarkMenu(bookmark, point) {
@@ -15179,12 +14846,6 @@ QtObject {
     interval: 180
     repeat: false
     onTriggered: root._flushZoom()
-  }
-
-  property Timer dragTabTimer: Timer {
-    id: dragTabTimer
-    interval: 300
-    onTriggered: root._openDragTab()
   }
 
   property Timer reloadTimer: Timer {
@@ -19176,80 +18837,10 @@ QtObject {
         statusBarHeight: statusBar.height
       }
 
-      // A dragged entry keeps its real row identity under the pointer: the
-      // same icon and filename the listing shows, plus the pending action.
-      Rectangle {
-        objectName: "fileManagerDragOverlay"
-        // Stay mapped for the fade-out; the card keeps the last pointer
-        // position because a drag reset never rewrites the content point.
-        visible: root._dragActive || opacity > 0.001
-        z: 94
-        x: Math.min(content.width - width - 8,
-          Math.max(8, root._dragContentX - width / 2))
-        // Sit above the pointer: centered on it, the card hides the very
-        // row it names. The gap keeps the cursor visible over the top edge.
-        y: Math.max(8, root._dragContentY - height - Ui.m)
-        width: Math.min(260, Math.max(190,
-          Math.max(120, dragOverlayName.implicitWidth + 92)))
-        height: 48
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_0")
-        opacity: root._dragActive ? 0.96 : 0
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        border.width: 1
-        border.color: root._bookmarkDragHot || root._dragDropPane !== ""
-          || root._dragDropFolder !== ""
-          ? Ui.tint("accent", 0.55) : Ui.tint("foreground_1", 0.2)
-        Row {
-          anchors.fill: parent
-          anchors.leftMargin: Ui.m
-          anchors.rightMargin: Ui.m
-          spacing: Ui.s
-          Icon {
-            objectName: "fileManagerDragOverlayIcon"
-            width: 26
-            height: 26
-            anchors.verticalCenter: parent.verticalCenter
-            size: 26
-            name: root._dragIcon
-            colorKey: root._dragIsDir ? "accent" : "foreground_1"
-          }
-          Column {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 26 - Ui.s
-            spacing: 1
-            Text {
-              id: dragOverlayName
-              objectName: "fileManagerDragOverlayName"
-              width: parent.width
-              text: root._dragName !== "" ? root._dragName
-                : root._dragPaths.length + " items"
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: root.viewFont
-              elide: Text.ElideMiddle
-              textFormat: Text.PlainText
-            }
-            Text {
-              width: parent.width
-              text: root._dragDropPane !== "" || root._dragDropFolder !== ""
-                ? root._dragLabel
-                : root._bookmarkDragHot ? "Drop on Bookmarks"
-                : root._dragPaths.length > 1
-                  ? root._dragPaths.length + " items" : "Drag to the other pane"
-              color: root._dragDropPane !== "" || root._dragDropFolder !== ""
-                || root._bookmarkDragHot
-                ? Ui.tint("accent", 0.85) : Ui.tint("foreground_1", 0.5)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              elide: Text.ElideMiddle
-              textFormat: Text.PlainText
-            }
-          }
-        }
+      FileManagerDragFeedback {
+        window: root
+        content: content
+        viewFont: root.viewFont
       }
 
       FileManagerPromptCard {
@@ -19299,6 +18890,21 @@ QtObject {
         z: 89
         onActivated: (entry) => root._menuActivated(entry)
         onClosed: root.menuOpen = false
+      }
+
+      // Drag/drop routing and the tab dwell timer live here, inside the
+      // content scope where all pane, tab and rubber-band ids resolve.
+      FileManagerDragRouting {
+        window: root
+        content: content
+        listingArea: listingArea
+        splitPane: splitPane
+        tabStrip: tabStrip
+        splitTabStrip: splitTabStrip
+        splitRootStrip: splitRootStrip
+        rubberBand: rubberBand
+        splitRubberBand: splitRubberBand
+        externalFileDrag: externalFileDrag
       }
     }
 
