@@ -13,3 +13,6 @@ GroupRow 1.0 GroupRow.qml
 singleton RowGeometry 1.0 RowGeometry.qml
 MenuWidth 1.0 MenuWidth.qml
 MenuSettledWaiters 1.0 MenuSettledWaiters.qml
+MenuPanelRowSync 1.0 MenuPanelRowSync.qml
+MenuPanelRowInstall 1.0 MenuPanelRowInstall.qml
+MenuPanelFrameTrace 1.0 MenuPanelFrameTrace.qml
