@@ -107,7 +107,7 @@ CANVAS="$(<"$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasToolbar.qml")"
 CANVAS_PANEL="$(<"$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasStylePanel.qml")"
 MEDIA="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml")"
 EDIT="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerEditPanel.qml")"
-VIDEO="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/VideoPlayback.qml")"
+VIDEO="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerVideoTransport.qml")"
 
 t_contains "IconButton uses the shared tooltip" "ToolTip {" "$ICON"
 t_not_contains "and owns no bubble" "tipBubble" "$ICON"

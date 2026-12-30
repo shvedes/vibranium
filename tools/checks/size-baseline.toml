@@ -455,7 +455,7 @@ lines = 6372
 
 [[file]]
 path = "src/apps/media-player/qml/MediaPlayer/VideoPlayback.qml"
-lines = 2895
+lines = 1936
 
 [[file]]
 path = "src/apps/media-player/src/dispatcher.cpp"
