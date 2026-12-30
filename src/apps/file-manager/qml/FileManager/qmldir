@@ -27,4 +27,5 @@ internal FileManagerBulkRename FileManagerBulkRename.qml
 internal FileManagerPaneTabBar FileManagerPaneTabBar.qml
 internal FileManagerBookmarkEditor FileManagerBookmarkEditor.qml
 internal FileManagerNetworkDialog FileManagerNetworkDialog.qml
+internal FileManagerDiagnosticsDialog FileManagerDiagnosticsDialog.qml
 SidebarReorderColumn 1.0 SidebarReorderColumn.qml

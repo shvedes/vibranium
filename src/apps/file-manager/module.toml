@@ -23,6 +23,7 @@ tests = [
   "src/apps/file-manager/tests/contract/file-manager-contract-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-migration-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh",
+  "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs",
@@ -91,6 +92,15 @@ adapter = "native-contract"
 artifacts = ["app/file-manager"]
 deadline_s = 600
 initial_estimate_s = 45
+
+[[target]]
+id = "app/file-manager/unit/file-manager-diagnostics"
+file = "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
 
 [[target]]
 id = "app/file-manager/unit/file-manager-grouping"
