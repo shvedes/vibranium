@@ -22,6 +22,7 @@ import "FileManagerListing.js" as Listing
 import "FileManagerNetworkProtocols.js" as NetworkProtocols
 import "FileManagerOperations.js" as Operations
 import "FileManagerDiagnostics.js" as Diagnostics
+import "FileManagerMenuEntries.js" as MenuEntries
 import "NotificationTimeout.js" as NotificationTimeout
 import "../Vibranium/Common/Ui/NetworkDrives.js" as NetworkDrives
 import "../Vibranium/Common/Ui/FileListLayout.js" as FileListLayout
@@ -22648,38 +22649,18 @@ QtObject {
   // -------------------------------------------------------------- sort menu
   function _sortCascadeEntries(pane) {
     const targetPane = pane === "split" ? "split" : "main"
-    const key = targetPane === "split" ? root.splitSortKey : root.prefs.sortKey
-    const descending = targetPane === "split"
-      ? root.splitSortDescending : root.prefs.sortDescending === true
-    return [
-      { label: "Name", indicator: "radio", checked: key === "name", payload: "sort:name" },
-      { label: "Size", indicator: "radio", checked: key === "size", payload: "sort:size" },
-      { label: "Modified", indicator: "radio", checked: key === "modified", payload: "sort:modified" },
-      { label: "Type", indicator: "radio", checked: key === "type", payload: "sort:type" },
-      { label: "Git", indicator: "radio", checked: key === "git", payload: "sort:git" },
-      { label: "Created", indicator: "radio", checked: key === "created", payload: "sort:created" },
-      { separator: true },
-      { label: "Ascending", indicator: "radio", checked: !descending, payload: "direction:asc" },
-      { label: "Descending", indicator: "radio", checked: descending, payload: "direction:desc" },
-      { separator: true },
-      { label: "Hidden files last", indicator: "check", checked: root.prefs.hiddenLast === true, payload: "hiddenLast" },
-      { label: "Folders first", indicator: "check", checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" },
-      { label: "Tree view", indicator: "check", checked: root.prefs.tree === true, payload: "tree" }
-    ]
+    return MenuEntries.sortCascadeEntries(
+      targetPane === "split" ? root.splitSortKey : root.prefs.sortKey,
+      targetPane === "split" ? root.splitSortDescending : root.prefs.sortDescending === true,
+      root.prefs.hiddenLast === true,
+      root.prefs.foldersFirst !== false,
+      root.prefs.tree === true)
   }
 
   function _groupCascadeEntries(pane) {
     const targetPane = pane === "split" ? "split" : "main"
-    const key = targetPane === "split" ? root.splitGroupKey : root.mainGroupKey
-    return [
-      { label: "Don't group", indicator: "radio", checked: key === "none", payload: "group:none" },
-      { separator: true },
-      { label: "Name", indicator: "radio", checked: key === "name", payload: "group:name" },
-      { label: "Type", indicator: "radio", checked: key === "type", payload: "group:type" },
-      { label: "Size", indicator: "radio", checked: key === "size", payload: "group:size" },
-      { label: "Date modified", indicator: "radio", checked: key === "modified", payload: "group:modified" },
-      { label: "Date created", indicator: "radio", checked: key === "created", payload: "group:created" }
-    ]
+    return MenuEntries.groupCascadeEntries(
+      targetPane === "split" ? root.splitGroupKey : root.mainGroupKey)
   }
 
   function _openSortMenu(pane) {
