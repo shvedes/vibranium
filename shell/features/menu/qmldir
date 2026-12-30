@@ -23,3 +23,4 @@ MenuDebugIpc 1.0 MenuDebugIpc.qml
 MenuPanelResultFade 1.0 MenuPanelResultFade.qml
 MenuPanelActivation 1.0 MenuPanelActivation.qml
 MenuPanelProbe 1.0 MenuPanelProbe.qml
+MenuRowActions 1.0 MenuRowActions.qml

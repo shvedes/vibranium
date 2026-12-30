@@ -11,7 +11,6 @@ import qs.common
 
 import "../../common/settings/SettingsLib.js" as SettingsLib
 import "../../common/text/IpcCatalog.js" as Catalog
-import Vibranium.Common.Core 1.0
 import Vibranium.Common.Menu 1.0
 import Vibranium.Common.Ui 1.0
 
@@ -32,9 +31,11 @@ import Vibranium.Common.Ui 1.0
 // (external search index, scoped "/" quick-filter, item state),
 // Guards (guard expressions, isChecked/handleToggle verdicts, actions,
 // IPC surface). MenuDebugIpc owns the diagnostic/debug IPC verbs;
-// MenuRefs.js owns the pure copy-on-write row-reference ordinal rules; this
-// singleton retains all state they read or write plus the IpcRouter
-// registration of production gateway closures.
+// MenuRowActions owns the shared row mutations and command/call execution,
+// with pure decision rules in MenuAction.js; MenuRefs.js owns the pure
+// copy-on-write row-reference ordinal rules. This singleton retains all state
+// they read or write plus the IpcRouter registration of production gateway
+// closures.
 Singleton {
   id: root
 
@@ -2614,625 +2615,48 @@ Singleton {
     if (next !== root._slotCloses) root._slotCloses = next
   }
 
-  // --- shared row actions ---------------------------------------------------
-  // Every mutation a row can cause lives here. The UI delegates and the public
-  // gateway both call these methods with the same normalized row and a context
-  // naming the page, the view and the caller. The context may carry two
-  // delegate-only callbacks (`collapse` and `focus`) for visual mechanics; a
-  // gateway call supplies neither and never inspects `currentItem`.
-
-  function rowCanOperate(item, ancestors) {
-    if (!item) return false
-    if (MenuIpc.layoutRow(item.type)) return false
-    const chain = (ancestors || []).concat([item])
-    for (let i = 0; i < chain.length; i++) {
-      const row = chain[i]
-      if (!row || row.enabled === false || root.isDisabled(row) || root.isUnavailable(row)) return false
-    }
-    return true
+  // Shared row actions live in MenuRowActions; Menu retains the public
+  // names so delegates, panels and the IPC gateway keep one entry point.
+  MenuRowActions {
+    id: rowActions
+    service: root
   }
 
-  function rowState(item) { return root.stateOf(item) }
-
-  function _actionWasFiltered() { return root.scopedActive }
-
-  function _clearActionFilter(item) {
-    if (!root.scopedActive) return
-    if (item && item.scopedResult === true) return
-    if (root.panel) root.panel._scopedClearByAction = true
-    root.clearScoped()
-  }
-
-  function _collapseRow(item, ctx) {
-    if (ctx && typeof ctx.collapse === "function") ctx.collapse()
-    else {
-      root.clearDescendantState(item)
-      root.setExpanded(item, false)
-      const st = root.stateOf(item)
-      if (st.promptOpen || st.confirmKind !== "") root._setRowState(item, {
-        promptOpen: false, confirmKind: "", confirmStage: 0
-      })
-      if (MenuLib.isFlow(item)) root.resetFlow(item)
-    }
-  }
-
-  function _focusEditor(ctx) {
-    if (ctx && typeof ctx.focus === "function") ctx.focus()
-  }
-
-  // Copy-on-write patch of a row's shared modal state.
-  function _setRowState(item, patch) {
-    if (!item || !item.uid) return
-    const st = root._rawState(item)
-    for (const key in patch) st[key] = patch[key]
-    root.rev++
-  }
-
-  function setPromptOpen(item, value) {
-    if (!item) return
-    root._setRowState(item, { promptOpen: value === true })
-  }
-
-  function confirmKindOf(item) {
-    const st = root.stateOf(item)
-    return String(st.confirmKind || "")
-  }
-
-  function confirmStageOf(item) {
-    return Number(root.stateOf(item).confirmStage) || 0
-  }
-
-  function rowSetExpanded(item, value, ctx) {
-    if (!item) return false
-    if (MenuLib.isFlow(item) && value === false) root.resetFlow(item)
-    root.setExpanded(item, value === true)
-    return true
-  }
-
-  // A toggle flips through the same precedence the delegate used: provider
-  // first, then guarded mirror, then the owning settings store.
-  function rowSetToggle(item, state, ctx) {
-    if (!item || !root.rowCanOperate(item, ctx && ctx.ancestors)) return false
-    const _wasFiltered = root._actionWasFiltered()
-    try {
-      if (root.handleToggle(item, state)) return true
-      const guarded = typeof item.checked === "string" && item.checked !== ""
-      if (guarded) {
-        root.setGuardChecked(item, state)
-        if (item.onToggle) root.runCommand(item.onToggle, state)
-        root.refreshGuards()
-      } else {
-        if (item.var === "" && !item.onToggle) return false
-        if (!root.setChecked(item, state)) return false
-        if (item.onToggle) root.runCommand(item.onToggle, state)
-      }
-      return true
-    } finally {
-      if (_wasFiltered) root._clearActionFilter(item)
-    }
-  }
-
-  // Grid and list action dispatch. The grid route keeps its existing order:
-  // dynamic `insert` and the command first, then the close; a list route
-  // closes before dispatch unless `keepOpen`.
-  function rowRunAction(item, ctx) {
-    if (!item || !root.rowCanOperate(item, ctx && ctx.ancestors)) return false
-    if (item.id === "timer.stop") {
-      root.handleConfirm({ id: "timer" })
-      return true
-    }
-    const view = ctx && ctx.view === "grid" ? "grid" : "list"
-    if (view === "grid") {
-      const pageId = ctx && ctx.pageId ? ctx.pageId : root.pageId
-      const api = root.dynamicApi(pageId)
-      if (api && typeof api.insert === "function") api.insert(String(item.value ?? ""))
-      let cmd = String(item.command ?? "")
-      if (cmd === "") {
-        const pg = root.pageById(pageId)
-        if (pg && typeof pg.command === "string") cmd = pg.command
-      }
-      if (item.call !== "") root.runCall(item.call, item.value !== undefined ? item.value : "")
-      else if (cmd !== "") root.runCommand(cmd, item.value !== undefined ? item.value : "")
-      if (item.keepOpen !== true) root.close()
-      return true
-    }
-    if (item.keepOpen !== true) root.close()
-    if (item.call !== "") root.runCall(item.call, item.value !== undefined ? item.value : "")
-    else root.runCommand(item.command, item.value !== undefined ? item.value : "")
-    return true
-  }
-
-  function rowOpen(item, ctx) {
-    if (!item) return false
-    if (item.type === "submenu") {
-      const panel = root.panel || root.probeSource
-      if (panel && typeof panel.pushPage === "function") panel.pushPage(item.page)
-      else root.push(item.page)
-      return true
-    }
-    if (item.type === "select" || item.type === "group" || item.type === "expandable") {
-      if (item.infoOnly && (item.type === "expandable")) return false
-      root.setExpanded(item, true)
-      return true
-    }
-    if (item.type === "number" || item.type === "range" || item.type === "text") {
-      // Seeding the editor is not a persisted write: it makes the field show
-      // the value the commit will use. Write the row's state directly -
-      // setValue would persist a var-bound row, queueing a daemon write on
-      // every open, whose revision bump makes neighbour Hypr rows fall back
-      // from observed to desired until the next observation lands.
-      if (!root.isExpanded(item)) {
-        root._rawState(item).value = item.type === "text"
-          ? String(root.valueOf(item) ?? "")
-          : (ctx && ctx.numeric !== undefined ? Number(ctx.numeric) : root._numericFor(item))
-      }
-      root.setExpanded(item, true)
-      _focusEditor(ctx)
-      return true
-    }
-    return false
-  }
-
-  function _numericFor(item) {
-    if (!item) return 0
-    const v = root.valueOf(item)
-    const n = Number(v === undefined || v === null ? (item.value !== undefined ? item.value : item.min) : v)
-    return isFinite(n) ? n : Number(item.min) || 0
-  }
-
-  function rowClose(item, ctx) {
-    if (!item) return false
-    root._collapseRow(item, ctx)
-    return true
-  }
-
-  function rowSetInfo(item, value, ctx) {
-    if (!item) return false
-    root.setInfo(item, value === true)
-    return true
-  }
-
-  function rowChoose(item, value, ctx) {
-    if (!item) return false
-    if (item.type === "option") {
-      const parent = root.itemByUid(item._parentUid)
-      if (parent && !root.rowCanOperate(parent, ctx && ctx.ancestors)) return false
-      return root.commitOption(item)
-    }
-    if (!root.rowCanOperate(item, ctx && ctx.ancestors)) return false
-    const _wasFiltered = root._actionWasFiltered()
-    try {
-      if (MenuLib.isFlow(item) && String(item.type) === "select") {
-        if (root.rowFlowAdvance(value, ctx)) return true
-        root.rowFlowCommit(ctx)
-        return true
-      }
-      if (item.editValue !== undefined && String(value) === String(item.editValue)) {
-        root.setPromptOpen(item, true)
-        root.setExpanded(item, true)
-        _focusEditor(ctx)
-        return true
-      }
-      const isAction = item.var === "" && (item.onSelect !== "" || item.onCall !== "")
-      root._collapseRow(item, ctx)
-      const st = root.stateOf(item)
-      if (!isAction && String(st.value) === String(value)) return true
-      if (!root.setValue(item, value)) return false
-      if (isAction) {
-        if (item.keepOpen === true) {
-          if (item.onCall !== "") root.runCall(item.onCall, value)
-          else root.runCommand(item.onSelect, value)
-        } else {
-          root.close()
-          Qt.callLater(() => item.onCall !== ""
-            ? root.runCall(item.onCall, value)
-            : root.runCommand(item.onSelect, value))
-        }
-      } else {
-        if (item.onCall !== "") root.runCall(item.onCall, value)
-        else root.runCommand(item.onSelect, value)
-      }
-      return true
-    } finally {
-      if (_wasFiltered) root._clearActionFilter(item)
-    }
-  }
-
-  // Commit the value an editor holds. Text is trimmed, numbers are parsed as
-  // a leading decimal then clamped and quantized, and the display-unit rule
-  // is the same one Entry used for onChange.
-  function rowCommitEdit(item, text, ctx) {
-    if (!item) return false
-    if (MenuLib.isFlow(item)) {
-      if (root.rowFlowAdvance(text, ctx)) return true
-      root.rowFlowCommit(ctx)
-      return true
-    }
-    if (root.confirmKindOf(item) !== "") return false
-    if (root.stateOf(item).promptOpen) {
-      const typed = String(text).trim()
-      root.setPromptOpen(item, false)
-      root._collapseRow(item, ctx)
-      if (typed !== "" && item.editCall !== undefined && item.editCall !== "")
-        root.runCall(item.editCall, typed)
-      return true
-    }
-    if (item.type === "text") {
-      const t = String(text).trim()
-      if (item.var !== undefined && item.var !== "") {
-        if (!root.setValue(item, t)) return false
-        if (t !== "" && item.onSubmit) root.runCommand(item.onSubmit, t)
-        root._collapseRow(item, ctx)
-        return true
-      }
-      if (item.allowEmpty !== true && t === "" && item.onSubmit) {
-        root._collapseRow(item, ctx)
-        return true
-      }
-      if (item.onSubmit) {
-        // A caller-supplied shell template may only be interpolated with a
-        // quoted, standalone %v token. The UI path keeps its configured
-        // template unchanged and passes the text as the raw substitution
-        // value, exactly as the editor always did. Validate before the write.
-        const template = ctx && ctx.origin === "ui" ? item.onSubmit
-          : MenuIpc.safeShellTemplate(item.onSubmit) ? item.onSubmit : null
-        if (template === null) return false
-        // The UI keeps its clear-then-run rule. A gateway write reports the
-        // value it committed, so the typed text stays in the row's value slot.
-        if (ctx && ctx.origin === "ui") root.setValue(item, "")
-        else root.setValue(item, t)
-        if (ctx && ctx.origin === "ui") root.runCommand(template, t)
-        else root.runCommand(MenuIpc.quoteShellValue(template, t), "")
-      } else root.setValue(item, t)
-      root._collapseRow(item, ctx)
-      return true
-    }
-    if (item.type === "number" || item.type === "range") {
-      const raw = String(text).trim()
-      if (raw === "") { root._collapseRow(item, ctx); return true }
-      const typed = MenuLib.leadingNumber(raw)
-      if (typed === null) return false
-      const next = MenuLib.quantize(MenuLib.clamp(typed, Number(item.min) || 0, Number(item.max) || 0))
-      if (!root.setValue(item, next)) return false
-      if (!root.handleNumberChange(item, next) && item.onChange !== "")
-        root.runCommand(item.onChange, Format.fixed(next, MenuLib.decimalsOf(Number(item.step) || 1))
-          + MenuLib.unitSuffix(item.unit))
-      root._collapseRow(item, ctx)
-      if (item.close === true) root.close()
-      return true
-    }
-    return false
-  }
-
-  function rowStep(item, direction, ctx) {
-    if (!item || (item.type !== "number" && item.type !== "range")) return false
-    if (!root.rowCanOperate(item, ctx && ctx.ancestors)) return false
-    if (root.isNumberActive(item)) return false
-    const ctx2 = ctx || {}
-    const stepSize = ctx2.numeric !== undefined ? Number(ctx2.step !== undefined ? ctx2.step : item.step) : (Number(item.step) || 1)
-    const lo = ctx2.minimum !== undefined ? Number(ctx2.minimum) : Number(item.min) || 0
-    const hi = ctx2.maximum !== undefined ? Number(ctx2.maximum) : Number(item.max) || 0
-    const current = ctx2.numeric !== undefined ? Number(ctx2.numeric) : Number(root._numericFor(item))
-    let next = MenuLib.clamp(current + direction * (stepSize || 1), lo, hi)
-    next = MenuLib.quantize(next)
-    if (next === current) return true
-    if (!root.setValue(item, next)) return false
-    if (!root.handleNumberChange(item, next) && item.onChange !== "")
-      root.runCommand(item.onChange, Format.fixed(next,
-        ctx2.decimals !== undefined ? Number(ctx2.decimals) : MenuLib.decimalsOf(stepSize))
-        + (ctx2.unit !== undefined ? String(ctx2.unit) : MenuLib.unitSuffix(item.unit)))
-    return true
-  }
-
-  // --- staged flow (one cursor per flow uid) --------------------------------
-
-  function _flowDraft(item, value, hasValue) {
-    const uid = item ? item.uid : ""
-    if (!uid) return false
-    const st = root._flowState(item)
-    st.draft = { set: hasValue === true, value: value }
-    root.rev++
-    return true
-  }
-
-  function rowFlowAdvance(value, ctx) {
-    const item = ctx && ctx.item ? ctx.item : null
-    const src = item && MenuLib.isFlow(item) ? item : null
-    if (!src || !root.isExpanded(src)) return false
-    const idx = root.flowIndexOf(src)
-    const stage = MenuLib.flowStep(src, idx)
-    if (!stage) return false
-    if (stage.required && String(value === undefined || value === null ? "" : value).trim() === "") return false
-    if (stage.kind === "select" || stage.kind === "number" || stage.kind === "range"
-      || stage.kind === "text") {
-      root._flowDraft(src, value, true)
-    }
-    const st = root._flowState(src)
-    // The answer belongs to the stage that was just committed, not to the
-    // next one. Storing it before stepping also lets skipUnless see it: a
-    // later stage gated on "enter" cannot be judged from a value map that
-    // still omits the choice that was just made.
-    if (value !== undefined) st.values[String(idx)] = value
-    const values = root.flowValuesOf(src)
-    const next = MenuLib.nextFlowIndex(src, idx + 1, values)
-    if (next >= MenuLib.flowCount(src)) {
-      // The last stage was answered: arm the one-shot commit. Another commit
-      // is then refused until the flow is reopened.
-      st.draft = { set: false, value: null }
-      st.ready = true
-      root.rev++
-      return false
-    }
-    if (Array.isArray(st.visited) && st.visited.indexOf(next) < 0) st.visited.push(next)
-    st.index = next
-    st.draft = { set: false, value: null }
-    root.rev++
-    _focusEditor(ctx)
-    return true
-  }
-
-  function rowFlowSet(step, value, ctx) {
-    const item = ctx && ctx.item ? ctx.item : null
-    const src = item && MenuLib.isFlow(item) ? item : null
-    if (!src) return false
-    const idx = Number(step) || 0
-    if (idx !== root.flowIndexOf(src)) return false
-    const stage = MenuLib.flowStep(src, idx)
-    if (!stage) return false
-    if (stage.sensitive === true) return false
-    return root._flowDraft(src, value, true)
-  }
-
-  function rowFlowBack(ctx) {
-    const item = ctx && ctx.item ? ctx.item : null
-    const src = item && MenuLib.isFlow(item) ? item : null
-    if (!src || root.flowIndexOf(src) <= 0) return false
-    const st = root._flowState(src)
-    const visited = Array.isArray(st.visited) ? st.visited : []
-    let prev = visited.length > 1 ? visited[visited.length - 2] : root.flowIndexOf(src) - 1
-    if (!Number.isInteger(prev) || prev < 0) prev = root.flowIndexOf(src) - 1
-    // A revisited step clears everything after it.
-    const keep = {}
-    for (const k in st.values) if (Number(k) < prev) keep[k] = st.values[k]
-    st.values = keep
-    st.visited = visited.filter(i => i < prev).concat([prev])
-    st.index = prev
-    st.ready = false
-    st.draft = { set: false, value: null }
-    if (!root.isExpanded(src)) root.setExpanded(src, true)
-    root.rev++
-    _focusEditor(ctx)
-    return true
-  }
-
-  function rowFlowCommit(ctx) {
-    const item = ctx && ctx.item ? ctx.item : null
-    const src = item && MenuLib.isFlow(item) ? item : null
-    if (!src) return false
-    const st = root._flowState(src)
-    if (st.ready !== true) return false
-    for (let i = 0; i < (st.visited || []).length; i++) {
-      const step = MenuLib.flowStep(src, Number(st.visited[i]))
-      if (step && step.required && String(st.values[String(st.visited[i])] ?? "").trim() === "")
-        return false
-    }
-    const vals = Object.assign({}, st.values)
-    const draft = st.draft
-    if (draft && draft.set === true) vals[String(root.flowIndexOf(src))] = draft.value
-    st.draft = { set: false, value: null }
-    root.rev++
-    const last = Array.isArray(st.visited) && st.visited.length > 0
-      ? st.visited[st.visited.length - 1] : MenuLib.flowCount(src) - 1
-    const text = vals[String(last)] !== undefined ? String(vals[String(last)]) : ""
-    const handled = root.handleFlow(src, vals)
-    root._collapseRow(src, ctx)
-    if (handled) return true
-    const shell = function (template) {
-      if (ctx && ctx.origin === "ipc" && MenuIpc.safeShellTemplate(template))
-        root.runCommand(MenuIpc.quoteShellValue(template, text), "")
-      else root.runCommand(template, text)
-    }
-    if (item.onCall !== "") root.runCall(item.onCall, text)
-    else if (item.onSelect !== "") shell(item.onSelect)
-    else if (item.onChange !== "") shell(item.onChange)
-    else if (item.editCall !== "") root.runCall(item.editCall, text)
-    else if (item.onSubmit !== "") shell(item.onSubmit)
-    if (item.close === true) root.close()
-    return true
-  }
-
-  function rowFlowCancel(ctx) {
-    const item = ctx && ctx.item ? ctx.item : null
-    if (!item) return false
-    root.resetFlow(item)
-    root._collapseRow(item, ctx)
-    return true
-  }
-
-  // --- shared confirmation and deletion ------------------------------------
-
-  function rowConfirm(item, kind, ctx) {
-    if (!item) return false
-    const descriptor = kind === "delete"
-      ? (root._deleteConfirmFor ? root._deleteConfirmFor(item) : null)
-      : root.confirmFor(item)
-    if (!descriptor) return false
-    if (kind === "activate" && descriptor.action === "clearHistory"
-      && Registry.get("appLauncher", "hasUsageHistory") === false) return false
-    const st = root.stateOf(item)
-    const activeKind = String(st.confirmKind || "")
-    const stages = Number(descriptor.stages) || 1
-    let stage = Number(st.confirmStage) || 0
-    if (activeKind !== kind) { stage = 1; root._setRowState(item, { confirmKind: kind, confirmStage: 1 }) }
-    else if (stage === 0) { stage = 1; root._setRowState(item, { confirmStage: 1 }) }
-    else if (stage < stages) { stage++; root._setRowState(item, { confirmStage: stage }) }
-    else {
-      // Clear before dispatch so a re-entrant command cannot re-arm it.
-      root._setRowState(item, { confirmKind: "", confirmStage: 0 })
-      root._collapseRow(item, ctx)
-      if (kind === "delete") root._runDelete(item)
-      else if (!root.handleConfirm(item)) {
-        if (item.confirm && typeof item.confirm.command === "string" && item.confirm.command !== "")
-          root.runCommand(item.confirm.command, "")
-      }
-      if (item.close === true) root.close()
-      return true
-    }
-    if (!root.isExpanded(item)) root.setExpanded(item, true)
-    return true
-  }
-
-  function _runDelete(item) {
-    const dc = String(item.delCommand ?? "")
-    if (dc === "") return
-    const value = item.value !== undefined ? String(item.value) : ""
-    if (dc === "@forget") {
-      const api = root.frame ? root.dynamicApi(root.frame.id) : null
-      if (api && typeof api.forget === "function") api.forget(value)
-    } else root.runCommand(dc, value)
-  }
-
-  function _deleteConfirmFor(item) {
-    if (!item || typeof item.delCommand !== "string" || item.delCommand === "") return null
-    return {
-      stages: 2,
-      hint: "Press Delete again to remove " + String(item.label ?? "this item"),
-      armed: "<b><u>Press Delete again to confirm removal</u></b>",
-      label: "Remove " + String(item.label ?? "item")
-    }
-  }
-
-  // Grid deletion has no delegate: one direct forget, as before.
-  function rowDelete(item, ctx) {
-    if (!item || typeof item.delCommand !== "string" || item.delCommand === "") return false
-    if (ctx && ctx.view === "grid") {
-      root._runDelete(item)
-      return true
-    }
-    return root.rowConfirm(item, "delete", ctx)
-  }
-
-  function rowConfirmStatus(item) {
-    const st = root.stateOf(item)
-    const kind = String(st.confirmKind || "")
-    const descriptor = kind === "delete" ? root._deleteConfirmFor(item) : root.confirmFor(item)
-    return MenuIpc.confirmStatus(kind, st.confirmStage, descriptor)
-  }
-
-  function rowConfirmCancel(item, ctx) {
-    if (!item) return false
-    root._setRowState(item, { confirmKind: "", confirmStage: 0 })
-    root._collapseRow(item, ctx)
-    return true
-  }
-
-  // --- one activation entry point ------------------------------------------
-
-  function rowActivate(item, ctx) {
-    if (!item || !root.rowCanOperate(item, ctx && ctx.ancestors)) return false
-    const _wasFiltered = root._actionWasFiltered()
-    const callCtx = ctx || {}
-    try {
-      if (MenuLib.isFlow(item)) {
-        root.setExpanded(item, true)
-        return true
-      }
-      const kind = root.confirmKindOf(item)
-      if (kind !== "" || root.confirmFor(item)) {
-        return root.rowConfirm(item, "activate", callCtx)
-      }
-      switch (item.type) {
-      case "submenu":
-        root.rowOpen(item, callCtx)
-        return true
-      case "toggle":
-        root.rowSetToggle(item, !root.isToggleOn(item), callCtx)
-        if (item.close === true) root.close()
-        return true
-      case "action":
-        if (callCtx.view === "grid") root.rowRunAction(item, callCtx)
-        else root.rowRunAction(item, callCtx)
-        return true
-      case "select":
-        if (!root.rowCanOperate(item, (callCtx.ancestors || []))) return false
-        root.rowSetExpanded(item, !root.isExpanded(item), callCtx)
-        return true
-      case "option":
-        root.rowChoose(item, item.value, callCtx)
-        return true
-      case "number":
-      case "range":
-      case "text":
-        root.rowOpen(item, callCtx)
-        return true
-      case "group":
-      case "expandable":
-        // A flat scoped hit is typed as a group so the landing code can
-        // walk back to its owner. A click reaches this branch directly,
-        // bypassing activateCurrent, so consume it here as well instead of
-        // toggling expansion on a copy that vanishes with the filter.
-        if (item.scopedResult === true && typeof callCtx.consumeResult === "function") {
-          callCtx.consumeResult()
-          return true
-        }
-        if (!item.infoOnly && callCtx.emptyBody !== true)
-          root.rowSetExpanded(item, !root.isExpanded(item), callCtx)
-        return true
-      case "result":
-        if (callCtx.consumeResult && typeof callCtx.consumeResult === "function") callCtx.consumeResult()
-        else {
-          const panel = root.panel || root.probeSource
-          if (panel && typeof panel.consumePendingResult === "function") {
-            panel.pendingResult = item
-            Qt.callLater(panel.consumePendingResult)
-          } else root.jumpTo(item.pageId, item.row)
-        }
-        return true
-      }
-      return false
-    } finally {
-      if (_wasFiltered) root._clearActionFilter(item)
-    }
-  }
-
-  // Run a command template through bash; %v substitutes with `value`.
-  function runCommand(template, value) {
-    const cmd = MenuLib.substitute(template, value)
-    if (cmd.trim() === "") return
-    Log.trace("menu", root.tag, "select " + cmd)
-    Log.info(root.tag, "exec: " + cmd)
-    const proc = procComponent.createObject(root, {
-      command: ["/bin/bash", "-c", cmd]
-    })
-    proc.exited.connect(proc.destroy)
-    proc.running = true
-  }
-
-  // Run an internal API call spec: "<target> <method> [args...]" with %v
-  // substitution in the args. Resolved through the Registry hub - no
-  // shell spawn, no external `qs ipc call` round-trip.
-  // Standalone apps have no shell Registry facade: their call specs
-  // ("audioSettings toggle") route through the vb-shell D-Bus client,
-  // the same map the Settings app applies to the shared catalog.
-  readonly property var _standaloneAppIds: ({
-    audioSettings: true, mediaPlayer: true, canvas: true, paint: true,
-    textEditor: true, fileManager: true, mpdPlayer: true, ytMusic: true
-  })
-
-  function runCall(spec, value) {
-    const parts = String(spec ?? "").trim().split(/\s+/).filter(p => p !== "")
-    if (parts.length < 2) return
-    const args = []
-    for (let i = 2; i < parts.length; i++)
-      args.push(MenuLib.substitute(parts[i], value))
-    Log.trace("menu", root.tag, "call " + parts[0] + "." + parts[1])
-    Log.info(root.tag, "call: " + parts[0] + "." + parts[1])
-    if (root._standaloneAppIds[parts[0]] === true) {
-      Exec.detached(["vb-shell", "app", parts[1], parts[0]].concat(args))
-      return
-    }
-    Registry.call(parts[0], parts[1], ...args)
-  }
+  function rowCanOperate(item, ancestors) { return rowActions.rowCanOperate(item, ancestors) }
+  function rowState(item) { return rowActions.rowState(item) }
+  function _actionWasFiltered() { return rowActions._actionWasFiltered() }
+  function _clearActionFilter(item) { return rowActions._clearActionFilter(item) }
+  function _collapseRow(item, ctx) { return rowActions._collapseRow(item, ctx) }
+  function _focusEditor(ctx) { return rowActions._focusEditor(ctx) }
+  function _setRowState(item, patch) { return rowActions._setRowState(item, patch) }
+  function setPromptOpen(item, value) { return rowActions.setPromptOpen(item, value) }
+  function confirmKindOf(item) { return rowActions.confirmKindOf(item) }
+  function confirmStageOf(item) { return rowActions.confirmStageOf(item) }
+  function rowSetExpanded(item, value, ctx) { return rowActions.rowSetExpanded(item, value, ctx) }
+  function rowSetToggle(item, state, ctx) { return rowActions.rowSetToggle(item, state, ctx) }
+  function rowRunAction(item, ctx) { return rowActions.rowRunAction(item, ctx) }
+  function rowOpen(item, ctx) { return rowActions.rowOpen(item, ctx) }
+  function _numericFor(item) { return rowActions._numericFor(item) }
+  function rowClose(item, ctx) { return rowActions.rowClose(item, ctx) }
+  function rowSetInfo(item, value, ctx) { return rowActions.rowSetInfo(item, value, ctx) }
+  function rowChoose(item, value, ctx) { return rowActions.rowChoose(item, value, ctx) }
+  function rowCommitEdit(item, text, ctx) { return rowActions.rowCommitEdit(item, text, ctx) }
+  function rowStep(item, direction, ctx) { return rowActions.rowStep(item, direction, ctx) }
+  function _flowDraft(item, value, hasValue) { return rowActions._flowDraft(item, value, hasValue) }
+  function rowFlowAdvance(value, ctx) { return rowActions.rowFlowAdvance(value, ctx) }
+  function rowFlowSet(step, value, ctx) { return rowActions.rowFlowSet(step, value, ctx) }
+  function rowFlowBack(ctx) { return rowActions.rowFlowBack(ctx) }
+  function rowFlowCommit(ctx) { return rowActions.rowFlowCommit(ctx) }
+  function rowFlowCancel(ctx) { return rowActions.rowFlowCancel(ctx) }
+  function rowConfirm(item, kind, ctx) { return rowActions.rowConfirm(item, kind, ctx) }
+  function _runDelete(item) { return rowActions._runDelete(item) }
+  function _deleteConfirmFor(item) { return rowActions._deleteConfirmFor(item) }
+  function rowDelete(item, ctx) { return rowActions.rowDelete(item, ctx) }
+  function rowConfirmStatus(item) { return rowActions.rowConfirmStatus(item) }
+  function rowConfirmCancel(item, ctx) { return rowActions.rowConfirmCancel(item, ctx) }
+  function rowActivate(item, ctx) { return rowActions.rowActivate(item, ctx) }
+  function runCommand(template, value) { return rowActions.runCommand(template, value) }
+  function runCall(spec, value) { return rowActions.runCall(spec, value) }
 
   // --- public model gateway ------------------------------------------------
   // MenuIpc is a pure projection/guard library; this owner supplies runtime
@@ -4028,15 +3452,6 @@ Singleton {
   // Injected common rows use the router's text adapter, not the gateway
   // frame path: a gateway frame here would be stringified as [object Object].
   function ipcPing() { return "pong" }
-
-  Component {
-    id: procComponent
-
-    Process {
-      stdout: StdioCollector {}
-      stderr: StdioCollector {}
-    }
-  }
 
   // Diagnostic/debug IPC surface; Menu owns the state it reads and writes.
   MenuDebugIpc { service: root }
