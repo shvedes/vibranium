@@ -130,8 +130,9 @@ the same `networks` inventory the File Manager merges with its saved
 drives (read from shared shell state, not a second configuration);
 connecting mounts via GIO and navigates to the fuse path, whose
 selections portal-return as ordinary `file://` URIs.
-`FilePickerWindow.qml` keeps the request visit, navigation history, preview,
-root chrome and the window contract; the places/devices/networks sidebar
+`FilePickerWindow.qml` keeps the request visit, navigation history, preview
+and footer refresh, view preferences, keyboard/rubber-band interaction,
+notices and the window contract; the places/devices/networks sidebar
 (`PickerSidebar.qml`) and its inventory state (`PickerPlacesController.qml`,
 `PickerPlacesLogic.js`), the path-field completion popup
 (`PickerPathPopup.qml`, `PickerPathController.qml`, `PickerPathLogic.js`),
@@ -141,6 +142,14 @@ the stat-validated accept path (`PickerSelectionController.qml`,
 `PickerSelectionLogic.js`), modal dialogs (`PickerDialogsController.qml`,
 `PickerDialogs.qml`) and context menus (`PickerMenusController.qml`,
 `PickerContextMenus.qml`) are extracted siblings staged alongside it. The
+window's visual chrome is split into four sibling components that take
+`picker: root`: `PickerHeader.qml` (navigation buttons, path bar, view
+controls), `PickerListingView.qml` (the three view projections, delegates,
+column headers, rubber-band surface and scrollbars), `PickerPreviewPane.qml`
+(thumbnail/video, metadata, media and text preview) and `PickerFooter.qml`
+(status totals, choice controls, path/filter fields and action buttons).
+Geometry ids are exposed through window aliases so the existing wheel,
+reveal, focus and scroll plumbing keeps one owner. The
 listing controller owns the generation-guarded `list` stream, backend
 sort/filter parameters, tail-aware `ListModel` projection and directory-change
 patches; the selection controller owns the authoritative selection and
