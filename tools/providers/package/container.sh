@@ -9,11 +9,17 @@ scenario="${2:?scenario required}"
 image="${VB_PACKAGE_CONTAINER_IMAGE:-vibranium-ci-deps:ci}"
 runtime=""
 for candidate in podman docker; do
-  if command -v "$candidate" >/dev/null 2>&1; then runtime="$candidate"; break; fi
+  command -v "$candidate" >/dev/null 2>&1 || continue
+  "$candidate" image inspect "$image" >/dev/null 2>&1 || continue
+  runtime="$candidate"; break
 done
 if [[ -z $runtime ]]; then
-  echo "package container runtime unavailable" >&2
-  exit 77
+  if ! command -v podman >/dev/null 2>&1 && ! command -v docker >/dev/null 2>&1; then
+    echo "package container runtime unavailable" >&2
+    exit 77
+  fi
+  echo "container image missing: $image (load it into podman or docker)" >&2
+  exit 1
 fi
 if [[ ! -d $packages_dir ]]; then
   echo "packages directory missing: $packages_dir" >&2
