@@ -130,6 +130,14 @@ the same `networks` inventory the File Manager merges with its saved
 drives (read from shared shell state, not a second configuration);
 connecting mounts via GIO and navigates to the fuse path, whose
 selections portal-return as ordinary `file://` URIs.
+`FilePickerWindow.qml` keeps the request visit, listing projection, selection,
+accept path and root chrome; the places/devices/networks sidebar
+(`PickerSidebar.qml`) and its inventory state (`PickerPlacesController.qml`,
+`PickerPlacesLogic.js`), and the path-field completion popup
+(`PickerPathPopup.qml`, `PickerPathController.qml`, `PickerPathLogic.js`)
+are extracted siblings staged alongside it. Every probe-visible property and
+function stays forwarded on the window root, so the window is still the one
+authority for navigation, notices and settlement.
 All requests (portal and internal alike) filter and sort in the
 backend before paging: portal patterns verbatim (exact globs with
 character classes, case-sensitive, MIME patterns), legacy internal
