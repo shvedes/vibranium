@@ -2905,7 +2905,6 @@ QtObject {
     return false
   }
 
-
   function _parentLocation(path) {
     return Listing.parentLocation(path)
   }
@@ -2968,7 +2967,6 @@ QtObject {
     }
     return Listing.decodeUriPart(clean.slice(clean.lastIndexOf("/") + 1))
   }
-
 
   function _buildCrumbs(path, rootBrowse, rootPath) {
     const origin = Listing.remoteOrigin(path)
@@ -5550,7 +5548,7 @@ QtObject {
     }
     root.promptValue = ""
     root.promptOpen = true
-    Qt.callLater(function() { promptField.grabFocus() })
+    Qt.callLater(function() { promptOverlay.focusField() })
   }
 
   function _deviceKey(device) {
@@ -9375,8 +9373,8 @@ QtObject {
     root.promptOpen = true
     Qt.callLater(function() {
       if (!root.promptOpen || root._fileConflict?.resolve !== resolve) return
-      promptField.grabFocus()
-      promptField.input.select(0, base.length)
+      promptOverlay.focusField()
+      promptOverlay.selectName(base.length)
     })
   }
 
@@ -9961,8 +9959,8 @@ QtObject {
   // replaces the whole suggestion instead of appending to it.
   function _focusCreatePrompt() {
     Qt.callLater(function() {
-      promptField.grabFocus()
-      promptField.input.selectAll()
+      promptOverlay.focusField()
+      promptOverlay.selectAll()
     })
   }
 
@@ -10600,7 +10598,7 @@ QtObject {
       accept: canCancel ? "Stop and close" : "Keep working"
     }
     if (opening) Qt.callLater(function() {
-      if (root.closePrompt !== null) promptCard.forceActiveFocus()
+      if (root.closePrompt !== null) promptOverlay.focusCard()
     })
   }
 
@@ -20791,8 +20789,10 @@ QtObject {
       }
 
       FileManagerPromptCard {
+        id: promptOverlay
         window: root
         content: content
+        z: root.closePrompt === null ? 80 : 98
       }
 
       // --------------------------------------------------------- bookmark editor

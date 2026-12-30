@@ -18,6 +18,11 @@ Item {
 
   anchors.fill: parent
 
+  function focusField() { promptField.grabFocus() }
+  function selectName(length) { promptField.input.select(0, length) }
+  function selectAll() { promptField.input.selectAll() }
+  function focusCard() { promptCard.forceActiveFocus() }
+
   Rectangle {
     visible: root.window.promptReveal > 0.001
     opacity: root.window.promptReveal
