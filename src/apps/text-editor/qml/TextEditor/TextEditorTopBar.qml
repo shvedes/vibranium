@@ -22,6 +22,26 @@ import "TextEditorModel.mjs" as Model
 
     objectName: "textEditorTopBar"
 
+    function revealActiveTab() {
+      try {
+        if (tabsScroll === null || tabsScroll === undefined) return
+        const kids = tabsRow.children
+        for (let i = 0; i < kids.length; i++) {
+          const chip = kids[i]
+          if (chip === null || chip === undefined || chip.current !== true) continue
+          const left = chip.x
+          const right = left + chip.width
+          if (left < tabsScroll.contentX) tabsScroll.contentX = left
+          else if (right + 26 > tabsScroll.contentX + tabsScroll.width) {
+            tabsScroll.contentX = Math.max(0, Math.min(
+              tabsScroll.contentWidth - tabsScroll.width,
+              right + 26 - tabsScroll.width))
+          }
+          return
+        }
+      } catch (e) { }
+    }
+
     anchors.left: parent.left
     anchors.right: parent.right
     y: topBar.barShown ? 0 : -height
@@ -68,8 +88,8 @@ import "TextEditorModel.mjs" as Model
         clip: true
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
-        onWidthChanged: Qt.callLater(topBar.host._revealActiveTab)
-        onContentWidthChanged: Qt.callLater(topBar.host._revealActiveTab)
+        onWidthChanged: Qt.callLater(topBar.revealActiveTab)
+        onContentWidthChanged: Qt.callLater(topBar.revealActiveTab)
 
         Row {
           id: tabsRow
@@ -80,7 +100,7 @@ import "TextEditorModel.mjs" as Model
           // Tabs touch, so the only lines in the strip are the separators
           // each tab draws on its right edge.
           spacing: 0
-          onWidthChanged: Qt.callLater(topBar.host._revealActiveTab)
+          onWidthChanged: Qt.callLater(topBar.revealActiveTab)
 
           Repeater {
             // An integer model keeps the delegates alive when the tab

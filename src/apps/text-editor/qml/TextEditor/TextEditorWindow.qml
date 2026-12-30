@@ -3359,23 +3359,7 @@ QtObject {
   }
 
   function _revealActiveTab() {
-    try {
-      if (tabsScroll === null || tabsScroll === undefined) return
-      const kids = tabsRow.children
-      for (let i = 0; i < kids.length; i++) {
-        const chip = kids[i]
-        if (chip === null || chip === undefined || chip.current !== true) continue
-        const left = chip.x
-        const right = left + chip.width
-        if (left < tabsScroll.contentX) tabsScroll.contentX = left
-        else if (right + 26 > tabsScroll.contentX + tabsScroll.width) {
-          tabsScroll.contentX = Math.max(0, Math.min(
-            tabsScroll.contentWidth - tabsScroll.width,
-            right + 26 - tabsScroll.width))
-        }
-        return
-      }
-    } catch (e) { }
+    topBar.revealActiveTab()
   }
 
   // The first logical line that can intersect the viewport. Every line is
@@ -4561,6 +4545,7 @@ QtObject {
         id: settingsPanel
         host: root
         anchors.fill: parent
+        z: 490
       }
 
       // ---- app menu ----
