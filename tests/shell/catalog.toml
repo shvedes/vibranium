@@ -1175,6 +1175,24 @@ adapter = "node-vm"
 owner = "default"
 
 [[target]]
+id = "app/yt-music/unit/yt-music-page-layout"
+file = "src/apps/yt-music/tests/unit/yt-music-page-layout.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "app/yt-music"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
 id = "app/yt-music/unit/yt-music-playback"
 file = "src/apps/yt-music/tests/unit/yt-music-playback.test.mjs"
 category = "js-unit"

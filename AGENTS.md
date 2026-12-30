@@ -120,7 +120,7 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `app/mpd-player` | app | @shvedes | `src/apps/mpd-player` | 2 | — | — | app/mpd-player module |
 | `app/paint` | app | @shvedes | `src/apps/paint` | 4 | — | — | app/paint module |
 | `app/text-editor` | app | @shvedes | `src/apps/text-editor` | 5 | `lib/host`, `lib/ipc`, `lib/paths`, `lib/session`, `qml-common/context`, `qml-common/core`, `qml-common/io`, `qml-common/ui` | — | app/text-editor module |
-| `app/yt-music` | app | @shvedes | `src/apps/yt-music` | 10 | — | — | app/yt-music module |
+| `app/yt-music` | app | @shvedes | `src/apps/yt-music` | 11 | — | — | app/yt-music module |
 | `lib/cli` | lib | @shvedes | `src/lib/cli` | 0 | — | — | lib/cli module |
 | `lib/daemonclient` | lib | @shvedes | `src/lib/daemonclient` | 0 | `lib/paths` | `src/lib/daemonclient/include/vb/daemonclient/vbdaemonclient.h` | lib/daemonclient module |
 | `lib/host` | lib | @shvedes | `src/lib/host` | 1 | `lib/daemonclient`, `lib/paths`, `lib/portalclient`, `lib/session` | `src/lib/host/include/vb/host/vbhost.h`, `src/lib/host/qmlmodule/qmldir` | lib/host module |

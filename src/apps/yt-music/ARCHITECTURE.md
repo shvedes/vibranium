@@ -1256,10 +1256,18 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
     projections, per-key write state, diagnostics and `cacheClear`;
     `YtMusicQueue.qml` owns the queue window state, panel preference
     projections and queue actions; `YtMusicLocalLibrary.qml` owns
-    local-library navigation, rescan and deletion. External inputs
-    arrive only through controller-forwarded replies/events; IPC,
-    RequestGate scopes, notifications, IPC `_call`/`_fail`, the
-    playback clock and session restore stay with the controller.
+    local-library navigation, rescan and deletion. The browse-page
+    split adds `YtMusicSearch.qml` (recent searches, search state,
+    search/suggest loaders and URI resolution), `YtMusicBrowsePages.qml`
+    (home, detail, podcast and episode state, the bounded browse-page
+    cache and album disc layouts) and `YtMusicExplorePages.qml`
+    (explore landing, track-list metadata and generic page state);
+    pure layout, ordering, disc and projection helpers live in
+    `YtMusicPageLayout.js` (node-vm unit suite `yt-music-page-layout`).
+    External inputs arrive only through controller-forwarded
+    replies/events; IPC, RequestGate scopes, notifications, IPC
+    `_call`/`_fail`, the playback clock and session restore stay with
+    the controller.
 - **Offline awareness:**
   - `snapshot.network` is `online`, `offline` or `unknown`
     (QNetworkInformation);
