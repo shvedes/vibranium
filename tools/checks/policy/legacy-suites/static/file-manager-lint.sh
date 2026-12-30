@@ -12,6 +12,7 @@ if [[ -x $QMLLINT_BIN ]]; then
   FM_SPLIT_FILES=(
     FileManagerBookmarkEditor.qml
     FileManagerDiagnosticsDialog.qml
+    FileManagerDialogs.qml
     FileManagerHeader.qml
     FileManagerNetworkDialog.qml
     FileManagerNoticePile.qml
