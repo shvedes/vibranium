@@ -30,7 +30,7 @@ MIME defaults; it records managed files in
 detection. It saves the manifest on exit so a partial install stays tracked,
 skips symlinked destinations instead of following them, keeps user-deleted
 managed files and `.vbnew` offers deleted (no resurrection on later installs),
-and preserves existing MIME defaults. Updates never overwrite an existing user
+and preserves explicit user `[Default Applications]` entries in `mimeapps.list` rather than `xdg-mime query` fallbacks. Updates never overwrite an existing user
 file: changed templates produce `<file>.vbnew`, and `remove` deletes only
 unmodified managed files and leaves user edits/data. It enables the preset
 user units (and keeps the pilot `at-spi-dbus-bus` mask) when `systemctl --user`
@@ -65,7 +65,7 @@ units execute the `/usr/bin` commands directly.
 ## Verification
 
 `shell/boot/tests/contract/package-paths-test.sh` stages a disposable
-`<prefix>/usr` tree with a prepared Text Editor artifact and runs 68 checks:
+`<prefix>/usr` tree with a prepared Text Editor artifact and runs 76 checks:
 layout/ownership of units, presets, QML, desktop entries, D-Bus/portal files,
 ALPM hook, package env and vb-setup; it launches the staged Text Editor with an
 empty HOME and no `VIBRANIUM`, `QML_IMPORT_PATH` or checkout, checks

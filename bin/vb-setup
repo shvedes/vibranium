@@ -115,13 +115,23 @@ install_file() {
     # User modified the file. Leave it alone and offer a .vbnew when the
     # packaged template changed. A .vbnew already offered for this template
     # hash is remembered so deleting it does not make the next install
-    # recreate it.
-    if [[ "$src_hash" != "$old_hash" && "$old_offer" != "$src_hash" ]]; then
-      if [[ ! -e "$dest.vbnew" && ! -L "$dest.vbnew" ]]; then
+    # recreate it. If an old .vbnew still exactly matches the previously
+    # offered template, replace it with the newer one; otherwise leave it
+    # untouched and do not claim the new template was offered.
+    if [[ "$src_hash" != "$old_hash" ]]; then
+      if [[ -L "$dest.vbnew" ]]; then
+        :
+      elif [[ -e "$dest.vbnew" ]]; then
+        if [[ -f "$dest.vbnew" && -n "$old_offer" && "$(file_hash "$dest.vbnew")" == "$old_offer" ]]; then
+          cp -- "$src" "$dest.vbnew"
+          info "updated new template at $dest.vbnew"
+          KNOWN_OFFER["$dest"]=$src_hash
+        fi
+      elif [[ "$old_offer" != "$src_hash" ]]; then
         cp -- "$src" "$dest.vbnew"
         info "kept modified $dest (new template at $dest.vbnew)"
+        KNOWN_OFFER["$dest"]=$src_hash
       fi
-      KNOWN_OFFER["$dest"]=$src_hash
     fi
     return 0
   fi
@@ -241,13 +251,44 @@ mime_defaults() {
       [[ -n ${defaults[$mime]:-} ]] || defaults["$mime"]=org.vibranium.MediaPlayer.desktop
     done
   fi
-  local mime existing
+  local mime
   for mime in "${!defaults[@]}"; do
-    # Preserve an association the user (or an existing install) already has.
-    existing="$(xdg-mime query default "$mime" 2>/dev/null || true)"
-    [[ -n "$existing" ]] && continue
+    # Preserve only an explicit user association; xdg-mime query default
+    # reports a fallback for almost every type, so it cannot distinguish a
+    # choice from a merely installed handler.
+    explicit_mime_default "$mime" && continue
     xdg-mime default "${defaults[$mime]}" "$mime"
   done
+}
+
+explicit_mime_default() {
+  local mime=$1 file
+  for file in "$XDG_CONFIG_HOME/mimeapps.list" "$XDG_DATA_HOME/applications/mimeapps.list"; do
+    [[ -f "$file" ]] || continue
+    if awk -v mime="$mime" '
+      /^[[:space:]]*\[/ {
+        section = $0
+        sub(/^[[:space:]]*/, "", section)
+        sub(/[[:space:]]*$/, "", section)
+        next
+      }
+      section == "[Default Applications]" {
+        line = $0
+        sub(/^[[:space:]]*/, "", line)
+        if (line ~ /^[#;]/) next
+        eq = index(line, "=")
+        if (eq > 0) {
+          key = substr(line, 1, eq - 1)
+          sub(/[[:space:]]+$/, "", key)
+          if (key == mime) { found = 1; exit }
+        }
+      }
+      END { exit !found }
+    ' "$file"; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 install_mime_defaults() {
