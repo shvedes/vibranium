@@ -221,6 +221,19 @@ base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" upstream >/dev/null 2>&1
 t_eq "package update on the upstream channel succeeds" "0" "$?"
 t_eq "the selected package channel is persisted" "upstream" \
   "$(<"$T/state/package-channel")"
+base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" >/dev/null 2>&1
+t_eq "a plain package update succeeds" "0" "$?"
+t_eq "a plain package update keeps the saved channel" "upstream" \
+  "$(<"$T/state/package-channel")"
+rm -f "$T/state/package-channel"
+set +e
+base_env VIBRANIUM_STATE="$T/state" FAKE_PACMAN_UP_FAIL=1 \
+  "$UPDATE_PACKAGES" release >/dev/null 2>&1
+rc=$?
+set -e
+t_eq "a failed package update exits non-zero" "1" "$rc"
+t_no_file "a failed package update does not persist the channel" \
+  "$T/state/package-channel"
 
 cat > "$T/fakebin/checkupdates" <<'EOF'
 #!/bin/bash
