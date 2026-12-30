@@ -666,6 +666,14 @@ Item {
       typeof onFail === "function" ? onFail : function(error) { root._fail(error) })
   }
 
+  function _settleDone(onDone, result, error) {
+    if (typeof onDone === "function") {
+      onDone(result, error)
+      return
+    }
+    if (error !== null && error !== undefined) root._fail(error)
+  }
+
   // --- transport and options ------------------------------------------------
 
   function play() { if (root._playbackAllowed()) root._call("play", {}, function() { }, null) }
@@ -3531,442 +3539,55 @@ Item {
     }, null)
   }
 
+  property YtMusicDownloads downloadsState: YtMusicDownloads {
+    id: downloadsState
+    controller: root
+  }
+
   // --- downloads --------------------------------------------------------------
   //
-  // The snapshot owns row membership. Patch progress independently so a
-  // download event can update a delegate without rebuilding the list.
-  property var downloadCounts: ({ queued: 0, active: 0, done: 0, failed: 0 })
+  // YtMusicDownloads owns the download state machine, job lists,
+  // collection progress and completion toasts. The aliases below
+  // keep every surface's existing controller bindings; the thin
+  // wrappers keep the controller's public action API intact.
+  property alias downloadCounts: downloadsState.downloadCounts
+  property alias _downloadActiveIds: downloadsState._downloadActiveIds
+  property alias _downloadedLive: downloadsState._downloadedLive
+  property alias downloadBatch: downloadsState.downloadBatch
+  property alias downloadCollections: downloadsState.downloadCollections
+  property alias downloadChanges: downloadsState.downloadChanges
+  property alias activeDownloads: downloadsState.activeDownloads
+  property alias queuedDownloads: downloadsState.queuedDownloads
+  property alias failedDownloads: downloadsState.failedDownloads
+  property alias doneDownloads: downloadsState.doneDownloads
+  property alias doneDownloadsTotal: downloadsState.doneDownloadsTotal
+  property alias downloadsLoading: downloadsState.downloadsLoading
+  property alias downloadsVisible: downloadsState.downloadsVisible
+  property alias _downloadsSeq: downloadsState._downloadsSeq
+  property alias _downloadRevision: downloadsState._downloadRevision
+  property alias _singleDoneWait: downloadsState._singleDoneWait
+  property alias _batchWait: downloadsState._batchWait
 
-  // Is a download of this track queued or transferring right now?
-  // Fed by downloads{} replies AND downloadsChanged patches on
-  // every surface (the job lists only refresh while the Downloads
-  // page is open, which starved the player/sidebar indication).
-  property var _downloadActiveIds: ({})
-
-  // Live downloaded set: seeded from downloads{} done windows and
-  // maintained from downloadsChanged patches, so rows flip to the
-  // downloaded indicator the moment their track lands on disk -
-  // no page reopen. Browse annotations (`downloaded`/`local` on the
-  // item itself) remain the at-load source; this covers live
-  // completions while a page is open.
-  property var _downloadedLive: ({})
-
-  function isTrackDownloaded(track) {
-    if (track === null || track === undefined) return false
-    if (track.downloaded === true || track.local === true) return true
-    const id = String(track.id ?? "")
-    return id !== "" && root._downloadedLive[id] === true
-  }
-
-  function downloadActive(trackId) {
-    const id = String(trackId ?? "")
-    if (id === "") return false
-    if (root._downloadActiveIds[id] === true) return true
-    const lists = [root.activeDownloads, root.queuedDownloads]
-    for (let i = 0; i < lists.length; i++) {
-      const list = lists[i] ?? []
-      for (let j = 0; j < list.length; j++) {
-        if (String(list[j]?.trackId ?? "") === id) return true
-      }
-    }
-    return false
-  }
-  property var downloadBatch: ({})
-  // Per-collection download progress, keyed by browse id:
-  // {total, finished, failed, preparing, running, progress}. The
-  // backend owns the counts (finished includes already-downloaded
-  // songs); the controller replaces the whole map whenever a
-  // downloads{} reply or downloadsChanged event carries it, so
-  // surfaces bind to live values with no refetch. A payload without
-  // the field (older backend) leaves the map untouched.
-  property var downloadCollections: ({})
-  property var downloadChanges: ({})
-  property var activeDownloads: []
-  property var queuedDownloads: []
-  property var failedDownloads: []
-  property var doneDownloads: []
-  property int doneDownloadsTotal: 0
-  property bool downloadsLoading: false
-  property bool downloadsVisible: false
-  property int _downloadsSeq: 0
-  property int _downloadRevision: 0
-
-  function _settleDone(onDone, result, error) {
-    if (typeof onDone === "function") {
-      onDone(result, error)
-      return
-    }
-    if (error !== null && error !== undefined) root._fail(error)
-  }
-
-  function _countsOf(value, fallback) {
-    const base = fallback !== null && fallback !== undefined
-      && typeof fallback === "object" ? fallback : ({})
-    return {
-      queued: root._num(value.queued, base.queued ?? 0),
-      active: root._num(value.active, base.active ?? 0),
-      done: root._num(value.done, base.done ?? 0),
-      failed: root._num(value.failed, base.failed ?? 0)
-    }
-  }
-
-  function _downloadSummary(result) {
-    const queued = root._num(result !== null && result !== undefined ? result.queued : 0, 0)
-    const skipped = result !== null && result !== undefined
-      && Array.isArray(result.skipped) ? result.skipped.length : 0
-    var text = queued > 0
-      ? "Queued " + queued + " download" + (queued === 1 ? "" : "s")
-      : "No downloads queued"
-    if (skipped > 0) text += " (" + skipped + " skipped)"
-    return text
-  }
-
-  // Completion-toast bookkeeping: singles announce by title when
-  // their job lands; explicit multi-track calls announce once when
-  // the whole set settles; collection batches announce from the
-  // collections transition in _applyCollections (never per track).
-  property var _singleDoneWait: ({})
-  property var _batchWait: null
-
-  function downloadTracks(tracks, onDone) {
-    const list = Array.isArray(tracks) ? tracks
-      : (tracks !== null && tracks !== undefined ? [tracks] : [])
-    const payload = []
-    for (let i = 0; i < list.length; i++) {
-      if (String(list[i].id ?? "") !== "") payload.push(list[i])
-    }
-    if (payload.length === 0) {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No playable track to download" })
-      return
-    }
-    // Register completion expectations before the call so the
-    // downloadsChanged done-edge finds them.
-    if (payload.length === 1) {
-      const one = Object.assign({}, root._singleDoneWait)
-      one[String(payload[0].id)] = String(payload[0].title ?? "")
-      root._singleDoneWait = one
-    } else {
-      const ids = {}
-      for (let i = 0; i < payload.length; i++)
-        ids[String(payload[i].id)] = false
-      root._batchWait = { ids: ids, finished: 0, failed: 0 }
-    }
-    root._call("download", { tracks: payload }, function(result) {
-      root.notify(payload.length === 1
-        ? "Downloading \"" + String(payload[0].title ?? "") + "\""
-        : root._downloadSummary(result), "download")
-      root._settleDone(onDone, result, null)
-    }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
-  function _applyCollections(collections) {
-    if (collections === null || collections === undefined
-        || typeof collections !== "object") return
-    // Batch completion edge: a collection that was preparing/
-    // running and no longer is announces once, with its finished
-    // count - never per track.
-    const prev = root.downloadCollections ?? ({})
-    for (const id of Object.keys(prev)) {
-      const was = prev[id]
-      if (was === null || typeof was !== "object") continue
-      if (was.preparing !== true && was.running !== true) continue
-      const now = collections[id]
-      if (now !== null && now !== undefined && typeof now === "object"
-          && (now.preparing === true || now.running === true)) continue
-      const fin = Number(now?.finished ?? was.finished ?? 0) || 0
-      const fail = Number(now?.failed ?? was.failed ?? 0) || 0
-      if (fin > 0)
-        root.notify("Downloaded " + fin + " track" + (fin === 1 ? "" : "s")
-          + (fail > 0 ? " (" + fail + " failed)" : ""), "check")
-    }
-    root.downloadCollections = collections
-  }
-
-  // Live progress for one collection browse id, or null when the
-  // backend has no entry (this collection was not downloaded).
-  function collectionDownload(browseId) {
-    const entry = root.downloadCollections[String(browseId ?? "")]
-    return entry !== null && entry !== undefined
-      && typeof entry === "object" ? entry : null
-  }
-
+  function isTrackDownloaded(track) { return root.downloadsState.isTrackDownloaded(track) }
+  function downloadActive(trackId) { return root.downloadsState.downloadActive(trackId) }
+  function collectionDownload(browseId) { return root.downloadsState.collectionDownload(browseId) }
+  function downloadTracks(tracks, onDone) { root.downloadsState.downloadTracks(tracks, onDone) }
   function downloadCollection(kind, browseId, onDone) {
-    const id = String(browseId ?? "")
-    if (id === "") {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No collection to download" })
-      return
-    }
-    // Optimistic preparing entry: the backend emits its own
-    // beginCollection event, but the button must answer the click at
-    // once. The first collections-carrying event replaces this
-    // wholesale; a failure before any event drops it again below.
-    const previous = root.collectionDownload(id) ?? ({})
-    const optimistic = Object.assign({}, root.downloadCollections)
-    optimistic[id] = Object.assign({}, previous, {
-      total: root._num(previous.total, 0),
-      finished: root._num(previous.finished, 0),
-      failed: root._num(previous.failed, 0),
-      preparing: true,
-      running: true,
-      progress: root._num(previous.progress, 0)
-    })
-    root.downloadCollections = optimistic
-    root._call("downloadCollection",
-      { kind: String(kind ?? "playlist"), browseId: id }, function(result) {
-        const queued = root._num(result?.queued, 0)
-        root.notify(queued > 0
-          ? "Downloading " + queued + " track" + (queued === 1 ? "" : "s")
-          : root._downloadSummary(result), "download")
-        root._settleDone(onDone, result, null)
-      }, function(error) {
-        const current = root.collectionDownload(id)
-        if (current !== null && current.preparing === true
-            && root._num(current.total, 0) === 0) {
-          const next = Object.assign({}, root.downloadCollections)
-          delete next[id]
-          root.downloadCollections = next
-        }
-        root._settleDone(onDone, null, error)
-      })
+    root.downloadsState.downloadCollection(kind, browseId, onDone)
   }
-
-  // One job by trackId; trackId "" (or absent) cancels every
-  // active and queued job.
-  function cancelDownload(trackId, onDone) {
-    const tid = String(trackId ?? "")
-    root._call("downloadCancel", tid !== "" ? { trackId: tid } : {},
-      function(result) {
-        root.notify(tid !== "" ? "Download cancelled" : "All downloads cancelled")
-        root._settleDone(onDone, result, null)
-      }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
+  function cancelDownload(trackId, onDone) { root.downloadsState.cancelDownload(trackId, onDone) }
   function removeDownload(trackId, deleteFile, onDone) {
-    const tid = String(trackId ?? "")
-    if (tid === "") {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No download to remove" })
-      return
-    }
-    root._call("downloadRemove",
-      { trackId: tid, deleteFile: deleteFile === true }, function(result) {
-        if (root._downloadedLive[tid] === true) {
-          const live = Object.assign({}, root._downloadedLive)
-          delete live[tid]
-          root._downloadedLive = live
-        }
-        root.notify("Download removed")
-        root._settleDone(onDone, result, null)
-      }, function(error) { root._settleDone(onDone, null, error) })
+    root.downloadsState.removeDownload(trackId, deleteFile, onDone)
   }
-
-  function retryDownload(trackId) {
-    root._call("downloadRetry", trackId ? { trackId } : {}, null, null)
-  }
-
-  function clearFinishedDownloads() {
-    root._call("downloadsClear", { what: "done" }, function() {
-      root._downloadedLive = ({})
-    }, null)
-  }
-
-  function loadDownloads() {
-    root._loadDownloadsWindow(0, false)
-  }
-
-  function loadMoreDownloads() {
-    if (root.downloadsLoading) return
-    if (root.doneDownloads.length >= root.doneDownloadsTotal) return
-    root._loadDownloadsWindow(root.doneDownloads.length, true)
-  }
-
+  function retryDownload(trackId) { root.downloadsState.retryDownload(trackId) }
+  function clearFinishedDownloads() { root.downloadsState.clearFinishedDownloads() }
+  function loadDownloads() { root.downloadsState.loadDownloads() }
+  function loadMoreDownloads() { root.downloadsState.loadMoreDownloads() }
+  function _applyCollections(collections) { root.downloadsState._applyCollections(collections) }
   function _loadDownloadsWindow(offset, append) {
-    const seq = ++root._downloadsSeq
-    const revision = root._downloadRevision
-    root.downloadsLoading = true
-    root._call("downloads", { offset: offset, limit: 100 }, function(result) {
-      if (seq !== root._downloadsSeq) return
-      root.downloadsLoading = false
-      const reply = result ?? ({})
-      if (root._downloadRevision === revision) {
-        root.downloadChanges = ({})
-        root.downloadBatch = reply.batch ?? ({})
-        if (reply.counts)
-          root.downloadCounts = root._countsOf(reply.counts, root.downloadCounts)
-        root._applyCollections(reply.collections)
-      }
-      if (Array.isArray(reply.active)) root.activeDownloads = reply.active
-      if (Array.isArray(reply.queued)) root.queuedDownloads = reply.queued
-      {
-        const ids = {}
-        const lists = [reply.active, reply.queued]
-        for (let i = 0; i < lists.length; i++) {
-          const list = Array.isArray(lists[i]) ? lists[i] : []
-          for (let j = 0; j < list.length; j++) {
-            const tid = String(list[j]?.trackId ?? "")
-            if (tid !== "") ids[tid] = true
-          }
-        }
-        root._downloadActiveIds = ids
-      }
-      {
-        const live = Object.assign({}, root._downloadedLive)
-        let dirty = false
-        for (let i = 0; i < doneItems.length; i++) {
-          const tid = String(doneItems[i]?.trackId ?? "")
-          if (tid !== "" && live[tid] !== true) {
-            live[tid] = true
-            dirty = true
-          }
-        }
-        if (dirty) root._downloadedLive = live
-      }
-      if (Array.isArray(reply.failed)) root.failedDownloads = reply.failed
-      const doneReply = reply.done !== null && reply.done !== undefined
-        && typeof reply.done === "object" ? reply.done : null
-      const doneItems = doneReply !== null && Array.isArray(doneReply.items)
-        ? doneReply.items : []
-      root.doneDownloadsTotal = doneReply !== null
-        ? root._num(doneReply.total, doneItems.length) : doneItems.length
-      if (append) {
-        const seen = ({})
-        for (let i = 0; i < root.doneDownloads.length; i++)
-          seen[String(root.doneDownloads[i].trackId ?? "")] = true
-        const merged = root.doneDownloads.slice()
-        for (let j = 0; j < doneItems.length; j++) {
-          const key = String(doneItems[j].trackId ?? "")
-          if (seen[key] === true) continue
-          seen[key] = true
-          merged.push(doneItems[j])
-        }
-        root.doneDownloads = merged
-      } else {
-        root.doneDownloads = doneItems
-      }
-      // A failed window keeps the last lists: the action paths above
-      // surface their own errors, and a stale panel beats an empty one.
-    }, function() {
-      if (seq !== root._downloadsSeq) return
-      root.downloadsLoading = false
-    })
+    root.downloadsState._loadDownloadsWindow(offset, append)
   }
-
-  function _onDownloadsChanged(event) {
-    root._downloadRevision++
-    const previous = root.downloadCounts
-    const counts = event.counts ? root._countsOf(event.counts, previous) : previous
-    const countsChanged = Object.keys(previous).some(key => counts[key] !== previous[key])
-    root.downloadCounts = counts
-    root.downloadBatch = event.batch ?? root.downloadBatch
-    // Collections update on every surface (the detail header's
-    // Download button), not only while the downloads page is shown.
-    // Completion toasts: singles by title, explicit batches once
-    // fully settled, collection tracks suppressed while any
-    // collection runs (its transition toast covers the batch).
-    {
-      let anyRunning = false
-      const colls = root.downloadCollections ?? ({})
-      for (const cid of Object.keys(colls)) {
-        const c = colls[cid]
-        if (c !== null && c !== undefined
-            && (c.preparing === true || c.running === true)) {
-          anyRunning = true
-          break
-        }
-      }
-      let singles = null
-      let batch = root._batchWait
-      let batchDirty = false
-      for (const change of event.changed ?? []) {
-        const tid = String(change?.trackId ?? "")
-        const st = String(change?.state ?? "")
-        if (tid === "" || (st !== "done" && st !== "failed")) continue
-        // Live downloaded set first (rows flip their indicator now,
-        // including explicit batches whose branch continues below).
-        if (st === "done") {
-          const live = Object.assign({}, root._downloadedLive)
-          live[tid] = true
-          root._downloadedLive = live
-        } else if (root._downloadedLive[tid] === true) {
-          const live = Object.assign({}, root._downloadedLive)
-          delete live[tid]
-          root._downloadedLive = live
-        }
-        if (batch !== null && batch.ids[tid] === false) {
-          batch.ids[tid] = st
-          if (st === "done") batch.finished++
-          else batch.failed++
-          batchDirty = true
-          continue
-        }
-        if (root._singleDoneWait[tid] !== undefined) {
-          if (singles === null)
-            singles = Object.assign({}, root._singleDoneWait)
-          const title = singles[tid]
-          delete singles[tid]
-          if (st === "done") {
-            if (!anyRunning)
-              root.notify(title !== ""
-                ? "Downloaded \"" + title + "\""
-                : "Download finished", "check")
-          }
-        } else if (st === "done" && !anyRunning) {
-          // A job we did not register this session (retry from the
-          // downloads page, restart mid-flight): announce generically.
-          root.notify("Download finished", "check")
-        }
-        // The playing track just landed in the index: refresh the
-        // snapshot now so the panel checkmark flips immediately
-        // (backend also republishes; harmless if it already did).
-        if (st === "done" && root.currentTrack !== null
-            && String(root.currentTrack.id ?? "") === tid)
-          root.requestSnapshot()
-      }
-      if (singles !== null) root._singleDoneWait = singles
-      if (batch !== null && batch._settled !== true
-          && Object.values(batch.ids).every(v => v !== false)) {
-        batch._settled = true
-        root._batchWait = null
-        if (batch.finished > 0)
-          root.notify("Downloaded " + batch.finished + " track"
-            + (batch.finished === 1 ? "" : "s")
-            + (batch.failed > 0 ? " (" + batch.failed + " failed)" : ""),
-            "check")
-      } else if (batchDirty) {
-        root._batchWait = batch
-      }
-    }
-    root._applyCollections(event.collections)
-    // Active-set tracking on every surface (see downloadActive).
-    {
-      let ids = null
-      for (const change of event.changed ?? []) {
-        const tid = String(change?.trackId ?? "")
-        if (tid === "") continue
-        const st = String(change?.state ?? "")
-        if (st === "done" || st === "failed" || st === "cancelled") {
-          if (root._downloadActiveIds[tid] === true) {
-            if (ids === null) ids = Object.assign({}, root._downloadActiveIds)
-            delete ids[tid]
-          }
-        } else if (st !== "") {
-          if (ids === null) ids = Object.assign({}, root._downloadActiveIds)
-          ids[tid] = true
-        }
-      }
-      if (ids !== null) root._downloadActiveIds = ids
-    }
-    if (!root.downloadsVisible) return
-    const patches = countsChanged ? ({}) : Object.assign({}, root.downloadChanges)
-    for (const change of event.changed ?? []) {
-      if (change.trackId)
-        patches[change.trackId] = change
-    }
-    root.downloadChanges = patches
-    if (countsChanged) root.loadDownloads()
-  }
+  function _onDownloadsChanged(event) { root.downloadsState._onDownloadsChanged(event) }
 
   // --- Local library -----------------------------------------------------------
 

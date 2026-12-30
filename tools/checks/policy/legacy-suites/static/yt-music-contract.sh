@@ -87,7 +87,7 @@ t_section "the backend spawns nothing and owns its audio path"
 t_eq "no system(), popen or exec spawn helpers in the native sources" "0" \
   "$(grep -rEc 'std::system\(|[^_]system\(|popen\(|execl|posix_spawn' "$NATIVE/src" | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_eq "the backend service spawns no shell activator or process" "0" \
-  "$(grep -cE 'startDetached|shellActivator|QProcess' "$NATIVE/src/service.cpp")"
+  "$(grep -cE 'startDetached|shellActivator|QProcess' $(find "$NATIVE/src" -maxdepth 1 -name 'service*.cpp'))"
 t_eq "QProcess appears only in the JS solver sources" "0" \
   "$(grep -rEc 'QProcess' "$NATIVE/src" --exclude=decipher.cpp --exclude=decipher.h | awk -F: '{ s += $2 } END { print s + 0 }')"
 t_contains "the JS solver spawns argv-only, never detached" "QProcess" "$(<"$NATIVE/src/decipher.cpp")"
@@ -118,12 +118,12 @@ t_contains "shell destruction only disconnects the facade" "disconnectOnly()" \
   "$(grep -A8 "Component.onDestruction" "$APP/YtMusicApp.qml")"
 t_not_contains "the facade never starts a process" "VbProcess" "$(<"$APP/YtMusicBackend.qml")"
 t_not_contains "the facade owns no socket client" "SplitParser" "$(<"$APP/YtMusicBackend.qml")"
-t_not_contains "the service owns no socket listener" "QLocalServer" "$(<"$NATIVE/src/service.cpp")"
+t_not_contains "the service owns no socket listener" "QLocalServer" "$(cat $(find "$NATIVE/src" -maxdepth 1 -name 'service*.cpp' | sort))"
 t_contains "the owner owns the local socket listener" "QLocalServer" \
   "$(<"$NATIVE/app/ytmusicowner.cpp")"
 t_contains "the owner launches the presentation child without a shell" "setProgram" \
   "$(<"$NATIVE/app/ytmusicowner.cpp")"
-t_not_contains "the service has no systemd-run launcher" "systemd-run" "$(<"$NATIVE/src/service.cpp")"
+t_not_contains "the service has no systemd-run launcher" "systemd-run" "$(cat $(find "$NATIVE/src" -maxdepth 1 -name 'service*.cpp' | sort))"
 t_contains "the owner advertises forceFetch" 'QStringLiteral("forceFetch")' \
   "$(<"$NATIVE/app/ytmusicowner.cpp")"
 t_contains "the frontend force-fetches through the backend" 'root._call("forceFetch"' \
