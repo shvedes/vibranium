@@ -239,7 +239,7 @@ lines = 3610
 
 [[file]]
 path = "shell/features/menu/Menu.qml"
-lines = 4485
+lines = 4046
 
 [[file]]
 path = "shell/features/menu/MenuPanel.qml"

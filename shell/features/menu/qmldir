@@ -19,3 +19,4 @@ MenuPanelFrameTrace 1.0 MenuPanelFrameTrace.qml
 MenuPanelKeyRoute 1.0 MenuPanelKeyRoute.qml
 MenuPanelHeightFlow 1.0 MenuPanelHeightFlow.qml
 MenuPanelViewTree 1.0 MenuPanelViewTree.qml
+MenuDebugIpc 1.0 MenuDebugIpc.qml
