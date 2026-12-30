@@ -88,8 +88,11 @@ def read_reply(proc):
         if not line:
             raise SystemExit("backend exited: " + proc.stderr.read())
         message = json.loads(line)
-        if message.get("event") != "ready":
-            return message
+        # The device monitor follows the host mount table; unrelated mount
+        # activity while the suite runs must not break request/reply waits.
+        if message.get("event") in ("ready", "devicesChanged"):
+            continue
+        return message
 
 
 def call(proc, ident, command, **args):

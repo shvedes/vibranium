@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/wallpaper"
+kind = "shell-feature"
+summary = "shell-feature/wallpaper module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/wallpaper"
+source = ["shell/features/wallpaper/**"]
+tests = []
+fixtures = []

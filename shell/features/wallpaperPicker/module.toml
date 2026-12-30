@@ -1,0 +1,33 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/wallpaperpicker"
+kind = "shell-feature"
+summary = "shell-feature/wallpaperPicker module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/wallpaperPicker"
+source = [
+  "shell/features/wallpaperPicker/WallpaperEntry.qml",
+  "shell/features/wallpaperPicker/WallpaperPicker.qml",
+  "shell/features/wallpaperPicker/WallpaperPicker.unit.json",
+  "shell/features/wallpaperPicker/WallpaperPickerPanel.qml",
+  "shell/features/wallpaperPicker/WallpaperPickerView.qml",
+  "shell/features/wallpaperPicker/module.toml",
+  "shell/features/wallpaperPicker/qmldir",
+]
+tests = [
+  "shell/features/wallpaperPicker/tests/component/wallpaper-picker-wrap-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/wallpaperpicker/component/wallpaper-picker-wrap"
+file = "shell/features/wallpaperPicker/tests/component/wallpaper-picker-wrap-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

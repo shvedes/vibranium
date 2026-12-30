@@ -119,12 +119,24 @@ executes prevents exit 0.
 ### Terminal statuses
 
 `OK FAIL SKIP BLOCK TIMEOUT ERROR CANCELLED EMPTY XFAIL XPASS
-MALFORMED CRASH` — see `runner/collector.py: classify` for the exact
-precedence. `EMPTY` (no meaningful assertions) is a failure class, so
-a suite that asserts nothing can never pass silently. Expected
-failures live in `expected-failures.toml`: exact target + assertion
-label + failure-signature regex, with reason, owner and expiry. No
-entry is currently registered.
+MALFORMED CRASH QUARANTINED_FAIL QUARANTINED_PASS` — see
+`runner/collector.py: classify` for the exact precedence. `EMPTY` (no
+meaningful assertions) is a failure class, so a suite that asserts
+nothing can never pass silently. Expected failures live in
+`expected-failures.toml`: exact target + assertion label +
+failure-signature regex, with reason, owner and expiry. No entry is
+currently registered.
+
+Quarantine lives separately in `quarantine.toml`: exact target +
+platform + adapter + image digest, owner, evidence, issue URL, created
+and expiry (default <=14 days; 15–30 days requires `approved_by`).
+Quarantined targets still execute in their scheduled shard and retain
+all logs/attempts; results are reported as `QUARANTINED_FAIL`
+(non-blocking, visible) or `QUARANTINED_PASS`. Expired entries fail
+before execution. Exit requires N=5 consecutive scheduled full-gate
+passes in the same environment recorded in the `test-history` branch
+plus the §6 approval/self-review rule. No entry is currently
+registered.
 
 ## Catalog
 

@@ -116,6 +116,14 @@ void invokeRootVoid(QObject *root, const char *method, const QVariant &arg)
 
 int main(int argc, char **argv)
 {
+    // Standalone Document Viewer entry point.
+    // Parse modes/flags, resolve the session service identity, forward an
+    // intent to an existing owner, or start the GUI in server mode. The QML
+    // engine installs the bridge and presentation context before the D-Bus
+    // service is started; handlers are registered before name acquisition so
+    // activation never races an unconstructed window or missing adaptor.
+    // Probes and import-only modes exit without creating a window or service.
+    // The final event loop runs until the accepted close path quits it.
     vb::host::trace("entry");
     const QStringList args = [&] {
         QStringList out;
@@ -262,26 +270,8 @@ int main(int argc, char **argv)
         service.appControl()->setIdentity(busName(), QStringLiteral("1"));
         QObject *rootObject = nullptr;
         const bool busConnected = QDBusConnection::sessionBus().isConnected();
-        if (busConnected) {
-            const auto result = service.start(busName(), objectPath());
-            if (result != vb::session::SingleInstance::Result::Acquired) {
-                if (service.singleInstance()->nameTaken()) {
-                    if (serverMode)
-                        return 0;
-                    const ForwardResult forwarded =
-                        vb::session::forwardIntent(busName(), objectPath(), intent);
-                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
-                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
-                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
-                }
-                std::fprintf(stderr,
-                             "vb-app-document-viewer: session service unavailable; running without it\n");
-            }
-        } else if (serverMode) {
+        if (!busConnected && serverMode)
             return 1;
-        }
-        if (busConnected && service.isStarted())
-            vb::host::trace("name-owned");
 
         const QString qmlRoot = importPaths.isEmpty()
             ? QString()
@@ -332,27 +322,7 @@ int main(int argc, char **argv)
             }
         };
 
-        if (serverMode) {
-            QTimer::singleShot(10000, &engine, [&, rootObject] {
-                if (intentSeen)
-                    return;
-                const QVariantMap state = invokeRootMap(rootObject, "documentViewerStatus");
-                if (state.value(QStringLiteral("windows")).toInt() == 0
-                    && !state.value(QStringLiteral("busy")).toBool())
-                    QCoreApplication::quit();
-            });
-        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
-            open(intent.uris);
-        } else if (intent.verb == LaunchIntent::Verb::Toggle) {
-            intentSeen = true;
-            (void)invokeRootString(rootObject, "documentViewerToggle");
-        } else if (intent.verb == LaunchIntent::Verb::ActivateAction) {
-            runAction(intent.action, intent.parameters);
-        } else {
-            present();
-        }
-
-        if (busConnected && service.isStarted()) {
+        if (busConnected) {
             service.appControl()->setStatusProvider([rootObject]() {
                 const QVariantMap map = invokeRootMap(rootObject, "documentViewerStatus");
                 vb::session::AppControlStatus status;
@@ -386,6 +356,44 @@ int main(int argc, char **argv)
                              &vb::session::ApplicationAdaptor::activateActionRequested, &service,
                              [&](const QString &action, const QVariantList &params,
                                  const QVariantMap &) { runAction(action, params); });
+        }
+        if (busConnected) {
+            const auto result = service.start(busName(), objectPath());
+            if (result != vb::session::SingleInstance::Result::Acquired) {
+                if (service.singleInstance()->nameTaken()) {
+                    if (serverMode)
+                        return 0;
+                    const ForwardResult forwarded =
+                        vb::session::forwardIntent(busName(), objectPath(), intent);
+                    if (forwarded.status == ForwardResult::Status::Delivered && closeFlag)
+                        std::printf("KV graceful_close=%s\n", qPrintable(forwarded.reply));
+                    return forwarded.status == ForwardResult::Status::Delivered ? 0 : 4;
+                }
+                std::fprintf(stderr,
+                             "vb-app-document-viewer: session service unavailable; running without it\n");
+            }
+            if (service.isStarted())
+                vb::host::trace("name-owned");
+        }
+
+        if (serverMode) {
+            QTimer::singleShot(10000, &engine, [&, rootObject] {
+                if (intentSeen)
+                    return;
+                const QVariantMap state = invokeRootMap(rootObject, "documentViewerStatus");
+                if (state.value(QStringLiteral("windows")).toInt() == 0
+                    && !state.value(QStringLiteral("busy")).toBool())
+                    QCoreApplication::quit();
+            });
+        } else if (intent.verb == LaunchIntent::Verb::Open && !intent.uris.isEmpty()) {
+            open(intent.uris);
+        } else if (intent.verb == LaunchIntent::Verb::Toggle) {
+            intentSeen = true;
+            (void)invokeRootString(rootObject, "documentViewerToggle");
+        } else if (intent.verb == LaunchIntent::Verb::ActivateAction) {
+            runAction(intent.action, intent.parameters);
+        } else {
+            present();
         }
 
         vb::host::trace("ready(1)");

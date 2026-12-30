@@ -52,16 +52,21 @@ void addNegatedClassEscape(char e, Node *set)
 {
     Node positive;
     addClassEscape(e, &positive);
-    unsigned next = 0;
+    int next = 0;
+    bool addTail = true;
     std::vector<std::pair<unsigned char, unsigned char>> sorted = positive.ranges;
     std::sort(sorted.begin(), sorted.end());
     for (const auto &[lo, hi] : sorted) {
         if (lo > next)
             set->ranges.push_back({static_cast<unsigned char>(next), static_cast<unsigned char>(lo - 1)});
-        if (hi + 1u > next)
-            next = hi + 1u;
+        if (hi == 0xFF) {
+            addTail = false;
+            break;
+        }
+        if (int(hi) + 1 > next)
+            next = int(hi) + 1;
     }
-    if (next <= 0xFF)
+    if (addTail)
         set->ranges.push_back({static_cast<unsigned char>(next), 0xFF});
 }
 

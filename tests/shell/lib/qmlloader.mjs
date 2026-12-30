@@ -60,7 +60,11 @@ const MODULE_IMPORT_RE = /^[ \t]*\.import\s+([A-Za-z_$][\w$.]*)(?:\s+[\d.]+)?\s+
 // checkout copy under qml/. QML-type members (singletons/components) are
 // not JS namespaces and stay absent, matching what a.pragma library can
 // observe through the alias.
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+// The runner injects VB_REPO_ROOT; the relative derivation is the legacy
+// fallback for standalone suites outside the runner.
+const REPO_ROOT = process.env.VB_REPO_ROOT
+  ? path.resolve(process.env.VB_REPO_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 export function loadModuleNamespace(spec) {
   const parts = spec.split('.')
   if (parts[0] !== 'Vibranium' || parts[1] !== 'Common' || parts.length !== 3) {

@@ -356,9 +356,9 @@ private:
     bool signedPlaybackEligible() const;
     bool startSignedResolution(quint64 resolution);
     void applySignedPlayer(quint64 resolution, const innertube::PlayerResult &parsed,
-                           innertube::AudioFormat format);
+                           const innertube::AudioFormat &format);
     void finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
-                            innertube::AudioFormat format, const QString &userAgent);
+                            const innertube::AudioFormat &format, const QString &userAgent);
     void failSignedSession(quint64 resolution);
     void resolveSongVersion(quint64 resolution, const Track &track, bool anonymous = false);
     void searchSongVersion(quint64 resolution, const Track &track, bool anonymous = false);

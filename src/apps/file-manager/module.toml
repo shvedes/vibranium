@@ -1,0 +1,129 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/file-manager"
+kind = "app"
+summary = "app/file-manager module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/file-manager"
+source = [
+  "src/apps/file-manager/ARCHITECTURE.md",
+  "src/apps/file-manager/Makefile",
+  "src/apps/file-manager/app/**",
+  "src/apps/file-manager/build/**",
+  "src/apps/file-manager/module.toml",
+  "src/apps/file-manager/qml/**",
+  "src/apps/file-manager/share/**",
+  "src/apps/file-manager/src/**",
+]
+tests = [
+  "src/apps/file-manager/tests/component/file-manager-standalone-test.sh",
+  "src/apps/file-manager/tests/contract/file-manager-backend-test.sh",
+  "src/apps/file-manager/tests/contract/file-manager-contract-test.sh",
+  "src/apps/file-manager/tests/contract/file-manager-migration-test.sh",
+  "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh",
+  "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs",
+  "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs",
+  "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs",
+  "src/apps/file-manager/tests/unit/notification-timeout.test.mjs",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/file-manager"
+env_var = "VIBRANIUM_FILE_MANAGER_BACKEND"
+description = "File Manager in-process backend and standalone app (vb-app-file-manager), plus test-only stdio backend harness"
+produces = ["bin/vb-app-file-manager", "qml/FileManager/FileManagerApp.qml", "tests/file-manager-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/file-manager-backend-harness"]
+output_env = { VB_FILE_MANAGER_HARNESS_BIN = "tests/file-manager-backend-harness" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/file-manager/component/file-manager-standalone"
+file = "src/apps/file-manager/tests/component/file-manager-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/file-manager"]
+deadline_s = 1200
+initial_estimate_s = 160
+
+[[target]]
+id = "app/file-manager/contract/file-manager-backend"
+file = "src/apps/file-manager/tests/contract/file-manager-backend-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["app/file-manager"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 60
+
+[[target]]
+id = "app/file-manager/contract/file-manager-contract"
+file = "src/apps/file-manager/tests/contract/file-manager-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/file-manager/contract/file-manager-migration"
+file = "src/apps/file-manager/tests/contract/file-manager-migration-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/file-manager/contract/file-manager-mount-point"
+file = "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["app/file-manager"]
+deadline_s = 600
+initial_estimate_s = 45
+
+[[target]]
+id = "app/file-manager/unit/file-manager-grouping"
+file = "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/file-manager/unit/file-manager-listing"
+file = "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/file-manager/unit/file-manager-network-protocols"
+file = "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/file-manager/unit/notification-timeout"
+file = "src/apps/file-manager/tests/unit/notification-timeout.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

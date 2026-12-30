@@ -278,7 +278,9 @@ write_services() {
   mkdir -p "$HOME/services"
   for app in media-player text-editor canvas paint file-manager mpd-player yt-music audio-settings; do
     name="$(bus_name_for "$app")"
-    bin="$(app_bin "$app" 2>/dev/null || true)"
+    if ! bin="$(app_bin "$app" 2>/dev/null)"; then
+      continue
+    fi
     [[ -n "$bin" && -x "$bin" ]] || continue
     printf '[D-BUS Service]\nName=%s\nExec=%s --dbus-activate\n' "$name" "$bin" > "$HOME/services/$name.service"
   done

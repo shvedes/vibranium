@@ -1,0 +1,446 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-common"
+kind = "qml-module"
+summary = "shell-common module"
+owner = "default"
+api = []
+uses = []
+paths = ["shell/common", "shell/assets", "shell/scripts", "shell/services/qmldir"]
+source = [
+  "shell/assets/**",
+  "shell/common/ARCHITECTURE.md",
+  "shell/common/Exec.qml",
+  "shell/common/Exec.unit.json",
+  "shell/common/Idle.qml",
+  "shell/common/Paths.qml",
+  "shell/common/Paths.unit.json",
+  "shell/common/PathsUnitHooks.qml",
+  "shell/common/TimeFormat.qml",
+  "shell/common/audio/**",
+  "shell/common/bus/**",
+  "shell/common/capture/**",
+  "shell/common/image/**",
+  "shell/common/log/**",
+  "shell/common/module.toml",
+  "shell/common/path/**",
+  "shell/common/power/**",
+  "shell/common/process/**",
+  "shell/common/qmldir",
+  "shell/common/runtime/**",
+  "shell/common/security/**",
+  "shell/common/settings/**",
+  "shell/common/state/**",
+  "shell/common/text/**",
+  "shell/common/theme/**",
+  "shell/common/ui/**",
+  "shell/common/watch/**",
+  "shell/common/window/**",
+  "shell/scripts/**",
+  "shell/services/qmldir",
+]
+tests = [
+  "shell/common/tests/component/appicons-live-icon-test.sh",
+  "shell/common/tests/component/host-button-test.sh",
+  "shell/common/tests/component/ipc-branch-help-test.sh",
+  "shell/common/tests/component/ipc-c-completion-test.sh",
+  "shell/common/tests/component/ipc-c-routing-test.sh",
+  "shell/common/tests/component/ipc-transport-test.sh",
+  "shell/common/tests/component/ipc-usage-hint-test.sh",
+  "shell/common/tests/component/paths-presence-test.sh",
+  "shell/common/tests/component/provider-claim-test.sh",
+  "shell/common/tests/component/registry-bus-test.sh",
+  "shell/common/tests/component/settings-toggle-frames-test.sh",
+  "shell/common/tests/component/shell-socket-test.sh",
+  "shell/common/tests/contract/assets-test.py",
+  "shell/common/tests/contract/ipc-b-migrations-test.sh",
+  "shell/common/tests/contract/settings-catalog-test.sh",
+  "shell/common/tests/contract/themes-test.py",
+  "shell/common/tests/unit/audio-node-kind.test.mjs",
+  "shell/common/tests/unit/canvas-theme.test.mjs",
+  "shell/common/tests/unit/capture-annotations.test.mjs",
+  "shell/common/tests/unit/gtk-settings.test.mjs",
+  "shell/common/tests/unit/hyprland-settings-batches.test.mjs",
+  "shell/common/tests/unit/ipc-b-targets.test.mjs",
+  "shell/common/tests/unit/ipc-catalog.test.mjs",
+  "shell/common/tests/unit/ipc-d-targets.test.mjs",
+  "shell/common/tests/unit/ipc-protocol.test.mjs",
+  "shell/common/tests/unit/keybind-spellings.test.mjs",
+  "shell/common/tests/unit/keyboard-layout-flag.test.mjs",
+  "shell/common/tests/unit/layerspec.test.mjs",
+  "shell/common/tests/unit/log.test.mjs",
+  "shell/common/tests/unit/modules-wallpaper.test.mjs",
+  "shell/common/tests/unit/panel-list.test.mjs",
+  "shell/common/tests/unit/per-frame-sync-fixes.test.mjs",
+  "shell/common/tests/unit/photo-adjust.test.mjs",
+  "shell/common/tests/unit/secret-ownership.test.mjs",
+  "shell/common/tests/unit/services-action-epochs.test.mjs",
+  "shell/common/tests/unit/services-power.test.mjs",
+  "shell/common/tests/unit/settings.test.mjs",
+  "shell/common/tests/unit/unit-extractor.test.mjs",
+  "shell/common/tests/unit/unit-generation.test.mjs",
+  "shell/common/tests/unit/units-catalog.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-common/component/appicons-live"
+file = "shell/common/tests/component/appicons-live-icon-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/host-button"
+file = "shell/common/tests/component/host-button-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/ipc-branch-help"
+file = "shell/common/tests/component/ipc-branch-help-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/ipc-c-completion"
+file = "shell/common/tests/component/ipc-c-completion-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/ipc-c-routing"
+file = "shell/common/tests/component/ipc-c-routing-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/ipc-transport"
+file = "shell/common/tests/component/ipc-transport-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/ipc-usage-hint"
+file = "shell/common/tests/component/ipc-usage-hint-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/paths-presence"
+file = "shell/common/tests/component/paths-presence-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/provider-claim"
+file = "shell/common/tests/component/provider-claim-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/registry-bus"
+file = "shell/common/tests/component/registry-bus-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/settings-toggle-frames"
+file = "shell/common/tests/component/settings-toggle-frames-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-common/component/shell-socket"
+file = "shell/common/tests/component/shell-socket-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 12
+
+[[target]]
+id = "shell-common/contract/assets"
+file = "shell/common/tests/contract/assets-test.py"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 1
+
+[[target]]
+id = "shell-common/contract/ipc-b-migrations"
+file = "shell/common/tests/contract/ipc-b-migrations-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-common/contract/settings-catalog"
+file = "shell/common/tests/contract/settings-catalog-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 15
+
+[[target]]
+id = "shell-common/contract/themes"
+file = "shell/common/tests/contract/themes-test.py"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/audio-node-kind"
+file = "shell/common/tests/unit/audio-node-kind.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/canvas-theme"
+file = "shell/common/tests/unit/canvas-theme.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/capture-annotations"
+file = "shell/common/tests/unit/capture-annotations.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/gtk-settings"
+file = "shell/common/tests/unit/gtk-settings.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/hyprland-settings-batches"
+file = "shell/common/tests/unit/hyprland-settings-batches.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/ipc-b-targets"
+file = "shell/common/tests/unit/ipc-b-targets.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/ipc-catalog"
+file = "shell/common/tests/unit/ipc-catalog.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/ipc-d-targets"
+file = "shell/common/tests/unit/ipc-d-targets.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/ipc-protocol"
+file = "shell/common/tests/unit/ipc-protocol.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/keybind-spellings"
+file = "shell/common/tests/unit/keybind-spellings.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/keyboard-layout-flag"
+file = "shell/common/tests/unit/keyboard-layout-flag.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/layerspec"
+file = "shell/common/tests/unit/layerspec.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/log"
+file = "shell/common/tests/unit/log.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/modules-wallpaper"
+file = "shell/common/tests/unit/modules-wallpaper.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/panel-list"
+file = "shell/common/tests/unit/panel-list.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/per-frame-sync-fixes"
+file = "shell/common/tests/unit/per-frame-sync-fixes.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/photo-adjust"
+file = "shell/common/tests/unit/photo-adjust.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/secret-ownership"
+file = "shell/common/tests/unit/secret-ownership.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/services-action-epochs"
+file = "shell/common/tests/unit/services-action-epochs.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/services-power"
+file = "shell/common/tests/unit/services-power.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/settings"
+file = "shell/common/tests/unit/settings.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/unit-extractor"
+file = "shell/common/tests/unit/unit-extractor.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/unit-generation"
+file = "shell/common/tests/unit/unit-generation.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-common/unit/units-catalog"
+file = "shell/common/tests/unit/units-catalog.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

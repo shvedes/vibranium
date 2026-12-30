@@ -32,7 +32,10 @@ Item {
     delegate: Rectangle { width: 200; height: 34; color: "transparent" }
   }
 
-  Component.onCompleted: console.log("##KV## probe.error=none")
+  Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
+    console.log("##KV## probe.error=none")
+  }
 
   Timer {
     interval: 40

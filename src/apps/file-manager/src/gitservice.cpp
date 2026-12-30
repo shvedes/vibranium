@@ -1,13 +1,18 @@
 #include "gitservice.h"
+#include "pathkey.h"
 
 #include <QJsonObject>
 #include <QString>
 
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+
+#include <sys/stat.h>
+#include <dirent.h>
 
 #ifdef HAVE_LIBGIT2
 #include <git2.h>
@@ -141,6 +146,168 @@ std::string cleanGitRemote(const std::string &urlIn)
         return url;
     return stripSlashes(url.substr(hostStart, slash - hostStart) + "/"
                         + url.substr(slash + 1));
+}
+
+
+bool canonicalPath(const QByteArray &path, QByteArray *out)
+{
+    if (path.isEmpty() || out == nullptr)
+        return false;
+    char *resolved = ::realpath(path.constData(), nullptr);
+    if (resolved == nullptr)
+        return false;
+    *out = QByteArray(resolved);
+    ::free(resolved);
+    return true;
+}
+
+bool hasGitAncestor(const QByteArray &canonicalFolder)
+{
+    QByteArray at = canonicalFolder;
+    for (;;) {
+        const QByteArray dotGit = at == "/" ? QByteArrayLiteral("/.git")
+                                            : at + QByteArrayLiteral("/.git");
+        struct stat info;
+        if (::lstat(dotGit.constData(), &info) == 0)
+            return true;
+        if (at == "/" || at.isEmpty())
+            return false;
+        const QByteArray parent = parentRawPath(at);
+        if (parent.isEmpty() || parent == at)
+            return false;
+        at = parent;
+    }
+}
+
+quint16 signBitsFromStatus(unsigned int status)
+{
+    if ((status & GIT_STATUS_CONFLICTED) != 0)
+        return GitSignConflict;
+    quint16 bits = GitSignNone;
+    if ((status & (GIT_STATUS_INDEX_DELETED | GIT_STATUS_WT_DELETED)) != 0)
+        bits |= GitSignDeleted;
+    if ((status & (GIT_STATUS_INDEX_MODIFIED | GIT_STATUS_WT_MODIFIED
+                   | GIT_STATUS_INDEX_TYPECHANGE | GIT_STATUS_WT_TYPECHANGE)) != 0)
+        bits |= GitSignModified;
+    if ((status & (GIT_STATUS_INDEX_RENAMED | GIT_STATUS_WT_RENAMED)) != 0)
+        bits |= GitSignRenamed;
+    if ((status & GIT_STATUS_INDEX_NEW) != 0)
+        bits |= GitSignAdded;
+    if ((status & GIT_STATUS_WT_NEW) != 0)
+        bits |= GitSignUntracked;
+    return bits;
+}
+
+quint16 stagedBitsFromStatus(unsigned int status)
+{
+    if ((status & GIT_STATUS_CONFLICTED) != 0)
+        return GitSignNone;
+    quint16 bits = GitSignNone;
+    if ((status & GIT_STATUS_INDEX_DELETED) != 0)
+        bits |= GitSignDeleted;
+    if ((status & (GIT_STATUS_INDEX_MODIFIED | GIT_STATUS_INDEX_TYPECHANGE)) != 0)
+        bits |= GitSignModified;
+    if ((status & GIT_STATUS_INDEX_RENAMED) != 0)
+        bits |= GitSignRenamed;
+    if ((status & GIT_STATUS_INDEX_NEW) != 0)
+        bits |= GitSignAdded;
+    return bits;
+}
+
+quint16 unstagedBitsFromStatus(unsigned int status)
+{
+    if ((status & GIT_STATUS_CONFLICTED) != 0)
+        return GitSignConflict;
+    quint16 bits = GitSignNone;
+    if ((status & GIT_STATUS_WT_DELETED) != 0)
+        bits |= GitSignDeleted;
+    if ((status & (GIT_STATUS_WT_MODIFIED | GIT_STATUS_WT_TYPECHANGE)) != 0)
+        bits |= GitSignModified;
+    if ((status & GIT_STATUS_WT_RENAMED) != 0)
+        bits |= GitSignRenamed;
+    if ((status & GIT_STATUS_WT_NEW) != 0)
+        bits |= GitSignUntracked;
+    return bits;
+}
+
+void addSignBits(QHash<QByteArray, quint16> *exact,
+                 QHash<QByteArray, quint16> *aggregate,
+                 QHash<QByteArray, std::array<quint32, 6>> *aggregateCounts,
+                 const QByteArray &full, const QByteArray &prefix, quint16 bits)
+{
+    if (bits == GitSignNone)
+        return;
+    (*exact)[full] = quint16(exact->value(full, GitSignNone) | bits);
+    int slash = full.lastIndexOf('/');
+    while (slash > 0) {
+        const QByteArray parent = full.left(slash);
+        if (!prefix.isEmpty() && parent == prefix)
+            break;
+        (*aggregate)[parent] = quint16(aggregate->value(parent, GitSignNone) | bits);
+        auto &counts = (*aggregateCounts)[parent];
+        for (int bit = 0; bit < 6; ++bit) {
+            if ((bits & quint16(1u << bit)) != 0)
+                ++counts[size_t(bit)];
+        }
+        slash = parent.lastIndexOf('/');
+    }
+}
+
+struct SignForeachState {
+    const CancelToken *cancel = nullptr;
+    Clock::time_point deadline;
+    const QByteArray *relPrefix = nullptr;
+    GitSignProbe *probe = nullptr;
+    int visited = 0;
+    bool aborted = false;
+};
+
+int collectGitSigns(const char *rawPath, unsigned int status, void *rawState)
+{
+    auto *state = static_cast<SignForeachState *>(rawState);
+    if (state == nullptr)
+        return -1;
+    if ((++state->visited & 31) == 0
+        && (state->cancel->cancelled() || Clock::now() >= state->deadline)) {
+        state->aborted = true;
+        return -1;
+    }
+    if (rawPath == nullptr || *rawPath == '\0')
+        return 0;
+    const quint16 bits = signBitsFromStatus(status);
+    const quint16 stagedBits = stagedBitsFromStatus(status);
+    const quint16 unstagedBits = unstagedBitsFromStatus(status);
+    if (bits == GitSignNone && stagedBits == GitSignNone && unstagedBits == GitSignNone)
+        return 0;
+
+    QByteArray full(rawPath);
+    while (full.size() > 1 && full.endsWith('/'))
+        full.chop(1);
+    if (full.isEmpty())
+        return 0;
+
+    const QByteArray &prefix = *state->relPrefix;
+    QByteArray relative;
+    if (prefix.isEmpty()) {
+        relative = full;
+    } else if (full == prefix) {
+        return 0;
+    } else if (full.startsWith(prefix + '/')) {
+        relative = full.mid(prefix.size() + 1);
+    } else {
+        return 0;
+    }
+    if (relative.isEmpty())
+        return 0;
+
+    GitSignProbe *probe = state->probe;
+    addSignBits(&probe->exact, &probe->aggregate, &probe->aggregateCounts,
+                full, prefix, bits);
+    addSignBits(&probe->staged.exact, &probe->staged.aggregate,
+                &probe->staged.aggregateCounts, full, prefix, stagedBits);
+    addSignBits(&probe->unstaged.exact, &probe->unstaged.aggregate,
+                &probe->unstaged.aggregateCounts, full, prefix, unstagedBits);
+    return 0;
 }
 
 #endif // HAVE_LIBGIT2
@@ -348,6 +515,279 @@ bool probeGitRepository(const QByteArray &path, const CancelToken &cancel, GitIn
 #endif
 }
 
+
+bool probeGitSigns(const QByteArray &folder, const CancelToken &cancel,
+                   int deadlineMs, GitSignProbe *probe)
+{
+    if (probe == nullptr)
+        return false;
+    *probe = GitSignProbe{};
+#ifdef HAVE_LIBGIT2
+    if (folder.isEmpty() || cancel.cancelled())
+        return false;
+    const auto deadline = Clock::now()
+        + std::chrono::milliseconds(deadlineMs > 1 ? deadlineMs : 1);
+    QByteArray canonicalFolder;
+    if (!canonicalPath(folder, &canonicalFolder) || !hasGitAncestor(canonicalFolder))
+        return false;
+    initGit();
+    git_repository *rawRepo = nullptr;
+    if (git_repository_open_ext(&rawRepo, canonicalFolder.constData(), 0, nullptr) != 0) {
+        if (rawRepo != nullptr)
+            git_repository_free(rawRepo);
+        return false;
+    }
+    GitRepository repo;
+    repo.reset(rawRepo);
+    if (stopped(cancel, deadline))
+        return false;
+    const char *workdirRaw = git_repository_workdir(repo.get());
+    if (workdirRaw == nullptr)
+        return false; // bare repository
+    QByteArray workdir(workdirRaw);
+    while (workdir.size() > 1 && workdir.endsWith('/'))
+        workdir.chop(1);
+    if (workdir.isEmpty())
+        return false;
+
+    QByteArray relPrefix;
+    if (canonicalFolder == workdir) {
+        relPrefix.clear();
+    } else if (workdir == "/") {
+        if (!canonicalFolder.startsWith('/'))
+            return false;
+        relPrefix = canonicalFolder.mid(1);
+    } else if (canonicalFolder.startsWith(workdir + '/')) {
+        relPrefix = canonicalFolder.mid(workdir.size() + 1);
+    } else {
+        return false;
+    }
+
+    GitSignProbe result;
+    result.available = true;
+    result.workdir = workdir;
+    result.relPrefix = relPrefix;
+
+    git_status_options options = {};
+    git_status_options_init(&options, GIT_STATUS_OPTIONS_VERSION);
+    options.show = GIT_STATUS_SHOW_INDEX_AND_WORKDIR;
+    options.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED
+        | GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS
+        | GIT_STATUS_OPT_EXCLUDE_SUBMODULES
+        | GIT_STATUS_OPT_RENAMES_HEAD_TO_INDEX
+        | GIT_STATUS_OPT_RENAMES_INDEX_TO_WORKDIR;
+    QByteArray pathspec = relPrefix;
+    char *pathspecEntry = nullptr;
+    git_strarray pathspecArray{};
+    if (!pathspec.isEmpty()) {
+        pathspecEntry = pathspec.data();
+        pathspecArray.strings = &pathspecEntry;
+        pathspecArray.count = 1;
+        options.pathspec = pathspecArray;
+        // A directory literally named a[1] is a path, not a glob.
+        options.flags |= GIT_STATUS_OPT_DISABLE_PATHSPEC_MATCH;
+    }
+
+    SignForeachState state;
+    state.cancel = &cancel;
+    state.deadline = deadline;
+    state.relPrefix = &result.relPrefix;
+    state.probe = &result;
+    const int rc = git_status_foreach_ext(repo.get(), &options, collectGitSigns, &state);
+    if (rc != 0 || state.aborted || cancel.cancelled() || Clock::now() >= deadline)
+        return false;
+    *probe = std::move(result);
+    return true;
+#else
+    Q_UNUSED(folder)
+    Q_UNUSED(cancel)
+    Q_UNUSED(deadlineMs)
+    return false;
+#endif
+}
+
+bool gitSignsRepoAvailable(const QByteArray &folder)
+{
+#ifdef HAVE_LIBGIT2
+    if (folder.isEmpty())
+        return false;
+    QByteArray canonicalFolder;
+    if (!canonicalPath(folder, &canonicalFolder) || !hasGitAncestor(canonicalFolder))
+        return false;
+    initGit();
+    git_repository *rawRepo = nullptr;
+    if (git_repository_open_ext(&rawRepo, canonicalFolder.constData(), 0, nullptr) != 0) {
+        if (rawRepo != nullptr)
+            git_repository_free(rawRepo);
+        return false;
+    }
+    const bool worktree = git_repository_workdir(rawRepo) != nullptr;
+    git_repository_free(rawRepo);
+    return worktree;
+#else
+    Q_UNUSED(folder)
+    return false;
+#endif
+}
+
+quint16 gitSignsForRelative(const GitSignProbe &probe,
+                            const QByteArray &relativePath, bool isDir)
+{
+    if (!probe.available || relativePath.isEmpty())
+        return GitSignNone;
+    const QByteArray full = probe.relPrefix.isEmpty()
+        ? relativePath : probe.relPrefix + '/' + relativePath;
+    quint16 bits = probe.exact.value(full, GitSignNone);
+    if (isDir)
+        bits = quint16(bits | probe.aggregate.value(full, GitSignNone));
+    return bits;
+}
+
+quint16 gitStagedForRelative(const GitSignProbe &probe,
+                             const QByteArray &relativePath, bool isDir)
+{
+    if (!probe.available || relativePath.isEmpty())
+        return GitSignNone;
+    const QByteArray full = probe.relPrefix.isEmpty()
+        ? relativePath : probe.relPrefix + '/' + relativePath;
+    quint16 bits = probe.staged.exact.value(full, GitSignNone);
+    if (isDir)
+        bits = quint16(bits | probe.staged.aggregate.value(full, GitSignNone));
+    return bits;
+}
+
+quint16 gitUnstagedForRelative(const GitSignProbe &probe,
+                               const QByteArray &relativePath, bool isDir)
+{
+    if (!probe.available || relativePath.isEmpty())
+        return GitSignNone;
+    const QByteArray full = probe.relPrefix.isEmpty()
+        ? relativePath : probe.relPrefix + '/' + relativePath;
+    quint16 bits = probe.unstaged.exact.value(full, GitSignNone);
+    if (isDir)
+        bits = quint16(bits | probe.unstaged.aggregate.value(full, GitSignNone));
+    return bits;
+}
+
+bool gitSignWatchDirs(const QByteArray &folder, QVector<QByteArray> *dirs)
+{
+    if (dirs == nullptr)
+        return false;
+    dirs->clear();
+#ifdef HAVE_LIBGIT2
+    if (folder.isEmpty())
+        return false;
+    QByteArray canonicalFolder;
+    if (!canonicalPath(folder, &canonicalFolder) || !hasGitAncestor(canonicalFolder))
+        return false;
+    initGit();
+    git_repository *rawRepo = nullptr;
+    if (git_repository_open_ext(&rawRepo, canonicalFolder.constData(), 0, nullptr) != 0) {
+        if (rawRepo != nullptr)
+            git_repository_free(rawRepo);
+        return false;
+    }
+    GitRepository repo;
+    repo.reset(rawRepo);
+    if (git_repository_workdir(repo.get()) == nullptr)
+        return false;
+    const char *rawGitDir = git_repository_path(repo.get());
+    if (rawGitDir == nullptr || *rawGitDir == '\0')
+        return false;
+    QByteArray gitDir(rawGitDir);
+    while (gitDir.size() > 1 && gitDir.endsWith('/'))
+        gitDir.chop(1);
+    if (gitDir.isEmpty())
+        return false;
+    dirs->append(gitDir);
+
+    // Loose branch refs can sit in nested directories (feature/foo). Watch
+    // each existing directory under refs/heads so a commit or branch update
+    // produces an event without touching the object store.
+    const QByteArray heads = gitDir + QByteArrayLiteral("/refs/heads");
+    struct stat info;
+    if (::stat(heads.constData(), &info) == 0 && S_ISDIR(info.st_mode)) {
+        QVector<QByteArray> pending;
+        pending.append(heads);
+        dirs->append(heads);
+        while (!pending.isEmpty()) {
+            const QByteArray current = pending.takeLast();
+            DIR *directory = ::opendir(current.constData());
+            if (directory == nullptr)
+                continue;
+            while (const dirent *entry = ::readdir(directory)) {
+                if (entry->d_name[0] == '.'
+                    && (entry->d_name[1] == '\0'
+                        || (entry->d_name[1] == '.' && entry->d_name[2] == '\0')))
+                    continue;
+                const QByteArray child = current + '/' + QByteArray(entry->d_name);
+                struct stat childInfo;
+                if (::stat(child.constData(), &childInfo) == 0 && S_ISDIR(childInfo.st_mode)) {
+                    dirs->append(child);
+                    pending.append(child);
+                }
+            }
+            ::closedir(directory);
+        }
+    }
+    return true;
+#else
+    Q_UNUSED(folder)
+    return false;
+#endif
+}
+
+static QString signCountsTextFor(
+    const GitSignProbe &probe,
+    const QHash<QByteArray, std::array<quint32, 6>> &aggregateCounts,
+    const QByteArray &relativePath, bool isDir, quint16 bits)
+{
+    if (!probe.available || relativePath.isEmpty() || bits == GitSignNone)
+        return QString();
+    const QByteArray full = probe.relPrefix.isEmpty()
+        ? relativePath : probe.relPrefix + '/' + relativePath;
+    std::array<quint32, 6> counts{};
+    if (isDir) {
+        const auto found = aggregateCounts.constFind(full);
+        if (found != aggregateCounts.cend())
+            counts = found.value();
+    }
+    for (int bit = 0; bit < 6; ++bit) {
+        if ((bits & quint16(1u << bit)) != 0 && counts[size_t(bit)] == 0)
+            counts[size_t(bit)] = 1;
+    }
+    QString out;
+    for (int bit = 0; bit < 6; ++bit) {
+        if (bit > 0)
+            out += QLatin1Char(',');
+        out += QString::number(counts[size_t(bit)]);
+    }
+    return out;
+}
+
+QString gitSignCountsText(const GitSignProbe &probe,
+                          const QByteArray &relativePath, bool isDir,
+                          quint16 bits)
+{
+    return signCountsTextFor(probe, probe.aggregateCounts, relativePath, isDir, bits);
+}
+
+QString gitStagedCountsText(const GitSignProbe &probe,
+                            const QByteArray &relativePath, bool isDir,
+                            quint16 bits)
+{
+    return signCountsTextFor(probe, probe.staged.aggregateCounts,
+                             relativePath, isDir, bits);
+}
+
+QString gitUnstagedCountsText(const GitSignProbe &probe,
+                              const QByteArray &relativePath, bool isDir,
+                              quint16 bits)
+{
+    return signCountsTextFor(probe, probe.unstaged.aggregateCounts,
+                             relativePath, isDir, bits);
+}
+
 QJsonObject gitInfoToJsonObject(const GitInfo &info)
 {
     QJsonObject object;
@@ -366,4 +806,357 @@ QJsonObject gitInfoToJsonObject(const GitInfo &info)
     object.insert(QStringLiteral("ctime"), info.ctime);
     object.insert(QStringLiteral("remote"), info.remote);
     return object;
+}
+
+namespace {
+
+#ifdef HAVE_LIBGIT2
+
+struct PreparedGitPaths {
+    GitRepository repo;
+    QVector<QByteArray> relative;
+    bool wholeRepository = false;
+};
+
+struct GitPathspec {
+    QVector<char *> pointers;
+    git_strarray array{};
+};
+
+GitActionResult gitActionFailure(const char *code, const char *message)
+{
+    return {false, QString::fromLatin1(code), QString::fromLatin1(message)};
+}
+
+bool prepareGitPaths(const QByteArray &folder, const QVector<QByteArray> &paths,
+                     PreparedGitPaths *prepared, GitActionResult *error,
+                     bool allowFolder = false)
+{
+    // Validate and canonicalize the requested folder plus each selection
+    // path before handing them to libgit2. Relative paths and paths outside
+    // the folder are rejected; the resulting UTF-8 strings are owned by the
+    // returned PreparedGitPaths value.
+    initGit();
+    QByteArray cleanFolder;
+    if (!cleanRawPath(folder, &cleanFolder)) {
+        *error = gitActionFailure("invalid-path",
+            "The folder identity is malformed");
+        return false;
+    }
+    QByteArray canonicalFolder;
+    if (!canonicalPath(cleanFolder, &canonicalFolder))
+        canonicalFolder = cleanFolder;
+    git_repository *rawRepo = nullptr;
+    if (git_repository_open_ext(&rawRepo, canonicalFolder.constData(), 0, nullptr) != 0) {
+        if (rawRepo != nullptr)
+            git_repository_free(rawRepo);
+        const git_error *gitError = git_error_last();
+        if (gitError != nullptr && gitError->message != nullptr
+            && QString::fromUtf8(gitError->message).contains(
+                QStringLiteral("could not find repository"), Qt::CaseInsensitive)) {
+            *error = gitActionFailure("not-repository",
+                "This folder is not inside a Git repository");
+        } else {
+            *error = gitActionFailure("not-repository",
+                "This folder is not inside a Git repository");
+        }
+        return false;
+    }
+    prepared->repo.reset(rawRepo);
+    if (git_repository_workdir(prepared->repo.get()) == nullptr) {
+        *error = gitActionFailure("not-repository",
+            "Git actions need a working tree");
+        return false;
+    }
+    const QByteArray rawWorkdir(git_repository_workdir(prepared->repo.get()));
+    QByteArray workdir;
+    if (!canonicalPath(rawWorkdir, &workdir))
+        workdir = rawWorkdir;
+    while (workdir.size() > 1 && workdir.endsWith('/'))
+        workdir.chop(1);
+
+    QByteArray baseRelative;
+    if (canonicalFolder == workdir) {
+        baseRelative.clear();
+    } else if (workdir == "/") {
+        if (!canonicalFolder.startsWith('/')) {
+            *error = gitActionFailure("invalid-path",
+                "The folder is outside this repository");
+            return false;
+        }
+        baseRelative = canonicalFolder.mid(1);
+    } else if (canonicalFolder.startsWith(workdir + '/')) {
+        baseRelative = canonicalFolder.mid(workdir.size() + 1);
+    } else {
+        *error = gitActionFailure("invalid-path",
+            "The folder is outside this repository");
+        return false;
+    }
+
+    if (paths.isEmpty()) {
+        *error = gitActionFailure("invalid-argument", "No files are selected");
+        return false;
+    }
+    for (const QByteArray &rawPath : paths) {
+        QByteArray cleanPath;
+        if (!cleanRawPath(rawPath, &cleanPath)) {
+            *error = gitActionFailure("invalid-path",
+                "A selected path identity is malformed");
+            return false;
+        }
+        if (cleanPath == cleanFolder) {
+            if (!allowFolder) {
+                *error = gitActionFailure("invalid-argument",
+                    "The current folder cannot be changed");
+                return false;
+            }
+            if (baseRelative.isEmpty())
+                prepared->wholeRepository = true;
+            else
+                prepared->relative.append(baseRelative);
+            continue;
+        }
+        QByteArray suffix;
+        if (cleanFolder == "/") {
+            if (!cleanPath.startsWith('/')) {
+                *error = gitActionFailure("invalid-path",
+                    "A selected path is outside the current folder");
+                return false;
+            }
+            suffix = cleanPath.mid(1);
+        } else if (cleanPath.startsWith(cleanFolder + '/')) {
+            suffix = cleanPath.mid(cleanFolder.size() + 1);
+        } else {
+            *error = gitActionFailure("invalid-path",
+                "A selected path is outside the current folder");
+            return false;
+        }
+        if (suffix.isEmpty()) {
+            *error = gitActionFailure("invalid-argument",
+                "A selected path is outside the current folder");
+            return false;
+        }
+        const QByteArray relative = baseRelative.isEmpty()
+            ? suffix : baseRelative + '/' + suffix;
+        prepared->relative.append(relative);
+    }
+    return true;
+}
+
+GitPathspec makeGitPathspec(QVector<QByteArray> &relative)
+{
+    GitPathspec out;
+    out.pointers.reserve(relative.size());
+    for (QByteArray &path : relative)
+        out.pointers.append(path.data());
+    out.array.strings = out.pointers.data();
+    out.array.count = size_t(out.pointers.size());
+    return out;
+}
+
+#endif // HAVE_LIBGIT2
+
+} // namespace
+
+static GitActionResult gitStageImpl(const QByteArray &folder,
+                                    const QVector<QByteArray> &paths,
+                                    bool allowFolder)
+{
+#ifdef HAVE_LIBGIT2
+    PreparedGitPaths prepared;
+    GitActionResult failure;
+    if (!prepareGitPaths(folder, paths, &prepared, &failure, allowFolder))
+        return failure;
+    git_index *rawIndex = nullptr;
+    if (git_repository_index(&rawIndex, prepared.repo.get()) != 0) {
+        if (rawIndex != nullptr)
+            git_index_free(rawIndex);
+        return gitActionFailure("git-failed", "Could not open the Git index");
+    }
+    std::unique_ptr<git_index, GitDeleter<git_index, git_index_free>> index(rawIndex);
+    if (prepared.relative.isEmpty())
+        prepared.relative.append(QByteArrayLiteral("*"));
+    GitPathspec pathspec = makeGitPathspec(prepared.relative);
+    // add_all stages new and modified entries (and resolves conflicts);
+    // update_all stages deletions and refreshes tracked content. Together they
+    // match `git add -A -- <paths>`.
+    if (git_index_add_all(index.get(), &pathspec.array,
+                          GIT_INDEX_ADD_DISABLE_PATHSPEC_MATCH, nullptr, nullptr) != 0)
+        return gitActionFailure("git-failed", "Could not stage the selected paths");
+    if (git_index_update_all(index.get(), &pathspec.array, nullptr, nullptr) != 0)
+        return gitActionFailure("git-failed", "Could not stage the selected paths");
+    if (git_index_write(index.get()) != 0)
+        return gitActionFailure("git-failed", "Could not write the Git index");
+    return {true, {}, {}};
+#else
+    Q_UNUSED(folder)
+    Q_UNUSED(paths)
+    Q_UNUSED(allowFolder)
+    return {false, QStringLiteral("unavailable"),
+            QStringLiteral("Git actions require the libgit2 build")};
+#endif
+}
+
+GitActionResult gitStagePaths(const QByteArray &folder,
+                              const QVector<QByteArray> &paths)
+{
+    return gitStageImpl(folder, paths, false);
+}
+
+GitActionResult gitStageAll(const QByteArray &folder)
+{
+    return gitStageImpl(folder, QVector<QByteArray>{folder}, true);
+}
+
+static GitActionResult gitUnstageImpl(const QByteArray &folder,
+                                      const QVector<QByteArray> &paths,
+                                      bool allowFolder)
+{
+#ifdef HAVE_LIBGIT2
+    PreparedGitPaths prepared;
+    GitActionResult failure;
+    if (!prepareGitPaths(folder, paths, &prepared, &failure, allowFolder))
+        return failure;
+    git_object *rawHead = nullptr;
+    if (git_revparse_single(&rawHead, prepared.repo.get(), "HEAD^{commit}") != 0)
+        rawHead = nullptr; // unborn branch: clearing the index matches HEAD
+    GitObject head;
+    head.reset(rawHead);
+    if (prepared.relative.isEmpty())
+        prepared.relative.append(QByteArrayLiteral("*"));
+    GitPathspec pathspec = makeGitPathspec(prepared.relative);
+    if (git_reset_default(prepared.repo.get(), head.get(), &pathspec.array) != 0)
+        return gitActionFailure("git-failed", "Could not unstage the selected paths");
+    return {true, {}, {}};
+#else
+    Q_UNUSED(folder)
+    Q_UNUSED(paths)
+    Q_UNUSED(allowFolder)
+    return {false, QStringLiteral("unavailable"),
+            QStringLiteral("Git actions require the libgit2 build")};
+#endif
+}
+
+GitActionResult gitUnstagePaths(const QByteArray &folder,
+                                const QVector<QByteArray> &paths)
+{
+    return gitUnstageImpl(folder, paths, false);
+}
+
+GitActionResult gitUnstageAll(const QByteArray &folder)
+{
+    return gitUnstageImpl(folder, QVector<QByteArray>{folder}, true);
+}
+
+static GitActionResult gitDiscardImpl(const QByteArray &folder,
+                                      const QVector<QByteArray> &paths,
+                                      bool allowFolder)
+{
+#ifdef HAVE_LIBGIT2
+    PreparedGitPaths prepared;
+    GitActionResult failure;
+    if (!prepareGitPaths(folder, paths, &prepared, &failure, allowFolder))
+        return failure;
+    git_object *rawHead = nullptr;
+    if (git_revparse_single(&rawHead, prepared.repo.get(), "HEAD^{commit}") != 0)
+        rawHead = nullptr;
+    GitObject head;
+    head.reset(rawHead);
+    if (prepared.wholeRepository && head.get() != nullptr) {
+        git_checkout_options checkout = {};
+        git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION);
+        checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING
+            | GIT_CHECKOUT_REMOVE_UNTRACKED;
+        if (git_checkout_tree(prepared.repo.get(), head.get(), &checkout) != 0)
+            return gitActionFailure("git-failed", "Could not discard the selected changes");
+        return {true, {}, {}};
+    }
+    if (prepared.relative.isEmpty())
+        prepared.relative.append(QByteArrayLiteral("*"));
+    GitPathspec pathspec = makeGitPathspec(prepared.relative);
+    if (git_reset_default(prepared.repo.get(), head.get(), &pathspec.array) != 0)
+        return gitActionFailure("git-failed", "Could not reset the selected index entries");
+    git_index *rawIndex = nullptr;
+    if (git_repository_index(&rawIndex, prepared.repo.get()) != 0) {
+        if (rawIndex != nullptr)
+            git_index_free(rawIndex);
+        return gitActionFailure("git-failed", "Could not open the Git index");
+    }
+    std::unique_ptr<git_index, GitDeleter<git_index, git_index_free>> index(rawIndex);
+    git_checkout_options checkout = {};
+    git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION);
+    checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING
+        | GIT_CHECKOUT_REMOVE_UNTRACKED | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
+    checkout.paths = pathspec.array;
+    if (git_checkout_index(prepared.repo.get(), index.get(), &checkout) != 0)
+        return gitActionFailure("git-failed", "Could not discard the selected changes");
+    return {true, {}, {}};
+#else
+    Q_UNUSED(folder)
+    Q_UNUSED(paths)
+    Q_UNUSED(allowFolder)
+    return {false, QStringLiteral("unavailable"),
+            QStringLiteral("Git actions require the libgit2 build")};
+#endif
+}
+
+GitActionResult gitDiscardPaths(const QByteArray &folder,
+                                const QVector<QByteArray> &paths)
+{
+    return gitDiscardImpl(folder, paths, false);
+}
+
+GitActionResult gitDiscardAll(const QByteArray &folder)
+{
+    return gitDiscardImpl(folder, QVector<QByteArray>{folder}, true);
+}
+
+static GitActionResult gitRestoreImpl(const QByteArray &folder,
+                                     const QVector<QByteArray> &paths,
+                                     bool allowFolder)
+{
+#ifdef HAVE_LIBGIT2
+    PreparedGitPaths prepared;
+    GitActionResult failure;
+    if (!prepareGitPaths(folder, paths, &prepared, &failure, allowFolder))
+        return failure;
+    git_index *rawIndex = nullptr;
+    if (git_repository_index(&rawIndex, prepared.repo.get()) != 0) {
+        if (rawIndex != nullptr)
+            git_index_free(rawIndex);
+        return gitActionFailure("git-failed", "Could not open the Git index");
+    }
+    std::unique_ptr<git_index, GitDeleter<git_index, git_index_free>> index(rawIndex);
+    git_checkout_options checkout = {};
+    git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION);
+    checkout.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_RECREATE_MISSING
+        | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
+    GitPathspec pathspec;
+    if (!prepared.wholeRepository) {
+        if (prepared.relative.isEmpty())
+            prepared.relative.append(QByteArrayLiteral("*"));
+        pathspec = makeGitPathspec(prepared.relative);
+        checkout.paths = pathspec.array;
+    }
+    if (git_checkout_index(prepared.repo.get(), index.get(), &checkout) != 0)
+        return gitActionFailure("git-failed", "Could not restore the selected changes");
+    return {true, {}, {}};
+#else
+    Q_UNUSED(folder)
+    Q_UNUSED(paths)
+    Q_UNUSED(allowFolder)
+    return {false, QStringLiteral("unavailable"),
+            QStringLiteral("Git actions require the libgit2 build")};
+#endif
+}
+
+GitActionResult gitRestorePaths(const QByteArray &folder,
+                                const QVector<QByteArray> &paths)
+{
+    return gitRestoreImpl(folder, paths, false);
+}
+
+GitActionResult gitRestoreAll(const QByteArray &folder)
+{
+    return gitRestoreImpl(folder, QVector<QByteArray>{folder}, true);
 }

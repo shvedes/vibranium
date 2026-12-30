@@ -48,7 +48,7 @@ SERVICES = {
     "pipewire", "cups", "portal", "gvfs",
 }
 ISOLATION = {"target", "probe", "run", "live"}
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+$")
 
 META_FIELDS = {"description"}
 
@@ -57,6 +57,9 @@ TARGET_FIELDS = {
     "services", "artifacts", "needs", "isolation", "deadline_s",
     "estimate_s", "profiles", "manual", "weight", "exclusive",
     "args", "env",
+    # Optional provenance fields for generated/extended catalogs. Legacy
+    # catalog.toml omits them; the frozen plan supplies them in CI.
+    "module", "level", "plane", "adapter", "owner",
 }
 
 # Target ``env`` is applied by the scheduler as extra environment on
@@ -103,10 +106,32 @@ class Target:
     exclusive: bool = False
     args: list = field(default_factory=list)
     env: dict = field(default_factory=dict)
+    module: str = ""
+    level: str = ""
+    plane: str = ""
+    adapter: str = ""
+    owner: str = ""
 
     @property
     def short_name(self):
         return self.id.split("/", 1)[1] if "/" in self.id else self.id
+
+    def provenance(self):
+        """Structured identity fields available without the frozen plan.
+
+        Structured ids of the form ``module/level/name`` carry module/level
+        implicitly; explicit catalog fields take precedence.
+        """
+        parts = self.id.split("/")
+        mod = self.module or (parts[0] if len(parts) >= 3 else "")
+        level = self.level or (parts[1] if len(parts) >= 3 else "")
+        return {
+            "module": mod,
+            "level": level,
+            "plane": self.plane,
+            "adapter": self.adapter,
+            "owner": self.owner,
+        }
 
 
 @dataclass
@@ -254,6 +279,11 @@ def load_catalog(path, repo_root):
             exclusive=bool(raw.get("exclusive", False)),
             args=[str(a) for a in (raw.get("args") or [])],
             env={str(k): str(v) for k, v in (raw.get("env") or {}).items()},
+            module=str(raw.get("module") or ""),
+            level=str(raw.get("level") or ""),
+            plane=str(raw.get("plane") or ""),
+            adapter=str(raw.get("adapter") or ""),
+            owner=str(raw.get("owner") or ""),
         )
         cat.targets[tid] = t
 
@@ -355,16 +385,167 @@ def load_catalog(path, repo_root):
     return cat, errors
 
 
-def load_expected_failures(path, catalog):
-    """Validate the precise expected-failure registry.
+def platform_key():
+    """Exact environment platform token used by quarantine matching."""
+    import platform
+    import sys
+    return f"{sys.platform}-{platform.machine() or 'unknown'}"
 
-    Each entry waives exactly one assertion of one target, matched on
-    target id + assertion label + a failure-signature regex, with a
-    reason, owner and expiry date. Returns (entries, errors).
+
+def load_quarantine(path, catalog, today=None):
+    """Validate the quarantine registry (proposal-v5 §6).
+
+    Quarantine entries are environment-scoped: target + exact platform +
+    adapter + image digest. They are deliberately separate from precise
+    expected failures and expire (default <=14 days; up to 30 days with a
+    recorded approval/self-review). Expired entries fail closed before any
+    target runs.
     """
     import datetime
     entries = []
     errors = []
+    allowed = {
+        "target", "owner", "issue", "evidence", "created", "expires",
+        "platform", "adapter", "image", "approved_by",
+    }
+    if not os.path.isfile(path):
+        return entries, [f"quarantine file missing: {path}"]
+    try:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return entries, [f"quarantine cannot be loaded: {exc}"]
+    unknown_top = set(data) - {"schema", "quarantine"}
+    if unknown_top:
+        errors.append(f"quarantine: unknown top-level fields {sorted(unknown_top)}")
+    if data.get("schema") != 1:
+        errors.append("quarantine: schema must be 1")
+    raw_entries = data.get("quarantine") or []
+    if not isinstance(raw_entries, list):
+        return entries, errors + ["quarantine: entries must be an array of tables"]
+    today = today or datetime.date.today()
+    if isinstance(today, str):
+        today = datetime.date.fromisoformat(today)
+    seen = set()
+    required = ("target", "owner", "issue", "evidence", "platform",
+                "adapter", "image")
+    for idx, raw in enumerate(raw_entries):
+        if not isinstance(raw, dict):
+            errors.append(f"quarantine #{idx}: not a table")
+            continue
+        where = raw.get("target", f"#{idx}")
+        for key in sorted(set(raw) - allowed):
+            errors.append(f"quarantine {where!r}: unknown field {key!r}")
+        for key in required:
+            val = raw.get(key)
+            if not isinstance(val, str) or not val.strip():
+                errors.append(f"quarantine {where!r}: missing {key!r}")
+        target = raw.get("target")
+        if isinstance(target, str) and target:
+            if target not in catalog.targets:
+                errors.append(f"quarantine {where!r}: unknown target")
+            env_key = (target, raw.get("platform"), raw.get("adapter"), raw.get("image"))
+            if env_key in seen:
+                errors.append(
+                    f"quarantine {where!r}: duplicate entry for target/environment")
+            seen.add(env_key)
+            cat_target = catalog.targets.get(target)
+            adapter = raw.get("adapter")
+            if cat_target is not None and cat_target.adapter and adapter and adapter != cat_target.adapter:
+                errors.append(
+                    f"quarantine {where!r}: adapter {adapter!r} does not match "
+                    f"target adapter {cat_target.adapter!r}")
+            image = raw.get("image")
+            if (isinstance(image, str) and image
+                    and image != "local"
+                    and not re.match(r"^sha256:[0-9a-f]{64}$", image)):
+                errors.append(
+                    f"quarantine {where!r}: image must be 'local' or a sha256 digest")
+        issue = raw.get("issue", "")
+        if isinstance(issue, str) and issue and not re.match(r"^https?://\S+$", issue):
+            errors.append(f"quarantine {where!r}: issue must be an http(s) URL")
+        approved = raw.get("approved_by")
+        if approved is not None and (not isinstance(approved, str) or not approved.strip()):
+            errors.append(f"quarantine {where!r}: approved_by must be a non-empty string")
+        created = raw.get("created")
+        if isinstance(created, str):
+            try:
+                created_date = datetime.date.fromisoformat(created)
+            except ValueError:
+                errors.append(f"quarantine {where!r}: invalid created {created!r}")
+                created_date = None
+        elif isinstance(created, datetime.datetime):
+            errors.append(f"quarantine {where!r}: created must be a date, not a timestamp")
+            created_date = None
+        elif isinstance(created, datetime.date):
+            created_date = created
+        else:
+            errors.append(f"quarantine {where!r}: missing/invalid created")
+            created_date = None
+        expires_raw = raw.get("expires")
+        if isinstance(expires_raw, str):
+            try:
+                exp = datetime.date.fromisoformat(expires_raw)
+            except ValueError:
+                errors.append(f"quarantine {where!r}: invalid expires {expires_raw!r}")
+                exp = None
+        elif isinstance(expires_raw, datetime.datetime):
+            errors.append(f"quarantine {where!r}: expires must be a date, not a timestamp")
+            exp = None
+        elif isinstance(expires_raw, datetime.date):
+            exp = expires_raw
+        else:
+            errors.append(f"quarantine {where!r}: missing/invalid expires")
+            exp = None
+        if isinstance(created_date, datetime.date) and created_date > today:
+            errors.append(f"quarantine {where!r}: created is in the future")
+        if isinstance(exp, datetime.date) and exp < today:
+            errors.append(f"quarantine {where!r}: expired {exp} — remove it or fix the target")
+        if created_date is not None and exp is not None:
+            days = (exp - created_date).days
+            if days < 0:
+                errors.append(f"quarantine {where!r}: expires before created")
+            elif days > 30:
+                errors.append(f"quarantine {where!r}: expiry exceeds 30-day maximum from created")
+            elif days > 14 and not (isinstance(approved, str) and approved.strip()):
+                errors.append(
+                    f"quarantine {where!r}: expiry exceeds 14 days without approved_by")
+        entry = dict(raw)
+        if created_date is not None:
+            entry["created"] = created_date.isoformat()
+        if exp is not None:
+            entry["expires"] = exp.isoformat()
+        entries.append(entry)
+    return entries, errors
+
+
+def find_quarantine(entries, target_id, adapter, image, platform):
+    """Return the exact environment-scoped quarantine entry for a target."""
+    for entry in entries:
+        if (entry.get("target") == target_id
+                and entry.get("adapter") == adapter
+                and entry.get("image") == image
+                and entry.get("platform") == platform):
+            return entry
+    return None
+
+
+def load_expected_failures(path, catalog):
+    """Validate the precise expected-failure registry.
+
+    Hardened contract: each entry waives exactly one assertion of one target
+    and must carry a target, assertion/case id, failure-signature regex,
+    reason, owner, issue URL, created date, expiry date and environment
+    scope. Unknown fields, duplicates, expired entries and expiries beyond
+    the 90-day maximum (from created) are rejected.
+    """
+    import datetime
+    entries = []
+    errors = []
+    allowed = {
+        "target", "assertion", "signature", "reason", "owner",
+        "issue", "created", "expires", "environment",
+    }
     if not os.path.isfile(path):
         return entries, [f"expected-failures file missing: {path}"]
     try:
@@ -372,29 +553,66 @@ def load_expected_failures(path, catalog):
             data = tomllib.load(fh)
     except tomllib.TOMLDecodeError as exc:
         return entries, [f"expected-failures cannot be loaded: {exc}"]
+    unknown_top = set(data) - {"xfail"}
+    if unknown_top:
+        errors.append(f"expected-failures: unknown top-level fields {sorted(unknown_top)}")
     today = datetime.date.today()
-    for raw in data.get("xfail") or []:
-        where = raw.get("target", "?")
-        for key in ("target", "assertion", "signature", "reason", "owner", "expires"):
+    seen = set()
+    for idx, raw in enumerate(data.get("xfail") or []):
+        if not isinstance(raw, dict):
+            errors.append(f"xfail #{idx}: not a table")
+            continue
+        where = raw.get("target", f"#{idx}")
+        for key in sorted(set(raw) - allowed):
+            errors.append(f"xfail {where!r}: unknown field {key!r}")
+        for key in ("target", "assertion", "signature", "reason", "owner",
+                    "issue", "created", "expires", "environment"):
             if not raw.get(key):
                 errors.append(f"xfail {where!r}: missing {key!r}")
-        if raw.get("target") not in catalog.targets:
+        if raw.get("target") and raw.get("target") not in catalog.targets:
             errors.append(f"xfail {where!r}: unknown target")
+        key = (raw.get("target"), raw.get("assertion"))
+        if all(key):
+            if key in seen:
+                errors.append(f"xfail {where!r}: duplicate entry for {key[1]!r}")
+            seen.add(key)
+        issue = raw.get("issue", "")
+        if issue and isinstance(issue, str) and not re.match(r"^https?://\S+$", issue):
+            errors.append(f"xfail {where!r}: issue must be an http(s) URL")
+        created = raw.get("created")
+        if isinstance(created, str):
+            try:
+                created_date = datetime.date.fromisoformat(created)
+            except ValueError:
+                errors.append(f"xfail {where!r}: invalid created {created!r}")
+                created_date = None
+        elif isinstance(created, datetime.date):
+            created_date = created
+        else:
+            errors.append(f"xfail {where!r}: missing/invalid created")
+            created_date = None
         exp = raw.get("expires")
         if isinstance(exp, str):
             try:
                 exp = datetime.date.fromisoformat(exp)
             except ValueError:
                 errors.append(f"xfail {where!r}: invalid expires {raw.get('expires')!r}")
+                exp = None
+        elif not isinstance(exp, datetime.date):
+            exp = None
         if isinstance(exp, datetime.date) and exp < today:
             errors.append(f"xfail {where!r}: expired {exp} — remove it or fix the test")
+        if created_date is not None and exp is not None:
+            if exp < created_date:
+                errors.append(f"xfail {where!r}: expires before created")
+            elif (exp - created_date).days > 90:
+                errors.append(f"xfail {where!r}: expiry exceeds 90-day maximum from created")
         try:
             re.compile(raw.get("signature", ""))
         except re.error as exc:
             errors.append(f"xfail {where!r}: bad signature regex: {exc}")
         entries.append(dict(raw))
     return entries, errors
-
 
 GROUPS = {"architecture", "js", "qml", "static", "cli", "native", "compositor"}
 

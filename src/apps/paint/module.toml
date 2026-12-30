@@ -1,0 +1,74 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/paint"
+kind = "app"
+summary = "app/paint module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/paint"
+source = [
+  "src/apps/paint/ARCHITECTURE.md",
+  "src/apps/paint/Makefile",
+  "src/apps/paint/app/**",
+  "src/apps/paint/module.toml",
+  "src/apps/paint/qml/**",
+  "src/apps/paint/share/**",
+]
+tests = [
+  "src/apps/paint/tests/component/paint-standalone-test.sh",
+  "src/apps/paint/tests/contract/paint-contract-test.sh",
+  "src/apps/paint/tests/unit/paint-deep.test.mjs",
+  "src/apps/paint/tests/unit/paint-model.test.mjs",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/paint"
+env_var = "VB_PAINT_APP_BIN"
+entry_env_var = "VB_PAINT_APP_ROOT"
+description = "Paint application (vb-app-paint) and its staged bundle QML"
+produces = ["bin/vb-app-paint", "qml/Paint/PaintWindow.qml"]
+make_targets = ["all"]
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/paint/component/paint-standalone"
+file = "src/apps/paint/tests/component/paint-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/paint"]
+deadline_s = 900
+initial_estimate_s = 90
+
+[[target]]
+id = "app/paint/contract/paint-contract"
+file = "src/apps/paint/tests/contract/paint-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/paint/unit/paint-deep"
+file = "src/apps/paint/tests/unit/paint-deep.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/paint/unit/paint-model"
+file = "src/apps/paint/tests/unit/paint-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

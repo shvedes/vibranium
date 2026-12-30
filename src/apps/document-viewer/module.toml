@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/document-viewer"
+kind = "app"
+summary = "app/document-viewer module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/document-viewer"
+source = ["src/apps/document-viewer/**"]
+tests = []
+fixtures = []

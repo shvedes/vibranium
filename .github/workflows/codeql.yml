@@ -1,7 +1,11 @@
 # CodeQL advanced setup.
 #
-# Every language runs the `security-and-quality` query suite, which contains
-# all of `security-extended` plus maintainability and reliability checks.
+# Only the languages this repository actually uses are in the matrix: Actions,
+# C/C++, JavaScript/TypeScript (the QML script libraries), and Python. Go and
+# Rust are absent because their only files here are nvim templates under
+# config/, not project code. Every configured language runs the
+# `security-and-quality` query suite, which contains all of `security-extended`
+# plus maintainability and reliability checks.
 # C/C++ is analyzed from a real compile of the native components instead of
 # build-mode none, so CodeQL sees the exact flags, macros and headers.
 #
@@ -49,13 +53,9 @@ jobs:
             build-mode: none
           - language: c-cpp
             build-mode: manual
-          - language: go
-            build-mode: autobuild
           - language: javascript-typescript
             build-mode: none
           - language: python
-            build-mode: none
-          - language: rust
             build-mode: none
 
     steps:
@@ -84,12 +84,14 @@ jobs:
           # quality (correctness, maintainability) queries.
           queries: security-and-quality
 
-      # C/C++: compile every native component so CodeQL traces the real
-      # build. The packages are the Ubuntu equivalents of each Makefile's
-      # PKG_DEPS and PKG_DEPS_OPTIONAL, so optional code paths (thumbnails,
-      # archives, printing, PipeWire) are compiled and analyzed too. The
-      # sources need Qt >= 6.8 and recent PipeWire headers, which
-      # ubuntu-latest (26.04) provides.
+      # C/C++: compile every native product component so CodeQL traces the
+      # real build. The packages cover the Ubuntu equivalents of every
+      # Makefile's PKG_DEPS and PKG_DEPS_OPTIONAL, including MuPDF (document
+      # viewer), OpenSSL (PDF signatures), ffmpegthumbnailer (file-manager
+      # video thumbnails), WirePlumber/PulseAudio (audio-settings) and Qt
+      # Wayland client (the standalone lib/layershell plugin), so no native
+      # source is silently compiled out. The sources need Qt >= 6.8 and recent
+      # PipeWire headers, which ubuntu-latest (26.04) provides.
       - name: Install native build dependencies
         if: matrix.language == 'c-cpp'
         run: |
@@ -97,11 +99,13 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             build-essential clang pkgconf \
             qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-multimedia-dev qt6-svg-dev \
+            qt6-wayland-dev qt6-wayland-private-dev \
             libwayland-dev wayland-protocols libdbus-1-dev \
-            libpipewire-0.3-dev libspa-0.2-dev libpulse-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libpulse-dev libwireplumber-0.5-dev \
             libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev \
             libvips-dev libmediainfo-dev libarchive-dev liblzma-dev libzip-dev \
-            libcups2-dev libfontconfig-dev libglib2.0-dev libgit2-dev libsqlite3-dev libsystemd-dev
+            libcups2-dev libfontconfig-dev libglib2.0-dev libgit2-dev libsqlite3-dev libsystemd-dev \
+            libmupdf-dev libssl-dev libffmpegthumbnailer-dev
 
       - name: Show compiler versions
         if: matrix.language == 'c-cpp'
@@ -113,7 +117,10 @@ jobs:
         if: matrix.language == 'c-cpp'
         run: |
           set -euo pipefail
-          for dir in src/apps/*/ src/services/*/ src/tools/*/; do
+          # Every shipped native component. Shared libraries are built once
+          # through VB_SHARED_DIR; layershell has no component consumer yet
+          # but still builds and ships on its own.
+          for dir in src/apps/*/ src/services/*/ src/tools/*/ src/lib/layershell/; do
             echo "::group::make ${dir}"
             make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/src/$(basename "$dir")" \
               VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"

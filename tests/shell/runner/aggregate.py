@@ -1,0 +1,285 @@
+"""Canonical plan validation and shard aggregation (proposal-v5 §5.2).
+
+This module is the runner-owned aggregate authority for multi-shard runs:
+
+* re-verify the frozen plan digest (canonical JSON without ``digest``);
+* validate result JSONL records from every shard as one exact-once set
+  matching the plan targets (no missing, extra or duplicate target);
+* reject unknown/empty/malformed result records;
+* apply the same deterministic exit precedence as the single-run collector;
+* provide deterministic shard assignment helpers for CI planning.
+
+It deliberately does not re-classify assertions or render Markdown;
+``ci/summary.py`` only presents the aggregate verdict.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+KNOWN_STATUSES = {
+    "OK", "FAIL", "SKIP", "BLOCK", "TIMEOUT", "ERROR", "CANCELLED",
+    "EMPTY", "XFAIL", "XPASS", "MALFORMED", "CRASH",
+    "QUARANTINED_FAIL", "QUARANTINED_PASS",
+}
+INFRA_STATUSES = {"BLOCK", "TIMEOUT", "ERROR", "EMPTY", "MALFORMED", "CRASH"}
+FAIL_STATUSES = {"FAIL", "XPASS"}
+MAX_RESULTS_BYTES = 64 * 1024 * 1024
+MAX_LINE_BYTES = 4 * 1024 * 1024
+# Run-level provenance that must be identical across every shard's result records.
+PROVENANCE_BINDING_KEYS = (
+    "plan_digest", "gate_kind", "base_sha", "head_sha", "merge_group_sha",
+    "source_sha", "image_digest", "bundle_digest", "manifest_digest",
+    "dependency_digest",
+)
+
+
+def canonical_plan_digest(plan: dict) -> str:
+    body = {k: v for k, v in plan.items() if k != "digest"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def load_plan(path: Path) -> tuple[dict | None, list[str]]:
+    errors: list[str] = []
+    try:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return None, [f"plan cannot be loaded: {exc}"]
+    if not isinstance(plan, dict) or plan.get("schema") != 1:
+        return None, ["plan has unsupported schema"]
+    if not isinstance(plan.get("targets"), list):
+        return None, ["plan targets must be a list"]
+    seen = set()
+    ids = []
+    for i, t in enumerate(plan["targets"]):
+        if not isinstance(t, dict):
+            errors.append(f"plan target #{i} is not an object")
+            continue
+        tid = t.get("id")
+        if not isinstance(tid, str) or not tid:
+            errors.append(f"plan target #{i} has invalid id")
+            continue
+        if tid in seen:
+            errors.append(f"plan has duplicate target {tid!r}")
+        seen.add(tid)
+        ids.append(tid)
+        if not isinstance(t.get("profiles"), list):
+            errors.append(f"plan target {tid!r} has no profiles list")
+    if not plan["targets"]:
+        errors.append("plan has no targets (empty selection is not a passing plan)")
+    digest = plan.get("digest")
+    if not isinstance(digest, str) or digest != canonical_plan_digest(plan):
+        errors.append("plan digest does not match canonical plan content")
+    return plan, errors
+
+
+def make_plan(targets: list[dict], **extra) -> dict:
+    """Build a canonical plan dict with digest (tests/planner helper)."""
+    plan = {"schema": 1, "targets": targets, **extra}
+    plan["digest"] = canonical_plan_digest(plan)
+    return plan
+
+
+def shard_targets(plan: dict, shards: int) -> list[list[str]]:
+    """Deterministic LPT-ish legal shard assignment, exact-once.
+
+    Orders by descending estimated cost (initial_estimate_s / deadline_s hint,
+    then id) and places each target on the least-loaded shard (id as tie-break).
+    Returns lists of target ids in target-id order per shard. Empty shards are
+    allowed only when shards > targets (the aggregate still sees the plan).
+    """
+    if shards < 1:
+        raise ValueError("shards must be >= 1")
+    targets = sorted(plan.get("targets", []), key=lambda t: t["id"])
+    def cost(t: dict) -> float:
+        v = t.get("initial_estimate_s")
+        if v is None:
+            v = t.get("estimate_s", 5)
+        return float(v) if isinstance(v, (int, float)) else 5.0
+    ordered = sorted(targets, key=lambda t: (-cost(t), t["id"]))
+    loads = [0.0] * shards
+    buckets: list[list[str]] = [[] for _ in range(shards)]
+    for t in ordered:
+        idx = min(range(shards), key=lambda i: (loads[i], i))
+        buckets[idx].append(t["id"])
+        loads[idx] += cost(t)
+    return [sorted(b) for b in buckets]
+
+
+def validate_shard_spec(spec: str) -> tuple[int, int]:
+    """Parse and validate a 1-based ``I/N`` shard specification."""
+    parts = str(spec).split("/", 1)
+    if len(parts) != 2:
+        raise ValueError("--shard must be I/N (1-based)")
+    try:
+        idx, count = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError("--shard must be I/N (1-based)") from exc
+    if count < 1 or idx < 1 or idx > count:
+        raise ValueError("--shard must satisfy 1 <= I <= N")
+    return idx, count
+
+
+def validate_shard_coverage(plan: dict, shards: int) -> list[str]:
+    """Exact-once coverage check for a proposed shard partition."""
+    errors: list[str] = []
+    if shards < 1:
+        return ["shard count must be >= 1"]
+    buckets = shard_targets(plan, shards)
+    flat = [tid for bucket in buckets for tid in bucket]
+    expected = [t["id"] for t in plan.get("targets", [])]
+    if sorted(flat) != sorted(expected):
+        errors.append("shard partition does not cover the frozen plan exactly once")
+    if len(flat) != len(set(flat)):
+        errors.append("shard partition assigns a target more than once")
+    for i, bucket in enumerate(buckets, 1):
+        if not bucket and shards <= len(expected):
+            errors.append(f"shard {i}/{shards} is empty")
+    return errors
+
+
+def read_results(paths: list[Path]) -> tuple[list[dict], list[str]]:
+    records: list[dict] = []
+    errors: list[str] = []
+    total_bytes = 0
+    for path in paths:
+        try:
+            with path.open("rb") as fh:
+                for lineno, raw in enumerate(fh, 1):
+                    total_bytes += len(raw)
+                    if len(raw) > MAX_LINE_BYTES or total_bytes > MAX_RESULTS_BYTES:
+                        errors.append(
+                            f"{path}:{lineno}: results exceed intake bounds "
+                            f"({MAX_RESULTS_BYTES // (1024 * 1024)} MiB total, "
+                            f"{MAX_LINE_BYTES // (1024 * 1024)} MiB per line)")
+                        return records, errors
+                    if not raw.strip():
+                        continue
+                    try:
+                        rec = json.loads(raw.decode("utf-8", errors="replace"))
+                    except ValueError:
+                        errors.append(f"{path}:{lineno}: invalid JSON")
+                        continue
+                    if not isinstance(rec, dict):
+                        errors.append(f"{path}:{lineno}: not an object")
+                        continue
+                    if rec.get("type") == "result":
+                        records.append(rec)
+        except OSError as exc:
+            errors.append(f"results file cannot be read: {path}: {exc}")
+    return records, errors
+
+
+def aggregate(plan: dict, record_files: list[Path]) -> tuple[int, dict, list[str]]:
+    errors: list[str] = []
+    plan_ids = {t["id"] for t in plan.get("targets", []) if isinstance(t, dict) and "id" in t}
+    records, rerrs = read_results(record_files)
+    errors.extend(rerrs)
+    by_id: dict[str, dict] = {}
+    for rec in records:
+        tid = rec.get("id")
+        status = rec.get("status")
+        if not isinstance(tid, str) or not tid:
+            errors.append("result record has invalid target id")
+            continue
+        if tid in by_id:
+            errors.append(f"duplicate result record for target {tid!r}")
+            continue
+        if tid not in plan_ids:
+            errors.append(f"unexpected target not in frozen plan: {tid!r}")
+        if status not in KNOWN_STATUSES:
+            errors.append(f"target {tid!r} has unknown status {status!r}")
+            continue
+        by_id[tid] = rec
+    for tid in sorted(plan_ids - set(by_id)):
+        errors.append(f"missing result record for planned target {tid!r}")
+    # Provenance binding: one frozen plan, one event/image/bundle identity
+    # across every shard. Mixed or mismatched provenance fails closed.
+    plan_digest = plan.get("digest", "")
+    bound: dict[str, str] = {}
+    for tid, rec in by_id.items():
+        if rec.get("affected_non_gate"):
+            errors.append(
+                f"target {tid!r} result is marked affected (non-gate); "
+                "it cannot satisfy the full-gate aggregate")
+        for key in PROVENANCE_BINDING_KEYS:
+            val = rec.get(key)
+            if val is None or val == "":
+                continue
+            if key == "plan_digest" and plan_digest and val != plan_digest:
+                errors.append(
+                    f"target {tid!r} result plan_digest does not match frozen plan")
+                continue
+            if key in bound and bound[key] != val:
+                errors.append(
+                    f"conflicting {key} across shards: {bound[key]!r} vs {val!r}")
+            else:
+                bound[key] = val
+    status_counts: dict[str, int] = {}
+    for rec in by_id.values():
+        st = rec.get("status", "?")
+        status_counts[st] = status_counts.get(st, 0) + 1
+    if errors:
+        # malformed/incomplete aggregate is infrastructure failure
+        summary = {
+            "targets_expected": len(plan_ids),
+            "targets_recorded": len(by_id),
+            "status_counts": status_counts,
+            "verdict": "INCOMPLETE",
+            "errors": errors,
+        }
+        return 2, summary, errors
+    statuses = [r.get("status") for r in by_id.values()]
+    if any(s in INFRA_STATUSES for s in statuses):
+        code = 2
+    elif any(s in FAIL_STATUSES for s in statuses):
+        code = 1
+    else:
+        code = 0
+    quarantined = [
+        {"id": tid, "status": rec.get("status", ""),
+         "reason": str(rec.get("reason", ""))[:500]}
+        for tid, rec in sorted(by_id.items())
+        if rec.get("status") in ("QUARANTINED_FAIL", "QUARANTINED_PASS")
+    ]
+    summary = {
+        "targets_expected": len(plan_ids),
+        "targets_recorded": len(by_id),
+        "status_counts": status_counts,
+        "quarantined": quarantined,
+        "verdict": "PASS" if code == 0 else ("FAIL" if code == 1 else "INFRA"),
+        "plan_digest": plan_digest,
+        **{k: v for k, v in bound.items() if k != "plan_digest"},
+    }
+    return code, summary, errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Aggregate frozen plan results across shards")
+    ap.add_argument("--plan", required=True)
+    ap.add_argument("--results", action="append", required=True)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    plan, errors = load_plan(Path(args.plan))
+    if plan is None or errors:
+        for e in errors:
+            print(e, file=sys.stderr)
+        return 2
+    code, summary, errors = aggregate(plan, [Path(p) for p in args.results])
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        print(f"aggregate verdict: {summary['verdict']} "
+              f"({summary['targets_recorded']}/{summary['targets_expected']} targets)")
+        print("statuses: " + ", ".join(f"{k}={v}" for k, v in sorted(summary["status_counts"].items())))
+        for e in errors:
+            print(f"  {e}", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

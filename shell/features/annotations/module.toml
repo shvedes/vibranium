@@ -1,0 +1,45 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/annotations"
+kind = "shell-feature"
+summary = "shell-feature/annotations module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/annotations"
+source = [
+  "shell/features/annotations/AnnotationController.qml",
+  "shell/features/annotations/AnnotationOverlay.qml",
+  "shell/features/annotations/AnnotationTools.js",
+  "shell/features/annotations/CapturePicker.qml",
+  "shell/features/annotations/RegionSelection.qml",
+  "shell/features/annotations/WindowPicker.qml",
+  "shell/features/annotations/WindowSelection.qml",
+  "shell/features/annotations/module.toml",
+  "shell/features/annotations/qmldir",
+]
+tests = [
+  "shell/features/annotations/tests/component/annotation-actions-test.sh",
+  "shell/features/annotations/tests/unit/annotation-overlay-capture.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/annotations/unit/annotation-overlay-capture"
+file = "shell/features/annotations/tests/unit/annotation-overlay-capture.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/annotations/component/annotation-actions"
+file = "shell/features/annotations/tests/component/annotation-actions-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

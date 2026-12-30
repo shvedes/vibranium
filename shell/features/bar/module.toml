@@ -1,0 +1,265 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/bar"
+kind = "shell-feature"
+summary = "shell-feature/bar module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/bar"
+source = [
+  "shell/features/bar/BackendGrace.js",
+  "shell/features/bar/BarIpc.js",
+  "shell/features/bar/BarLib.js",
+  "shell/features/bar/BarModule.qml",
+  "shell/features/bar/BarPill.qml",
+  "shell/features/bar/BarRuntime.qml",
+  "shell/features/bar/BarSlots.js",
+  "shell/features/bar/BarView.qml",
+  "shell/features/bar/CollapsibleSlot.qml",
+  "shell/features/bar/Group.qml",
+  "shell/features/bar/MoveWindow.qml",
+  "shell/features/bar/RevealFlash.qml",
+  "shell/features/bar/ToolTipHost.qml",
+  "shell/features/bar/Zone.qml",
+  "shell/features/bar/control/**",
+  "shell/features/bar/metadata.json",
+  "shell/features/bar/module.toml",
+  "shell/features/bar/modules/**",
+  "shell/features/bar/qmldir",
+]
+tests = [
+  "shell/features/bar/tests/component/bar-charge-entrance-test.sh",
+  "shell/features/bar/tests/component/bar-control-move-handoff-test.sh",
+  "shell/features/bar/tests/component/bar-control-offstate-test.sh",
+  "shell/features/bar/tests/component/bar-pill-frames-test.sh",
+  "shell/features/bar/tests/component/bar-track-flash-defer-test.sh",
+  "shell/features/bar/tests/component/downloader-island-test.sh",
+  "shell/features/bar/tests/component/panel-card-release-grow-test.sh",
+  "shell/features/bar/tests/component/playback-clock-reactive-test.sh",
+  "shell/features/bar/tests/contract/downloader-cli-test.sh",
+  "shell/features/bar/tests/contract/video-downloader-cli-test.sh",
+  "shell/features/bar/tests/unit/arch-updates-cycles.test.mjs",
+  "shell/features/bar/tests/unit/bar-blink-clock.test.mjs",
+  "shell/features/bar/tests/unit/bar-catalog.test.mjs",
+  "shell/features/bar/tests/unit/bar-models.test.mjs",
+  "shell/features/bar/tests/unit/bar-placement-epoch.test.mjs",
+  "shell/features/bar/tests/unit/bar-privacy-flash.test.mjs",
+  "shell/features/bar/tests/unit/bar-show-reveal.test.mjs",
+  "shell/features/bar/tests/unit/bar-surface.test.mjs",
+  "shell/features/bar/tests/unit/bar-tray-trigger.test.mjs",
+  "shell/features/bar/tests/unit/clock-face-swap.test.mjs",
+  "shell/features/bar/tests/unit/network.test.mjs",
+  "shell/features/bar/tests/unit/video-downloader-integration.test.mjs",
+  "shell/features/bar/tests/unit/video-downloader.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/bar/component/bar-charge-entrance"
+file = "shell/features/bar/tests/component/bar-charge-entrance-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/bar-control-move-handoff"
+file = "shell/features/bar/tests/component/bar-control-move-handoff-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/bar-control-offstate"
+file = "shell/features/bar/tests/component/bar-control-offstate-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/bar-pill-frames"
+file = "shell/features/bar/tests/component/bar-pill-frames-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/bar-track-flash-defer"
+file = "shell/features/bar/tests/component/bar-track-flash-defer-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/downloader-island"
+file = "shell/features/bar/tests/component/downloader-island-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/panel-card-release-grow"
+file = "shell/features/bar/tests/component/panel-card-release-grow-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/component/playback-clock-reactive"
+file = "shell/features/bar/tests/component/playback-clock-reactive-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/bar/contract/downloader-cli"
+file = "shell/features/bar/tests/contract/downloader-cli-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-feature/bar/contract/video-downloader-cli"
+file = "shell/features/bar/tests/contract/video-downloader-cli-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-feature/bar/unit/arch-updates-cycles"
+file = "shell/features/bar/tests/unit/arch-updates-cycles.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-blink-clock"
+file = "shell/features/bar/tests/unit/bar-blink-clock.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-catalog"
+file = "shell/features/bar/tests/unit/bar-catalog.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-models"
+file = "shell/features/bar/tests/unit/bar-models.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-placement-epoch"
+file = "shell/features/bar/tests/unit/bar-placement-epoch.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-privacy-flash"
+file = "shell/features/bar/tests/unit/bar-privacy-flash.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-show-reveal"
+file = "shell/features/bar/tests/unit/bar-show-reveal.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-surface"
+file = "shell/features/bar/tests/unit/bar-surface.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/bar-tray-trigger"
+file = "shell/features/bar/tests/unit/bar-tray-trigger.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/clock-face-swap"
+file = "shell/features/bar/tests/unit/clock-face-swap.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/network"
+file = "shell/features/bar/tests/unit/network.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/video-downloader"
+file = "shell/features/bar/tests/unit/video-downloader.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/bar/unit/video-downloader-integration"
+file = "shell/features/bar/tests/unit/video-downloader-integration.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

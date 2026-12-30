@@ -53,6 +53,9 @@ Rectangle {
   property string iconColorKey: "foreground_1"
   property string bodyObjectName: ""
   property string thumbnailObjectName: ""
+  // Status color keys painted as a slim segmented line in the leading
+  // gutter. Empty by default, so the picker's rows stay unchanged.
+  property var signColors: []
 
   // App-supplied name presentation; null keeps the plain name label.
   property Component labelContent: null
@@ -168,6 +171,36 @@ Rectangle {
           height: active && root._subLabelSlotItem && root._subLabelSlotItem.visible
             ? (root._subLabelSlotItem.height > 0 ? root._subLabelSlotItem.height
               : root._subLabelSlotItem.implicitHeight) : 0
+        }
+      }
+    }
+
+    Item {
+      id: signBar
+
+      visible: root.signColors.length > 0
+      anchors.left: parent.left
+      anchors.leftMargin: 4
+      anchors.verticalCenter: parent.verticalCenter
+      width: 2
+      height: Math.max(10, Math.min(parent.height - 8, parent.height * 0.52))
+      opacity: root.artworkOpacity * (root.dimmed ? 0.7 : 1)
+
+      Repeater {
+        model: root.signColors
+
+        Rectangle {
+          required property int index
+          required property var modelData
+
+          readonly property int count: root.signColors.length
+          readonly property real gap: count > 1 ? 1 : 0
+
+          width: signBar.width
+          height: Math.max(1, (signBar.height - gap * (count - 1)) / count)
+          y: index * (height + gap)
+          radius: width / 2
+          color: modelData
         }
       }
     }

@@ -65,7 +65,7 @@ void Loop::run()
             if (timeout < 0 || clamped < timeout)
                 timeout = clamped;
         }
-        if (pfds.empty() && timeout < 0)
+        if (pfds.empty() && timers_.empty())
             break;
         const int ready = ::poll(pfds.data(), pfds.size(), timeout);
         if (ready < 0 && errno != EINTR)

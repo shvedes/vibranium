@@ -29,6 +29,10 @@ Rectangle {
   required property string iconName
   required property string iconColorKey
   property real inkOpacity: 1
+  // Status color keys painted as a slim segmented line on the tile's left
+  // edge. Empty for callers without a status concept, leaving their tile
+  // pixel-identical to before.
+  property var signColors: []
   // An unreadable folder tints its artwork tile with a 70/30
   // background/red mix instead of washing the whole cell red.
   property bool restricted: false
@@ -126,5 +130,34 @@ Rectangle {
     name: root.iconName
     colorKey: root.iconColorKey
     asynchronous: false
+  }
+
+  Item {
+    id: signBar
+
+    visible: root.signColors.length > 0
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 4
+    width: Math.max(20, Math.min(44, root.artSize * 0.56))
+    height: 2
+
+    Repeater {
+      model: root.signColors
+
+      Rectangle {
+        required property int index
+        required property var modelData
+
+        readonly property int count: root.signColors.length
+        readonly property real gap: count > 1 ? 2 : 0
+
+        width: Math.max(2, (signBar.width - gap * (count - 1)) / count)
+        height: signBar.height
+        x: index * (width + gap)
+        radius: height / 2
+        color: modelData
+      }
+    }
   }
 }

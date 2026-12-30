@@ -1,0 +1,34 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/powermenu"
+kind = "shell-feature"
+summary = "shell-feature/powerMenu module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/powerMenu"
+source = [
+  "shell/features/powerMenu/PowerMenu.qml",
+  "shell/features/powerMenu/PowerMenu.unit.json",
+  "shell/features/powerMenu/PowerMenuPanel.qml",
+  "shell/features/powerMenu/PowerMenuView.qml",
+  "shell/features/powerMenu/config.json",
+  "shell/features/powerMenu/metadata.json",
+  "shell/features/powerMenu/module.toml",
+  "shell/features/powerMenu/qmldir",
+]
+tests = [
+  "shell/features/powerMenu/tests/component/power-menu-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/powermenu/component/power-menu"
+file = "shell/features/powerMenu/tests/component/power-menu-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+# END MIGRATED TARGETS

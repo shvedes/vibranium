@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/session"
+kind = "lib"
+summary = "lib/session module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/session"
+source = ["src/lib/session/**"]
+tests = []
+fixtures = []

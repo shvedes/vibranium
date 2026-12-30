@@ -1,0 +1,414 @@
+# Static source-text triage ledger (proposal-v5 §2.3).
+# Classifies legacy tests/shell/suites/static targets as:
+#   policy-converted     - replaced by a named check in tools/checks (wrapper keeps catalog working)
+#   behavior-data        - validates production data through a registered production loader/API; keep behavior test
+#   behavior-artifact    - exercises built artifacts/CLI/runtime; keep behavior test, source reads are legacy debt
+#   policy-candidate     - predominantly source-text assertions; convert to a named policy check
+# source_coupling is the exact shrink-only ledger finding count for the target.
+schema = 1
+
+[[suite]]
+id = "shell-common/contract/assets"
+file = "shell/common/tests/contract/assets-test.py"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-service/audio/contract/audio-nodes"
+file = "shell/services/audio/tests/contract/audio-nodes-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/audio-settings/contract/audio-settings-native"
+file = "src/apps/audio-settings/tests/contract/audio-settings-native-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/boot-catalog"
+file = "shell/boot/tests/contract/boot-catalog-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-service/session/contract/caffeine-idle-gate"
+file = "shell/services/session/tests/contract/caffeine-idle-gate-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/caffeine-idle-gate"
+
+[[suite]]
+id = "app/canvas/contract/canvas-contract"
+file = "src/apps/canvas/tests/contract/canvas-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "qml-common/ui/contract/card-ceiling"
+file = "qml/Vibranium/Common/Ui/tests/contract/card-ceiling-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/card-ceiling"
+
+[[suite]]
+id = "qml-common/ui/contract/context-menu"
+file = "qml/Vibranium/Common/Ui/tests/contract/context-menu-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/context-menu"
+
+[[suite]]
+id = "shell-feature/pickers/contract/emoji-bundle"
+file = "shell/features/pickers/tests/contract/emoji-bundle-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/file-manager/contract/file-manager-backend"
+file = "src/apps/file-manager/tests/contract/file-manager-backend-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/file-manager/contract/file-manager-contract"
+file = "src/apps/file-manager/tests/contract/file-manager-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/app-units"
+file = "shell/boot/tests/contract/app-units-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/file-manager/contract/file-manager-migration"
+file = "src/apps/file-manager/tests/contract/file-manager-migration-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/file-manager/contract/file-manager-mount-point"
+file = "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "tool/file-picker-portal/contract/file-picker-migration"
+file = "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/migration-kinds"
+file = "shell/boot/tests/contract/migration-kinds-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "tool/file-picker-portal/contract/file-picker-portal"
+file = "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-common/contract/glide-gate"
+file = "shell/common/tests/contract/glide-gate-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/glide-gate"
+
+[[suite]]
+id = "shell-feature/lock/contract/grace-scenarios"
+file = "shell/features/lock/tests/contract/grace-scenarios-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/grace-scenarios"
+
+[[suite]]
+id = "shell-service/session/contract/idle-wizard"
+file = "shell/services/session/tests/contract/idle-wizard-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/idle-wizard"
+
+[[suite]]
+id = "shell-service/tools/contract/ipptool"
+file = "shell/services/tools/tests/contract/ipptool-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/js-engine"
+file = "shell/boot/tests/contract/js-engine-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/js-engine"
+
+[[suite]]
+id = "shell-common/contract/layer-policy"
+file = "shell/common/tests/contract/layer-policy-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/layer-policy"
+
+[[suite]]
+id = "shell-feature/lock/contract/lockscreen-grace"
+file = "shell/features/lock/tests/contract/lockscreen-grace-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/lockscreen-grace"
+
+[[suite]]
+id = "shell-feature/lock/contract/lockscreen-release-fade"
+file = "shell/features/lock/tests/contract/lockscreen-release-fade-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/lockscreen-release-fade"
+
+[[suite]]
+id = "shell-feature/lyrics/contract/lyrics-autonomous"
+file = "shell/features/lyrics/tests/contract/lyrics-autonomous-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/lyrics-autonomous"
+
+[[suite]]
+id = "app/media-player/contract/media-player-motion"
+file = "src/apps/media-player/tests/contract/media-player-motion-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/media-player/contract/media-player-native"
+file = "src/apps/media-player/tests/contract/media-player-native-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/mpd-player/contract/mpd-player-contract"
+file = "src/apps/mpd-player/tests/contract/mpd-player-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/yt-music/contract/yt-music-native"
+file = "src/apps/yt-music/tests/contract/yt-music-native-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/yt-music/contract/yt-music-contract"
+file = "src/apps/yt-music/tests/contract/yt-music-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-feature/bar/contract/mpris-display-text"
+file = "shell/features/bar/tests/contract/mpris-display-text-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/mpris-display-text"
+
+[[suite]]
+id = "shell-composition/contract/native-lifecycle"
+file = "shell/boot/tests/contract/native-lifecycle-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/native-packages-migration"
+file = "shell/boot/tests/contract/native-packages-migration-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/no-checkout-at-runtime"
+file = "shell/boot/tests/contract/no-checkout-at-runtime-test.sh"
+source_coupling = 0
+kind = "behavior-artifact"
+disposition = "behavior-artifact"
+replacement = "static/no-checkout-at-runtime"
+
+[[suite]]
+id = "shell-composition/contract/no-workarounds"
+file = "shell/boot/tests/contract/no-workarounds-test.sh"
+source_coupling = 0
+kind = "policy"
+disposition = "policy-converted"
+replacement = "static/no-workarounds"
+
+[[suite]]
+id = "app/paint/contract/paint-contract"
+file = "src/apps/paint/tests/contract/paint-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-feature/bar/contract/playback-clock-reactive"
+file = "shell/features/bar/tests/contract/playback-clock-reactive-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/playback-clock-reactive"
+
+[[suite]]
+id = "shell-feature/bar/contract/player-view-meta-marquee"
+file = "shell/features/bar/tests/contract/player-view-meta-marquee-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/player-view-meta-marquee"
+
+[[suite]]
+id = "shell-service/tools/contract/printers-dismiss"
+file = "shell/services/tools/tests/contract/printers-dismiss-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/printers-dismiss"
+
+[[suite]]
+id = "shell-composition/contract/qml-cache-cleanup"
+file = "shell/boot/tests/contract/qml-cache-cleanup-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/qmllint"
+file = "shell/boot/tests/contract/qmllint-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/qmllint"
+
+[[suite]]
+id = "qml-common/ui/contract/row-metrics"
+file = "qml/Vibranium/Common/Ui/tests/contract/row-metrics-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/row-metrics"
+
+[[suite]]
+id = "shell-composition/contract/shell-generation"
+file = "shell/boot/tests/contract/shell-generation-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/health-gate"
+file = "shell/boot/tests/contract/health-gate-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-common/contract/settings-catalog"
+file = "shell/common/tests/contract/settings-catalog-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-composition/contract/template-engine"
+file = "tests/shell/wrappers/template-engine.sh"
+source_coupling = 0
+kind = "hybrid"
+disposition = "behavior-artifact"
+
+[[suite]]
+id = "app/text-editor/contract/text-editor-contract"
+file = "src/apps/text-editor/tests/contract/text-editor-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "app/text-editor/contract/text-editor-native"
+file = "src/apps/text-editor/tests/contract/text-editor-native-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "shell-common/contract/themes"
+file = "shell/common/tests/contract/themes-test.py"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "qml-common/ui/contract/tooltip"
+file = "qml/Vibranium/Common/Ui/tests/contract/tooltip-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/tooltip"
+
+[[suite]]
+id = "shell-feature/notifications/contract/urgent-notification"
+file = "shell/features/notifications/tests/contract/urgent-notification-test.sh"
+source_coupling = 0
+kind = "source-text"
+disposition = "policy-converted"
+replacement = "static/urgent-notification"
+
+[[suite]]
+id = "service/vibranium/contract/vibranium-contract"
+file = "src/services/vibranium/tests/contract/vibranium-contract-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "service/vibranium/contract/bundle-rollback"
+file = "src/services/vibranium/tests/contract/bundle-rollback-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"
+
+[[suite]]
+id = "service/vibranium/contract/data-rollback"
+file = "src/services/vibranium/tests/contract/data-rollback-test.sh"
+source_coupling = 0
+kind = "data"
+disposition = "behavior-data"

@@ -1,0 +1,71 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/system"
+kind = "shell-service"
+summary = "shell-service/system module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/system"
+source = [
+  "shell/services/system/Connectivity.qml",
+  "shell/services/system/Connectivity.unit.json",
+  "shell/services/system/ConnectivityLib.js",
+  "shell/services/system/Keyboard.qml",
+  "shell/services/system/Keyboard.unit.json",
+  "shell/services/system/Printers.qml",
+  "shell/services/system/Printers.unit.json",
+  "shell/services/system/PrintersLib.js",
+  "shell/services/system/SystemUpdates.qml",
+  "shell/services/system/SystemUpdates.unit.json",
+  "shell/services/system/SystemUpdatesLib.js",
+  "shell/services/system/Update.qml",
+  "shell/services/system/Update.unit.json",
+  "shell/services/system/ipptool/**",
+  "shell/services/system/module.toml",
+]
+tests = [
+  "shell/services/system/tests/component/ipc-system-updates-test.sh",
+  "shell/services/system/tests/unit/arch-updates.test.mjs",
+  "shell/services/system/tests/unit/connectivity.test.mjs",
+  "shell/services/system/tests/unit/system-updates.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/system/component/ipc-system-updates"
+file = "shell/services/system/tests/component/ipc-system-updates-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-service/system/unit/arch-updates"
+file = "shell/services/system/tests/unit/arch-updates.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-service/system/unit/connectivity"
+file = "shell/services/system/tests/unit/connectivity.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-service/system/unit/system-updates"
+file = "shell/services/system/tests/unit/system-updates.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

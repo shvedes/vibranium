@@ -1,0 +1,3845 @@
+# Append-only retirement history for removed target ids (proposal-v5 §1.7).
+# Legacy ids below are superseded by structured module target ids;
+# the legacy catalog retains the same files during dual-mode migration.
+schema = 1
+
+[[retired]]
+kind = "target"
+id = "js/annotation-overlay-capture"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/annotations/unit/annotation-overlay-capture"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/appearance"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/appearance"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/arch-updates"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/system/unit/arch-updates"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/arch-updates-cycles"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/unit/arch-updates-cycles"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/audio-node-kind"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/audio-node-kind"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/canvas-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/canvas/unit/canvas-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/canvas-model-deep"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/canvas/unit/canvas-model-deep"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/canvas-theme"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/canvas-theme"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/capture-annotations"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/capture-annotations"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/connectivity"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/system/unit/connectivity"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/context-menu-placement"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/context-menu-placement"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/drop-payload"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/drop-payload"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/dropdown-placement"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/dropdown-placement"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/equalizer-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/audio-settings/unit/equalizer-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/file-list-layout"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/file-list-layout"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/file-manager-listing"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/file-manager/unit/file-manager-listing"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/file-manager-grouping"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/file-manager/unit/file-manager-grouping"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/file-manager-network-protocols"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/file-manager/unit/file-manager-network-protocols"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/file-picker-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/io/unit/file-picker-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/graph-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/audio-settings/unit/graph-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/gtk-settings"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/gtk-settings"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/hyprland-settings-batches"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/hyprland-settings-batches"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/ipc-protocol"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/ipc-protocol"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/layerspec"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/layerspec"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/math-calc-color"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/math-calc-color"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/media-player-info"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/media-player/unit/media-player-info"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/menu-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/menu/unit/menu-ipc"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/mixer-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/audio-settings/unit/mixer-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/modules-wallpaper"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/modules-wallpaper"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/moon-phase"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/graph/unit/moon-phase"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/nav-keys"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/nav-keys"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/network"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/unit/network"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/notification-timeout"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/file-manager/unit/notification-timeout"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/notifications"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/notifications/unit/notifications"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/paint-deep"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/paint/unit/paint-deep"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/paint-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/paint/unit/paint-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/panel-list"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/panel-list"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/path-process-runtime"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/path-process-runtime"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/photo-adjust"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/photo-adjust"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/row-metrics"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/row-metrics"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/services-power"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/services-power"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/settings"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/unit/settings"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/slot-growth"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/slot-growth"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/sun-times"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/graph/unit/sun-times"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/text"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/text"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/text-editor-model"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/text-editor/unit/text-editor-model"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/tooltip-placement"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/unit/tooltip-placement"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/video-downloader"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/unit/video-downloader"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/weather-cycles"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/weather/unit/weather-cycles"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "js/window-match"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/unit/window-match"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/audio-settings-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/audio-settings/unit/audio-settings-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/text-editor-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/text-editor/unit/text-editor-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/vibranium-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["service/vibranium/unit/vibranium-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/appicons-live"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/appicons-live"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "static/file-manager-backend"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/file-manager/contract/file-manager-backend"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "static/migration-kinds"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/migration-kinds"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/yt-music-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/yt-music/unit/yt-music-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/clipboard-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["service/clipboard/unit/clipboard-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "native/layershell-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["lib/layershell/unit/layershell-unit"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "cli/annotation-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/media-player/contract/annotation-contract"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "cli/app-control"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/app-control"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "cli/activation-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/activation-contract"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/text-editor-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/text-editor/component/text-editor-standalone"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/canvas-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/canvas/component/canvas-standalone"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/paint-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/paint/component/paint-standalone"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/mpd-player-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/mpd-player/component/mpd-player-standalone"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/yt-music-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/yt-music/component/yt-music-standalone"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/yt-music-transport"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["app/yt-music/component/yt-music-transport"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/daemon-adoption"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["service/vibranium/component/daemon-adoption"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/annotation-actions"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/annotations/component/annotation-actions"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/audio-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/audio/component/audio-ipc"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/bar-control-move-handoff"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/component/bar-control-move-handoff"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/bar-control-offstate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/component/bar-control-offstate"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/boot-gate"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-lease-probe"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/boot-lease-probe"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-loader-probe"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/boot-loader-probe"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-pump"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/boot-pump"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/calendar-graph"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/graph/component/calendar-graph"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/clipboard-overlay"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/clipboard/component/clipboard-overlay"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/color-picker-offstate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/colorpicker/component/color-picker-offstate"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/construction"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/construction"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/context-menu"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/context-menu"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/context-menu-cascade"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/context-menu-cascade"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/downloader-island"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/component/downloader-island"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/dropdown-land"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/dropdown-land"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/dropdown-sizing"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/dropdown-sizing"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/generated-hook-inertness"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/generated-hook-inertness"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/gridlist-seat"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/gridlist-seat"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/icon-sweep"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/icon-sweep"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/icon-warmer"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/icon-warmer"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-branch-help"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/ipc-branch-help"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-c-completion"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/ipc-c-completion"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-c-routing"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/ipc-c-routing"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-color-alias"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/colorpicker/component/ipc-color-alias"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-launcher-help"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/launcher/component/ipc-launcher-help"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-system-updates"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/system/component/ipc-system-updates"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-transport"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/ipc-transport"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ipc-usage-hint"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/ipc-usage-hint"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/launcher-dot-phase"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/launcher/component/launcher-dot-phase"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/launcher-fit-edge"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/launcher/component/launcher-fit-edge"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/launcher-keys-live"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/launcher/component/launcher-keys-live"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/launcher-reactive-guards"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/launcher/component/launcher-reactive-guards"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/list"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/list"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/list-follow-curve"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/list-follow-curve"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/list-hold"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/list-hold"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/list-instantiation"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/list-instantiation"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/list-retarget-tween"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/list-retarget-tween"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/lyrics-offstate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/lyrics/component/lyrics-offstate"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/lyrics-scroll-return"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/lyrics/component/lyrics-scroll-return"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/lyrics-seek-swap"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/lyrics/component/lyrics-seek-swap"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-close-shrink-frames"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-close-shrink-frames"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-dropdown-scrolloff"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-dropdown-scrolloff"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-ipc-synthetic"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-ipc-synthetic"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-nested-live"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-nested-live"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-result-fade"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-result-fade"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-result-geometry"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/menu/component/menu-result-geometry"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/panel-card-release-grow"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/component/panel-card-release-grow"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/paths-presence"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/paths-presence"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/playback-clock-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-feature/bar/component/playback-clock-reactive"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/registry-bus"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/registry-bus"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/shell-socket"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-common/component/shell-socket"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/stream-guard"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/core/component/stream-guard"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/tools-picker-help"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-service/tools/component/tools-picker-help"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/ui"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/ui"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/unitgate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/component/unitgate"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "qml/wheel-boost"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["qml-common/ui/component/wheel-boost"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "static/no-checkout-at-runtime"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/no-checkout-at-runtime"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "static/template-engine"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/template-engine"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "architecture/harness"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/harness"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "architecture/layers"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/layers"]
+removed_at = "2026-12-28"
+
+[[retired]]
+kind = "target"
+id = "architecture/qmldir"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target in dual mode"
+successors = ["shell-composition/contract/qmldir"]
+removed_at = "2026-12-28"
+
+
+[[retired]]
+kind = "target"
+id = "architecture/imports"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/imports"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "bench/runtime-launch"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/benchmark/runtime-launch"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "bench/boot-bench"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/benchmark/boot-bench"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/app-help-golden"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/app-help-golden"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/clipboard-copy-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/clipboard-copy-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/clipboard-service"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/clipboard-service"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/downloader-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/downloader-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/vibranium-hypr-edit"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vibranium-hypr-edit"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/ipc-b-migrations"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/ipc-b-migrations"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/audio-coordinator"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/audio-coordinator"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/portal-impl"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/portal-impl"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/portal-selection"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/portal-selection"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/recording-backend"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/recording-backend"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/screenshot-flow"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/screenshot-flow"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/tools-picker"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/tools-picker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/vb-pkg-remove"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vb-pkg-remove"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/vb-shell-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vb-shell-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/vb-shell-help"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vb-shell-help"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/video-downloader-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/video-downloader-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "cli/vibranium-race"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vibranium-race"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "demo/battery-alert"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/benchmark/battery-alert"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-blink-clock"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-blink-clock"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-models"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-models"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-placement-epoch"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-placement-epoch"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-privacy-flash"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-privacy-flash"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-show-reveal"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-show-reveal"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-surface"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-surface"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/bar-tray-trigger"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/bar-tray-trigger"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/boot-lease-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/boot-lease-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/boot-loader-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/boot-loader-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/boot-pump"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/boot-pump"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/boot-trace-fixtures"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/boot-trace-fixtures"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/boot-trace-integration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/boot-trace-integration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/clipboard"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/clipboard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/clipboard-controllers"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/clipboard-controllers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/clipboard-empty"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/clipboard-empty"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/clipboard-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/clipboard-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/clock-face-swap"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/clock-face-swap"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/collections"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/collections"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/color-picker"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/color-picker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/color-picker-keybind"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/color-picker-keybind"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/emoji-picker-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/emoji-picker-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/idle-arm-guard"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/idle-arm-guard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/idle-timeout-guard"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/idle-timeout-guard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/inhibitor-cycle"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/inhibitor-cycle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/ipc-b-targets"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/ipc-b-targets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/ipc-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/ipc-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/ipc-d-targets"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/ipc-d-targets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/keybind-spellings"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/keybind-spellings"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/keyboard-layout-flag"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/keyboard-layout-flag"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/launcher"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/launcher"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/launcher-gateway-qol"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/launcher-gateway-qol"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/launcher-help-text"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/launcher-help-text"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/log"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/log"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/marquee"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/marquee"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/menu"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/per-frame-sync-fixes"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/per-frame-sync-fixes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/privacy-overlay-surface"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/privacy-overlay-surface"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/recording-intent"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/recording-intent"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/secret-ownership"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/secret-ownership"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/services-action-epochs"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/services-action-epochs"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/services-calendar-weather"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/services-calendar-weather"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/daemon-parity"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/daemon-parity"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/slide-swap-direction"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/slide-swap-direction"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/system-updates"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/system-updates"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/theme-picker-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/theme-picker-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/unit-extractor"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/unit-extractor"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/unit-generation"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/unit-generation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/units-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/units-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "js/video-downloader-integration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/video-downloader-integration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/bar-charge-entrance"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/bar-charge-entrance"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/bar-pill-frames"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/bar-pill-frames"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/bar-track-flash-defer"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/bar-track-flash-defer"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-trace-arrival"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/boot-trace-arrival"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-trace-parity"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/boot-trace-parity"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-trace-registration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/boot-trace-registration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/boot-trace-transport"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/boot-trace-transport"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/clipboard-service-notice"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/clipboard-service-notice"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/exit-edge-token"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/exit-edge-token"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/file-picker-window"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/file-picker-window"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/focus"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/focus"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/host-button"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/host-button"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/internal-notification"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/internal-notification"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/launcher-delete-fold-hold"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/launcher-delete-fold-hold"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-dynamic-flow-live"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/menu-dynamic-flow-live"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-lib-live"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/menu-lib-live"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/menu-row-height"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/menu-row-height"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/numberpicker"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/numberpicker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/picker-sized-fade"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/picker-sized-fade"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/polkit-flow-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/polkit-flow-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/power-menu"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/power-menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/provider-claim"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/provider-claim"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/settings-toggle-frames"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/settings-toggle-frames"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/textinput"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/textinput"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/ui-rest"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/ui-rest"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/wallpaper-picker-wrap"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/wallpaper-picker-wrap"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/artifacts"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/artifacts"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/isolation"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/isolation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/scheduler"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/scheduler"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/runner-v2"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/runner-v2"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/summary"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/summary"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "runner/supervisor"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/runner/supervisor"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/assets"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/assets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/audio-nodes"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/audio-nodes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/audio-settings-native"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/audio-settings-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/boot-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/boot-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/caffeine-idle-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/caffeine-idle-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/canvas-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/canvas-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/card-ceiling"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/card-ceiling"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/context-menu"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/context-menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/emoji-bundle"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/emoji-bundle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/file-manager-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/file-manager-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/app-units"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/app-units"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/file-manager-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/file-manager-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/file-manager-mount-point"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/file-manager-mount-point"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/file-picker-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/file-picker-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/file-picker-portal"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/file-picker-portal"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/glide-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/glide-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/grace-scenarios"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/grace-scenarios"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/idle-wizard"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/idle-wizard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/ipptool"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/ipptool"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/js-engine"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/js-engine"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/layer-policy"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/layer-policy"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/lockscreen-grace"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/lockscreen-grace"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/lockscreen-release-fade"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/lockscreen-release-fade"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/lyrics-autonomous"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/lyrics-autonomous"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/media-player-motion"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/media-player-motion"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/media-player-native"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/media-player-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/mpd-player-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/mpd-player-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/yt-music-native"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/yt-music-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/yt-music-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/yt-music-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/mpris-display-text"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/mpris-display-text"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/native-lifecycle"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/native-lifecycle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/native-packages-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/native-packages-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/no-workarounds"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/no-workarounds"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/paint-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/paint-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/pass-menu-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/pass-menu-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/playback-clock-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/playback-clock-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/player-view-meta-marquee"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/player-view-meta-marquee"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/printers-dismiss"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/printers-dismiss"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/qml-cache-cleanup"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/qml-cache-cleanup"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/qmllint"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/qmllint"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/row-metrics"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/row-metrics"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/shell-generation"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/shell-generation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/health-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/health-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/settings-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/settings-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/text-editor-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/text-editor-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/text-editor-native"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/text-editor-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/themes"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/themes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/tooltip"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/tooltip"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/urgent-notification"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/urgent-notification"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/vibranium-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/vibranium-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "architecture/common-tiers"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/common-tiers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "native/host-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/unit/host-unit"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/bundle-rollback"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/bundle-rollback"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "static/data-rollback"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/contract/data-rollback"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/media-player-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/media-player-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/file-manager-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/file-manager-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/yt-music-residency"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/yt-music-residency"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml/audio-settings-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured target in dual mode"
+successors = ["legacy-tests/component/audio-settings-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/pass-menu-reactive"
+owner = "test-infrastructure"
+reason = "source-text suite superseded by Pass projection behavior test"
+successors = ["shell-feature/pass/component/projection-seam"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/imports"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/imports"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/benchmark/runtime-launch"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/benchmark/runtime-launch"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/benchmark/boot-bench"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/benchmark/boot-bench"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/app-help-golden"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/app-help-golden"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/clipboard-copy-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/contract/clipboard-copy-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/clipboard-service"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/clipboard/contract/clipboard-service"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/downloader-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/contract/downloader-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vibranium-hypr-edit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/contract/vibranium-hypr-edit"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/ipc-b-migrations"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/ipc-b-migrations"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/audio-coordinator"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/audio/contract/audio-coordinator"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/portal-impl"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["lib/portalclient/contract/portal-impl"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/portal-selection"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["lib/portalclient/contract/portal-selection"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/recording-backend"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/screenshots/contract/recording-backend"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/screenshot-flow"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["tool/screenshot/contract/screenshot-flow"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/tools-picker"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/tools/contract/tools-picker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vb-pkg-remove"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/vb-pkg-remove"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vb-shell-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/vb-shell-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vb-shell-help"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/vb-shell-help"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/video-downloader-cli"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/contract/video-downloader-cli"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vibranium-race"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/contract/vibranium-race"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/benchmark/battery-alert"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/power/benchmark/battery-alert"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-blink-clock"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-blink-clock"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-models"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-models"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-placement-epoch"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-placement-epoch"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-privacy-flash"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-privacy-flash"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-show-reveal"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-show-reveal"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-surface"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-surface"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/bar-tray-trigger"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/bar-tray-trigger"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/boot-lease-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/unit/boot-lease-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/boot-loader-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/unit/boot-loader-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/boot-pump"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/unit/boot-pump"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/boot-trace-fixtures"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/unit/boot-trace-fixtures"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/boot-trace-integration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/unit/boot-trace-integration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/clipboard"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/unit/clipboard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/clipboard-controllers"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/unit/clipboard-controllers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/clipboard-empty"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/unit/clipboard-empty"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/clipboard-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/unit/clipboard-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/clock-face-swap"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/clock-face-swap"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/collections"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/core/unit/collections"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/color-picker"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/colorpicker/unit/color-picker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/color-picker-keybind"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/colorpicker/unit/color-picker-keybind"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/emoji-picker-ipc"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/pickers/unit/emoji-picker-ipc"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/idle-arm-guard"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/session/unit/idle-arm-guard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/idle-timeout-guard"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/session/unit/idle-timeout-guard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/inhibitor-cycle"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/session/unit/inhibitor-cycle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/ipc-b-targets"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/ipc-b-targets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/ipc-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/ipc-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/ipc-d-targets"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/ipc-d-targets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/keybind-spellings"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/keybind-spellings"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/keyboard-layout-flag"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/keyboard-layout-flag"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/launcher"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/launcher/unit/launcher"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/launcher-gateway-qol"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/launcher/unit/launcher-gateway-qol"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/launcher-help-text"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/launcher/unit/launcher-help-text"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/log"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/log"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/marquee"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/unit/marquee"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/menu"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/menu/unit/menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/per-frame-sync-fixes"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/per-frame-sync-fixes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/privacy-overlay-surface"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/privacy/unit/privacy-overlay-surface"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/recording-intent"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/media/unit/recording-intent"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/secret-ownership"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/secret-ownership"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/services-action-epochs"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/services-action-epochs"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/services-calendar-weather"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/weather/unit/services-calendar-weather"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/daemon-parity"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/unit/daemon-parity"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/slide-swap-direction"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/unit/slide-swap-direction"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/system-updates"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/system/unit/system-updates"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/theme-picker-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/pickers/unit/theme-picker-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/unit-extractor"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/unit-extractor"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/unit-generation"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/unit-generation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/units-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/unit/units-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/video-downloader-integration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/unit/video-downloader-integration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/bar-charge-entrance"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/component/bar-charge-entrance"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/bar-pill-frames"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/component/bar-pill-frames"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/bar-track-flash-defer"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/component/bar-track-flash-defer"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/boot-trace-arrival"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/component/boot-trace-arrival"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/boot-trace-parity"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/component/boot-trace-parity"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/boot-trace-registration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/component/boot-trace-registration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/boot-trace-transport"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/component/boot-trace-transport"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/clipboard-service-notice"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/clipboard/component/clipboard-service-notice"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/exit-edge-token"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/osd/component/exit-edge-token"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/file-picker-window"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/pickers/component/file-picker-window"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/focus"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/component/focus"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/host-button"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/component/host-button"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/internal-notification"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/notifications/component/internal-notification"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/launcher-delete-fold-hold"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/launcher/component/launcher-delete-fold-hold"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/menu-dynamic-flow-live"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/menu/component/menu-dynamic-flow-live"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/menu-lib-live"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/menu/component/menu-lib-live"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/menu-row-height"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/menu/component/menu-row-height"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/numberpicker"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/menu/component/numberpicker"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/picker-sized-fade"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/pickers/component/picker-sized-fade"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/polkit-flow-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/polkit/component/polkit-flow-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/power-menu"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/powermenu/component/power-menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/provider-claim"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/component/provider-claim"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/settings-toggle-frames"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/component/settings-toggle-frames"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/textinput"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/component/textinput"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/ui-rest"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/component/ui-rest"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/wallpaper-picker-wrap"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/wallpaperpicker/component/wallpaper-picker-wrap"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/artifacts"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/artifacts"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/isolation"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/isolation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/scheduler"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/scheduler"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/runner-v2"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/runner-v2"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/summary"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/summary"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/runner/supervisor"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["test-infrastructure/runner/supervisor"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/assets"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/assets"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/audio-nodes"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/audio/contract/audio-nodes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/audio-settings-native"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/audio-settings/contract/audio-settings-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/boot-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/boot-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/caffeine-idle-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/session/contract/caffeine-idle-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/canvas-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/canvas/contract/canvas-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/card-ceiling"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/contract/card-ceiling"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/context-menu"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/contract/context-menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/emoji-bundle"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/pickers/contract/emoji-bundle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/file-manager-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/file-manager/contract/file-manager-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/app-units"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/app-units"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/file-manager-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/file-manager/contract/file-manager-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/file-manager-mount-point"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/file-manager/contract/file-manager-mount-point"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/file-picker-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["tool/file-picker-portal/contract/file-picker-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/file-picker-portal"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["tool/file-picker-portal/contract/file-picker-portal"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/glide-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/glide-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/grace-scenarios"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/lock/contract/grace-scenarios"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/idle-wizard"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/session/contract/idle-wizard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/ipptool"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/tools/contract/ipptool"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/js-engine"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/js-engine"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/layer-policy"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/layer-policy"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/lockscreen-grace"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/lock/contract/lockscreen-grace"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/lockscreen-release-fade"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/lock/contract/lockscreen-release-fade"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/lyrics-autonomous"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/lyrics/contract/lyrics-autonomous"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/media-player-motion"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/media-player/contract/media-player-motion"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/media-player-native"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/media-player/contract/media-player-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/mpd-player-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/mpd-player/contract/mpd-player-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/yt-music-native"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/yt-music/contract/yt-music-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/yt-music-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/yt-music/contract/yt-music-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/mpris-display-text"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/contract/mpris-display-text"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/native-lifecycle"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/native-lifecycle"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/native-packages-migration"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/native-packages-migration"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/no-workarounds"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/no-workarounds"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/paint-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/paint/contract/paint-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/playback-clock-reactive"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/contract/playback-clock-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/player-view-meta-marquee"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/bar/contract/player-view-meta-marquee"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/printers-dismiss"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-service/tools/contract/printers-dismiss"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/qml-cache-cleanup"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/qml-cache-cleanup"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/qmllint"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/qmllint"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/row-metrics"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/contract/row-metrics"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/shell-generation"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/shell-generation"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/health-gate"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/health-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/settings-catalog"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/settings-catalog"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/text-editor-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/text-editor/contract/text-editor-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/text-editor-native"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/text-editor/contract/text-editor-native"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/themes"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-common/contract/themes"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/tooltip"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["qml-common/ui/contract/tooltip"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/urgent-notification"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-feature/notifications/contract/urgent-notification"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/vibranium-contract"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/contract/vibranium-contract"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/common-tiers"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["shell-composition/contract/common-tiers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/unit/host-unit"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["lib/host/unit/host-unit"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/bundle-rollback"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/contract/bundle-rollback"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/contract/data-rollback"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["service/vibranium/contract/data-rollback"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/media-player-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/media-player/component/media-player-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/file-manager-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/file-manager/component/file-manager-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/yt-music-residency"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/yt-music/component/yt-music-residency"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "legacy-tests/component/audio-settings-standalone"
+owner = "test-infrastructure"
+reason = "migrated to structured module-owned target"
+successors = ["app/audio-settings/component/audio-settings-standalone"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-service/session/contract/caffeine-idle-gate"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/caffeine-idle-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml-common/ui/contract/card-ceiling"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/card-ceiling"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml-common/ui/contract/context-menu"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/context-menu"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-common/contract/glide-gate"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/glide-gate"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/lock/contract/grace-scenarios"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/grace-scenarios"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-service/session/contract/idle-wizard"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/idle-wizard"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/js-engine"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/js-engine"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-common/contract/layer-policy"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/layer-policy"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/lock/contract/lockscreen-grace"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/lockscreen-grace"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/lock/contract/lockscreen-release-fade"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/lockscreen-release-fade"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/lyrics/contract/lyrics-autonomous"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/lyrics-autonomous"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/bar/contract/mpris-display-text"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/mpris-display-text"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/bar/contract/playback-clock-reactive"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/playback-clock-reactive"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/bar/contract/player-view-meta-marquee"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/player-view-meta-marquee"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-service/tools/contract/printers-dismiss"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/printers-dismiss"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/qmllint"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/qmllint"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml-common/ui/contract/row-metrics"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/row-metrics"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "qml-common/ui/contract/tooltip"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/tooltip"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-feature/notifications/contract/urgent-notification"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/urgent-notification"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/no-workarounds"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["static/no-workarounds"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/imports"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["architecture/imports"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/layers"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["architecture/layers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/qmldir"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["architecture/qmldir"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/common-tiers"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["architecture/common-tiers"]
+removed_at = "2026-12-29"
+
+[[retired]]
+kind = "target"
+id = "shell-composition/contract/harness"
+owner = "test-infrastructure"
+reason = "converted to named policy check"
+successors = ["architecture/harness"]
+removed_at = "2026-12-29"

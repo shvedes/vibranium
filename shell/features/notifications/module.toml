@@ -1,0 +1,46 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/notifications"
+kind = "shell-feature"
+summary = "shell-feature/notifications module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/notifications"
+source = [
+  "shell/features/notifications/InternalNotification.qml",
+  "shell/features/notifications/NotificationCard.qml",
+  "shell/features/notifications/NotificationEntry.qml",
+  "shell/features/notifications/Notifications.qml",
+  "shell/features/notifications/Notifications.unit.json",
+  "shell/features/notifications/NotificationsLib.js",
+  "shell/features/notifications/NotificationsUnitHooks.qml",
+  "shell/features/notifications/NotificationsView.qml",
+  "shell/features/notifications/module.toml",
+  "shell/features/notifications/qmldir",
+]
+tests = [
+  "shell/features/notifications/tests/component/internal-notification-test.sh",
+  "shell/features/notifications/tests/unit/notifications.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/notifications/component/internal-notification"
+file = "shell/features/notifications/tests/component/internal-notification-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/notifications/unit/notifications"
+file = "shell/features/notifications/tests/unit/notifications.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

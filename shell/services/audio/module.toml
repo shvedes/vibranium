@@ -1,0 +1,52 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/audio"
+kind = "shell-service"
+summary = "shell-service/audio module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/audio"
+source = [
+  "shell/services/audio/Audio.qml",
+  "shell/services/audio/Audio.unit.json",
+  "shell/services/audio/AudioIpc.js",
+  "shell/services/audio/PipeWireState.qml",
+  "shell/services/audio/module.toml",
+]
+tests = [
+  "shell/services/audio/tests/component/audio-ipc-test.sh",
+  "shell/services/audio/tests/contract/audio-coordinator-test.sh",
+  "shell/services/audio/tests/contract/audio-nodes-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/audio/component/audio-ipc"
+file = "shell/services/audio/tests/component/audio-ipc-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-service/audio/contract/audio-coordinator"
+file = "shell/services/audio/tests/contract/audio-coordinator-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/audio-settings"]
+deadline_s = 300
+initial_estimate_s = 30
+
+[[target]]
+id = "shell-service/audio/contract/audio-nodes"
+file = "shell/services/audio/tests/contract/audio-nodes-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+# END MIGRATED TARGETS

@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/mediainfo"
+kind = "lib"
+summary = "lib/mediainfo module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/mediainfo"
+source = ["src/lib/mediainfo/**"]
+tests = []
+fixtures = []

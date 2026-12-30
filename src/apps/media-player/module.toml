@@ -1,0 +1,89 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "app/media-player"
+kind = "app"
+summary = "app/media-player module"
+owner = "default"
+api = []
+uses = []
+root = "src/apps/media-player"
+source = [
+  "src/apps/media-player/ARCHITECTURE.md",
+  "src/apps/media-player/Makefile",
+  "src/apps/media-player/app/**",
+  "src/apps/media-player/module.toml",
+  "src/apps/media-player/qml/**",
+  "src/apps/media-player/share/**",
+  "src/apps/media-player/src/**",
+]
+tests = [
+  "src/apps/media-player/tests/component/media-player-standalone-test.sh",
+  "src/apps/media-player/tests/contract/annotation-contract-test.sh",
+  "src/apps/media-player/tests/contract/media-player-motion-test.sh",
+  "src/apps/media-player/tests/contract/media-player-native-test.sh",
+  "src/apps/media-player/tests/unit/media-player-info.test.mjs",
+]
+fixtures = []
+
+# BEGIN MIGRATED BUILD
+[build]
+builder = "make"
+component = "src/apps/media-player"
+env_var = "VIBRANIUM_MEDIA_PLAYER_BACKEND"
+description = "Media Player in-process backend and standalone app (vb-app-media-player), plus test-only stdio backend harness"
+produces = ["bin/vb-app-media-player", "qml/MediaPlayer/MediaPlayerController.qml", "tests/media-player-backend-harness"]
+make_targets = ["all", "@BUILD@/tests/media-player-backend-harness"]
+output_env = { VB_MEDIA_PLAYER_HARNESS_BIN = "tests/media-player-backend-harness" }
+# END MIGRATED BUILD
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "app/media-player/component/media-player-standalone"
+file = "src/apps/media-player/tests/component/media-player-standalone-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/media-player"]
+deadline_s = 900
+initial_estimate_s = 90
+
+[[target]]
+id = "app/media-player/contract/annotation-contract"
+file = "src/apps/media-player/tests/contract/annotation-contract-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/media-player"]
+deadline_s = 900
+initial_estimate_s = 60
+
+[[target]]
+id = "app/media-player/contract/media-player-motion"
+file = "src/apps/media-player/tests/contract/media-player-motion-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/media-player/contract/media-player-native"
+file = "src/apps/media-player/tests/contract/media-player-native-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "native-contract"
+artifacts = ["app/media-player"]
+weight = 2
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 600
+initial_estimate_s = 45
+
+[[target]]
+id = "app/media-player/unit/media-player-info"
+file = "src/apps/media-player/tests/unit/media-player-info.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

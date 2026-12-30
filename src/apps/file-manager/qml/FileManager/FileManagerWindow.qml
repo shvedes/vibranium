@@ -15,6 +15,7 @@ import "../Vibranium/Common/Core/text/Clock.js" as ClockFmt
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 import "../Vibranium/Common/Core/text/ImageExts.js" as ImageExts
 import Vibranium.Common.Io 1.0
+import "FileManagerGit.js" as GitSigns
 import "FileManagerGrouping.js" as Grouping
 import "FileManagerLayout.js" as Layout
 import "FileManagerListing.js" as Listing
@@ -115,6 +116,7 @@ QtObject {
   property int splitAnchorIndex: -1
   property string splitAnchorPath: ""
   property string splitDirOwner: ""
+  property bool splitDirInGitRepo: false
   property bool splitDirWritable: false
   property string splitDirWritableReason: ""
   property real splitFreeBytes: -1
@@ -359,7 +361,7 @@ QtObject {
       ? String(root.prefs.splitView) : root.prefs.view)
   readonly property string splitViewMode: root.splitSearchOpen
     && root.splitQueryMode === "search" ? "details" : root.splitBaseViewMode
-  readonly property string splitSortKey: ["name", "size", "modified", "type", "created"]
+  readonly property string splitSortKey: ["name", "size", "modified", "type", "created", "git"]
     .includes(String(root.prefs.splitSortKey)) ? String(root.prefs.splitSortKey) : root.prefs.sortKey
   readonly property bool splitSortDescending: root.prefs.splitSortKey === undefined
     ? root.prefs.sortDescending === true : root.prefs.splitSortDescending === true
@@ -540,6 +542,7 @@ QtObject {
   readonly property real _stagedInkOpacity: 0.5
   property string _renderedSplitOrder: ""
   property string dirOwner: ""
+  property bool dirInGitRepo: false
   property bool dirWritable: false
   // The backend's own reason when this directory refuses creation; feeds
   // menu disabledTips and the create/paste notices so a greyed action
@@ -2028,6 +2031,7 @@ QtObject {
   property int typeColumnWidth: FileListLayout.detailColumnWidth("type")
   property int pathColumnWidth: FileListLayout.detailColumnWidth("path")
   property int modifiedColumnWidth: FileListLayout.detailColumnWidth("modified")
+  property int gitColumnWidth: FileListLayout.detailColumnWidth("git")
   property int permissionsColumnWidth: FileListLayout.detailColumnWidth("permissions")
   property int octalColumnWidth: FileListLayout.detailColumnWidth("octal")
   property int ownerColumnWidth: FileListLayout.detailColumnWidth("owner")
@@ -2038,6 +2042,7 @@ QtObject {
     { key: "type", label: root.trashOpen ? "Original location" : "Type", alignRight: false },
     { key: "path", label: "Path", alignRight: false },
     { key: "modified", label: root.trashOpen ? "Deleted" : "Modified", alignRight: false },
+    { key: "git", label: "Git", alignRight: false },
     { key: "permissions", label: "Permissions", alignRight: false },
     { key: "octal", label: "Octal", menuLabel: "Octal permissions", alignRight: false },
     { key: "owner", label: "Owner", alignRight: false },
@@ -2049,7 +2054,9 @@ QtObject {
     const order = Array.isArray(root.prefs.columnOrder) ? root.prefs.columnOrder : []
     const rank = {}
     for (let i = 0; i < order.length; i++) rank[order[i]] = i
-    const columns = root.detailColumnDefs.filter(column => shown[column.key] !== false)
+    const columns = root.detailColumnDefs.filter(column =>
+      shown[column.key] !== false
+      && (column.key !== "git" || root.gitColumnAllowed))
     columns.sort((a, b) => {
       const ra = rank[a.key] === undefined ? 1000000 : rank[a.key]
       const rb = rank[b.key] === undefined ? 1000000 : rank[b.key]
@@ -2058,6 +2065,12 @@ QtObject {
     })
     return columns
   }
+  readonly property bool gitSignsEnabled: root.prefs.gitSigns === true
+  readonly property bool gitRepoContext: root.dirInGitRepo
+    || (root.splitOpen && root.splitDirInGitRepo)
+  readonly property bool gitColumnAllowed: root.gitSignsEnabled && root.gitRepoContext
+  readonly property bool gitColumnVisible: root.visibleDetailColumns
+    .some(column => column.key === "git")
   readonly property real detailsColumnsWidth: {
     let width = 0
     for (let i = 0; i < root.visibleDetailColumns.length; i++)
@@ -2151,6 +2164,7 @@ QtObject {
     if (key === "type") return root.typeColumnWidth
     if (key === "path") return root.pathColumnWidth
     if (key === "modified") return root.modifiedColumnWidth
+    if (key === "git") return root.gitColumnWidth
     if (key === "permissions") return root.permissionsColumnWidth
     if (key === "octal") return root.octalColumnWidth
     if (key === "owner") return root.ownerColumnWidth
@@ -2284,6 +2298,7 @@ QtObject {
     root.typeColumnWidth = root.controller.app.prefs.columns.type
     root.pathColumnWidth = root.controller.app.prefs.columns.path
     root.modifiedColumnWidth = root.controller.app.prefs.columns.modified
+    root.gitColumnWidth = root.controller.app.prefs.columns.git
     root.permissionsColumnWidth = root.controller.app.prefs.columns.permissions
     root.octalColumnWidth = root.controller.app.prefs.columns.octal
     root.ownerColumnWidth = root.controller.app.prefs.columns.owner
@@ -2433,12 +2448,38 @@ QtObject {
     }
   }
 
+  function _refreshTreeWatcherPath(path, split) {
+    const targetSplit = split === true
+    const cache = root._treeCacheFor(targetSplit)
+    const oldRows = cache[path]
+    if (!Array.isArray(oldRows)) return
+    let depth = Number(oldRows[0]?.depth ?? NaN)
+    if (!Number.isFinite(depth)) {
+      const display = targetSplit ? root._splitViewModelRows : root._viewModelRows
+      depth = 1
+      for (let i = 0; i < display.length; i++) {
+        if (String(display[i]?.path ?? "") === path) {
+          depth = root._treeRowDepth(display[i], targetSplit) + 1
+          break
+        }
+      }
+    }
+    const nextCache = Object.assign({}, cache)
+    delete nextCache[path]
+    root._treeSetCache(targetSplit, nextCache)
+    root._treeLoad(path, targetSplit, depth, false)
+  }
+
   function _applyTreeWatcherUpdate(payload, split) {
     const targetSplit = split === true
     const path = String(payload.path ?? "")
     const cache = root._treeCacheFor(targetSplit)
     const oldRows = cache[path]
     if (!Array.isArray(oldRows)) return
+    if (!Array.isArray(payload.entries)) {
+      root._refreshTreeWatcherPath(path, targetSplit)
+      return
+    }
     const order = root._listingOrder(targetSplit)
     const compare = FilePickerModel.rowComparator(order.key, order.descending, order.options)
     const showHidden = targetSplit ? root.splitShowHidden : root.prefs.showHidden === true
@@ -2486,6 +2527,8 @@ QtObject {
       root._syncTreeRows(targetSplit, keepY)
       root._pruneSelectionFor(targetSplit)
     }
+    if (targetSplit ? root.splitDirInGitRepo : root.dirInGitRepo)
+      root._requestGitSigns(path, targetSplit, true)
   }
 
   function _directoryChanged(payload, split) {
@@ -2551,6 +2594,8 @@ QtObject {
       if (rowsChanged) root._pruneSelection()
       if (typeof payload.freeBytes === "number") root.freeBytes = payload.freeBytes
     }
+    if (split ? root.splitDirInGitRepo : root.dirInGitRepo)
+      root._requestGitSigns(payload.path, split, false)
   }
 
   function _patchDirectoryRows(rows, updates, removed, order, compare) {
@@ -2909,6 +2954,118 @@ QtObject {
     content.scrollCrumbs()
   }
 
+  function _gitSignColors(value, stagedValue, unstagedValue) {
+    if (!root.gitSignsEnabled) return []
+    const entries = GitSigns.sideColors(value, stagedValue, unstagedValue)
+    const out = []
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      out.push(Ui.tint(entry.colorKey,
+        entry.alpha * GitSigns.colorAlpha(entry.colorKey)))
+    }
+    return out
+  }
+
+  function _applyGitSignsToRows(rows, entries) {
+    if (!Array.isArray(rows)) return rows
+    let changed = false
+    const out = new Array(rows.length)
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row) { out[i] = row; continue }
+      const key = String(row.pathKey ?? row.key ?? "")
+      const info = key !== "" && entries && typeof entries === "object"
+        ? entries[key] ?? null : null
+      const status = Number(info?.gitStatus ?? 0)
+      const staged = Number(info?.gitStaged ?? 0)
+      const unstaged = Number(info?.gitUnstaged ?? 0)
+      const counts = String(info?.gitCounts ?? "")
+      const stagedCounts = String(info?.gitStagedCounts ?? "")
+      const unstagedCounts = String(info?.gitUnstagedCounts ?? "")
+      if (Number(row.gitStatus ?? 0) === status
+          && Number(row.gitStaged ?? 0) === staged
+          && Number(row.gitUnstaged ?? 0) === unstaged
+          && String(row.gitCounts ?? "") === counts
+          && String(row.gitStagedCounts ?? "") === stagedCounts
+          && String(row.gitUnstagedCounts ?? "") === unstagedCounts) {
+        out[i] = row
+        continue
+      }
+      changed = true
+      out[i] = Object.assign({}, row, {
+        gitStatus: status,
+        gitStaged: staged,
+        gitUnstaged: unstaged,
+        gitCounts: counts,
+        gitStagedCounts: stagedCounts,
+        gitUnstagedCounts: unstagedCounts
+      })
+    }
+    return changed ? out : rows
+  }
+
+  function _requestGitSigns(path, split, tree, onResult, onError) {
+    const clean = String(path ?? "")
+    if (clean === "") return
+    const targetSplit = split === true
+    const pane = targetSplit ? "split" : "main"
+    const replaceKey = "gitSigns:" + pane
+      + (tree === true ? ":tree:" + clean : "")
+    root._request("gitSigns", { root: clean, replaceKey: replaceKey }, result => {
+      if (typeof onResult === "function") onResult(result)
+      const entries = result?.entries && typeof result.entries === "object"
+        ? result.entries : ({})
+      if (tree === true) {
+        const cache = root._treeCacheFor(targetSplit)
+        const oldRows = cache[clean]
+        if (!Array.isArray(oldRows)) return
+        let patched = root._applyGitSignsToRows(oldRows, entries)
+        if (patched === oldRows) return
+        const order = root._listingOrder(targetSplit)
+        patched = FilePickerModel.sortRows(patched,
+          order.key, order.descending, order.options)
+        root._rememberRows(patched)
+        const nextCache = Object.assign({}, cache)
+        nextCache[clean] = patched
+        root._treeSetCache(targetSplit, nextCache)
+        if (root._treeIsExpanded(clean, targetSplit)) {
+          const keepY = root._treeViewFor(targetSplit)?.contentY ?? 0
+          root._syncTreeRows(targetSplit, keepY)
+        }
+        return
+      }
+      if (targetSplit) {
+        if (!root.splitOpen || root.splitDir !== clean) return
+        let patchedBase = root._applyGitSignsToRows(root.splitBaseEntries, entries)
+        let changed = patchedBase !== root.splitBaseEntries
+        if (changed) root.splitBaseEntries = patchedBase
+        if (root.splitSearchOpen && root.splitQueryMode === "search") {
+          const patchedSearch = root._applyGitSignsToRows(root.splitSearchEntries, entries)
+          if (patchedSearch !== root.splitSearchEntries) {
+            root.splitSearchEntries = patchedSearch
+            changed = true
+          }
+        }
+        if (changed) root._rebuildSplit()
+        return
+      }
+      if (root.trashOpen || root.dir !== clean) return
+      let patchedBase = root._applyGitSignsToRows(root.baseEntries, entries)
+      let changed = patchedBase !== root.baseEntries
+      if (changed) root.baseEntries = patchedBase
+      if (root.searchOpen && root.queryMode === "search") {
+        const patchedSearch = root._applyGitSignsToRows(root.searchEntries, entries)
+        if (patchedSearch !== root.searchEntries) {
+          root.searchEntries = patchedSearch
+          changed = true
+        }
+      }
+      if (changed) root._rebuild()
+    }, error => {
+      if (typeof onError === "function") onError(error)
+    })
+  }
+
   function _iconOf(row) {
     if (row.isDir) return row.isGitRepo === true ? "file-folder-git" : "file-folder"
     if (row.kind === "script") return "file-code"
@@ -3000,6 +3157,9 @@ QtObject {
       ? root._originalFolderLabel(row) : String(row.typeLabel ?? "")
     case "path": return row.isSymlink === true ? String(row.target ?? "") : ""
     case "modified": return root._modifiedLabel(row.modified)
+    case "git": return GitSigns.sideSummary(row.gitStaged ?? 0, row.gitUnstaged ?? 0,
+      row.gitStagedCounts ?? "", row.gitUnstagedCounts ?? "",
+      row.gitStatus ?? 0, row.gitCounts ?? "")
     case "permissions": return String(row.permissions ?? "")
     case "octal": return String(row.octal ?? "")
     case "owner": return String(row.owner ?? "")
@@ -3017,6 +3177,7 @@ QtObject {
     switch (key) {
     case "size": return row.isDir !== true
     case "path": return row.isSymlink === true
+    case "git": return false
     }
     return true
   }
@@ -3440,6 +3601,8 @@ QtObject {
       const loadingAfter = Object.assign({}, root._treeLoadingFor(targetSplit))
       if (loadingAfter[clean]?.id === requestId) delete loadingAfter[clean]
       root._treeSetLoading(targetSplit, loadingAfter)
+      if (result?.inGitRepo === true)
+        root._requestGitSigns(clean, targetSplit, true)
       const openingHere = targetSplit
         ? (root._splitTreeOpening && root._splitTreeOpeningPath === clean)
         : (root._treeOpening && root._treeOpeningPath === clean)
@@ -3574,6 +3737,8 @@ QtObject {
       if (hasMore) nextTruncated[clean] = true
       else delete nextTruncated[clean]
       root._treeSetTruncated(targetSplit, nextTruncated)
+      if (result?.inGitRepo === true)
+        root._requestGitSigns(clean, targetSplit, true)
       if (root._treeIsExpanded(clean, targetSplit)) {
         const keepY = root._treeViewFor(targetSplit)?.contentY ?? 0
         root._syncTreeRows(targetSplit, keepY)
@@ -4589,6 +4754,7 @@ QtObject {
     root.baseEntries = []
     root.rows = []
     root.dirOwner = ""
+    root.dirInGitRepo = false
     root.dirWritable = false
     root.dirWritableReason = ""
     root.freeBytes = -1
@@ -6445,6 +6611,7 @@ QtObject {
       dir: root.splitDir,
       entries: root.splitBaseEntries,
       owner: root.splitDirOwner,
+      inGitRepo: root.splitDirInGitRepo,
       writable: root.splitDirWritable,
       writableReason: root.splitDirWritableReason,
       freeBytes: root.splitFreeBytes
@@ -6455,6 +6622,7 @@ QtObject {
     root._splitPage.adopt(null)
     root.splitBaseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.splitDirOwner = String(listing.owner ?? "")
+    root.splitDirInGitRepo = listing.inGitRepo === true
     root.splitDirWritable = listing.writable === true
     root.splitDirWritableReason = String(listing.writableReason ?? "")
     root.splitFreeBytes = Number(listing.freeBytes ?? -1)
@@ -6613,6 +6781,7 @@ QtObject {
       root.splitAnchorIndex = -1
       root.splitAnchorPath = ""
       root.splitDirOwner = ""
+      root.splitDirInGitRepo = false
       root.splitDirWritable = false
       root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
@@ -6739,11 +6908,14 @@ QtObject {
       root._splitPage.adopt(result)
       root.splitDirKey = String(result.rootKey ?? "")
       root.splitDirOwner = String(result.owner ?? "")
+      root.splitDirInGitRepo = result.inGitRepo === true
       root.splitDirWritable = result.writable === true
       root.splitDirWritableReason = String(result.writableReason ?? "")
       root.splitFreeBytes = Number(result.freeBytes)
       root.splitError = ""
       if (!painted) root._rebuildSplit()
+      if (result.inGitRepo === true)
+        root._requestGitSigns(clean, true, false)
       if (root.splitDetailsActive) splitList?.forceLayout()
       root.splitLoading = false
       if (root._pendingSplitScroll === clean) {
@@ -6765,6 +6937,7 @@ QtObject {
       root.splitRows = []
       root._syncSplitRows()
       root.splitDirOwner = ""
+      root.splitDirInGitRepo = false
       root.splitDirWritable = false
       root.splitDirWritableReason = ""
       root.splitFreeBytes = -1
@@ -7260,8 +7433,9 @@ QtObject {
       if (generation !== root._loadGen || !root.trashOpen) return
       root.baseEntries = Array.isArray(result.entries) ? result.entries : []
       root.dirOwner = ""
+      root.dirInGitRepo = false
       root.dirWritable = false
-    root.dirWritableReason = ""
+      root.dirWritableReason = ""
       root.freeBytes = -1
       root.dirKey = ""
       root._page.adopt(null)
@@ -7322,6 +7496,7 @@ QtObject {
         root.baseEntries = result.streamed === true ? stream.entries : result.entries ?? []
       root.dirKey = String(result.rootKey ?? "")
       root.dirOwner = String(result.owner ?? "")
+      root.dirInGitRepo = result.inGitRepo === true
       root.dirWritable = result.writable === true
       root.dirWritableReason = String(result.writableReason ?? "")
       root.freeBytes = Number(result.freeBytes)
@@ -7329,6 +7504,8 @@ QtObject {
       root.loadError = ""
       root._firstLoad = false
       if (!painted) root._rebuild()
+      if (result.inGitRepo === true)
+        root._requestGitSigns(requested, false, false)
       if (root.detailsActive && root.listViewRef !== null) root.listViewRef.forceLayout()
       root.loading = false
       root._traceListingFirstPage()
@@ -7367,6 +7544,7 @@ QtObject {
       }
       root.baseEntries = []
       root.rows = []
+      root.dirInGitRepo = false
       root._syncRows()
       root.loading = false
       root.loadError = String(error.message ?? "Could not read this folder")
@@ -7582,6 +7760,7 @@ QtObject {
       showHidden: root.prefs.showHidden === true,
       searchOpen: root.searchOpen,
       owner: root.dirOwner,
+      inGitRepo: root.dirInGitRepo,
       writable: root.dirWritable,
       writableReason: root.dirWritableReason,
       freeBytes: root.freeBytes,
@@ -7592,6 +7771,7 @@ QtObject {
   function _applyListing(listing) {
     root.baseEntries = Array.isArray(listing.entries) ? listing.entries : []
     root.dirOwner = String(listing.owner ?? "")
+    root.dirInGitRepo = listing.inGitRepo === true
     root.dirWritable = listing.writable === true
     root.dirWritableReason = String(listing.writableReason ?? "")
     root.freeBytes = Number(listing.freeBytes ?? -1)
@@ -7929,8 +8109,9 @@ QtObject {
     root.splitAnchorIndex = -1
     root.splitAnchorPath = ""
     root.splitDirOwner = ""
+    root.splitDirInGitRepo = false
     root.splitDirWritable = false
-      root.splitDirWritableReason = ""
+    root.splitDirWritableReason = ""
     root.splitFreeBytes = -1
     root._splitRootBrowsePath = ""
     root._splitRootBrowseTarget = ""
@@ -10315,6 +10496,16 @@ QtObject {
       root._closePrompt()
       return
     }
+    if (kind === "gitDiscard" || kind === "gitRestore") {
+      const rows = root.prompt.gitRows ?? []
+      const pane = String(root.prompt.gitPane ?? "main")
+      const all = root.prompt.gitAll === true
+      const command = kind === "gitRestore" ? "gitRestore" : "gitDiscard"
+      root._closePrompt()
+      if (all) root._sendGitAllAction(command, pane)
+      else root._sendGitAction(command, rows, pane)
+      return
+    }
     if (kind === "delete") {
       root._closePrompt()
       root._deleteSelection()
@@ -11104,6 +11295,254 @@ QtObject {
     return true
   }
 
+  // Git actions are reachable from the context menu regardless of the Show
+  // Git signs preference: the backend always annotates rows, and only the
+  // visual indicators obey the toggle.
+  function _gitTargetRows(target) {
+    return target && Array.isArray(target.rows) ? target.rows : []
+  }
+
+  function _gitMenuEntries(selected, pane) {
+    if (!Array.isArray(selected)) return []
+    const split = pane === "split"
+    if (split) {
+      if (!root.splitOpen || root.splitRootBrowseActive || root._isRemoteUri(root.splitDir))
+        return []
+    } else if (root.trashOpen || root.rootBrowseActive || root._isRemoteUri(root.dir)) {
+      return []
+    }
+    const inRepo = split ? root.splitDirInGitRepo : root.dirInGitRepo
+    if (inRepo !== true) return []
+    let canStage = false
+    let canUnstage = false
+    let canRestore = false
+    let canDiscard = false
+    for (let i = 0; i < selected.length; i++) {
+      const row = selected[i]
+      if (!row) continue
+      const staged = Number(row.gitStaged ?? 0)
+      const unstaged = Number(row.gitUnstaged ?? 0)
+      if (unstaged !== 0) canStage = true
+      if (staged !== 0) canUnstage = true
+      if ((unstaged & (2 | 4 | 8)) !== 0) canRestore = true
+      if ((staged | unstaged) !== 0) canDiscard = true
+    }
+    const folderRows = split ? root._splitViewModelRows : root._viewModelRows
+    const summary = root._gitSummary(folderRows)
+    const folderHasStaged = summary.staged > 0
+    const folderHasUnstaged = summary.unstaged > 0 || summary.untracked > 0
+    const folderHasRestorable = Array.isArray(folderRows) && folderRows.some(row =>
+      (Number(row?.gitUnstaged ?? 0) & (2 | 4 | 8)) !== 0)
+    const folderHasChanges = folderHasStaged || folderHasUnstaged || summary.conflicts > 0
+    const entries = []
+    if (canStage)
+      entries.push({ label: "Stage", icon: "git-branch-plus", payload: "gitStage" })
+    if (canUnstage)
+      entries.push({ label: "Unstage", icon: "git-branch-minus", payload: "gitUnstage" })
+    if (canRestore)
+      entries.push({ label: "Restore\u2026", icon: "undo-2", payload: "gitRestore" })
+    if (canDiscard)
+      entries.push({ label: "Discard Changes\u2026", icon: "rotate-ccw",
+        iconColor: "red", payload: "gitDiscard" })
+    if (entries.length > 0) entries.push({ separator: true })
+    entries.push({ label: "Stage All Changes", icon: "git-branch-plus", payload: "gitStageAll",
+      enabled: folderHasUnstaged,
+      disabledTip: folderHasUnstaged ? "" : "No unstaged changes in this folder" })
+    entries.push({ label: "Unstage All Changes", icon: "git-branch-minus", payload: "gitUnstageAll",
+      enabled: folderHasStaged,
+      disabledTip: folderHasStaged ? "" : "No staged changes in this folder" })
+    entries.push({ label: "Restore All Changes\u2026", icon: "undo-2",
+      payload: "gitRestoreAll", enabled: folderHasRestorable,
+      disabledTip: folderHasRestorable ? "" : "No restorable unstaged changes in this folder" })
+    entries.push({ label: "Discard All Changes\u2026", icon: "rotate-ccw",
+      iconColor: "red", payload: "gitDiscardAll", enabled: folderHasChanges,
+      disabledTip: folderHasChanges ? "" : "No changes in this folder" })
+    entries.push({ separator: true })
+    entries.push({ label: "Refresh Git Status", icon: "refresh-cw", payload: "gitRefresh" })
+    return entries
+  }
+
+  function _gitMenuEntry(selected, pane) {
+    const entries = root._gitMenuEntries(selected, pane)
+    if (entries.length === 0) return null
+    return { label: "Git", icon: "git-branch", cascade: entries }
+  }
+
+  function _gitSummary(rows) {
+    let staged = 0
+    let unstaged = 0
+    let untracked = 0
+    let conflicts = 0
+    if (!Array.isArray(rows)) return { staged: staged, unstaged: unstaged,
+      untracked: untracked, conflicts: conflicts }
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row) continue
+      const stagedMask = Number(row.gitStaged ?? 0)
+      const unstagedMask = Number(row.gitUnstaged ?? 0)
+      if (stagedMask !== 0) staged++
+      if ((unstagedMask & ~32) !== 0 || (unstagedMask & 1) !== 0) unstaged++
+      if ((unstagedMask & 32) !== 0) untracked++
+      if ((unstagedMask & 1) !== 0) conflicts++
+    }
+    return { staged: staged, unstaged: unstaged, untracked: untracked,
+      conflicts: conflicts }
+  }
+
+  function _refreshGitPanes(pane) {
+    if (pane === "split") {
+      if (root.splitOpen && root.splitDir !== "")
+        root._loadSplitDir(root.splitDir, false, undefined, true)
+    } else if (!root.trashOpen && root.dir !== "") {
+      root._loadDir(false, true)
+    }
+  }
+
+  function _gitActionPaths(rows) {
+    const paths = []
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row) continue
+      const identity = String(row.pathKey ?? row.path ?? "")
+      if (identity !== "") paths.push(root._keyedArg(identity))
+    }
+    return paths
+  }
+
+  function _sendGitAction(command, rows, pane) {
+    const directory = pane === "split" ? root.splitDir : root.dir
+    if (directory === "" || !Array.isArray(rows) || rows.length === 0) return
+    const paths = root._gitActionPaths(rows)
+    if (paths.length === 0) return
+    root._request(command, { root: directory, paths: paths }, result => {
+      root._refreshGitPanes(pane)
+    }, error => root._showNotice(
+      String(error.message ?? "Could not complete the Git action"), true))
+  }
+
+  function _sendGitAllAction(command, pane) {
+    const directory = pane === "split" ? root.splitDir : root.dir
+    if (directory === "") return
+    root._request(command + "All", { root: directory }, result => {
+      root._refreshGitPanes(pane)
+    }, error => root._showNotice(
+      String(error.message ?? "Could not complete the Git action"), true))
+  }
+
+  function _confirmGitDiscard(rows, pane, all) {
+    const directory = pane === "split" ? root.splitDir : root.dir
+    if (directory === "") return
+    const selected = Array.isArray(rows) ? rows : []
+    if (!all && selected.length === 0) return
+    const accent = String(Ui.solid("accent"))
+    const one = !all && selected.length === 1
+    const target = all
+      ? Listing.escapeHtml(FilePickerModel.basename(directory) || directory)
+      : one ? Listing.escapeHtml(String(selected[0].name ?? ""))
+      : selected.length + " selected items"
+    const summaryRows = all
+      ? (pane === "split" ? root._splitViewModelRows : root._viewModelRows)
+      : selected
+    const summary = root._gitSummary(summaryRows)
+    const lines = []
+    if (summary.staged > 0) lines.push({ label: "Staged", value: String(summary.staged) })
+    if (summary.unstaged > 0) lines.push({ label: "Unstaged", value: String(summary.unstaged) })
+    if (summary.untracked > 0) lines.push({ label: "Untracked", value: String(summary.untracked) })
+    if (summary.conflicts > 0) lines.push({ label: "Conflicts", value: String(summary.conflicts) })
+    root.prompt = {
+      kind: "gitDiscard",
+      title: "Discard Git changes",
+      message: "Discard all Git changes in <u><font color=\"" + accent + "\">"
+        + target + "</font></u>? This cannot be undone.",
+      messageFormat: "rich",
+      lines: lines,
+      input: false,
+      danger: true,
+      accept: "Discard",
+      gitRows: selected.slice(),
+      gitPane: pane === "split" ? "split" : "main",
+      gitAll: all === true
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+  }
+
+  function _confirmGitRestore(rows, pane, all) {
+    const directory = pane === "split" ? root.splitDir : root.dir
+    if (directory === "") return
+    const selected = Array.isArray(rows) ? rows : []
+    if (!all && selected.length === 0) return
+    const accent = String(Ui.solid("accent"))
+    const one = !all && selected.length === 1
+    const target = all
+      ? Listing.escapeHtml(FilePickerModel.basename(directory) || directory)
+      : one ? Listing.escapeHtml(String(selected[0].name ?? ""))
+      : selected.length + " selected items"
+    const summaryRows = all
+      ? (pane === "split" ? root._splitViewModelRows : root._viewModelRows)
+      : selected
+    const summary = root._gitSummary(summaryRows)
+    root.prompt = {
+      kind: "gitRestore",
+      title: "Restore Git changes",
+      message: "Restore <u><font color=\"" + accent + "\">" + target
+        + "</font></u> from the Git index? This cannot be undone.",
+      messageFormat: "rich",
+      lines: [{ label: "Unstaged", value: String(summary.unstaged) }],
+      input: false,
+      danger: true,
+      accept: "Restore",
+      gitRows: selected.slice(),
+      gitPane: pane === "split" ? "split" : "main",
+      gitAll: all === true
+    }
+    root.promptValue = ""
+    root.promptOpen = true
+  }
+
+  function _activateGitAction(payload, target) {
+    const pane = target?.pane === "split" ? "split" : "main"
+    const rows = root._gitTargetRows(target)
+    if (payload === "gitDiscard") {
+      root._confirmGitDiscard(rows, pane, false)
+      return
+    }
+    if (payload === "gitDiscardAll") {
+      root._confirmGitDiscard([], pane, true)
+      return
+    }
+    if (payload === "gitRestore") {
+      root._confirmGitRestore(rows, pane, false)
+      return
+    }
+    if (payload === "gitRestoreAll") {
+      root._confirmGitRestore([], pane, true)
+      return
+    }
+    if (payload === "gitStageAll") {
+      root._sendGitAllAction("gitStage", pane)
+      return
+    }
+    if (payload === "gitUnstageAll") {
+      root._sendGitAllAction("gitUnstage", pane)
+      return
+    }
+    if (payload === "gitRefresh") {
+      const directory = pane === "split" ? root.splitDir : root.dir
+      if (directory === "") return
+      root._requestGitSigns(directory, pane === "split", false, result => {
+        if (result?.available === true) root._showNotice("Git status refreshed")
+        else root._showNotice("Could not refresh Git status", true)
+      }, error => root._showNotice(
+        String(error?.message ?? "Could not refresh Git status"), true))
+      return
+    }
+    if (payload === "gitStage" || payload === "gitUnstage") {
+      if (rows.length === 0) return
+      root._sendGitAction(payload, rows, pane)
+    }
+  }
+
   function _rowEntry() {
     const selected = root._selectedRows
     const one = selected.length === 1
@@ -11167,6 +11606,8 @@ QtObject {
       entries.push({ separator: true })
       entries.push(...printEntries)
     }
+    const gitMenu = root._gitMenuEntry(selected, "main")
+    if (gitMenu !== null) entries.push(gitMenu)
     if (one && root._wallpaperPath(row, false) !== "") {
       entries.push({ label: "Set as wallpaper", icon: "image",
         payload: "setWallpaper" })
@@ -11368,6 +11809,7 @@ QtObject {
       ]),
       { label: "Open as Root", icon: "lock", payload: "rootBrowse",
         enabled: !root._isRemoteUri(root.dir) },
+      ...(root._gitMenuEntry([], "main") !== null ? [root._gitMenuEntry([], "main")] : []),
       { separator: true },
       { label: "Copy Path", icon: "text-input", payload: "copyCurrentPath" },
       { label: "Select All", icon: "selection", payload: "selectAll" },
@@ -11543,6 +11985,8 @@ QtObject {
       entries.push({ separator: true })
       entries.push(...printEntries)
     }
+    const gitMenu = root._gitMenuEntry(selected, "split")
+    if (gitMenu !== null) entries.push(gitMenu)
     if (one && root._wallpaperPath(row, true) !== "") {
       entries.push({ label: "Set as wallpaper", icon: "image",
         payload: "splitSetWallpaper" })
@@ -11636,6 +12080,7 @@ QtObject {
       ]),
       { label: "Open as Root", icon: "lock", payload: "splitRootBrowse",
         enabled: !remote && !elevated },
+      ...(root._gitMenuEntry([], "split") !== null ? [root._gitMenuEntry([], "split")] : []),
       { separator: true },
       { label: "Copy Path", icon: "text-input", payload: "splitCopyCurrentPath" },
       { label: "Select All", icon: "selection", payload: "splitSelectAll" },
@@ -12558,6 +13003,14 @@ QtObject {
       const row = target.kind === "rows" ? target.row : null
       const parent = root._parentLocation(String(row?.path ?? ""))
       if (parent !== "") root._navigate(parent, true, String(row?.path ?? ""))
+      return
+    }
+    if (payload === "gitStage" || payload === "gitUnstage"
+        || payload === "gitDiscard" || payload === "gitRestore"
+        || payload === "gitStageAll" || payload === "gitUnstageAll"
+        || payload === "gitDiscardAll" || payload === "gitRestoreAll"
+        || payload === "gitRefresh") {
+      root._activateGitAction(payload, target)
       return
     }
     if (payload === "archiveCompress" || payload === "archiveExtractHere"
@@ -13523,12 +13976,14 @@ QtObject {
 
   function _openColumnsMenu(point) {
     root._menuTarget = { kind: "columns" }
-    root._menuEntries = root.detailColumnDefs.map(column => ({
-      label: column.menuLabel ?? column.label,
-      indicator: "check",
-      checked: root.prefs.columnVisible[column.key] !== false,
-      payload: "column:" + column.key
-    }))
+    root._menuEntries = root.detailColumnDefs
+      .filter(column => column.key !== "git" || root.gitColumnAllowed)
+      .map(column => ({
+        label: column.menuLabel ?? column.label,
+        indicator: "check",
+        checked: root.prefs.columnVisible[column.key] !== false,
+        payload: "column:" + column.key
+      }))
     root.menuOpen = true
     contextMenu.openAt(point.x, point.y)
   }
@@ -13625,6 +14080,7 @@ QtObject {
     if (key === "modified") return "Modified"
     if (key === "created") return "Created"
     if (key === "type") return "Type"
+    if (key === "git") return "Git"
     return "Name"
   }
 
@@ -13856,6 +14312,7 @@ QtObject {
     else if (root._columnKey === "type") root.typeColumnWidth = width
     else if (root._columnKey === "path") root.pathColumnWidth = width
     else if (root._columnKey === "modified") root.modifiedColumnWidth = width
+    else if (root._columnKey === "git") root.gitColumnWidth = width
     else if (root._columnKey === "permissions") root.permissionsColumnWidth = width
     else if (root._columnKey === "octal") root.octalColumnWidth = width
     else if (root._columnKey === "owner") root.ownerColumnWidth = width
@@ -13872,6 +14329,7 @@ QtObject {
       type: root.typeColumnWidth,
       path: root.pathColumnWidth,
       modified: root.modifiedColumnWidth,
+      git: root.gitColumnWidth,
       permissions: root.permissionsColumnWidth,
       octal: root.octalColumnWidth,
       owner: root.ownerColumnWidth,
@@ -15205,6 +15663,20 @@ QtObject {
     // them from here on is a user toggle, not a boot artifact.
     function onFrameSwapped() {
       if (!root._paneMotionReady) root._paneMotionReady = true
+    }
+  }
+
+  property Connections _windowActivity: Connections {
+    target: root.window
+
+    function onActiveChanged() {
+      if (!root.window || !root.window.active || !root._shownBefore) return
+      if (root.modalActive || root.renamingPath !== "" || root.pathEditing
+          || root.closePrompt !== null) return
+      if (!root.trashOpen && root.dir !== "")
+        root._loadDir(false, true)
+      if (root.splitOpen && root.splitDir !== "")
+        root._loadSplitDir(root.splitDir, false, undefined, true)
     }
   }
 
@@ -16786,6 +17258,36 @@ QtObject {
         }
       }
 
+      component GitSignBar: Item {
+        id: sign
+
+        property var colors: []
+        property real thickness: 2
+        property real length: 14
+
+        visible: sign.colors.length > 0
+        width: sign.thickness
+        height: sign.length
+
+        Repeater {
+          model: sign.colors
+
+          Rectangle {
+            required property int index
+            required property var modelData
+
+            readonly property int count: sign.colors.length
+            readonly property real gap: count > 1 ? 1 : 0
+
+            width: sign.thickness
+            height: Math.max(1, (sign.length - gap * (count - 1)) / count)
+            y: index * (height + gap)
+            radius: width / 2
+            color: modelData
+          }
+        }
+      }
+
       component FileRow: Rectangle {
         id: row
         objectName: "fileManagerFileRow"
@@ -17080,7 +17582,8 @@ QtObject {
           }
           Repeater {
             model: root.visibleDetailColumns
-            delegate: Text {
+            delegate: Item {
+              id: detailCell
               required property var modelData
               // A column with no fact for this entry still keeps its cell. A
               // missing fact is a dimmed centered dash; one the entry's kind
@@ -17089,24 +17592,76 @@ QtObject {
               readonly property string cellDisplay:
                 root._detailColumnDisplay(row.entry, modelData.key)
               readonly property bool missingFact: cellDisplay === "-"
+              readonly property bool gitColumn: detailCell.modelData.key === "git"
+              readonly property int gitStatus: detailCell.gitColumn
+                ? Number(row.entry.gitStatus ?? 0) : 0
+              readonly property int gitStaged: detailCell.gitColumn
+                ? Number(row.entry.gitStaged ?? 0) : 0
+              readonly property int gitUnstaged: detailCell.gitColumn
+                ? Number(row.entry.gitUnstaged ?? 0) : 0
+              readonly property string gitCounts: detailCell.gitColumn
+                ? String(row.entry.gitCounts ?? "") : ""
+              readonly property string gitStagedCounts: detailCell.gitColumn
+                ? String(row.entry.gitStagedCounts ?? "") : ""
+              readonly property string gitUnstagedCounts: detailCell.gitColumn
+                ? String(row.entry.gitUnstagedCounts ?? "") : ""
+              readonly property var gitTokens: detailCell.gitColumn
+                ? GitSigns.sideTokens(detailCell.gitStaged, detailCell.gitUnstaged,
+                    detailCell.gitStagedCounts, detailCell.gitUnstagedCounts,
+                    detailCell.gitStatus, detailCell.gitCounts) : []
               // The width is the live column geometry: every cell elides
               // inside it instead of bleeding over the next column.
-              width: root._detailColumnWidth(modelData.key)
+              width: root._detailColumnWidth(detailCell.modelData.key)
+              height: Math.max(row.paneFont * 1.35, 18)
               anchors.verticalCenter: parent?.verticalCenter
-              text: cellDisplay
-              color: missingFact ? Ui.tint("foreground_1", 0.34)
-                : Ui.tint("foreground_1", 0.68)
-              font.family: Ui.fontFamily
-              font.pixelSize: row.paneFont
-              horizontalAlignment: cellText === "" ? Text.AlignHCenter
-                : modelData.alignRight ? Text.AlignRight : Text.AlignLeft
-              rightPadding: cellText !== "" && modelData.alignRight ? 7 : 0
-              elide: cellText === "" ? Text.ElideNone
-                : modelData.alignRight ? Text.ElideRight
-                : modelData.key === "type" ? Text.ElideMiddle : Text.ElideRight
-              clip: true
-              wrapMode: Text.NoWrap
-              textFormat: Text.PlainText
+              Text {
+                anchors.fill: parent
+                visible: !detailCell.gitColumn
+                text: detailCell.cellDisplay
+                color: detailCell.missingFact ? Ui.tint("foreground_1", 0.34)
+                  : Ui.tint("foreground_1", 0.68)
+                font.family: Ui.fontFamily
+                font.pixelSize: row.paneFont
+                horizontalAlignment: detailCell.cellText === "" ? Text.AlignHCenter
+                  : detailCell.modelData.alignRight ? Text.AlignRight : Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                rightPadding: detailCell.cellText !== "" && detailCell.modelData.alignRight ? 7 : 0
+                elide: detailCell.cellText === "" ? Text.ElideNone
+                  : detailCell.modelData.alignRight ? Text.ElideRight
+                  : detailCell.modelData.key === "type" ? Text.ElideMiddle : Text.ElideRight
+                clip: true
+                wrapMode: Text.NoWrap
+                textFormat: Text.PlainText
+              }
+              Row {
+                id: gitCell
+                visible: detailCell.gitTokens.length > 0
+                anchors.fill: parent
+                spacing: 7
+                clip: true
+                Repeater {
+                  model: detailCell.gitTokens
+                  delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool staged: modelData.staged === true
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: tokenLabel.implicitWidth + (staged ? 8 : 0)
+                    height: Math.max(row.paneFont * 1.25, 15)
+                    radius: 0
+                    color: staged ? Ui.tint(modelData.colorKey, 0.16) : "transparent"
+                    Text {
+                      id: tokenLabel
+                      anchors.centerIn: parent
+                      text: modelData.text
+                      color: Ui.tint(modelData.colorKey,
+                        GitSigns.colorAlpha(modelData.colorKey))
+                      font.family: Ui.fontFamily
+                      font.pixelSize: row.paneFont
+                      textFormat: Text.PlainText
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -17128,6 +17683,17 @@ QtObject {
           selected: row.picked
           joinAbove: row.runAbove
           joinBelow: row.runBelow
+        }
+        GitSignBar {
+          objectName: "fileManagerGitSign"
+          anchors.left: parent.left
+          anchors.leftMargin: 3
+          anchors.verticalCenter: parent.verticalCenter
+          colors: root.gitColumnVisible ? []
+            : root._gitSignColors(row.entry?.gitStatus ?? 0, row.entry?.gitStaged ?? 0, row.entry?.gitUnstaged ?? 0)
+          length: Math.max(12, Math.min(20, row.height * 0.5))
+          z: 2
+          opacity: row.hiddenName ? 0.7 : 1
         }
         MouseArea {
           id: rowHover
@@ -17278,6 +17844,7 @@ QtObject {
               iconObjectName: "fileManagerGridIcon"
               entry: cell.entry
               artSize: cell.artSize
+              signColors: root._gitSignColors(cell.entry.gitStatus ?? 0, cell.entry.gitStaged ?? 0, cell.entry.gitUnstaged ?? 0)
               zoom: cell.paneZoom
               engine: FileManagerBackend
               remoteMaxBytes: root.controller.app.remoteThumbnailBudget()
@@ -17480,6 +18047,7 @@ QtObject {
         readonly property int paneIconSize: compact.splitPane ? root.splitRowIconSize : root.rowIconSize
 
         entry: root._renderEntryFor(compact.paneRows, compact.paneIndex)
+        signColors: root._gitSignColors(compact.entry.gitStatus ?? 0, compact.entry.gitStaged ?? 0, compact.entry.gitUnstaged ?? 0)
         engine: FileManagerBackend
         iconSize: compact.paneIconSize
         fontSize: compact.paneFont
@@ -17760,6 +18328,7 @@ QtObject {
         property bool alignRight: false
         property bool resizable: false
         property bool reorderable: false
+        property bool sortable: true
         property string pane: "main"
         property real _dragOffset: 0
         property real _pressSceneX: 0
@@ -17837,7 +18406,7 @@ QtObject {
               return
             }
             column._dragOffset = 0
-            root._setSort(column.key, column.pane)
+            if (column.sortable) root._setSort(column.key, column.pane)
           }
           onCanceled: {
             column._dragOffset = 0
@@ -19035,6 +19604,7 @@ QtObject {
                   key: modelData.key
                   colWidth: root._detailColumnWidth(modelData.key)
                   alignRight: modelData.alignRight
+                  sortable: modelData.sortable !== false
                   resizable: true
                   reorderable: true
                 }
@@ -19798,6 +20368,7 @@ QtObject {
                       pane: "split"
                       colWidth: root._detailColumnWidth(modelData.key)
                       alignRight: modelData.alignRight
+                      sortable: modelData.sortable !== false
                       resizable: true
                       reorderable: true
                     }
@@ -22527,6 +23098,17 @@ QtObject {
           onToggled: checked => root.controller.app.setPref("tree", checked)
         }
 
+        SettingsToggleRow {
+          objectName: "fileManagerSettingsGitSignsRow"
+          checkedValue: root.prefs.gitSigns === true
+          title: "Show Git signs"
+          subtext: "Show Git status signs"
+          subtextObjectName: "fileManagerSettingsGitSignsSubtext"
+          toggleObjectName: "fileManagerSettingsGitSignsToggle"
+          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
+          onToggled: checked => root.controller.app.setPref("gitSigns", checked)
+        }
+
         // The dropdown field and its shared list are the same primitives the
         // print and bulk-rename dialogs use; the list overlays the card.
         Rectangle {
@@ -23674,6 +24256,7 @@ QtObject {
       { label: "Size", indicator: "radio", checked: key === "size", payload: "sort:size" },
       { label: "Modified", indicator: "radio", checked: key === "modified", payload: "sort:modified" },
       { label: "Type", indicator: "radio", checked: key === "type", payload: "sort:type" },
+      { label: "Git", indicator: "radio", checked: key === "git", payload: "sort:git" },
       { label: "Created", indicator: "radio", checked: key === "created", payload: "sort:created" },
       { separator: true },
       { label: "Ascending", indicator: "radio", checked: !descending, payload: "direction:asc" },

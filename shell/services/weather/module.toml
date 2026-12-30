@@ -1,0 +1,39 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/weather"
+kind = "shell-service"
+summary = "shell-service/weather module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/weather"
+source = [
+  "shell/services/weather/Model.js",
+  "shell/services/weather/Weather.qml",
+  "shell/services/weather/module.toml",
+]
+tests = [
+  "shell/services/weather/tests/unit/services-calendar-weather.test.mjs",
+  "shell/services/weather/tests/unit/weather-cycles.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/weather/unit/services-calendar-weather"
+file = "shell/services/weather/tests/unit/services-calendar-weather.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-service/weather/unit/weather-cycles"
+file = "shell/services/weather/tests/unit/weather-cycles.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

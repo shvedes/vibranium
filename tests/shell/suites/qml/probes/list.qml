@@ -600,6 +600,7 @@ Item {
   }
 
   Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
     kv("probe.error", "none")
     smooth.motionFinished.connect(function () { root.mf++ })
   }

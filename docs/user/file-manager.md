@@ -283,7 +283,10 @@ split panes both use the folder's saved view; a local folder without a
 root browsing do not read or write `.directory`. When the setting is off, one
 shared view applies to every folder and `.directory` files are not read or
 written. The VIEW section
-also holds the Show bookmarks panel and Show preview panel switches. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
+also holds the Show bookmarks panel and Show preview panel switches, plus Show
+Git signs (off by default), which enables every Git indicator and the Details
+Git column across both panes. The context-menu Git actions remain available
+when signs are hidden. A SIDEBAR section holds the four section switches. A switch changes only when its Toggle is clicked; the label
 beside it is not a second hit target. Startup folder chooses Last used folder, Home folder, or Predefined path.
 Last used returns to the folder visited earlier in this shell session. A
 smaller Restore tabs switch stays under it and controls whether the previous
@@ -422,16 +425,65 @@ columns; Modified always shows the date and the time, and sorting uses the
 entry's timestamp rather than the displayed text. Path shows the link target for a symlink. A fact the app cannot read,
 such as Unix metadata on a remote share or a filesystem without a birth time,
 shows a dimmed centered dash; values an entry's kind does not have, such as a
-folder's size or a regular file's link target, stay blank. The zebra striping
+folder's size or a regular file's link target, stay blank.
+
+With Show Git signs enabled (off by default in Settings → VIEW), local folders
+inside a Git repository carry Git signs without changing the entry's icon,
+name, size or position. Icons paints a slim segmented status
+line along the bottom edge of the art tile; List paints the line in the row's
+leading gutter; Details adds its own Git column and paints the row-gutter line
+only while that column is hidden. The Git column appears only while the view
+is inside a repository (the column menu omits Git outside repos), shows
+conventional colored counters — Deleted red `-N`, Modified yellow `~N`,
+Added green `+N`, Untracked gray `+N`, Renamed blue `→N`, Conflict purple
+`!N` — and is part of the normal column menu, resize drag and reorder drag.
+Git is sortable: clicking its header orders entries by status severity
+(Conflict, Deleted, Modified, Renamed, Added, Untracked, then clean), ignoring
+Folders first, with names breaking ties. A folder carries the combined status
+of its changed descendants, drawn as one line segment per category and one
+colored counter per category. Staged and unstaged changes are distinguished:
+staged counters sit on a square tinted background while unstaged counters
+stay plain, and indicator segments for staged-only categories are quieter. A file counts as
+one entry in each category it carries; a folder's N is the number of changed
+descendants in that category. Ignored files stay clean, and a build without
+libgit2 lists normally with no signs. A deleted tracked file has no
+row of its own, so its deletion shows on the folder containing it inside the
+listing; the repository root has no parent row, so a deletion directly below
+it is not signed in that root listing. Signs update live: edits to entries in
+the listed folder arrive through the directory watcher, repository metadata
+watches (index, HEAD and loose branch refs) refresh the listing as soon as an
+external `git add`, reset, branch switch or commit changes the status, and
+returning focus to the window silently refreshes both panes for changes in
+nested subfolders. Folder listings paint immediately; Git status is resolved
+in the background and applied to the rows when ready, so browsing a repository
+does not wait for the status scan. Ctrl+R still forces a refresh.
+
+Right-clicking entries — or empty space — inside a repository offers a Git
+submenu regardless of the Show Git signs setting. Empty space has the
+folder-wide actions and Refresh Git Status. It stages unstaged additions, modifications and
+deletions (`Stage`), unstages staged changes (`Unstage`), restores unstaged
+tracked changes from the index (`Restore…`), and discards changes in the
+selection (`Discard Changes…`). It also offers folder-wide `Stage All
+Changes`, `Unstage All Changes`, `Restore All Changes…`, `Discard All
+Changes…` and `Refresh Git Status`; refreshing reports success or failure in
+a notice. Folder-wide actions cover the current folder and its
+descendants. Discard first opens a confirmation card that says `Discard all
+Git changes in <target>? This cannot be undone.` and summarizes the staged,
+unstaged and untracked counts; accepting returns tracked files to HEAD and
+deletes untracked or newly added files in scope while leaving ignored files
+alone.
+
+The zebra striping
 runs to the bottom of the view instead of stopping with the last row. Drag a column edge, the Name column included, to resize it
 without the header rebuilding under the pointer. Name is the flexible column:
 it absorbs the width a wider window leaves over, and dragging its edge past
 that point widens the table until the horizontal scrollbar takes over. Drag a header sideways to rearrange the columns: the header
 follows the pointer, the other headers glide into their new places, and the
 order is stored with the column widths. Right-click any column header to open a checked menu of
-columns: Size, Type, Path, Modified, Permissions, Octal, Owner, Group and
-Created. The extra metadata columns are off by default and their visibility
-and widths persist across visits. When the enabled columns are wider than the
+columns: Size, Type, Path, Modified, Git, Permissions, Octal, Owner, Group and
+Created. Git appears when Show Git signs is enabled and the current view is
+inside a repository; the extra metadata columns are off by default, and all
+column visibility and widths persist across visits. When the enabled columns are wider than the
 window, a horizontal scrollbar appears under the rows and the header follows
 the same offset; scrolling the wheel while over that bar moves sideways. The
 main vertical bar keeps a faint resting thumb, while the sidebars' bars fade

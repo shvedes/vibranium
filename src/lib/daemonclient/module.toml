@@ -1,0 +1,12 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/daemonclient"
+kind = "lib"
+summary = "lib/daemonclient module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/daemonclient"
+source = ["src/lib/daemonclient/**"]
+tests = []
+fixtures = []

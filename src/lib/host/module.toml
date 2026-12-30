@@ -1,0 +1,44 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/host"
+kind = "lib"
+summary = "lib/host module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/host"
+source = [
+  "src/lib/host/ARCHITECTURE.md",
+  "src/lib/host/Makefile",
+  "src/lib/host/build.mk",
+  "src/lib/host/include/**",
+  "src/lib/host/module.toml",
+  "src/lib/host/qmlmodule/**",
+  "src/lib/host/src/**",
+]
+tests = [
+  "src/lib/host/tests/unit/host-unit-test.sh",
+]
+fixtures = []
+
+[build]
+builder = "make"
+component = "src/lib/host/tests"
+env_var = "VB_HOST_DRIVER_BIN"
+entry_env_var = "VB_HOST_TEST_ENTRY"
+produces = ["bin/host-driver", "obj/Vibranium/Host/libvb-host-qml.so", "obj/Vibranium/Host/qmldir"]
+make_targets = ["all"]
+output_env = { VB_HOST_PLUGIN_FILE = "obj/Vibranium/Host/libvb-host-qml.so" }
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "lib/host/unit/host-unit"
+file = "src/lib/host/tests/unit/host-unit-test.sh"
+level = "unit"
+plane = "behavior"
+adapter = "native-unit"
+artifacts = ["lib/host", "service/vibranium"]
+profiles = ["headless", "all", "clean-build"]
+deadline_s = 900
+initial_estimate_s = 90
+# END MIGRATED TARGETS

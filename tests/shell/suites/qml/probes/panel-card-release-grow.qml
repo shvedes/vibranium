@@ -89,4 +89,6 @@ Item {
       }
     }
   }
+
+  Component.onCompleted: MotionPolicy.debugForceOn = true
 }

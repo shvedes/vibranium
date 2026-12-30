@@ -23,13 +23,52 @@ trap_add() {
   trap 'eval "$_VB_EXIT_TRAP"' EXIT
 }
 
-# Root of the Vibranium checkout, derived from this file's location:
-# tests/shell/lib/lib.sh ->../../..
-SHELL_TEST_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TESTS_SHELL_DIR="$(dirname "$SHELL_TEST_LIB_DIR")"
-TESTS_DIR="$(dirname "$TESTS_SHELL_DIR")"
-VIBRANIUM_DIR="$(dirname "$TESTS_DIR")"
+# Root of the Vibranium checkout. The runner injects VB_REPO_ROOT/VB_TEST_LIB
+# so tests remain independent of their directory depth after migration; the
+# relative derivation is only the standalone/unmigrated fallback.
+if [[ -n ${VB_TEST_LIB:-} ]]; then
+  SHELL_TEST_LIB_DIR="$VB_TEST_LIB"
+elif [[ -n ${VB_REPO_ROOT:-} ]]; then
+  SHELL_TEST_LIB_DIR="$VB_REPO_ROOT/tests/shell/lib"
+else
+  SHELL_TEST_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+if [[ -n ${VB_REPO_ROOT:-} ]]; then
+  VIBRANIUM_DIR="$VB_REPO_ROOT"
+  TESTS_DIR="$VIBRANIUM_DIR/tests"
+  TESTS_SHELL_DIR="$TESTS_DIR/shell"
+else
+  TESTS_SHELL_DIR="$(dirname "$SHELL_TEST_LIB_DIR")"
+  TESTS_DIR="$(dirname "$TESTS_SHELL_DIR")"
+  VIBRANIUM_DIR="$(dirname "$TESTS_DIR")"
+fi
 SHELL_DIR="$VIBRANIUM_DIR/shell"
+
+# Standalone/direct suite runs must never see the caller's live desktop
+# session or user config. The runner sets VB_TEST_RUN_ID and supplies its own
+# private HOME/XDG/D-Bus; when a suite is invoked directly, create the same
+# private wall here so no test (including new seam/diagnostic probes) can
+# read or mutate ~/.config/vibranium or the live Quickshell/daemon.
+if [[ -z ${VB_TEST_RUN_ID:-} && -z ${VB_TEST_ISOLATED:-} ]]; then
+  export VB_TEST_ISOLATED=1
+  _VB_AUTO_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vb-standalone.XXXXXX")"
+  mkdir -p "$_VB_AUTO_ROOT"/{home,config,cache,state,data,run,run/vibranium,tmp}
+  export HOME="$_VB_AUTO_ROOT/home"
+  export XDG_CONFIG_HOME="$_VB_AUTO_ROOT/config"
+  export XDG_CACHE_HOME="$_VB_AUTO_ROOT/cache"
+  export XDG_STATE_HOME="$_VB_AUTO_ROOT/state"
+  export XDG_DATA_HOME="$_VB_AUTO_ROOT/data"
+  export XDG_RUNTIME_DIR="$_VB_AUTO_ROOT/run"
+  export TMPDIR="$_VB_AUTO_ROOT/tmp"
+  export VIBRANIUM="$VIBRANIUM_DIR"
+  export VIBRANIUM_STATE="$_VB_AUTO_ROOT/state/vibranium"
+  export VIBRANIUM_CACHE="$_VB_AUTO_ROOT/cache/vibranium"
+  export VIBRANIUM_RUNTIME="$_VB_AUTO_ROOT/run/vibranium"
+  export QT_QPA_PLATFORM=offscreen
+  export PATH="$VIBRANIUM_DIR/bin:$PATH"
+  unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
+  trap_add 'rm -rf "$_VB_AUTO_ROOT"'
+fi
 
 # The pinned platform. Qt 6.12.1 is the host toolchain the suites' exact
 # baselines were measured against (see suites/static/qmllint-test.sh): patch

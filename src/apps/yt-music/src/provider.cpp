@@ -1991,7 +1991,7 @@ void InnerTubeProvider::requestPlayer(quint64 resolution)
 }
 
 void InnerTubeProvider::finishPlayerSource(quint64 resolution, const innertube::PlayerResult &parsed,
-                                           innertube::AudioFormat format, const QString &userAgent)
+                                           const innertube::AudioFormat &format, const QString &userAgent)
 {
     auto it = _resolutions.find(resolution);
     if (it == _resolutions.end())
@@ -2139,13 +2139,13 @@ void InnerTubeProvider::requestSignedPlayer(quint64 resolution)
 }
 
 void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::PlayerResult &parsed,
-                                          innertube::AudioFormat format)
+                                          const innertube::AudioFormat &format)
 {
     auto it = _resolutions.find(resolution);
     if (it == _resolutions.end())
         return;
     if (!format.ciphered && format.nChallenge.isEmpty()) {
-        finishPlayerSource(resolution, parsed, std::move(format),
+        finishPlayerSource(resolution, parsed, format,
                            innertube::signedPlaybackProfile().userAgent);
         return;
     }
@@ -2174,14 +2174,15 @@ void InnerTubeProvider::applySignedPlayer(quint64 resolution, const innertube::P
                                  : result.error);
                 return;
             }
-            if (!innertube::applyDecipheredUrl(format, result.signature, result.n, mediaPolicy())) {
+            innertube::AudioFormat resolved = format;
+            if (!innertube::applyDecipheredUrl(resolved, result.signature, result.n, mediaPolicy())) {
                 self->finish(resolution, std::nullopt,
                              ProviderError::make(QStringLiteral("provider-integration-unsupported"),
                                                  QStringLiteral("The signed media address did not pass this client's media policy."),
                                                  QStringLiteral("track"), false));
                 return;
             }
-            self->finishPlayerSource(resolution, parsed, std::move(format),
+            self->finishPlayerSource(resolution, parsed, std::move(resolved),
                                      innertube::signedPlaybackProfile().userAgent);
         });
     if (job && _resolutions.contains(resolution))

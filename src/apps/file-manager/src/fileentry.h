@@ -50,6 +50,20 @@ struct EntryFacts {
     // deep, never a parent repository). The window paints file-folder-git
     // and Properties reads the repository details.
     bool isGitRepo = false;
+    // Working-tree git signs for a local entry inside a repository: the
+    // GitSignBit mask from gitservice.h (0 for clean, remote, admin, trash or
+    // a build without libgit2). Folders carry the union of their descendants.
+    quint16 gitStatus = 0;
+    // Combined status split into staged (HEAD->index) and unstaged
+    // (index->worktree) masks using the same GitSignBit categories.
+    quint16 gitStaged = 0;
+    quint16 gitUnstaged = 0;
+    // Six comma-separated changed-entry counts in the same category order as
+    // GitSignBit (Conflict, Deleted, Modified, Renamed, Added, Untracked).
+    // Empty when gitStatus is zero.
+    QString gitCounts;
+    QString gitStagedCounts;
+    QString gitUnstagedCounts;
     // True for an existing folder with no entries at all. Tree mode disables
     // its disclosure chevron up front instead of making the user expand it
     // and discover an empty branch.

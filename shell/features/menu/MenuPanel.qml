@@ -4529,14 +4529,15 @@ Rectangle {
   // edge and on the row's arrival (including guard properties that settle a
   // frame after install). A waiter runs exactly once, on the first frame
   // where both hold - no attempts, no deadline, no snapshots.
-  property var _settledWaiters: []
+  MenuSettledWaiters {
+    id: settledWaiters
+    ready: panel._settledReady
+    rowSource: () => panel.currentRow()
+  }
+  property alias _settledWaiters: settledWaiters.waiters
 
   function _settledRowOk() {
-    if (panel._settledWaiters.length === 0) return false
-    const row = panel.currentRow()
-    if (!row) return false
-    const w = panel._settledWaiters[0]
-    return !w.guard || !!w.guard(row)
+    return settledWaiters.rowOk()
   }
 
   readonly property bool _settledReady: Menu.open
@@ -4547,34 +4548,13 @@ Rectangle {
     && Menu.pendingSel < 0
     && panel._settledRowOk()
 
-  on_SettledReadyChanged: if (panel._settledReady) panel._drainSettled()
 
   function _drainSettled() {
-    // One settled frame can satisfy several waiters - a landing's own waiter
-    // and the reveal-arm it queued after expanding. Releasing only the first
-    // leaves the rest parked on a verdict that will not change again.
-    while (panel._settledWaiters.length > 0 && panel._settledReady) {
-      const w = panel._settledWaiters[0]
-      // Dropping the waiter first so the binding cannot re-enter on the same
-      // frame; the row is captured before any callback can change the cursor.
-      const row = panel.currentRow()
-      // A waiter queued by a waiter drains in the SAME call, before the
-      // _settledReady binding has re-evaluated its guard against the row the
-      // seat just chose. Checking the guard here as well keeps that re-entrant
-      // drain from consuming the waiter with a stale row and abandoning the
-      // landing it was waiting for.
-      if (!row || (w.guard && !w.guard(row))) return
-      panel._settledWaiters = panel._settledWaiters.slice(1)
-      w.fn(row)
-    }
+    settledWaiters.drain()
   }
 
   function whenSettled(fn, guard) {
-    panel._settledWaiters = panel._settledWaiters.concat([{ fn: fn, guard: guard }])
-    // A deferred drain lets the _settledReady binding see the new waiter
-    // (and its guard) before it decides anything; draining inline here let a
-    // nested waiter run against the previous frame's cursor.
-    Qt.callLater(panel._drainSettled)
+    settledWaiters.whenSettled(fn, guard)
   }
 
   Connections {
@@ -4585,7 +4565,7 @@ Rectangle {
     // away, so they cannot fire on an unrelated row of a later open.
     function onOpenChanged() {
       if (!Menu.open) {
-        panel._settledWaiters = []
+        settledWaiters.cancel()
         // A close mid-fade otherwise leaves the text input invisible.
         panel.finishResultFade()
         // A mode edge abandoned by a close owes no seat. Leaving the gate

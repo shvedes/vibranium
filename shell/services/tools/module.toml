@@ -1,0 +1,49 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-service/tools"
+kind = "shell-service"
+summary = "shell-service/tools module"
+owner = "default"
+api = []
+uses = []
+root = "shell/services/tools"
+source = [
+  "shell/services/tools/Tools.qml",
+  "shell/services/tools/Tools.unit.json",
+  "shell/services/tools/module.toml",
+]
+tests = [
+  "shell/services/tools/tests/component/tools-picker-help-test.sh",
+  "shell/services/tools/tests/contract/ipptool-test.sh",
+  "shell/services/tools/tests/contract/tools-picker-test.sh",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-service/tools/component/tools-picker-help"
+file = "shell/services/tools/tests/component/tools-picker-help-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-service/tools/contract/ipptool"
+file = "shell/services/tools/tests/contract/ipptool-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-service/tools/contract/tools-picker"
+file = "shell/services/tools/tests/contract/tools-picker-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+# END MIGRATED TARGETS

@@ -1,0 +1,20 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "lib/cli"
+kind = "lib"
+summary = "lib/cli module"
+owner = "default"
+api = []
+uses = []
+root = "src/lib/cli"
+source = [
+  "src/lib/cli/ARCHITECTURE.md",
+  "src/lib/cli/Makefile",
+  "src/lib/cli/build.mk",
+  "src/lib/cli/build/**",
+  "src/lib/cli/include/**",
+  "src/lib/cli/module.toml",
+  "src/lib/cli/src/**",
+]
+tests = []
+fixtures = []

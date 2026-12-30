@@ -134,6 +134,7 @@ Item {
   }
 
   Component.onCompleted: {
+    MotionPolicy.debugForceOn = true
     kv("ui.error", "none")
     try {
       reportTokens()

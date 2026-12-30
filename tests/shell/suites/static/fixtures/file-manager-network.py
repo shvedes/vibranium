@@ -51,9 +51,12 @@ def exercise(binary, shim, root):
             process.stdin.flush()
 
         def receive(timeout=5):
-            message = lines.get(timeout=timeout)
-            assert message is not None, f"backend stopped ({process.poll()})"
-            return message
+            while True:
+                message = lines.get(timeout=timeout)
+                assert message is not None, f"backend stopped ({process.poll()})"
+                if message.get("event") == "devicesChanged":
+                    continue
+                return message
 
         def request(identifier, cmd, **fields):
             send(identifier, cmd, **fields)

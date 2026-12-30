@@ -1,0 +1,59 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "shell-feature/colorpicker"
+kind = "shell-feature"
+summary = "shell-feature/colorPicker module"
+owner = "default"
+api = []
+uses = []
+root = "shell/features/colorPicker"
+source = [
+  "shell/features/colorPicker/ColorPickerController.qml",
+  "shell/features/colorPicker/module.toml",
+  "shell/features/colorPicker/qmldir",
+]
+tests = [
+  "shell/features/colorPicker/tests/component/color-picker-offstate-test.sh",
+  "shell/features/colorPicker/tests/component/ipc-color-alias-test.sh",
+  "shell/features/colorPicker/tests/unit/color-picker-keybind.test.mjs",
+  "shell/features/colorPicker/tests/unit/color-picker.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/colorpicker/component/color-picker-offstate"
+file = "shell/features/colorPicker/tests/component/color-picker-offstate-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/colorpicker/component/ipc-color-alias"
+file = "shell/features/colorPicker/tests/component/ipc-color-alias-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/colorpicker/unit/color-picker"
+file = "shell/features/colorPicker/tests/unit/color-picker.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "shell-feature/colorpicker/unit/color-picker-keybind"
+file = "shell/features/colorPicker/tests/unit/color-picker-keybind.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

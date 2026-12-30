@@ -1,5 +1,37 @@
 name: "Vibranium CodeQL config"
 
+# Analyze only code this project actually ships or runs. The Go and Rust
+# languages are intentionally absent from the workflow matrix: the only
+# .go/.rs files in the repository are editor templates under
+# config/nvim/lua/templates, which are not part of Vibranium.
+paths:
+  - .github/workflows
+  - bin
+  - ci
+  - qml
+  - shell
+  - src
+  - tools
+
 paths-ignore:
-  - tests
-  - 'tests/**'
+  # Test trees and fixtures: they duplicate production helpers or contain
+  # intentionally incomplete/broken samples, and are never installed.
+  - '**/tests'
+  - '**/tests/**'
+  - '**/selftests'
+  - '**/selftests/**'
+  # Generated build output and caches if present in a checkout.
+  - '**/build'
+  - '**/build/**'
+  - '**/__pycache__'
+  - '**/__pycache__/**'
+  - '**/.ruff_cache'
+  - '**/.ruff_cache/**'
+  # Test-only host/fixture tooling under tools/.
+  - 'tools/test-runner/qml-host'
+  - 'tools/test-runner/qml-host/**'
+  - 'tools/test-runner/product-seam-tests'
+  - 'tools/test-runner/product-seam-tests/**'
+  # Generated third-party YouTube player challenge solver bundled verbatim
+  # from yt-dlp/ejs; not maintained in this repository.
+  - 'src/apps/yt-music/assets/decipher_solver.js'

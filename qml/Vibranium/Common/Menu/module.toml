@@ -1,0 +1,51 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/menu"
+kind = "qml-module"
+summary = "qml-common/Menu module"
+owner = "default"
+api = []
+uses = []
+root = "qml/Vibranium/Common/Menu"
+source = [
+  "qml/Vibranium/Common/Menu/Compat.qml",
+  "qml/Vibranium/Common/Menu/MenuGuard.js",
+  "qml/Vibranium/Common/Menu/MenuIndex.js",
+  "qml/Vibranium/Common/Menu/MenuIpc.js",
+  "qml/Vibranium/Common/Menu/MenuLayout.js",
+  "qml/Vibranium/Common/Menu/MenuLib.js",
+  "qml/Vibranium/Common/Menu/MenuPage.js",
+  "qml/Vibranium/Common/Menu/MenuQuiesce.js",
+  "qml/Vibranium/Common/Menu/MenuRow.js",
+  "qml/Vibranium/Common/Menu/MenuRows.js",
+  "qml/Vibranium/Common/Menu/MenuSpawnProbe.js",
+  "qml/Vibranium/Common/Menu/MenuState.js",
+  "qml/Vibranium/Common/Menu/RowRule.js",
+  "qml/Vibranium/Common/Menu/module.toml",
+  "qml/Vibranium/Common/Menu/qmldir",
+]
+tests = [
+  "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs",
+  "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/menu/unit/menu"
+file = "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-ipc"
+file = "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS
