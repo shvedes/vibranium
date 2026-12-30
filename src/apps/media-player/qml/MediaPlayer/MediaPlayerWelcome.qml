@@ -18,6 +18,7 @@ Item {
   required property var holder
 
   anchors.fill: parent
+  z: 2
 
 Flickable {
   id: welcomePage
@@ -38,7 +39,6 @@ Flickable {
   opacity: root.holder.pageShift
   visible: !root.holder.hasFile || root.holder._homeTransition
   enabled: !root.holder.hasFile
-  z: 2
 
   Column {
     id: welcome
