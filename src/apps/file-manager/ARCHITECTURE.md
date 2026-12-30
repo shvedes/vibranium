@@ -148,3 +148,10 @@ offsets and text-notice properties and forwards its notice entry points to
 the pile; split components keep no parallel state store. The pure
 bottom-anchored stack-offset arithmetic lives in `FileManagerNoticeLayout.js`
 and is covered by `tests/unit/file-manager-notice-layout.test.mjs`.
+`FileManagerSidebar.qml` renders the places, bookmarks, networks, disks and
+resize/scroll chrome and owns the `SidebarRow`, `DeviceColumn` and
+`BookmarkColumn` aliases; the window owns every inventory, preference,
+compact reveal and bookmark drop fact and forwards `_bookmarkDropAt` to the
+sidebar. The pure width clamp and bookmark insertion-line geometry live in
+`FileManagerSidebarLayout.js` and are covered by
+`tests/unit/file-manager-sidebar-layout.test.mjs`.
