@@ -16,6 +16,7 @@ source = [
   "qml/Vibranium/Common/Menu/MenuLib.js",
   "qml/Vibranium/Common/Menu/MenuPage.js",
   "qml/Vibranium/Common/Menu/MenuQuiesce.js",
+  "qml/Vibranium/Common/Menu/MenuRefs.js",
   "qml/Vibranium/Common/Menu/MenuRow.js",
   "qml/Vibranium/Common/Menu/MenuRows.js",
   "qml/Vibranium/Common/Menu/MenuSpawnProbe.js",
@@ -26,6 +27,7 @@ source = [
 ]
 tests = [
   "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs",
+  "qml/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs",
   "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs",
 ]
 fixtures = []
@@ -43,6 +45,15 @@ initial_estimate_s = 2
 [[target]]
 id = "qml-common/menu/unit/menu-ipc"
 file = "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-refs"
+file = "qml/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"

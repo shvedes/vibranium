@@ -31,7 +31,8 @@ import Vibranium.Common.Ui 1.0
 // staged-flow cursor, navigation, expansion slots), SearchIndex
 // (external search index, scoped "/" quick-filter, item state),
 // Guards (guard expressions, isChecked/handleToggle verdicts, actions,
-// IPC surface). MenuDebugIpc owns the diagnostic/debug IPC verbs; this
+// IPC surface). MenuDebugIpc owns the diagnostic/debug IPC verbs;
+// MenuRefs.js owns the pure copy-on-write row-reference ordinal rules; this
 // singleton retains all state they read or write plus the IpcRouter
 // registration of production gateway closures.
 Singleton {
@@ -3285,52 +3286,44 @@ Singleton {
 
   // --- page tree and references -------------------------------------------
 
-  function _pageOrdinalFor(page) {
-    if (!page || typeof page.id !== "string") return null
-    const rec = root._refPages[page.id]
-    if (rec && rec.page === page) return rec
-    const next = {
-      page: page,
-      ordinal: ++root._pageOrdinalSeq,
-      rows: Object.create(null)
+  // The ref registry's pure copy-on-write rules live in MenuRefs; this
+  // singleton owns the four maps/counters and publishes each result.
+  function _refState() {
+    return {
+      refPages: root._refPages,
+      pageOrdinalSeq: root._pageOrdinalSeq,
+      rowOrdinalSeq: root._rowOrdinalSeq,
+      refsByValue: root._refsByValue
     }
-    const all = Object.assign({}, root._refPages)
-    all[page.id] = next
-    root._refPages = all
-    return next
+  }
+
+  function _publishRefState(state) {
+    if (state.refPages !== root._refPages) root._refPages = state.refPages
+    if (state.pageOrdinalSeq !== root._pageOrdinalSeq)
+      root._pageOrdinalSeq = state.pageOrdinalSeq
+    if (state.rowOrdinalSeq !== root._rowOrdinalSeq)
+      root._rowOrdinalSeq = state.rowOrdinalSeq
+    if (state.refsByValue !== root._refsByValue) root._refsByValue = state.refsByValue
+  }
+
+  function _pageOrdinalFor(page) {
+    const r = MenuRefs.pageOrdinal(root._refState(), page)
+    _publishRefState(r.state)
+    return r.rec
   }
 
   function _mintRowRef(item, page, ancestors, searchHit) {
-    if (!item || !item.uid || !page) return null
-    const rec = root._pageOrdinalFor(page)
-    if (!rec) return null
-    let row = rec.rows[item.uid]
-    if (!row || row.item !== item || (searchHit === true && row.search !== true)) {
-      row = { ordinal: ++root._rowOrdinalSeq, item: item, search: searchHit === true,
-        ancestors: (ancestors || []).slice() }
-      rec.rows[item.uid] = row
-    }
-    const ref = MenuIpc.ref(IpcRouter.incarnation, root.openGeneration,
-      rec.ordinal, row.ordinal)
-    if (ref) {
-      root._refsByValue[ref] = {
-        item: item, page: page, pageId: page.id, uid: item.uid,
-        ancestors: row.ancestors.slice(), ref: ref, search: searchHit === true
-      }
-    }
-    return ref
+    const r = MenuRefs.mintRowRef(root._refState(), item, page, ancestors,
+      searchHit, IpcRouter.incarnation, root.openGeneration,
+      MenuIpc.ref)
+    _publishRefState(r.state)
+    return r.ref
   }
 
   // A re-ranked result set is a new projection: refs minted from a previous
   // query never address a hit in the new one, even when the same uid returns.
   function _retireSearchRefs() {
-    const pages = Object.assign({}, root._refPages)
-    for (const id in pages) {
-      const rows = pages[id].rows
-      for (const uid in rows) if (rows[uid].search === true) delete rows[uid]
-    }
-    const refs = Object.assign({}, root._refsByValue)
-    for (const ref in refs) if (refs[ref].search === true) delete root._refsByValue[ref]
+    _publishRefState(MenuRefs.retireSearchRefs(root._refState()))
   }
 
   function _resolveRef(ref) {

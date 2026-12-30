@@ -4001,8 +4001,8 @@ group('grid activation holds while filtering (emoji picker)', () => {
   // onAccepted into activateCurrent; when the query filtered a grid page
   // (emoji), the grid view holds the cursor - reading the unbound list
   // view swallowed Enter. Pinned from the source: the grid branch is not
-  // gated on not-searching and skips non-selectable cells.
-  const panel = fs.readFileSync(path.join(SHELL_DIR, 'features/menu/MenuPanel.qml'), 'utf8')
+  // gated on not-searching and skips non-selectable cells (activation moved to MenuPanelActivation).
+  const panel = fs.readFileSync(path.join(SHELL_DIR, 'features/menu/MenuPanelActivation.qml'), 'utf8')
   const at = panel.indexOf('function activateCurrent')
   const activate = panel.slice(at, at + 2200)
   contains('the grid branch holds while filtering', activate, 'filtering too: an emoji query filters within its own grid')
