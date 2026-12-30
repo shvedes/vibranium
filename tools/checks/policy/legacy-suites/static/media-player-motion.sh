@@ -1427,10 +1427,12 @@ t_contains "the strip clears the live Info dock" \
   "anchors.leftMargin: root.leftInset" "$STRIP_SLOT"
 t_contains "the strip clears the live editing dock" \
   "anchors.rightMargin: root.rightInset" "$STRIP_SLOT"
-t_contains "the window supplies the live dock widths" \
-  "anchors.leftMargin: root.infoDockWidth" "$SRC"
-t_contains "the window supplies the right dock width" \
-  "anchors.rightMargin: root.rightDockWidth" "$SRC"
+STRIP_WRAPPER="$(sed -n '/^      MediaPlayerStrip {/,/^      }$/p' "$WINDOW")"
+t_contains "the window supplies the left dock width through the strip input" "leftInset: root.infoDockWidth" "$STRIP_WRAPPER"
+t_contains "the window supplies the right dock width through the strip input" "rightInset: root.rightDockWidth" "$STRIP_WRAPPER"
+t_not_contains "the strip wrapper is not inset by the docks a second time" "anchors.leftMargin" "$STRIP_WRAPPER"
+t_not_contains "the strip wrapper has no right dock margin" "anchors.rightMargin" "$STRIP_WRAPPER"
+t_contains "the strip inset follows the wrapper's own slide offset" "Math.min(0, root.y)" "$STRIP_SRC"
 t_contains "the rightmost scroll position follows the changing viewport" \
   "contentX >= previousScrollEnd - 0.5" "$STRIP_SRC"
 t_contains "the current frame centres in the usable strip width" \

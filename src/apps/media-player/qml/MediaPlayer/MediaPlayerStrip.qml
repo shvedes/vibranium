@@ -38,7 +38,7 @@ Item {
 
   readonly property bool mounted: root.shown || body.y > -body.height
   readonly property real inset: Math.max(0, body.height + body.y
-    + Math.min(0, slot.y))
+    + Math.min(0, root.y))
 
   function centerX(i) {
     return StripMath.centerX(i, root.cellW, root.cellGap, view.width)

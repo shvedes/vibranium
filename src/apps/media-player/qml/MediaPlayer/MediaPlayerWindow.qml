@@ -5019,8 +5019,6 @@ QtObject {
         anchors.top: toolbar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: root.infoDockWidth
-        anchors.rightMargin: root.rightDockWidth
 
         model: root.folderModel
         thumbnails: root.thumbnails
