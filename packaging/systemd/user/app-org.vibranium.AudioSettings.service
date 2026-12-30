@@ -1,0 +1,8 @@
+[Unit]
+Description=Vibranium Audio Settings
+
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.AudioSettings
+ExecStart=/usr/bin/vb-app-audio-settings --dbus-activate

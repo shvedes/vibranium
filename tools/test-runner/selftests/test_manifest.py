@@ -501,6 +501,22 @@ removed_at = 2026-12-01
         _, _, _, errors = self.validate()
         self.assertEqual(errors, [])
 
+    def test_cmake_builder_validation(self):
+        self.write("src/apps/x/CMakeLists.txt", "project(x)\n")
+        text = MOD_X.replace('builder = "make"', 'builder = "cmake"')
+        text = text.replace(
+            'make_targets = ["all", "@BUILD@/tests/x-unit"]\n', '')
+        self.write("src/apps/x/module.toml", text)
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+        text_bad = MOD_X.replace('builder = "make"', 'builder = "cmake"')
+        self.write("src/apps/x/module.toml", text_bad)
+        self.assertErr("make_targets/make_vars are invalid with builder cmake")
+        self.write("src/apps/x/CMakeLists.txt", "project(x)\n")
+        (self.root / "src/apps/x/CMakeLists.txt").unlink()
+        self.write("src/apps/x/module.toml", text)
+        self.assertErr("build.component has no CMakeLists.txt")
+
     def test_data_loader_requires_uses(self):
         text = MOD_X.replace('loader = "x:loadSchema"', 'loader = "y:loadSchema"').replace(
             'uses = ["y"]', 'uses = []')

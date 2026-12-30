@@ -1251,9 +1251,9 @@ QString bundleQmlDir()
         return {};
     const QFileInfo exeInfo(exe);
     const QString exeDir = exeInfo.absolutePath();
-    const QString direct = QDir::cleanPath(exeDir + QStringLiteral("/../qml"));
-    if (QFileInfo(direct).isDir())
-        return direct;
+    for (const QString &relative : {QStringLiteral("/../qml"), QStringLiteral("/../lib/vibranium/qml")}) {
+        if (QFileInfo(QDir::cleanPath(exeDir + relative)).isDir()) return QDir::cleanPath(exeDir + relative);
+    }
     // Generation-root layout: vb-native also stages flat copies under
     // <gen>/bin/, whose sibling../qml does not exist. The bundle that
     // ships this executable under <gen>/bundles/<program>/bin/ carries

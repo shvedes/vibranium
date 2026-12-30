@@ -91,6 +91,24 @@ lives in `tests/shell/runner/aggregate.py` (mismatches rejected; a versionless
 frozen plan from a pre-interface trusted base remains digest-validated), and
 the frozen plan/result provenance is compared field by field.
 
+## Phase 2 update
+
+Phase 2 (`refactor/phase-2`) runs the Text Editor pilot and the package-path
+slice:
+
+* **M8/M9 pilot:** Text Editor builds with CMake (`qt_add_qml_module`, generated
+  `qmldir`/`.qmltypes`), exposes a typed `TextEditorNativeBackend` singleton
+  replacing the string `request()` bridge, keeps the existing behavior suites
+  and startup/memory baseline, and has a sampled 12/12 mutation result. The
+  pilot record and M9 continue/decision are in
+  [`text-editor-pilot.md`](text-editor-pilot.md).
+* **M10 package paths:** `tools/package/stage.py` stages the static `/usr`
+  layout; package-mode systemd units/presets, package uwsm env template,
+  D-Bus/desktop expansion, ALPM refresh hook and `bin/vb-setup` dotfile
+  installation are in place. `vb::paths` maps the `/usr` prefix's lib root to
+  `/usr/lib/vibranium`; `bundleQmlDir()` and `Paths.qml` resolve package roots.
+  Details and validation are in [`package-session-paths.md`](package-session-paths.md).
+
 ## Known gaps carried into later milestones
 
 - The docs workflow pins only the two direct MkDocs packages until the
@@ -101,13 +119,18 @@ the frozen plan/result provenance is compared field by field.
   interface (two-PR rollout); the current base scripts validate only the
   shape/interface of PR-produced `static-plan.json` and shard results.
 - The remaining 49 modules still declare empty `api` and `uses` and are listed
-  in `tools/checks/dependency-exemptions.toml` until they migrate; the CMake
-  builder is M8 work. The schema delta is in
+  in `tools/checks/dependency-exemptions.toml` until they migrate. The CMake
+  builder is proven on the Text Editor pilot; the other modules still use the
+  Makefile builder. The schema delta is in
   `docs/decisions/0003-manifest-schema-delta.md`.
-- No guide path checker, typed QML API, or CMake/QML-module registration
-  exists yet. Legacy catalog wrappers and policy predicates remain in place;
-  `source_coupling.py` covers their delegated implementations through the
-  shrink-only ledger.
+- No guide path checker exists yet. The Text Editor pilot has a typed QML API
+  and CMake/QML-module registration; other apps and legacy catalog wrappers
+  remain in place, and `source_coupling.py` covers their delegated
+  implementations through the shrink-only ledger.
+- Package staging and the package-mode user-session paths exist, but PKGBUILDs,
+  file manifests, package-provider proof, migration/rollback and switch-over
+  remain M11-M14; themes are staged only on demand and no real `pacman` install
+  is claimed yet.
 - `tests/shell/README.md` contains historical run metrics and suite counts
   from earlier phases; the generated `tests/shell/catalog.toml` is the source
   of truth for target counts and profiles.

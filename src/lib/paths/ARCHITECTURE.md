@@ -17,7 +17,7 @@ link it directly.
 | `appState(appId)` | `vibraniumState()/apps/<appId>` | — |
 | `generationRoot()` | parent of the canonical executable's `bin/` | — |
 | `binRoot()` | `generationRoot()/bin` | — |
-| `libRoot()` | `generationRoot()/lib` | — |
+| `libRoot()` | `generationRoot()/lib` (or `.../lib/vibranium` for the `/usr` package prefix) | — |
 | `shareRoot()` | `generationRoot()/share/vibranium` | — |
 | `asset(relative)` | `shareRoot()/<relative>` | — |
 
@@ -25,14 +25,14 @@ link it directly.
 `libRootForGeneration(root)`, `shareRootForGeneration(root)` and
 `assetForGeneration(root, relative)` expose the same derivation for tests
 and synthetic inputs. The generation three-root layout is `<root>/bin`,
-`<root>/lib` and `<root>/share/vibranium`. A package installation does
-not share one prefix across the three roots (decision 0009 lays out
-`/usr/bin`, `/usr/lib/vibranium` and `/usr/share/vibranium`), so for a
-packaged executable `binRoot()`/`libRoot()`/`shareRoot()` are
-generation-layout derivations, not package locations; packaged
-consumers must use the explicit-root variants with the package prefix
-parts, or the session drop-in roots. `assetForGeneration("", ...)`
-returns empty, never a cwd-relative path.
+`<root>/lib` and `<root>/share/vibranium`. A package prefix (`/usr`, or a
+staged `<prefix>/usr`) lays the same three roots out as `/usr/bin`,
+`/usr/lib/vibranium` (QML under `/usr/lib/vibranium/qml`) and
+`/usr/share/vibranium`; `libRootForGeneration()` therefore maps a root whose
+basename is `usr` to `lib/vibranium` instead of flat `lib`. For a packaged
+executable directly under `/usr/bin`, `generationRoot()` is `/usr`, so
+`binRoot()`, `libRoot()` and `shareRoot()` resolve to the package locations.
+`assetForGeneration("", ...)` returns empty, never a cwd-relative path.
 
 No function reads the checkout, the cwd or `~/.local/share/vibranium`.
 A process keeps its generation assets when `current` moves. The `VbPaths`

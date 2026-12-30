@@ -15,8 +15,7 @@ import QtQml
 QtObject {
   id: root
 
-  readonly property var _backendBridge: typeof vbTextEditorBackend !== "undefined"
-    ? vbTextEditorBackend : null
+  readonly property var _backendBridge: TextEditorNativeBackend
 
   property bool acceptingRequests: true
   readonly property int requiredProtocol: 2
@@ -59,12 +58,6 @@ QtObject {
     root._backendBridge.stop(shutdownCommand ?? "")
   }
 
-  function request(command, args, onOk, onFail, onEvent, owner) {
-    if (!root.acceptingRequests) return 0
-    if (!root._backendBridge) return 0
-    return root._backendBridge.request(command, args ?? {}, onOk, onFail, onEvent, owner)
-  }
-
   function release(owner) {
     if (root._backendBridge) root._backendBridge.release(owner)
   }
@@ -105,18 +98,22 @@ QtObject {
     root.stop("shutdown")
   }
 
+  function _bridgeReady() {
+    return root._backendBridge !== null && root._backendBridge !== undefined
+  }
+
   function setHistoryPath(path) {
-    if (path !== "") root.request("setHistoryPath", { path: path })
+    if (path !== "" && root._bridgeReady()) root._backendBridge.setHistoryPath(path)
   }
 
   function setUndoLimit(limit, docId, onOk) {
-    const args = { limit: limit }
-    if (docId) args.doc = docId
-    return root.request("setUndoLimit", args, onOk)
+    if (!root._bridgeReady()) return 0
+    return root._backendBridge.setUndoLimit(limit, docId || "", onOk)
   }
 
   function setAutoSave(enabled) {
-    root.request("setAutoSave", { enabled: enabled === true, intervalMs: 15000 })
+    if (root._bridgeReady())
+      root._backendBridge.setAutoSave(enabled === true)
   }
 
   function _sliceSafe(text, at, end) {
@@ -130,21 +127,22 @@ QtObject {
 
   function _upload(docId, kind, text, clean, path, onOk, onFail) {
     if (docId === "" || text === undefined || text === null) return
+    if (!root._bridgeReady()) return
     // Parts upload chunk-by-chunk without joining: a large document's
     // fetched parts become the service upload directly.
     const pieces = Array.isArray(text) ? text : [text]
     let length = 0
     for (const piece of pieces) length += piece.length
-    root.request("blobBegin", { doc: docId, kind: kind, length: length, path: path || "" })
+    root._backendBridge.blobBegin(docId, kind, length, path || "")
     for (const piece of pieces) {
       let at = 0
       while (at < piece.length) {
         const end = root._sliceSafe(piece, at, Math.min(piece.length, at + root.chunkChars))
-        root.request("blobChunk", { doc: docId, kind: kind, text: piece.slice(at, end) })
+        root._backendBridge.blobChunk(docId, kind, piece.slice(at, end))
         at = end
       }
     }
-    root.request("blobEnd", { doc: docId, kind: kind, clean: clean === true }, onOk, onFail)
+    root._backendBridge.blobEnd(docId, kind, clean === true, onOk, onFail)
   }
 
   // Install text as a document (load / reseed / recovery). `saved` is the
@@ -167,95 +165,79 @@ QtObject {
   }
 
   function createDoc(docId, path, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("createDoc", { doc: docId, path: path || "" }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.createDoc(docId, path || "", onOk, onFail)
   }
 
   function openDoc(docId, path, onOk, onFail) {
-    if (docId === "" || path === "") return 0
-    return root.request("open", { doc: docId, path: path }, onOk, onFail)
+    if (docId === "" || path === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.openDoc(docId, path, onOk, onFail)
   }
 
   function editDoc(docId, baseSeq, start, end, removed, text, cursorBefore, cursorAfter,
                    standalone, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("edit", {
-      doc: docId, baseSeq: baseSeq, start: start, end: end,
-      removed: removed, text: text,
-      cursorBefore: cursorBefore, cursorAfter: cursorAfter,
-      standalone: standalone === true
-    }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.editDoc(docId, baseSeq, start, end, removed, text,
+      cursorBefore, cursorAfter, standalone === true, onOk, onFail)
   }
 
   function vimKey(docId, key, cursor, hasCursor, viewTopLine, viewBottomLine, onOk, onFail) {
-    if (docId === "") return 0
-    const args = { doc: docId, key: key, viewTopLine: viewTopLine, viewBottomLine: viewBottomLine }
-    if (hasCursor) args.cursor = cursor
-    return root.request("vimKey", args, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.vimKey(docId, key, cursor, hasCursor === true,
+      viewTopLine, viewBottomLine, onOk, onFail)
   }
 
   function vimPaste(docId, text, cursor, hasCursor, onOk, onFail) {
-    if (docId === "") return 0
-    const args = { doc: docId, text: text }
-    if (hasCursor) args.cursor = cursor
-    return root.request("vimPaste", args, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.vimPaste(docId, text, cursor, hasCursor === true,
+      onOk, onFail)
   }
 
   function vimGet(docId, cursor, hasCursor, onOk, onFail) {
-    if (docId === "") return 0
-    const args = { doc: docId }
-    if (hasCursor) args.cursor = cursor
-    return root.request("vimGet", args, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.vimGet(docId, cursor, hasCursor === true, onOk, onFail)
   }
 
   function vimSetEnabled(docId, enabled, cursor, onOk, onFail) {
-    if (docId === "") return 0
-    const args = { doc: docId, enabled: enabled === true }
-    if (cursor !== undefined && cursor !== null) args.cursor = cursor
-    return root.request("vimSetEnabled", args, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.vimSetEnabled(docId, enabled === true, cursor, onOk, onFail)
   }
 
   function historyStep(docId, count, towardsRedo, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request(towardsRedo ? "redo" : "undo",
-                        { doc: docId, count: count }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.historyStep(docId, count, towardsRedo === true,
+      onOk, onFail)
   }
 
   function replaceAll(docId, query, replacement, matchCase, cursor, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("replaceAll", {
-      doc: docId, query: query, replacement: replacement,
-      matchCase: matchCase === true, cursor: cursor
-    }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.replaceAll(docId, query, replacement,
+      matchCase === true, cursor, onOk, onFail)
   }
 
   function analyse(docId, revision, count, diff, format, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("analyse", {
-      doc: docId, revision: revision, count: count === true,
-      diff: diff === true, format: format
-    }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.analyse(docId, revision, count === true,
+      diff === true, format, onOk, onFail)
   }
 
   function findAll(docId, query, matchCase, limit, revision, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("findAll", {
-      doc: docId, query: query, matchCase: matchCase === true,
-      limit: limit, revision: revision
-    }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.findAll(docId, query, matchCase === true,
+      limit, revision, onOk, onFail)
   }
 
   function getRange(docId, start, end, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("getRange", { doc: docId, start: start, end: end }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.getRange(docId, start, end, onOk, onFail)
   }
 
   // Write the service's document atomically to `path`. The reply arrives
   // after the bytes are durable and carries the authoritative metadata.
   function saveDoc(docId, path, force, onOk, onFail) {
-    if (docId === "" || path === "") return false
+    if (docId === "" || path === "" || !root._bridgeReady()) return false
     root._saves++
-    const id = root.request("save", { doc: docId, path: path, force: force === true },
+    const id = root._backendBridge.saveDoc(docId, path, force === true,
       result => {
         root._saves--
         if (typeof onOk === "function") onOk(result)
@@ -274,24 +256,23 @@ QtObject {
   }
 
   function flushHistory(docId, onOk, onFail) {
-    if (docId === "") return 0
-    return root.request("flushHistory", { doc: docId }, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.flushHistory(docId, onOk, onFail)
   }
 
   function conflictResolve(docId, action, path, onOk, onFail) {
-    if (docId === "") return 0
-    const args = { doc: docId, action: action }
-    if (path) args.path = path
-    return root.request("conflictResolve", args, onOk, onFail)
+    if (docId === "" || !root._bridgeReady()) return 0
+    return root._backendBridge.conflictResolve(docId, action, path || "",
+      onOk, onFail)
   }
 
   function reportPosition(docId, line) {
-    if (docId === "" || !(line >= 1)) return
-    root.request("setPosition", { doc: docId, line: line })
+    if (docId === "" || !(line >= 1) || !root._bridgeReady()) return
+    root._backendBridge.reportPosition(docId, line)
   }
 
   function dropDoc(docId) {
-    if (docId === "") return
-    root.request("drop", { doc: docId })
+    if (docId === "" || !root._bridgeReady()) return
+    root._backendBridge.dropDoc(docId)
   }
 }

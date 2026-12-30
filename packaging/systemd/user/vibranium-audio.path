@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch Vibranium audio publication
+PartOf=graphical-session.target
+
+[Path]
+PathChanged=%t/vibranium/pub/manifest.json
+Unit=vibranium-audio.service
+
+[Install]
+WantedBy=graphical-session.target
+
+# vim:ft=systemd

@@ -217,7 +217,12 @@ int main(int argc, char **argv)
             return 0;
     }
     TextEditorBridge bridge;
-    TextEditorBackendBridge backend;
+#ifdef VB_TE_CMAKE_QML_MODULE
+    TextEditorBackendBridge *backend = nullptr;
+#else
+    TextEditorBackendBridge backendInstance;
+    TextEditorBackendBridge *backend = &backendInstance;
+#endif
     bridge._probeMode = probeMode;
     bridge._probeOpenPath = probeOpenPath;
     bridge._driveFile = driveFile;
@@ -261,9 +266,21 @@ int main(int argc, char **argv)
     return vb::host::run(argc, argv, spec, [&](QQmlApplicationEngine &engine) {
         vb::host::trace("engine-created");
         QQmlContext *ctx = engine.rootContext();
+#ifdef VB_TE_CMAKE_QML_MODULE
+        backend = engine.singletonInstance<TextEditorBackendBridge *>(
+            QStringLiteral("TextEditor"),
+            QStringLiteral("TextEditorNativeBackend"));
+        if (backend == nullptr) {
+            std::fprintf(stderr,
+                         "vb-app-text-editor: native backend type unavailable\n");
+            return 2;
+        }
+#else
+        qmlRegisterSingletonInstance("TextEditor", 1, 0,
+                                     "TextEditorNativeBackend", backend);
+#endif
         ctx->setContextProperty(QStringLiteral("vbTextEditor"), &bridge);
-        ctx->setContextProperty(QStringLiteral("vbTextEditorBackend"), &backend);
-        backend.setEngine(&engine);
+        backend->setEngine(&engine);
         ctx->setContextProperty(QStringLiteral("textEditorStatePath"), paths.stateFile);
         ctx->setContextProperty(QStringLiteral("textEditorSessionPath"), paths.sessionFile);
 
@@ -337,9 +354,9 @@ int main(int argc, char **argv)
         };
 
         if (busConnected) {
-            service.appControl()->setStatusProvider([rootObject, &backend]() {
+            service.appControl()->setStatusProvider([rootObject, backend]() {
                 const QVariantMap map = invokeRootMap(rootObject, "mpStatus");
-                const QString busyDetail = backend.busyDetail();
+                const QString busyDetail = backend->busyDetail();
                 vb::session::AppControlStatus status;
                 status.id = busName();
                 status.version = QStringLiteral("1");
@@ -352,7 +369,7 @@ int main(int argc, char **argv)
                                            .arg(int(::getpid()))
                                            .arg(map.value(QStringLiteral("path")).toString())
                                            .arg(status.windows)
-                                           .arg(backend.workerCount());
+                                           .arg(backend->workerCount());
                 status.detail = busyDetail.isEmpty()
                     ? detail
                     : busyDetail + QLatin1Char(' ') + detail;

@@ -635,7 +635,7 @@ lines = 1509
 
 [[file]]
 path = "tests/shell/runner/scheduler.py"
-lines = 987
+lines = 986
 
 [[file]]
 path = "tests/shell/suites/cli/fixtures/clipboard-service.py"

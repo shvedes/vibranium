@@ -154,7 +154,15 @@ std::string binRootForGeneration(const std::string &root)
 
 std::string libRootForGeneration(const std::string &root)
 {
-    return root.empty() ? std::string() : join(root, "lib");
+    if (root.empty())
+        return {};
+    const std::string clean = trimTrailingSlashes(root);
+    // The package prefix (root /usr, including a staged <prefix>/usr tree)
+    // owns native libraries and QML modules under lib/vibranium; development
+    // and generation roots keep their flat lib/ payload.
+    if (std::filesystem::path(clean).filename() == "usr")
+        return join(clean, "lib/vibranium");
+    return join(clean, "lib");
 }
 
 std::string shareRootForGeneration(const std::string &root)

@@ -1,0 +1,159 @@
+#!/bin/bash
+# Suite: package-paths - package-mode session/desktop integration paths.
+#
+# Stages a disposable package prefix (static /usr roots), checks the generated
+# units, presets, D-Bus/desktop templates, ALPM hook, uwsm env and vb-setup
+# dotfile behaviour, then launches the staged Text Editor with no checkout,
+# QML_IMPORT_PATH or generation env.
+
+ORIG_TMPDIR="${TMPDIR:-/tmp}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/harness.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/nativebuild.sh"
+
+t_init "package-paths" "package-mode paths, units, vb-setup and staged app launch"
+
+require_tools bash cp find grep mkdir mktemp python3 sed sort timeout
+
+ROOT="$VIBRANIUM_DIR"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-package-paths.XXXXXX")"
+trap_add 'chmod -R u+w "$TMP" 2>/dev/null || true; rm -rf "$TMP"'
+
+ARTIFACT="$TMP/text-editor-artifact"
+ARTIFACT_CACHE="$(mktemp -d "$ORIG_TMPDIR/vb-package-paths-cache.XXXXXX")"
+trap_add 'chmod -R u+w "$ARTIFACT_CACHE" 2>/dev/null || true; rm -rf "$ARTIFACT_CACHE"'
+export SHELL_TEST_CACHE_DIR="$ARTIFACT_CACHE"
+if ! native_build "$ROOT/src/apps/text-editor" "$ARTIFACT" > "$TMP/native-build.log" 2>&1 ||
+  [[ ! -x "$ARTIFACT/bin/vb-app-text-editor" ]]; then
+  t_no "the Text Editor artifact is prepared" "$(tail -20 "$TMP/native-build.log")"
+  t_summary
+  exit 1
+fi
+t_ok "the Text Editor artifact is prepared" "$ARTIFACT"
+
+PREFIX="$TMP/pkg"
+"$ROOT/tools/package/stage.py" --prefix "$PREFIX" \
+  --text-editor-artifact "$ARTIFACT" > "$TMP/stage.log" 2>&1
+t_eq "the package layout stages successfully" "0" "$?"
+USR="$PREFIX/usr"
+
+t_section "package-owned layout"
+t_file "the shell unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium-shell.service"
+t_file "the daemon unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium.service"
+t_file "the clipboard unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium-clipboard.service"
+t_file "app activation units are under /usr/lib/systemd/user" "$USR/lib/systemd/user/app-org.vibranium.TextEditor.service"
+t_file "the user preset is installed" "$USR/lib/systemd/user-preset/00-vibranium.preset"
+t_file "the QML module is under /usr/lib/vibranium/qml" "$USR/lib/vibranium/qml/TextEditor/TextEditorController.qml"
+t_file "shared QML is under /usr/lib/vibranium/qml" "$USR/lib/vibranium/qml/Vibranium/Common/Context/qmldir"
+t_file "the package uwsm env template is staged" "$USR/share/vibranium/default/uwsm/env"
+t_file "hidden desktop shadows are staged in the share tree" "$USR/share/vibranium/applications/hidden/foot.desktop"
+t_file "the Text Editor desktop entry is installed in /usr/share/applications" "$USR/share/applications/org.vibranium.TextEditor.desktop"
+t_file "the D-Bus activation service is installed" "$USR/share/dbus-1/services/org.vibranium.TextEditor.service"
+t_file "the portal activation service is installed" "$USR/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service"
+t_file "the ALPM hook is installed" "$USR/share/libalpm/hooks/vibranium-desktop.hook"
+t_file "the refresh helper is installed under libexec" "$USR/libexec/vibranium/vibranium-refresh-databases"
+
+t_section "paths contain no checkout or home leftovers"
+HELLO="$USR/lib/systemd/user/vibranium-shell.service"
+t_contains "the shell unit owns QS_CONFIG_PATH" "Environment=\"QS_CONFIG_PATH=/usr/share/vibranium/shell\"" "$(<"$HELLO")"
+t_contains "the shell unit owns QML_IMPORT_PATH" "Environment=\"QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host\"" "$(<"$HELLO")"
+t_not_contains "the shell unit has no generation stop hook" "ExecStopPost" "$(<"$HELLO")"
+t_not_contains "the shell unit has no checkout path" "%h/.local" "$(<"$HELLO")"
+LEFT="$(grep -R -n -E '%h/\.local|VIBRANIUM_NATIVE_ROOT|@EXECUTABLE@|@BINDIR@' "$USR/lib/systemd" "$USR/share/applications" "$USR/share/dbus-1" 2>/dev/null || true)"
+t_empty "no staged unit or activation file keeps a checkout placeholder" "$LEFT"
+t_contains "app units execute the packaged binary" "ExecStart=/usr/bin/vb-app-text-editor --dbus-activate" \
+  "$(<"$USR/lib/systemd/user/app-org.vibranium.TextEditor.service")"
+t_contains "the daemon unit executes /usr/bin/vibranium" "ExecStart=/usr/bin/vibranium --daemon" \
+  "$(<"$USR/lib/systemd/user/vibranium.service")"
+t_contains "the preset enables the shell" "enable vibranium-shell.service" \
+  "$(<"$USR/lib/systemd/user-preset/00-vibranium.preset")"
+t_contains "the package uwsm env points VIBRANIUM at the share root" 'export VIBRANIUM="/usr/share/vibranium"' \
+  "$(<"$USR/share/vibranium/default/uwsm/env")"
+t_contains "the package uwsm env points VIBRANIUM_PATH at /usr/bin" 'export VIBRANIUM_PATH="/usr/bin"' \
+  "$(<"$USR/share/vibranium/default/uwsm/env")"
+t_not_contains "the package uwsm env drops the generation layout" "VIBRANIUM_NATIVE_ROOT" \
+  "$(<"$USR/share/vibranium/default/uwsm/env")"
+t_contains "the desktop entry executes the packaged app" "Exec=/usr/bin/vb-app-text-editor %F" \
+  "$(<"$USR/share/applications/org.vibranium.TextEditor.desktop")"
+t_contains "the D-Bus service activates the packaged app" "Exec=/usr/bin/vb-app-text-editor --dbus-activate" \
+  "$(<"$USR/share/dbus-1/services/org.vibranium.TextEditor.service")"
+t_contains "the ALPM hook is path-triggered" "Type = Path" "$(<"$USR/share/libalpm/hooks/vibranium-desktop.hook")"
+t_contains "the ALPM hook runs the packaged refresh helper" \
+  "Exec = /usr/libexec/vibranium/vibranium-refresh-databases" \
+  "$(<"$USR/share/libalpm/hooks/vibranium-desktop.hook")"
+
+t_section "the staged Text Editor launches from package roots"
+WORLD="$TMP/world"
+mkdir -p "$WORLD/home" "$WORLD/config/vibranium" "$WORLD/run/vibranium" \
+  "$WORLD/state" "$WORLD/cache" "$WORLD/data" "$WORLD/cwd"
+chmod 700 "$WORLD/run" "$WORLD/run/vibranium"
+printf '{}\n' > "$WORLD/config/vibranium/settings.json"
+printf 'alpha\nbeta\ngamma\n' > "$WORLD/note.txt"
+(
+  cd "$WORLD/cwd" || exit 1
+  env -i \
+    "PATH=/usr/bin:/bin" "HOME=$WORLD/home" "LANG=C.UTF-8" "LC_ALL=C.UTF-8" \
+    "XDG_CONFIG_HOME=$WORLD/config" "XDG_CACHE_HOME=$WORLD/cache" \
+    "XDG_DATA_HOME=$WORLD/data" "XDG_STATE_HOME=$WORLD/state" \
+    "XDG_RUNTIME_DIR=$WORLD/run" \
+    "VIBRANIUM_RUNTIME=$WORLD/run/vibranium" \
+    "VIBRANIUM_STATE=$WORLD/state" "VIBRANIUM_CACHE=$WORLD/cache" \
+    "QT_QPA_PLATFORM=offscreen" "QT_FORCE_STDERR_LOGGING=1" \
+    "VB_HOST_NO_JOURNAL=1" \
+    timeout 60 "$USR/bin/vb-app-text-editor" --probe-open "$WORLD/note.txt" \
+    < /dev/null > "$WORLD/open.log" 2>&1
+)
+t_eq "the staged Text Editor exits cleanly" "0" "$?"
+t_contains "the staged Text Editor reports DONE=open" "KV DONE=open" "$(<"$WORLD/open.log")"
+t_contains "the typed backend is ready from package roots" '"backend_ready":true' "$(<"$WORLD/open.log")"
+t_contains "the staged run resolves the path" "\"path\":\"$WORLD/note.txt\"" "$(<"$WORLD/open.log")"
+
+t_section "vb-setup installs user files from package paths"
+SETUP="$TMP/setup-world"
+mkdir -p "$SETUP/home" "$SETUP/fakebin"
+cat > "$SETUP/fakebin/systemctl" <<'PY'
+#!/bin/sh
+printf '%s\n' "$*" >> "${FAKE_SYSTEMCTL_LOG:?}"
+exit 0
+PY
+cat > "$SETUP/fakebin/xdg-mime" <<'PY'
+#!/bin/sh
+printf '%s\n' "$*" >> "${FAKE_XDG_MIME_LOG:?}"
+exit 0
+PY
+chmod +x "$SETUP/fakebin/"*
+run_setup() {
+  env -i "PATH=$SETUP/fakebin:/usr/bin:/bin" "HOME=$SETUP/home" \
+    "XDG_CONFIG_HOME=$SETUP/home/.config" "XDG_DATA_HOME=$SETUP/home/.local/share" \
+    "XDG_STATE_HOME=$SETUP/home/.local/state" \
+    "FAKE_SYSTEMCTL_LOG=$SETUP/systemctl.log" "FAKE_XDG_MIME_LOG=$SETUP/xdg-mime.log" \
+    "$USR/bin/vb-setup" "$@"
+}
+run_setup install > "$SETUP/install.log" 2>&1
+t_eq "vb-setup install succeeds" "0" "$?"
+t_file "vb-setup installs the uwsm env from the package share" "$SETUP/home/.config/uwsm/env"
+t_file "vb-setup installs default dotfiles" "$SETUP/home/.config/vibranium/environment"
+t_file "vb-setup installs hidden desktop shadows" "$SETUP/home/.local/share/applications/foot.desktop"
+t_file "vb-setup installs the packaged chromium entry" "$SETUP/home/.local/share/applications/chromium.desktop"
+t_contains "the installed env is the package template" 'export VIBRANIUM="/usr/share/vibranium"' \
+  "$(<"$SETUP/home/.config/uwsm/env")"
+t_contains "vb-setup enables the preset user units" "--user enable" \
+  "$(<"$SETUP/systemctl.log")"
+t_contains "the preset enable list includes the shell" "vibranium-shell.service" \
+  "$(<"$SETUP/systemctl.log")"
+t_contains "vb-setup masks at-spi for the pilot" "--user mask at-spi-dbus-bus.service" \
+  "$(<"$SETUP/systemctl.log")"
+t_contains "first-run MIME defaults include the packaged editor id" \
+  "default org.vibranium.TextEditor.desktop text/plain" "$(<"$SETUP/xdg-mime.log")"
+printf 'user edit\n' > "$SETUP/home/.config/uwsm/env"
+run_setup install > "$SETUP/install2.log" 2>&1
+t_eq "a second install succeeds" "0" "$?"
+t_eq "vb-setup never overwrites an existing user file" "user edit" \
+  "$(cat "$SETUP/home/.config/uwsm/env")"
+t_contains "status reports the modified file" "modified" "$(run_setup status 2>&1)"
+run_setup remove > "$SETUP/remove.log" 2>&1
+t_eq "vb-setup remove succeeds" "0" "$?"
+t_file "remove keeps the user-modified file" "$SETUP/home/.config/uwsm/env"
+t_false "remove deletes unmodified managed files" test -e "$SETUP/home/.config/vibranium/environment"
+
+t_summary

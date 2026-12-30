@@ -182,10 +182,16 @@ jobs:
             exit 1
           fi
           for dir in "${components[@]}"; do
-            echo "::group::make ${dir}"
-            make -C "$dir" -j"$(nproc)" \
-              BUILD_DIR="$RUNNER_TEMP/src/${dir//\//-}" \
-              VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"
+            echo "::group::build ${dir}"
+            if [ -f "$dir/CMakeLists.txt" ]; then
+              cmake -S "$dir" -B "$RUNNER_TEMP/src/${dir//\//-}-cmake" \
+                -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$RUNNER_TEMP/src/${dir//\//-}-cmake" -j"$(nproc)"
+            else
+              make -C "$dir" -j"$(nproc)" \
+                BUILD_DIR="$RUNNER_TEMP/src/${dir//\//-}" \
+                VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"
+            fi
             echo "::endgroup::"
           done
 
