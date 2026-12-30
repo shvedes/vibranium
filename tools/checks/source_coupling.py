@@ -172,6 +172,7 @@ def _walk_tests(root: Path) -> list[str]:
         if listed:
             return sorted(rel for rel in listed if _is_test_file(rel, root))
     except (OSError, subprocess.CalledProcessError):
+        # Non-git checkout (or git unavailable): fall back to walking the tree.
         pass
     out = []
     for base, dirs, files in os.walk(root):

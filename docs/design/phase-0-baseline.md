@@ -87,8 +87,9 @@ subgraph and a shrink-only ledger, wrapper-aware source-coupling coverage,
 strict CI provenance binding, history retention/recovery fixes, the
 bin/lib/share path resolver, generated-docs fallback resolution, and M7
 packaging/session decisions 0008-0013. The `interface_version` assertion now
-lives in `tests/shell/runner/aggregate.py`, and the frozen plan/result
-provenance is compared field by field.
+lives in `tests/shell/runner/aggregate.py` (mismatches rejected; a versionless
+frozen plan from a pre-interface trusted base remains digest-validated), and
+the frozen plan/result provenance is compared field by field.
 
 ## Known gaps carried into later milestones
 

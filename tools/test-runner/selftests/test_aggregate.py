@@ -69,12 +69,23 @@ class AggregateCase(unittest.TestCase):
 
     def test_interface_version_provenance_and_headless_skip_rejected(self):
         bad = dict(self.plan)
-        bad.pop("interface_version")
+        bad["interface_version"] = agg.CI_INTERFACE_VERSION + 1
         bad["digest"] = agg.canonical_plan_digest(bad)
-        path = self.root / "no-interface.json"
+        path = self.root / "bad-interface.json"
         path.write_text(json.dumps(bad), encoding="utf-8")
         _, errs = agg.load_plan(path)
         self.assertTrue(any("interface_version" in e for e in errs), errs)
+
+        # A versionless digest-valid plan is the legacy shape emitted by a
+        # pre-interface trusted base, so shard loading stays compatible while
+        # the producer rolls out.
+        legacy = dict(self.plan)
+        legacy.pop("interface_version")
+        legacy["digest"] = agg.canonical_plan_digest(legacy)
+        path = self.root / "no-interface.json"
+        path.write_text(json.dumps(legacy), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertEqual(errs, [])
 
         missing = dict(self.plan)
         missing["provenance"] = dict(self.plan["provenance"])
