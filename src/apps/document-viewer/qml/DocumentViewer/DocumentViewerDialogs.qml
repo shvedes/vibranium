@@ -26,7 +26,7 @@ Item {
 
   Loader {
     anchors.fill: parent
-    z: 2
+    z: 0
     active: layer.win !== null
     sourceComponent: Component {
       DocumentViewerSettingsDialogs {
