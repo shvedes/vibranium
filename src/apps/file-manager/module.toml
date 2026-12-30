@@ -26,6 +26,7 @@ tests = [
   "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs",
+  "src/apps/file-manager/tests/unit/file-manager-menu-entries.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-operations.test.mjs",
   "src/apps/file-manager/tests/unit/notification-timeout.test.mjs",
@@ -114,6 +115,15 @@ initial_estimate_s = 2
 [[target]]
 id = "app/file-manager/unit/file-manager-listing"
 file = "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/file-manager/unit/file-manager-menu-entries"
+file = "src/apps/file-manager/tests/unit/file-manager-menu-entries.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"
