@@ -20,6 +20,7 @@ source = [
 tests = [
   "src/apps/document-viewer/tests/component/document-viewer-dialogs-test.sh",
   "src/apps/document-viewer/tests/component/document-viewer-sidebar-test.sh",
+  "src/apps/document-viewer/tests/component/document-viewer-window-test.sh",
   "src/apps/document-viewer/tests/unit/document-viewer-navigation.test.mjs",
   "src/apps/document-viewer/tests/unit/document-viewer-sidebar-model.test.mjs",
 ]
@@ -46,6 +47,16 @@ initial_estimate_s = 10
 [[target]]
 id = "app/document-viewer/component/document-viewer-sidebar"
 file = "src/apps/document-viewer/tests/component/document-viewer-sidebar-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+capabilities = ["filesystem"]
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/document-viewer/component/document-viewer-window"
+file = "src/apps/document-viewer/tests/component/document-viewer-window-test.sh"
 level = "component"
 plane = "behavior"
 adapter = "bash-contract"

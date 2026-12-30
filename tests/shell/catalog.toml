@@ -363,6 +363,24 @@ adapter = "bash-contract"
 owner = "default"
 
 [[target]]
+id = "app/document-viewer/component/document-viewer-window"
+file = "src/apps/document-viewer/tests/component/document-viewer-window-test.sh"
+category = "qml-headless"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "app/document-viewer"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "app/document-viewer/unit/document-viewer-navigation"
 file = "src/apps/document-viewer/tests/unit/document-viewer-navigation.test.mjs"
 category = "js-unit"
