@@ -24,4 +24,5 @@ internal FileManagerPrintDialog FileManagerPrintDialog.qml
 internal FileManagerPrintPreview FileManagerPrintPreview.qml
 internal FileManagerOperationToast FileManagerOperationToast.qml
 internal FileManagerBulkRename FileManagerBulkRename.qml
+internal FileManagerPaneTabBar FileManagerPaneTabBar.qml
 SidebarReorderColumn 1.0 SidebarReorderColumn.qml
