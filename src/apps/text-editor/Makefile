@@ -49,8 +49,8 @@ include ../../lib/host/build.mk
 include ../../lib/session/build.mk
 
 TARGET := $(BIN_DIR)/vb-app-text-editor
-SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/service.cpp src/backendtypes.cpp
-UNIT_SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp
+SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/service.cpp src/fileio.cpp src/backendtypes.cpp
+UNIT_SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/fileio.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/te/%.o,$(SOURCES))
 DEPS := $(OBJECTS:.o=.d)
 

@@ -1,13 +1,17 @@
-// Unit tests for the native document model, history transactions and the
-// Vim engine. Run with `make test` in the component directory. The document
-// checks compare every operation against a plain QString reference over
-// randomized edit sequences; the Vim checks mirror the cases the old
-// JavaScript suite pinned.
+// Unit tests for the native document model, history transactions, the Vim
+// engine and the on-disk file I/O boundary. Run with `make test` in the
+// component directory. The document checks compare every operation against
+// a plain QString reference over randomized edit sequences; the Vim checks
+// mirror the cases the old JavaScript suite pinned.
 #include "../src/document.h"
+#include "../src/fileio.h"
 #include "../src/history.h"
 #include "../src/vim.h"
 
+#include <QDir>
+#include <QFile>
 #include <QRandomGenerator>
+#include <QTemporaryDir>
 #include <QTextBoundaryFinder>
 
 #include <cstdio>
@@ -530,6 +534,76 @@ static void testGraphemeBoundaries()
     expect(got == walked, "windowed grapheme steps match full-context on long lines");
 }
 
+// The on-disk boundary round-trips BOM, encoding and per-line newline
+// spellings without ever calling into live Service state, and refuses a
+// commit whose baseline identity has changed underneath it.
+static void testFileIo()
+{
+    QTemporaryDir dir;
+    expect(dir.isValid(), "fileio temporary directory is valid");
+    const QString path = dir.filePath("sample.txt");
+
+    const QByteArray source = QByteArray("\xEF\xBB\xBF" "a\r\nb\rc\n", 10);
+    {
+        QFile out(path);
+        expect(out.open(QIODevice::WriteOnly), "fileio write source opens");
+        out.write(source);
+    }
+    const tefileio::ReadOutcome read = tefileio::readWholeFile(path);
+    expect(read.ok && read.format.valid, "fileio reads valid UTF-8 BOM file");
+    expect(read.format.bom && read.format.encoding == QLatin1String("utf-8"),
+           "fileio detects the UTF-8 BOM");
+    expect(read.format.mixedNewlines && read.format.endings == QByteArray("WRL", 3),
+           "fileio tracks mixed newline spellings");
+    expect(read.document.text() == QStringLiteral("a\nb\nc\n"),
+           "fileio normalizes CRLF and CR to LF");
+
+    const tefileio::SaveOutcome saved = tefileio::writeSnapshotFile(
+        path, read.document.blockTexts(), read.identity, true, read.format);
+    expect(saved.ok && !saved.external, "fileio commits a verified snapshot");
+    QFile check(path);
+    expect(check.open(QIODevice::ReadOnly) && check.readAll() == source,
+           "fileio preserves BOM and newline spellings on write");
+
+    // A stale baseline must refuse the rename and leave the file untouched.
+    const tefileio::SaveOutcome external = tefileio::writeSnapshotFile(
+        path, {QStringLiteral("z\n")}, tefileio::FileIdentity{}, true, read.format);
+    expect(!external.ok && external.external, "fileio detects an external identity change");
+    expect(tefileio::readWholeFile(path).document.text() == QStringLiteral("a\nb\nc\n"),
+           "fileio leaves the target untouched on a conflict");
+
+    const QString utf16Path = dir.filePath("utf16.txt");
+    tefileio::FileFormat utf16Format;
+    utf16Format.encoding = QStringLiteral("utf-16le");
+    utf16Format.bom = true;
+    const tefileio::SaveOutcome utf16 = tefileio::writeSnapshotFile(
+        utf16Path, {QStringLiteral("hi\n")}, {}, false, utf16Format);
+    expect(utf16.ok, "fileio writes UTF-16LE with a BOM");
+    const tefileio::ReadOutcome utf16Read = tefileio::readWholeFile(utf16Path);
+    expect(utf16Read.ok && utf16Read.format.valid
+           && utf16Read.format.encoding == QStringLiteral("utf-16le")
+           && utf16Read.format.bom && utf16Read.document.text() == QStringLiteral("hi\n"),
+           "fileio round-trips UTF-16LE");
+
+    const QString invalidPath = dir.filePath("invalid.txt");
+    {
+        QFile out(invalidPath);
+        expect(out.open(QIODevice::WriteOnly), "fileio write invalid opens");
+        out.write(QByteArray("a\xff" "b\n", 4));
+    }
+    const tefileio::ReadOutcome invalid = tefileio::readWholeFile(invalidPath);
+    expect(invalid.ok && !invalid.format.valid,
+           "fileio opens undecodable UTF-8 as viewable but invalid");
+
+    // A surrogate pair split across blocks must hash identically to the
+    // joined text (the streaming MD5 holds the trailing high surrogate).
+    const QString emoji = QString::fromUtf16(u"\xD83D\xDE00");
+    expect(tefileio::md5HexOfBlocks({QStringLiteral("x"), emoji.mid(0, 1),
+                                     emoji.mid(1), QStringLiteral("y")})
+           == tefileio::md5HexOfBlocks({QStringLiteral("x") + emoji + QStringLiteral("y")}),
+           "fileio MD5 streaming joins split surrogate pairs");
+}
+
 int main()
 {
     std::fprintf(stderr, "case testDocumentBasics\n");
@@ -550,6 +624,9 @@ int main()
     std::fprintf(stderr, "case testGraphemeBoundaries\n");
     std::fflush(stderr);
     testGraphemeBoundaries();
+    std::fprintf(stderr, "case testFileIo\n");
+    std::fflush(stderr);
+    testFileIo();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

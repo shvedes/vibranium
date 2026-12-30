@@ -2,6 +2,7 @@
 
 #include "backendtypes.h"
 #include "document.h"
+#include "fileio.h"
 #include "history.h"
 #include "vim.h"
 
@@ -12,7 +13,6 @@
 #include <QThreadPool>
 #include <QTimer>
 
-#include <QCryptographicHash>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -56,32 +56,9 @@ public:
     bool busy();
     int workerCount() const;
 
-    struct FileIdentity {
-        bool valid = false;
-        quint64 device = 0;
-        quint64 inode = 0;
-        qint64 mtimeSec = 0;
-        qint64 mtimeNsec = 0;
-        qint64 size = -1;
-        bool operator==(const FileIdentity &) const = default;
-    };
-    static FileIdentity statIdentity(const QString &path);
-
-    // On-disk representation of a document, captured at open. The engine
-    // works on LF-normalized text; this is what lets a save reproduce
-    // the file's own BOM, encoding and per-line newline spellings.
-    struct FileFormat {
-        QString encoding = QStringLiteral("utf-8"); // utf-8 | utf-16le | utf-16be
-        bool bom = false;
-        bool valid = true; // decodable losslessly; invalid refuses in-place saves
-        QString dominantNewline = QStringLiteral("\n");
-        bool mixedNewlines = false;
-        // Separator after each line but the last, captured at open and
-        // reconciled on every mutation. One byte per separator. Empty
-        // for uniform files and frontend-originated documents.
-        QByteArray endings;
-        bool tracked = false;
-    };
+    using FileIdentity = tefileio::FileIdentity;
+    using FileFormat = tefileio::FileFormat;
+    static FileIdentity statIdentity(const QString &path) { return tefileio::statIdentity(path); }
 
 private:
 
