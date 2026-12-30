@@ -51,7 +51,13 @@ override BUILD_DIR := $(abspath $(BUILD_DIR))
 BIN_DIR ?= $(BUILD_DIR)/bin
 LIB_DIR ?= $(BUILD_DIR)/lib
 OBJ_DIR ?= $(BUILD_DIR)/obj
-VB_ICON_ASSETS_SRC := $(NATIVE_ROOT)/../shell/assets/icons
+# Read the single-source path homes; the fallback keeps synthetic test
+# component trees (which copy only component.mk) on the baseline layout.
+VB_PATH_CONF := $(NATIVE_ROOT)/../default/path-constants.conf
+VB_PATH_VAL = $(shell awk -F= -v k="$(1)" '$$1==k {print $$2; exit}' '$(VB_PATH_CONF)' 2>/dev/null)
+VB_COMMON_QML := $(or $(VB_PATH_VAL,COMMON_QML),qml/Vibranium/Common)
+VB_SHELL_ASSETS := $(or $(VB_PATH_VAL,SHELL_ASSETS),shell/assets)
+VB_ICON_ASSETS_SRC := $(NATIVE_ROOT)/../$(VB_SHELL_ASSETS)/icons
 VB_ASSET_STAGE := $(BUILD_DIR)/share/vibranium/icons
 
 COMPONENT_PROTOCOL ?= 0
@@ -253,13 +259,13 @@ fingerprint build-fingerprint:
 	@printf 'build=%s\n' "$$(cd '$(NATIVE_ROOT)' && sha256sum build/*.mk | sha256sum | cut -d' ' -f1)"
 	@if [ '$(FINGERPRINT_MODE)' = all ]; then \
 		if [ -d '$(VB_ICON_ASSETS_SRC)' ]; then \
-			printf 'icons=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find shell/assets/icons \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
+			printf 'icons=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find '$(VB_SHELL_ASSETS)/icons' \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
 		else \
 			printf 'icons=missing\n'; \
 		fi; \
 		if [ -n '$(COMPONENT_BUNDLE)' ]; then \
-			if [ -d '$(NATIVE_ROOT)/../qml/Vibranium/Common' ]; then \
-				printf 'common=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find qml/Vibranium/Common \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
+			if [ -d '$(NATIVE_ROOT)/../$(VB_COMMON_QML)' ]; then \
+				printf 'common=%s\n' "$$(cd '$(NATIVE_ROOT)/..' && find '$(VB_COMMON_QML)' \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"; \
 			else \
 				printf 'common=missing\n'; \
 			fi; \

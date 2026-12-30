@@ -23,23 +23,34 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import path_constants  # noqa: E402
+
+PATHS = path_constants.load(Path(__file__).resolve().parents[2])
 
 MODULE_ROOT_SEGMENTS = {
     "src/apps": "app",
     "src/services": "service",
     "src/tools": "tool",
     "src/lib": "lib",
-    "qml/Vibranium/Common": "qml-common",
-    "shell/features": "shell-feature",
-    "shell/services": "shell-service",
+    PATHS["COMMON_QML"]: "qml-common",
+    PATHS["SHELL_FEATURES"]: "shell-feature",
+    PATHS["SHELL_SERVICES"]: "shell-service",
 }
 
 SHELL_COMMON_BUCKETS = {
-    "shell/common": "shell-common",
-    "shell/assets": "shell-common",
-    "shell/scripts": "shell-common",
+    PATHS["SHELL_COMMON"]: "shell-common",
+    PATHS["SHELL_ASSETS"]: "shell-common",
+    PATHS["SHELL_SCRIPTS"]: "shell-common",
 }
+
+_COMMON_QML_PARTS = tuple(PurePosixPath(PATHS["COMMON_QML"]).parts)
+_SHELL_SERVICES_QMLDIR = tuple(PurePosixPath(PATHS["SHELL_SERVICES"]).parts) + ("qmldir",)
+_SHELL_BOOT_PARTS = tuple(PurePosixPath(PATHS["SHELL_BOOT"]).parts)
+_COMMANDS_LEGACY_TOP = PurePosixPath(PATHS["COMMANDS_LEGACY"]).parts[0]
+_THEMES_TOP = PurePosixPath(PATHS["THEMES"]).parts[0]
 
 DOC_PATHS = {
     "AGENTS.md",
@@ -79,16 +90,17 @@ def _parts(path: str) -> tuple[str, ...]:
 
 def _module_owner(path: str) -> Owner | None:
     parts = _parts(path)
-    if len(parts) >= 3 and parts != ("shell", "services", "qmldir"):
+    if len(parts) >= 3 and parts != _SHELL_SERVICES_QMLDIR:
         prefix = "/".join(parts[:2])
         if prefix in MODULE_ROOT_SEGMENTS and parts[2]:
             return Owner("module", f"{MODULE_ROOT_SEGMENTS[prefix]}/{parts[2].lower()}")
     if len(parts) >= 1 and parts[0] == "qml":
         # qml/Vibranium/Common/<tier>/... ; only the tier is a module.
-        if len(parts) >= 4 and parts[1:3] == ("Vibranium", "Common") and parts[3]:
-            if len(parts) == 4:
+        n = len(_COMMON_QML_PARTS)
+        if len(parts) >= n + 1 and parts[:n] == _COMMON_QML_PARTS and parts[n]:
+            if len(parts) == n + 1:
                 return None  # directory itself is not a tracked file
-            return Owner("module", f"qml-common/{parts[3].lower()}")
+            return Owner("module", f"qml-common/{parts[n].lower()}")
         return None
     # shell modules
     if len(parts) >= 3 and parts[0] == "shell":
@@ -96,10 +108,10 @@ def _module_owner(path: str) -> Owner | None:
             pp = _parts(prefix)
             if parts[: len(pp)] == pp:
                 return Owner("module", module)
-    if parts == ("shell", "services", "qmldir"):
+    if parts == _SHELL_SERVICES_QMLDIR:
         return Owner("module", "shell-common")
     if len(parts) >= 1 and parts[0] == "shell":
-        if len(parts) >= 2 and parts[1] == "boot":
+        if parts[: len(_SHELL_BOOT_PARTS)] == _SHELL_BOOT_PARTS:
             return Owner("module", "shell-composition")
         if parts == ("shell", "shell.qml"):
             return Owner("module", "shell-composition")
@@ -128,9 +140,9 @@ def _specific_bucket(path: str) -> Owner | None:
         return Owner("bucket", "packaging")
     if top in ("default", "config", "migrations", "data"):
         return Owner("bucket", "data-defaults")
-    if top in ("bin", "awk"):
+    if top in (_COMMANDS_LEGACY_TOP, "awk"):
         return Owner("bucket", "commands-legacy")
-    if top == "themes":
+    if top == _THEMES_TOP:
         return Owner("bucket", "themes")
     if top in ("ci",) or top == ".github":
         return Owner("bucket", "ci")
