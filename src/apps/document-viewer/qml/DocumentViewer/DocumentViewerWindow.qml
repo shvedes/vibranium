@@ -10,6 +10,7 @@ import "DocumentViewerGeometry.js" as Geo
 import "DocumentViewerUtils.js" as Utils
 import "DocumentViewerShapes.js" as Shapes
 import "DocumentViewerOverlayPainter.js" as OverlayPainter
+import "DocumentViewerNavigation.js" as Nav
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 
 // The Document Viewer window holder. Like Paint, the holder is a plain QtObject owning
@@ -3066,16 +3067,7 @@ QtObject {
   }
 
   function _pageDisplaySizeAt(page, zoomValue) {
-    const sizes = root.pageSizes
-    const ps = (page >= 0 && page < sizes.length && sizes[page])
-      ? sizes[page] : { width: 612, height: 792 }
-    const dims = Geo.rotatedDims(Number(ps.width) || 612, Number(ps.height) || 792,
-      root.viewRotation)
-    const z = Number(zoomValue) || 1
-    return {
-      w: Math.max(1, dims[0] * z),
-      h: Math.max(1, dims[1] * z)
-    }
+    return Nav.pageDisplaySize(page, root.pageSizes, root.viewRotation, zoomValue, Geo)
   }
 
   function _pageDisplaySize(page) {
@@ -3149,15 +3141,8 @@ QtObject {
   }
 
   function _layoutRectForPage(page, tops, lefts, zoomValue) {
-    if (!root._isList(tops) || !root._isList(lefts)) return null
-    const p = Number(page)
-    if (!isFinite(p) || p < 0 || p >= tops.length || p >= lefts.length)
-      return null
-    const top = Number(tops[p])
-    const left = Number(lefts[p])
-    if (!isFinite(top) || !isFinite(left)) return null
-    const dim = root._pageDisplaySizeAt(p, zoomValue)
-    return { x: left, y: top, w: dim.w, h: dim.h + 24 }
+    return Nav.layoutRectForPage(page, tops, lefts, root.pageSizes,
+      root.viewRotation, zoomValue, Geo)
   }
 
   function pageLayoutRect(page) {
@@ -3171,24 +3156,9 @@ QtObject {
     const to = root.pageLayoutRect(page)
     if (to === null) return null
     const tr = root._layoutTransition
-    if (tr === null || tr === undefined)
-      return { x: to.x, y: to.y, sx: 1, sy: 1 }
-    const from = root._layoutRectForPage(page, tr.fromTops, tr.fromLefts, tr.fromZoom)
-    if (from === null)
-      return { x: to.x, y: to.y, sx: 1, sy: 1 }
-    const t = Utils.clamp(Number(root._layoutTransitionProgress) || 0, 0, 1)
-    const pageToH = Math.max(1, to.h - 24)
-    const pageFromH = Math.max(1, from.h - 24)
-    const sy = (pageFromH + (pageToH - pageFromH) * t) / pageToH
-    const sx = (from.w + (to.w - from.w) * t) / Math.max(1, to.w)
-    return {
-      x: from.x + (to.x - from.x) * t,
-      // The slot has a 12 px margin above and below the page surface; keep
-      // that margin visually constant while the page scales around its top.
-      y: from.y + (to.y - from.y) * t + 12 * (1 - sy),
-      sx: sx,
-      sy: sy
-    }
+    const from = tr === null || tr === undefined ? null
+      : root._layoutRectForPage(page, tr.fromTops, tr.fromLefts, tr.fromZoom)
+    return Nav.visualTransform(to, from, root._layoutTransitionProgress, Utils.clamp)
   }
 
   function _recomputeLayout(preserve) {
@@ -3337,101 +3307,29 @@ QtObject {
 
   function _updateCurrentPageFromScroll() {
     if (!root.hasDoc || root.pageCount <= 0) return
-    const tops = root.pageTops
-    if (!root._isList(tops) || tops.length !== root.pageCount) return
     // Use the viewport center as the reading position: it stays on the page
     // the user is looking at even when a portion of the previous row is
     // visible at the top (two-page view and layout transitions).
     const probeY = viewportFrame.contentY + viewportFrame.viewHeight / 2
-    let lo = 0
-    let hi = tops.length - 1
-    let idx = 0
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      const top = Number(tops[mid] ?? 0)
-      if (top <= probeY) {
-        idx = mid
-        lo = mid + 1
-      } else {
-        hi = mid - 1
-      }
+    const viewCx = viewportFrame.contentX + viewportFrame.viewWidth / 2
+    const idx = Nav.currentPageFromScroll(root.pageTops, root.pageLefts,
+      probeY, viewCx, root.pageCount, root.twoPageView, root.currentPage,
+      root.pageSizes, root.viewRotation, root.zoom, Geo, Utils.clamp)
+    if (idx === null || idx === undefined || idx === root.currentPage) return
+    root.currentPage = idx
+    root._syncPageField()
+    if (root.selectedAnnot !== null) {
+      const selPage = Number(root.selectedAnnot.page)
+      root.selectedAnnot = null
+      root.bumpPageOverlay(selPage)
     }
-    idx = Utils.clamp(idx, 0, root.pageCount - 1)
-    const lefts = root.pageLefts
-    if (root.twoPageView && root._isList(lefts) && lefts.length === root.pageCount) {
-      const top0 = Number(tops[idx] ?? 0)
-      let first = idx
-      while (first > 0 && Math.abs(Number(tops[first - 1] ?? 0) - top0) < 0.5) first--
-      let last = idx
-      while (last + 1 < root.pageCount
-             && Math.abs(Number(tops[last + 1] ?? 0) - top0) < 0.5) last++
-      const viewCx = viewportFrame.contentX + viewportFrame.viewWidth / 2
-      let best = first
-      let bestDist = Infinity
-      for (let i = first; i <= last; i++) {
-        const dim = root._pageDisplaySize(i)
-        const cx = Number(lefts[i]) + dim.w / 2
-        const d = Math.abs(cx - viewCx)
-        if (d < bestDist - 0.5) {
-          bestDist = d
-          best = i
-        } else if (Math.abs(d - bestDist) <= 0.5 && i === root.currentPage) {
-          best = i
-        }
-      }
-      idx = best
-    }
-    if (idx !== root.currentPage) {
-      root.currentPage = idx
-      root._syncPageField()
-      if (root.selectedAnnot !== null) {
-        const selPage = Number(root.selectedAnnot.page)
-        root.selectedAnnot = null
-        root.bumpPageOverlay(selPage)
-      }
-      root._scheduleSessionSave()
-    }
+    root._scheduleSessionSave()
   }
 
   function _visiblePagesAt(contentY) {
     if (!root.hasDoc || root.pageCount <= 0) return []
-    const tops = root.pageTops
-    if (!root._isList(tops) || tops.length !== root.pageCount) return null
-    const viewTop = Math.max(0, contentY - 520)
-    const viewBottom = contentY + viewportFrame.viewHeight + 520
-    const z = Math.max(0.05, root.zoom)
-    const rot = Geo.normRot(root.viewRotation)
-    const sizes = root.pageSizes
-    function pageHeight(i) {
-      const ps = (i >= 0 && i < sizes.length && sizes[i])
-        ? sizes[i] : { width: 612, height: 792 }
-      const h = (rot === 90 || rot === 270) ? Number(ps.width) || 612 : Number(ps.height) || 792
-      return Math.max(1, h * z)
-    }
-    let lo = 0
-    let hi = tops.length - 1
-    let base = 0
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      if (Number(tops[mid] ?? 0) <= viewTop) {
-        base = mid
-        lo = mid + 1
-      } else {
-        hi = mid - 1
-      }
-    }
-    let first = Math.max(0, base - 1)
-    while (first < root.pageCount
-           && Number(tops[first] ?? 0) + pageHeight(first) + 24 < viewTop) {
-      first++
-    }
-    let last = first
-    while (last < root.pageCount && Number(tops[last] ?? 0) <= viewBottom)
-      last++
-    const next = []
-    for (let i = first; i < last && i < root.pageCount; i++)
-      next.push(i)
-    return next
+    return Nav.visiblePagesAt(root.pageTops, root.pageSizes, contentY,
+      viewportFrame.viewHeight, root.pageCount, root.viewRotation, root.zoom, Geo)
   }
 
   function _updateVisiblePages() {
