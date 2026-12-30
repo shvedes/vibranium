@@ -55,7 +55,6 @@ tests = [
   "shell/boot/tests/contract/package-paths-test.sh",
   "shell/boot/tests/contract/package-privilege-test.sh",
   "shell/boot/tests/contract/package-rollback-test.sh",
-  "shell/boot/tests/contract/package-switch-test.sh",
   "shell/boot/tests/contract/package-update-test.sh",
   "shell/boot/tests/contract/qml-cache-cleanup-test.sh",
   "shell/boot/tests/contract/shell-generation-test.sh",
@@ -417,15 +416,6 @@ initial_estimate_s = 5
 [[target]]
 id = "shell-composition/contract/package-rollback"
 file = "shell/boot/tests/contract/package-rollback-test.sh"
-level = "contract"
-plane = "behavior"
-adapter = "bash-contract"
-deadline_s = 240
-initial_estimate_s = 10
-
-[[target]]
-id = "shell-composition/contract/package-switch"
-file = "shell/boot/tests/contract/package-switch-test.sh"
 level = "contract"
 plane = "behavior"
 adapter = "bash-contract"

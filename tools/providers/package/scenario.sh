@@ -49,7 +49,6 @@ verify_installed() {
     test -x /usr/bin/vb-core-screenshot
   fi
   test -x /usr/bin/vb-update-packages
-  test -x /usr/bin/vb-switch-to-packages
   test -x /usr/bin/vb-session-ready
   test -x /usr/bin/vb-pkg-confirm
 }
@@ -71,17 +70,6 @@ prepare_tester_home() {
 
 case "${VB_SCENARIO:?}" in
   fresh)
-    install_all
-    verify_installed
-    ;;
-  from-generation)
-    mkdir -p /home/tester/.local/bin /home/tester/.local/lib/vibranium/current/bin \
-      /home/tester/.local/share/applications /home/tester/.config/systemd/user
-    ln -sfn /nonexistent /home/tester/.local/bin/vibranium
-    ln -sfn /nonexistent /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
-    printf 'Exec=/old/checkout/vb-app-text-editor %%F\n' \
-      > /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
-    chown -R tester:tester /home/tester
     install_all
     verify_installed
     ;;

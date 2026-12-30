@@ -64,9 +64,9 @@ or mismatched inputs.
 ## Providers (Phase 5)
 
 * `tools/providers/package/` — `container.sh` executes `fresh`, `upgrade`,
-  `from-generation`, `remove` against same-run packages in a disposable
-  offline container (podman/docker). Missing runtime or package inputs
-  report `BLOCK` (gate debt), never `SKIP` or pass.
+  `remove`, `migrate`, `first-login` and `rollback` against same-run packages
+  in a disposable offline container (podman/docker). Missing runtime or
+  package inputs report `BLOCK` (gate debt), never `SKIP` or pass.
 * `tools/providers/session/` — QEMU Arch qcow2 provider: pinned image
   sha256, `-snapshot` ephemeral overlay, `virtio-vga-gl` + `egl-headless`,
   SSH port-forward and real hook execution over SSH (`boot`,

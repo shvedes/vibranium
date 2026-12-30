@@ -3,7 +3,7 @@
 // The command the boot endpoint runs to confirm the active build. Package
 // mode is recognized by the runtime layout (share + /shell), and must win
 // over VIBRANIUM_NATIVE_ROOT, which a checkout environment can leave in the
-// session environment after a switch-over.
+// session environment when package mode takes over.
 function command(nativeRoot, share, configPath, binPath) {
   var root = String(nativeRoot ?? "").replace(/\/+$/, "")
   var sharePath = String(share ?? "").replace(/\/+$/, "")

@@ -262,8 +262,7 @@ def launch_shell(root: Path, state: dict, changed: bool) -> int:
         on_trial = bool(state.get("trial"))
     if recovery:
         message = state.get("recovery") or (
-            "both /usr and the kept copy failed; repair packages with pacman "
-            "or vb-switch-to-packages")
+            "both /usr and the kept copy failed; repair packages with pacman")
         print(f"vb-session-launch: {message}", file=sys.stderr)
         return 1
     env = launch_env(root)
@@ -354,7 +353,7 @@ def launch_shell(root: Path, state: dict, changed: bool) -> int:
                     "rollback_failed": True, "select": "previous",
                     "selected": str(root), "selected_build": identity,
                     "recovery": "both /usr and the kept copy failed; "
-                                "repair packages with pacman or vb-switch-to-packages",
+                                "repair packages with pacman",
                 })
                 write_state(state_path, current)
                 print("vb-session-launch: kept copy also failed; stopping switching; "
