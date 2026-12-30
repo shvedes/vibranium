@@ -193,6 +193,10 @@ retires_when = "when x declares uses/api"
                    "import Vibranium.Common.Core 1.0;\nItem {}\n")
         code, out = self.run_check()
         self.assertIn("unresolved module URI", out)
+        self.write("src/apps/x/src/x.qml",
+                   "import Vibranium.Common.Core 1.0 /* core */\nItem {}\n")
+        code, out = self.run_check()
+        self.assertIn("unresolved module URI", out)
 
     def test_create_qml_object_nonliteral_requires_exemption(self):
         self.write("src/apps/x/src/x.cpp", "")

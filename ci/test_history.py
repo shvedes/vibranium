@@ -93,6 +93,8 @@ def _atomic_write(path: Path, text: str) -> None:
         try:
             tmp.unlink()
         except OSError:
+            # Temp file may not exist (the write failed before creating
+            # it); the original exception is what matters, so re-raise.
             pass
         raise
 

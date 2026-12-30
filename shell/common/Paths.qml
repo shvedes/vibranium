@@ -1,5 +1,6 @@
 pragma Singleton
 import QtCore
+import QtQml
 import Quickshell
 import qs.common
 import Vibranium.Common.Core 1.0
@@ -130,7 +131,15 @@ Singleton {
       return null
     }
   }
-  readonly property var _shareCatalogPresence: root.shareCatalogPath !== "" ? root._trackShareCatalog() : null
+  // Assigned once in onCompleted, never inside a binding: track() reads
+  // then replaces FilePresence._entries, so evaluating it from a binding
+  // would re-trigger itself on every other track/release and leak an
+  // observer per evaluation. (ReadingMode.qml uses the same pattern.)
+  property var _shareCatalogPresence: null
+  Component.onCompleted: {
+    if (root.shareCatalogPath !== "")
+      root._shareCatalogPresence = root._trackShareCatalog()
+  }
   readonly property bool _shareCatalogPresent: root._shareCatalogPresence !== null && root._shareCatalogPresence.present
 
   // Shell-managed settings, edited by components themselves.

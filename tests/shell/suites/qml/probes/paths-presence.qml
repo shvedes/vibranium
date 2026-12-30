@@ -335,6 +335,14 @@ Item {
     // the checkout (vibraniumHome) tree in both launches.
     kv("derive.generationRoot.emptyInMirror", Paths.generationRoot === "")
     kv("derive.shareRoot.emptyInMirror", Paths.shareRoot === "")
+    // Staged-generation launch: QS_CONFIG_PATH=<gen>/shell with a share
+    // catalog present. The catalog observer count is the leak pin:
+    // track() must be called exactly once (from onCompleted), so any
+    // binding re-evaluation would show up here as observers > 1.
+    kv("derive.generationRoot.staged", Paths.generationRoot !== "" && Paths.shareRoot === Paths.generationRoot + "/share/vibranium")
+    kv("derive.settingsCatalogPath.underShareOrCheckout", Paths.shareCatalogPath !== "" ? Paths.settingsCatalogPath.indexOf(Paths.shareRoot + "/") === 0 : Paths.settingsCatalogPath.indexOf("/shell/common/settings/") > 0)
+    const shareDiag = Paths.shareCatalogPath !== "" ? FilePresence.diagnostics()[Paths.shareCatalogPath] : null
+    kv("derive.shareCatalog.observers", shareDiag ? String(shareDiag.observers) : "-1")
 
     kv("derive.runtimeEnvFile.under", under(Paths.vibraniumRuntime, Paths.runtimeEnvFile))
     kv("derive.runtimeEnvFile.suffix", Paths.runtimeEnvFile === Paths.vibraniumRuntime + "/settings.env")
