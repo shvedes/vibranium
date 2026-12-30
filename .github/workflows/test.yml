@@ -403,7 +403,7 @@ jobs:
             'cache_dir = /scratch/ccache' \
             'max_size = 500M' \
             'compiler_check = %compiler% --version' \
-            > "$RUNNER_TEMP/ci/ccache.conf"
+            > "$RUNNER_TEMP/ccache.conf"
           {
             echo "CI_SCRATCH=$RUNNER_TEMP/ci"
             echo "TEST_UID=$(id -u)"
@@ -468,7 +468,7 @@ jobs:
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
             -e PATH=/usr/lib/ccache/bin:/usr/local/sbin:/usr/local/bin:/usr/bin \
-            -v "$CI_SCRATCH/ccache.conf:/etc/ccache.conf:ro" \
+            -v "$RUNNER_TEMP/ccache.conf:/etc/ccache.conf:ro" \
             -v "$GITHUB_WORKSPACE:/repo:ro" \
             -v "$CI_SCRATCH:/scratch" \
             --workdir /repo \
