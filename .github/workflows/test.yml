@@ -14,10 +14,14 @@
 #     missing/mismatched inputs fail closed. The history job is the sole
 #     exception: it runs `ci/test_history.py` from the default checkout and
 #     is restricted to refs/heads/master at the job, step and script level;
-#   * residual trust surface: the PR-controlled workflow file itself and
-#     `ci/Dockerfile` (built on cache miss) still execute on the runner host
-#     until full relocation; changes to `.github/workflows/` or `ci/` require
-#     a recorded maintainer self-review/audit;
+#   * residual trust surface: the PR-controlled workflow file itself,
+#     `ci/Dockerfile` (built on cache miss), and PR-produced data
+#     (`static-plan.json` from PR `tools/test-runner/manifest.py` and shard
+#     results from PR `tests/shell/runner`, validated for shape/interface but
+#     not yet checked for target-set equivalence against the base plan and
+#     `tests/retirement.toml`) remain in scope until full relocation; changes
+#     to `.github/workflows/`, `ci/`, `tools/test-runner/` or
+#     `tests/shell/runner/` require a recorded maintainer self-review/audit;
 #   * no secrets, no tokens, no host environment passed into containers;
 #   * no cross-run artifact download; artifacts are accepted only from
 #     the same workflow run with expected names and verified digests;

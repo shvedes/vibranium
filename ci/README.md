@@ -99,9 +99,35 @@ quarantined results are visible non-blocking `QUARANTINED_FAIL`/
   downloads are pinned to the same `github.run_id` and verified by digest.
 * Residual PR-controlled surfaces: the workflow file itself and
   `ci/Dockerfile` (built on cache miss) still execute on the runner host
-  until full relocation to the container/VM. Changes to `.github/workflows/`
-  or `ci/` require a recorded maintainer self-review/audit; CI ownership in
-  `.github/CODEOWNERS` is mandatory, not advisory.
+  until full relocation to the container/VM. PR-produced data also crosses
+  the gate: `static-plan.json` is written by the PR's
+  `tools/test-runner/manifest.py` (in the `checks` container) and shard
+  results are written by the PR's `tests/shell/runner` (inside the shard
+  container). The base gate scripts validate the shape/interface of these
+  inputs, but do not yet compare the PR plan's target ids against the base
+  plan or `tests/retirement.toml` (recorded as an M4 follow-up in
+  `docs/design/phase-0-baseline.md`).
+* Audit convention: changes to `.github/workflows/`, `ci/`,
+  `tools/test-runner/` or `tests/shell/runner/` require a recorded
+  maintainer self-review/audit. CI ownership in `.github/CODEOWNERS` is a
+  convention, not runtime-enforced by GitHub: `ci/setup_github.sh` sets
+  `require_code_owner_review: false` and `required_approving_review_count: 0`
+  for the sole maintainer (`@shvedes`), and GitHub will only enforce it once
+  the ruleset requires Code Owner review and approvals.
+
+## Gate-interface evolution
+
+Host-side gate scripts run from the base ref against PR-produced artifacts, so
+a PR that raises `interface_version` (checked by `ci/plan_freeze.py` against
+the static plan and case manifest) or introduces a new gate-script flag
+consumed by `.github/workflows/test.yml` is rejected by the base scripts.
+Such changes require two PRs in order:
+
+1. First land the base-ref scripts accepting both the old and new interfaces
+   (and safe when fed old PR artifacts), without switching producers or the
+   workflow to the new interface.
+2. Then switch the producer (`tools/test-runner/manifest.py`, build case
+   manifest, `tests/shell/runner`) and the workflow to the new interface.
 
 ## Selftests
 
