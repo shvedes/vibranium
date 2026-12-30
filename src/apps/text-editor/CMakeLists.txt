@@ -118,6 +118,7 @@ set(TE_QML_FILES
     qml/TextEditor/ShellState.qml
     qml/TextEditor/TextEditorAppMenu.qml
     qml/TextEditor/TextEditorBackend.qml
+    qml/TextEditor/TextEditorCanvasPaint.qml
     qml/TextEditor/TextEditorController.qml
     qml/TextEditor/TextEditorDialogs.qml
     qml/TextEditor/TextEditorFindBar.qml
@@ -127,6 +128,7 @@ set(TE_QML_FILES
     qml/TextEditor/TextEditorStatusBar.qml
     qml/TextEditor/TextEditorSurface.qml
     qml/TextEditor/TextEditorTopBar.qml
+    qml/TextEditor/TextEditorViewSettings.qml
     qml/TextEditor/TextEditorWindow.qml
     qml/TextEditor/VirtualTextEdit.qml
     qml/TextEditor/TextEditorBuffer.mjs

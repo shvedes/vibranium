@@ -5,6 +5,7 @@ singleton ShellState 1.0 ShellState.qml
 singleton Icons 1.0 Icons.qml
 singleton TextEditorBackend 1.0 TextEditorBackend.qml
 TextEditorAppMenu 1.0 TextEditorAppMenu.qml
+TextEditorCanvasPaint 1.0 TextEditorCanvasPaint.qml
 TextEditorController 1.0 TextEditorController.qml
 TextEditorDialogs 1.0 TextEditorDialogs.qml
 TextEditorShortcuts 1.0 TextEditorShortcuts.qml
@@ -16,4 +17,5 @@ TextEditorPipeline 1.0 TextEditorPipeline.qml
 TextEditorSettingsPanel 1.0 TextEditorSettingsPanel.qml
 TextEditorStatusBar 1.0 TextEditorStatusBar.qml
 TextEditorTopBar 1.0 TextEditorTopBar.qml
+TextEditorViewSettings 1.0 TextEditorViewSettings.qml
 VirtualTextEdit 1.0 VirtualTextEdit.qml
