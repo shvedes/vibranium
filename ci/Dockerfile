@@ -60,6 +60,7 @@ RUN set -eu; \
       lua \
       make \
       mediainfo \
+      mupdf \
       nodejs \
       noto-fonts \
       pkgconf \
