@@ -5282,8 +5282,8 @@ QtObject {
     root._networkAuthPane = pane === "split" ? "split" : "main"
     root.networkDialogOpen = true
     Qt.callLater(function() {
-      if (root.networkDialogMode === "auth") networkPasswordField.grabFocus()
-      else networkUriField.grabFocus()
+      if (root.networkDialogMode === "auth") networkEditor.focusPassword()
+      else networkEditor.focusUri()
     })
   }
 
@@ -12556,7 +12556,7 @@ QtObject {
     root.bookmarkEditError = ""
     root.bookmarkEditOpen = true
     Qt.callLater(function() {
-      if (root.bookmarkEditOpen) bookmarkPathField.grabFocus()
+      if (root.bookmarkEditOpen) bookmarkEditor.focusPath()
     })
   }
 
@@ -22227,322 +22227,51 @@ QtObject {
       }
 
       // --------------------------------------------------------- bookmark editor
-      Rectangle {
-        visible: root.bookmarkEditReveal > 0.001
-        opacity: root.bookmarkEditReveal
-        anchors.fill: parent
-        color: "#7A000000"
-        z: 84
-        MouseArea {
-          anchors.fill: parent
-          enabled: root.bookmarkEditOpen
-          onClicked: root._closeBookmarkEditor()
+      FileManagerBookmarkEditor {
+        id: bookmarkEditor
+        opened: root.bookmarkEditOpen
+        reveal: root.bookmarkEditReveal
+        pathText: root.bookmarkEditPath
+        labelText: root.bookmarkEditLabel
+        errorText: root.bookmarkEditError
+        pathInvalid: root._bookmarkPathInvalid(root.bookmarkEditPath)
+        onPathEdited: (text) => {
+          root.bookmarkEditPath = text
+          root.bookmarkEditError = ""
         }
-      }
-
-      Rectangle {
-        id: bookmarkEditCard
-        objectName: "fileManagerBookmarkDialog"
-        visible: root.bookmarkEditReveal > 0.001
-        opacity: root.bookmarkEditReveal
-        scale: 0.97 + 0.03 * root.bookmarkEditReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root.bookmarkEditReveal) }
-        anchors.centerIn: parent
-        width: Math.min(460, content.width - 80)
-        height: bookmarkEditColumn.implicitHeight + Ui.l * 2
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-        z: 85
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        onLabelEdited: (text) => {
+          root.bookmarkEditLabel = text
+          root.bookmarkEditError = ""
         }
-        MouseArea { anchors.fill: parent; enabled: root.bookmarkEditOpen }
-
-        Column {
-          id: bookmarkEditColumn
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Ui.l
-          spacing: Ui.s
-
-          Text {
-            objectName: "fileManagerBookmarkDialogTitle"
-            width: parent.width
-            text: "Edit Bookmark"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontCardTitle
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Item { width: 1; height: 4 }
-
-          InputField {
-            id: bookmarkPathField
-            objectName: "fileManagerBookmarkPath"
-            width: parent.width
-            height: 34
-            placeholder: "/home/you/Documents"
-            leadingIcon: "file-folder"
-            fieldColor: Ui.solid("background_0")
-            invalid: root._bookmarkPathInvalid(root.bookmarkEditPath)
-            value: root.bookmarkEditPath
-            onEdited: (text) => {
-              root.bookmarkEditPath = text
-              root.bookmarkEditError = ""
-            }
-            onAccepted: root._submitBookmarkEditor()
-            onEscaped: root._closeBookmarkEditor()
-          }
-
-          InputField {
-            id: bookmarkNameField
-            objectName: "fileManagerBookmarkName"
-            width: parent.width
-            height: 34
-            placeholder: "Name (optional)"
-            leadingIcon: "pencil"
-            fieldColor: Ui.solid("background_0")
-            value: root.bookmarkEditLabel
-            onEdited: (text) => {
-              root.bookmarkEditLabel = text
-              root.bookmarkEditError = ""
-            }
-            onAccepted: root._submitBookmarkEditor()
-            onEscaped: root._closeBookmarkEditor()
-          }
-
-          Text {
-            objectName: "fileManagerBookmarkNameHint"
-            width: parent.width
-            text: "Leave the name empty to use the folder name."
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-
-          Text {
-            objectName: "fileManagerBookmarkError"
-            width: parent.width
-            visible: root.bookmarkEditError !== ""
-            text: root.bookmarkEditError
-            color: Ui.solid("red")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-
-          Row {
-            width: parent.width
-            spacing: Ui.s
-            layoutDirection: Qt.RightToLeft
-            Button {
-              objectName: "fileManagerBookmarkAccept"
-              height: 28
-              variant: "primary"
-              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
-              label: "Save"
-              enabled: String(root.bookmarkEditPath ?? "").trim() !== ""
-                && !root._bookmarkPathInvalid(root.bookmarkEditPath)
-              onClicked: root._submitBookmarkEditor()
-            }
-            Button {
-              objectName: "fileManagerBookmarkCancel"
-              height: 28
-              variant: "outline"
-              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
-              label: "Cancel"
-              onClicked: root._closeBookmarkEditor()
-            }
-          }
-        }
+        onSubmitted: root._submitBookmarkEditor()
+        onClosed: root._closeBookmarkEditor()
       }
 
       // ---------------------------------------------------------- network dialog
-      Rectangle {
-        visible: root.networkDialogReveal > 0.001
-        opacity: root.networkDialogReveal
-        anchors.fill: parent
-        color: "#7A000000"
-        z: 82
-        MouseArea {
-          anchors.fill: parent
-          enabled: root.networkDialogOpen
-          onClicked: root._closeNetworkDialog()
-        }
-      }
-
-      Rectangle {
-        id: networkDialogCard
-        objectName: "fileManagerNetworkDialog"
-        visible: root.networkDialogReveal > 0.001
-        opacity: root.networkDialogReveal
-        scale: 0.97 + 0.03 * root.networkDialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root.networkDialogReveal) }
-        anchors.centerIn: parent
-        width: Math.min(500, content.width - 80)
-        height: networkDialogColumn.implicitHeight + Ui.l * 2
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-        z: 83
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        MouseArea { anchors.fill: parent; enabled: root.networkDialogOpen }
-
-        Column {
-          id: networkDialogColumn
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Ui.l
-          spacing: Ui.s
-
-          Text {
-            objectName: "fileManagerNetworkDialogTitle"
-            width: parent.width
-            text: root.networkDialogMode === "add" ? "Add Network Drive"
-              : root.networkDialogMode === "edit" ? "Edit"
-              : "Connect to " + root._locationName(root.networkDraftUri)
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontCardTitle
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Item {
-            width: 1
-            height: 4
-          }
-          Text {
-            width: parent.width
-            visible: root.networkDialogMode === "auth"
-            text: String(root.networkDraftUri ?? "")
-            color: Ui.tint("foreground_1", 0.7)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-
-          InputField {
-            id: networkLabelField
-            objectName: "fileManagerNetworkName"
-            visible: root.networkDialogMode !== "auth"
-            width: parent.width
-            height: 34
-            placeholder: "Name (optional)"
-            leadingIcon: "pencil"
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftLabel
-            onEdited: (text) => { root.networkDraftLabel = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkUriField
-            objectName: "fileManagerNetworkAddress"
-            visible: root.networkDialogMode !== "auth"
-            width: parent.width
-            height: 34
-            placeholder: NetworkProtocols.exampleAt(root._networkExampleIndex)
-            // The rotating hint is the only text in this dialog that moves
-            // on its own. A slower slide keeps it legible while the 2s beat
-            // between changes stays the owner timer's.
-            ghostSwapDuration: Ui.slowMs
-            leadingIcon: "file-network"
-            fieldColor: Ui.solid("background_0")
-            invalid: root._networkAddressInvalid(root.networkDraftUri)
-            value: root.networkDraftUri
-            onEdited: (text) => { root.networkDraftUri = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkUserField
-            objectName: "fileManagerNetworkUsername"
-            width: parent.width
-            height: 34
-            placeholder: "Username (optional)"
-            leadingIcon: "user-artist"
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftUsername
-            onEdited: (text) => { root.networkDraftUsername = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkPasswordField
-            objectName: "fileManagerNetworkPassword"
-            width: parent.width
-            height: 34
-            placeholder: "Password or key passphrase (optional)"
-            leadingIcon: "key"
-            echoMode: TextInput.Password
-            sensitive: true
-            revealable: true
-            capsActive: root.capsOn
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftPassword
-            onEdited: (text) => { root.networkDraftPassword = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-            onCapsToggled: root.capsToggleRequested()
-          }
-          Text {
-            width: parent.width
-            text: "Passwords are not saved."
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Text {
-            width: parent.width
-            visible: root.networkDialogError !== ""
-            text: root.networkDialogError
-            color: Ui.solid("red")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Row {
-            width: parent.width
-            spacing: Ui.s
-            layoutDirection: Qt.RightToLeft
-            Button {
-              objectName: "fileManagerNetworkAccept"
-              height: 28
-              variant: "primary"
-              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
-              label: root.networkDialogMode === "edit" ? "Save" : "Connect"
-              enabled: root._isRemoteUri(root.networkDraftUri)
-              onClicked: root._submitNetworkDialog()
-            }
-            Button {
-              objectName: "fileManagerNetworkCancel"
-              height: 28
-              variant: "outline"
-              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
-              label: "Cancel"
-              onClicked: root._closeNetworkDialog()
-            }
-          }
-        }
+      FileManagerNetworkDialog {
+        id: networkEditor
+        opened: root.networkDialogOpen
+        reveal: root.networkDialogReveal
+        mode: root.networkDialogMode
+        titleText: root.networkDialogMode === "add" ? "Add Network Drive"
+          : root.networkDialogMode === "edit" ? "Edit"
+          : "Connect to " + root._locationName(root.networkDraftUri)
+        errorText: root.networkDialogError
+        labelText: root.networkDraftLabel
+        uriText: root.networkDraftUri
+        usernameText: root.networkDraftUsername
+        passwordText: root.networkDraftPassword
+        exampleText: NetworkProtocols.exampleAt(root._networkExampleIndex)
+        addressInvalid: root._networkAddressInvalid(root.networkDraftUri)
+        addressValid: root._isRemoteUri(root.networkDraftUri)
+        capsOn: root.capsOn
+        onLabelEdited: (text) => { root.networkDraftLabel = text }
+        onUriEdited: (text) => { root.networkDraftUri = text }
+        onUsernameEdited: (text) => { root.networkDraftUsername = text }
+        onPasswordEdited: (text) => { root.networkDraftPassword = text }
+        onSubmitted: root._submitNetworkDialog()
+        onClosed: root._closeNetworkDialog()
+        onCapsToggleRequested: root.capsToggleRequested()
       }
 
       // --------------------------------------------------------------- settings
