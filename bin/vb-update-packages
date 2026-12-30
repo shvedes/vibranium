@@ -27,14 +27,15 @@ source_override=""
 if [[ -n ${1:-} && "$1" != --* ]]; then
   if [[ -d "$1" ]]; then source_override="$1"; else channel="$1"; fi
 fi
-[[ -n "$channel" ]] || channel="${VB_PACKAGE_CHANNEL:-release}"
 
 state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium"
 mkdir -p "$state_dir" "$cache_dir"
 channel_file="$state_dir/package-channel"
-printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
-mv -f "$state_dir/.package-channel.$$" "$channel_file"
+if [[ -z "$channel" && -r "$channel_file" ]]; then
+  channel="$(tr -d '[:space:]' < "$channel_file" 2>/dev/null || true)"
+fi
+[[ -n "$channel" ]] || channel="${VB_PACKAGE_CHANNEL:-release}"
 
 # Serialize updates: one transaction at a time per user state root.
 lock_file="$state_dir/update-packages.lock"
@@ -158,6 +159,8 @@ fi
 info "installing Vibranium packages (one sudo prompt)"
 sudo -v || die "sudo authentication failed; system was not changed"
 sudo -n pacman -U --noconfirm "${built[@]}" || die "pacman transaction failed"
+printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
+mv -f "$state_dir/.package-channel.$$" "$channel_file"
 
 # Post-transaction user-session convergence (decision 0010 §2).
 if [[ -x /usr/bin/vb-update-migrate ]]; then

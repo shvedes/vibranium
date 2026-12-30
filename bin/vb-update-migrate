@@ -282,6 +282,20 @@ elif action == "log":
         pass
 
 
+def _set_foreground(tty_fd: int, pgrp: int) -> None:
+    try:
+        old = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    except (AttributeError, ValueError):
+        old = None
+    try:
+        os.tcsetpgrp(tty_fd, pgrp)
+    except OSError:
+        pass
+    finally:
+        if old is not None:
+            signal.signal(signal.SIGTTOU, old)
+
+
 def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int:
     content_hash = file_hash(path)
     side_effects, declared_backups, needs_root = metadata(path)
@@ -318,6 +332,16 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
     started = time.monotonic()
     status = "ok"
     reason = ""
+    tty_fd = -1
+    previous_pgrp = -1
+    if needs_root:
+        try:
+            tty_fd = os.open("/dev/tty", os.O_RDWR)
+            previous_pgrp = os.tcgetpgrp(tty_fd)
+        except OSError:
+            if tty_fd >= 0:
+                os.close(tty_fd)
+            tty_fd = -1
     try:
         with log_path.open("wb") as out:
             launch = {"stdin": subprocess.DEVNULL, "env": env}
@@ -329,6 +353,8 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
                 launch["start_new_session"] = True
             proc = subprocess.Popen(["bash", str(path)], stdout=out,
                                     stderr=subprocess.STDOUT, **launch)
+            if tty_fd >= 0:
+                _set_foreground(tty_fd, proc.pid)
             try:
                 returncode = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
@@ -355,6 +381,10 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
     except OSError as exc:
         status = "failed"
         reason = str(exc)
+    finally:
+        if tty_fd >= 0:
+            _set_foreground(tty_fd, previous_pgrp)
+            os.close(tty_fd)
     duration = int((time.monotonic() - started) * 1000)
 
     if status != "ok":

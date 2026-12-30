@@ -108,9 +108,9 @@ The migration runner (`vb-update-migrate`):
   untouched;
 * records declared non-file side effects (`# vb-side-effects:`) in
   `$VIBRANIUM_STATE/migrations/history.jsonl` and rejects unknown names;
-* keeps the controlling terminal for migrations that declare
-  `# vb-needs-root: true`, and authenticates sudo once before running only
-  when a pending migration declares a root step;
+* keeps the controlling terminal and puts a root-step migration in its
+  foreground process group while it runs, and authenticates sudo once before
+  running only when a pending migration declares a root step;
 * leaves a non-blocking notification with **Retry** and **Show log**
   actions and a machine-readable failure record; it never prompts;
 * pre-seeds markers on a fresh install (`--seed`), so fresh installs do not
@@ -155,8 +155,10 @@ to a repo/AUR metadata query and never blocks boot.
 
 In package mode the channel selects the source revision used by the local
 build; branch/stashed developer work uses a developer checkout or local
-`VB_PACKAGE_SOURCE` build instead. In checkout mode switching channels moves
-the checkout and restarts the runtime.
+`VB_PACKAGE_SOURCE` build instead. A successful package update saves the
+selected channel in `$VIBRANIUM_STATE/package-channel`, and later updates
+without an explicit channel reuse it. In checkout mode switching channels
+moves the checkout and restarts the runtime.
 
 ## Versioning
 
