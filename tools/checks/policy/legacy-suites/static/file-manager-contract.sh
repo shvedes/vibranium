@@ -489,7 +489,7 @@ t_file_contains "a new tab opens the real folder unprivileged" 'dir: clean === "
 t_file_contains "a split pane never inherits root elevation" 'clean = root._unrootedLocation(clean)' "$WINDOW"
 t_file_contains "root mode is stored per tab" 'const rootPath = root.rootBrowseActive ? root._rootBrowsePath : ""' "$WINDOW"
 t_file_contains "split root mode is stored per split tab" 'const rootPath = root.splitRootBrowseActive ? root._splitRootBrowsePath : ""' "$WINDOW"
-t_file_contains "the root banner warns and offers an exit" 'Root mode is active. Be careful with your actions!' "$WINDOW"
+t_file_contains "the root banner warns and offers an exit" 'Root mode is active. Be careful with your actions!' "$FM/FileManagerRootWarningBanner.qml"
 
 t_section "SMART drive health contracts"
 t_contains "the backend exposes the health overview command" 'command == QLatin1String("deviceHealth")' "$FS_SRC"
