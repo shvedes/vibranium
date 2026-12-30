@@ -3328,216 +3328,40 @@ Item {
     })
   }
 
-  // --- queue ------------------------------------------------------------------
+  // --- Queue --------------------------------------------------------------
   //
-  // Queue entries come from the queueWindow{offset,limit} reply
-  // {entries:[{entryId,track}], revision, length}; the snapshot's
-  // queueRevision is the freshness edge while the page is shown.
-
-  property var queueEntries: []
-  property int queueLength: -1
-  property int _queueOffset: 0
-  property bool queueLoading: false
-  property bool queueVisible: false
-  property double _queueRevisionLoaded: -1
-  readonly property bool queueHasMore: queueLength >= 0 && _queueOffset < queueLength
-  // The queue lives in the window's right sidebar panel (toggled
-  // from the playback bar), not on a page: queueVisible tracks the
-  // panel, and opening it refreshes the window. The panel follows
-  // the mpd-player pattern exactly: visibility is persisted intent
-  // (settings.queuePanelShown + queuePanelWidth), the window owns
-  // the effective shown state (forced hidden when too narrow,
-  // peeking strip when closed) and reports it back through
-  // noteQueueVisible; queuePanelOpen is that effective mirror.
-  property bool queuePanelOpen: false
-  readonly property bool queuePanelPref: root.settings.queuePanelShown === true
-  readonly property int queuePanelWidthSetting: {
-    const w = Number(root.settings.queuePanelWidth) || 360
-    return Math.max(360, Math.min(560, w))
+  // YtMusicQueue owns the queue window state and queue actions.
+  // Aliases keep every existing surface binding on the controller
+  // root; thin wrappers keep its public action API intact.
+  property YtMusicQueue queueState: YtMusicQueue {
+    id: queueState
+    controller: root
   }
+  property alias queueEntries: queueState.queueEntries
+  property alias queueLength: queueState.queueLength
+  property alias _queueOffset: queueState._queueOffset
+  property alias queueLoading: queueState.queueLoading
+  property alias queueVisible: queueState.queueVisible
+  property alias _queueRevisionLoaded: queueState._queueRevisionLoaded
+  property alias queueHasMore: queueState.queueHasMore
+  property alias queuePanelOpen: queueState.queuePanelOpen
+  property alias queuePanelPref: queueState.queuePanelPref
+  property alias queuePanelWidthSetting: queueState.queuePanelWidthSetting
 
-  function noteQueueVisible(on) {
-    const shown = on === true
-    if (root.queueVisible === shown && root.queuePanelOpen === shown)
-      return
-    root.queueVisible = shown
-    root.queuePanelOpen = shown
-    if (shown) root.loadQueue()
-  }
-
-  function toggleQueuePanel() {
-    root.setSetting("queuePanelShown", !root.queuePanelPref)
-  }
-
-  function closeQueuePanel() {
-    if (!root.queuePanelPref) return
-    root.setSetting("queuePanelShown", false)
-  }
-
-  function loadQueue() {
-    root._loadQueueWindow(0, true)
-  }
-
-  function loadMoreQueue() {
-    if (root.queueLoading) return
-    if (!root.queueHasMore) return
-    root._loadQueueWindow(root._queueOffset, false)
-  }
-
-  function _trimQueue(entries) {
-    if (entries.length <= root.queueResidentLimit) return entries
-    const current = root.currentEntryId
-    const out = entries.slice()
-    let i = 0
-    while (out.length > root.queueResidentLimit && i < out.length) {
-      if (String(out[i].entryId ?? "") !== current) {
-        out.splice(i, 1)
-      } else {
-        i++
-      }
-    }
-    return out
-  }
-
-  function _loadQueueWindow(offset, replace) {
-    const token = root._gate("queue")
-    root.queueLoading = true
-    root._call("queueWindow", { offset: offset, limit: 200 },
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.queueLoading = false
-        const revision = Number(result.revision ?? root.snapshot.queueRevision ?? -1)
-        if (!replace && root._queueRevisionLoaded !== revision) {
-          root.loadQueue()
-          return
-        }
-        const start = Number(result.offset ?? offset)
-        const entries = Array.isArray(result.entries) ? result.entries.map((entry, index) =>
-          Object.assign({}, entry, { queueIndex: start + index })) : []
-        root._queueOffset = start + entries.length
-        if (replace || offset === 0) {
-          root.queueEntries = root._trimQueue(entries)
-        } else {
-          const seen = ({})
-          for (let i = 0; i < root.queueEntries.length; i++)
-            seen[String(root.queueEntries[i].entryId ?? "")] = true
-          const merged = root.queueEntries.slice()
-          for (let j = 0; j < entries.length; j++) {
-            const key = String(entries[j].entryId ?? "")
-            if (seen[key] === true) continue
-            seen[key] = true
-            merged.push(entries[j])
-          }
-          root.queueEntries = root._trimQueue(merged)
-        }
-        root._queueRevisionLoaded = revision
-        root.queueLength = Number(result.length ?? entries.length)
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.queueLoading = false
-        root._fail(error)
-      })
-  }
-
-  function playQueueEntry(entryId) {
-    if (!root._playbackAllowed()) return
-    root._call("playQueueEntry", { entryId: String(entryId ?? "") },
-      function() { }, null)
-  }
-
-  function addToQueue(track) {
-    if (!root._queueable(track)) return
-    root._call("queueAppend", { track: root._trackPayload(track) },
-      function() {
-        root.notify("Added to queue")
-        if (root.queueVisible) root.loadQueue()
-      }, null)
-  }
-
-  function playNext(track) {
-    if (!root._queueable(track)) return
-    root._call("queuePlayNext", { track: root._trackPayload(track) },
-      function() {
-        root.notify("Playing next")
-        if (root.queueVisible) root.loadQueue()
-      }, null)
-  }
-
-  // Play a collection card replaces the queue (playDetail's IPC);
-  // append queues it behind the current queue without disturbing
-  // playback (the card menu's Add to queue).
-  function playCollectionItem(item, append) {
-    if (item === null || item === undefined || root.collectionLoading) return
-    if (append !== true && !root._playbackAllowed()) return
-    const browseId = String(item.id ?? "")
-    if (browseId === "") return
-    root.collectionLoading = true
-    const args = { kind: String(item.kind ?? "playlist"), browseId: browseId }
-    if (append === true) args.mode = "append"
-    root._call("playCollection", args,
-      function(result) {
-        if (append === true) {
-          root.collectionLoading = false
-          root.notify("Added to queue")
-          if (root.queueVisible) root.loadQueue()
-        } else {
-          root._acceptPlayAction(args.kind, browseId, result)
-        }
-      },
-      root._failPlayAction)
-  }
-
-  function removeQueueEntry(entryId) {
-    root._call("queueRemove", { entryId: String(entryId ?? "") },
-      function() { if (root.queueVisible) root.loadQueue() }, null)
-  }
-
-  function moveQueueEntry(entryId, toIndex, localToIndex) {
-    // Optimistic local reorder, same turn as the engine's drop:
-    // the cancel edge would otherwise paint the dragged entry
-    // back at its origin slot until the backend reply reloads
-    // the window (the flash on release). The reload below
-    // replaces this with the server's order; a failure resyncs
-    // the same way instead of leaving the optimistic order.
-    const entries = root.queueEntries.slice()
-    const from = entries.findIndex(function(e) {
-      return String(e.entryId ?? "") === String(entryId ?? "")
-    })
-    if (from >= 0) {
-      let to = localToIndex !== null && localToIndex !== undefined
-        ? Math.round(Number(localToIndex)) : -1
-      if (to < 0) {
-        const global = Math.round(Number(toIndex) || 0)
-        to = entries.findIndex(function(e) {
-          return Number(e.queueIndex ?? -999) === global
-        })
-      }
-      if (to >= 0 && to < entries.length && to !== from) {
-        const moved = entries.splice(from, 1)[0]
-        entries.splice(to, 0, moved)
-        root.queueEntries = entries
-      }
-    }
-    root._call("queueMove", {
-      entryId: String(entryId ?? ""),
-      toIndex: Math.max(0, Math.round(Number(toIndex) || 0)),
-      revision: root._queueRevisionLoaded
-    }, function() { if (root.queueVisible) root.loadQueue() },
-    function(error) {
-      if (root.queueVisible) root.loadQueue()
-      if (error.code !== "stale-queue") root._fail(error)
-    })
-  }
-
-  function clearQueue() {
-    root._call("queueClear", {}, function() {
-      root.queueEntries = []
-      root._queueRevisionLoaded = Number(root.snapshot.queueRevision ?? -1)
-      root.queueLength = 0
-      root.notify("Queue cleared")
-    }, null)
-  }
+  function noteQueueVisible(on) { return root.queueState.noteQueueVisible(on) }
+  function toggleQueuePanel() { return root.queueState.toggleQueuePanel() }
+  function closeQueuePanel() { return root.queueState.closeQueuePanel() }
+  function loadQueue() { return root.queueState.loadQueue() }
+  function loadMoreQueue() { return root.queueState.loadMoreQueue() }
+  function _trimQueue(entries) { return root.queueState._trimQueue(entries) }
+  function _loadQueueWindow(offset, replace) { return root.queueState._loadQueueWindow(offset, replace) }
+  function playQueueEntry(entryId) { return root.queueState.playQueueEntry(entryId) }
+  function addToQueue(track) { return root.queueState.addToQueue(track) }
+  function playNext(track) { return root.queueState.playNext(track) }
+  function playCollectionItem(item, append) { return root.queueState.playCollectionItem(item, append) }
+  function removeQueueEntry(entryId) { return root.queueState.removeQueueEntry(entryId) }
+  function moveQueueEntry(entryId, toIndex, localToIndex) { return root.queueState.moveQueueEntry(entryId, toIndex, localToIndex) }
+  function clearQueue() { return root.queueState.clearQueue() }
 
   property YtMusicDownloads downloadsState: YtMusicDownloads {
     id: downloadsState
@@ -3589,731 +3413,119 @@ Item {
   }
   function _onDownloadsChanged(event) { root.downloadsState._onDownloadsChanged(event) }
 
-  // --- Local library -----------------------------------------------------------
-
-  property var localQuery: ({ view: "home" })
-  property var localPage: null
-  property var localSummary: ({})
-  property bool localLoading: false
-  property var _localHistory: []
-
-  readonly property bool localCanGoBack: root._localHistory.length > 0
-  readonly property var localInfo: root.localPage?.info ?? ({})
-
-  function showLocalLibrary(view, args) {
-    root._localHistory = []
-    root._openLocalView(Object.assign({ view }, args ?? ({})))
-  }
-
-  function _openLocalView(query) {
-    root.localQuery = query
-    root.localPage = null
-    root.loadLocalLibrary()
-    root.setPage("local")
-  }
-
-  function openLocalCollection(view, item) {
-    const target = String((view === "album" ? item.localAlbumId : item.localArtistId) ?? item.id ?? "")
-    if (target === "") return
-    const previous = root.page === "local" ? root.localQuery : { view: "home" }
-    root._localHistory = root._localHistory.concat([previous])
-    root._openLocalView({ view, target })
-  }
-
-  function backLocalLibrary() {
-    if (!root.localCanGoBack) return
-    const previous = root._localHistory[root._localHistory.length - 1]
-    root._localHistory = root._localHistory.slice(0, -1)
-    root._openLocalView(previous)
-  }
-
-  function loadLocalLibrary(offset) {
-    const start = offset ?? 0
-    const token = root._gate("localLibrary")
-    root.localLoading = true
-    root._call("localLibrary", Object.assign({}, root.localQuery, { offset: start, limit: 100 }),
-      function(reply) {
-        if (!root._gateOk(token)) return
-        root.localLoading = false
-        if (start > 0 && root.localPage !== null) {
-          const sections = (root.localPage.sections ?? []).slice()
-          // Folder and search pages repeat their non-track sections on
-          // every page. Only the track section uses the page offset.
-          for (const section of reply.sections ?? []) {
-            if (!(section.items ?? []).every(item => item.kind === "track")) continue
-            const index = sections.findIndex(previous => previous.title === section.title)
-            if (index < 0)
-              sections.push(section)
-            else
-              sections[index] = Object.assign({}, section, {
-                items: sections[index].items.concat(section.items)
-              })
-          }
-          reply = Object.assign({}, reply, { sections })
-        }
-        root.localPage = reply
-        root.localSummary = reply.info ?? ({})
-      }, function(error) {
-        if (!root._gateOk(token)) return
-        root.localLoading = false
-        root._fail(error)
-      })
-  }
-
-  function rescanLocalLibrary() {
-    root._call("localRescan", {}, function(summary) { root.localSummary = summary }, null)
-  }
-
-  function deleteLocalTrack(trackId) {
-    root._call("localDelete", { trackId }, null, null)
-  }
-
-  // --- lyrics -------------------------------------------------------------------
+  // --- local library -----------------------------------------------------------
   //
-  // Current-track lyrics are one backend-owned fact with states
-  // idle|loading|ready|none|error. The controller seeds via lyrics{}
-  // (no args) on every track identity change, applies lyricsChanged
-  // events fenced by trackId, and keeps the older on-demand
-  // lyrics{title,artist,album,durationSec} ask working for callers
-  // that name their own track (fetchLyrics settles (lyrics, error)
-  // and never touches the current-track state).
-
-  property string currentLyricsTrackId: ""
-  property string lyricsStatus: "idle"
-  property var currentLyrics: null
-  property bool lyricsVisible: false
-  readonly property bool lyricsReady: root.lyricsStatus === "ready"
-    && root.currentLyrics !== null
-  readonly property var lyricsLines: root.currentLyrics !== null
-    && Array.isArray(root.currentLyrics.lines) ? root.currentLyrics.lines : []
-  // Read directly, not through lyricsReady: when currentLyrics is
-  // cleared the chained binding can re-evaluate against the still-
-  // cached ready flag and dereference null.
-  readonly property bool lyricsSynced: root.lyricsStatus === "ready"
-    && root.currentLyrics !== null && root.currentLyrics.synced === true
-    && root.lyricsLines.length > 0
-  readonly property string lyricsText: {
-    if (root.currentLyrics === null) return ""
-    const text = String(root.currentLyrics.text ?? "")
-    if (text !== "") return text
-    return root.lyricsLines.map(function(line) {
-      return String(line !== null && line !== undefined ? (line.x ?? "") : "")
-    }).join("\n")
+  // YtMusicLocalLibrary owns local-library navigation and rescan.
+  // Aliases keep every existing surface binding on the controller
+  // root; thin wrappers keep its public action API intact.
+  property YtMusicLocalLibrary localState: YtMusicLocalLibrary {
+    id: localState
+    controller: root
   }
+  property alias localQuery: localState.localQuery
+  property alias localPage: localState.localPage
+  property alias localSummary: localState.localSummary
+  property alias localLoading: localState.localLoading
+  property alias _localHistory: localState._localHistory
+  property alias localCanGoBack: localState.localCanGoBack
+  property alias localInfo: localState.localInfo
 
-  // The player-shaped adapter the shared LyricsPane reads, in the
-  // exact shape MpdPlayerController.playerAdapter uses: normalized
-  // title/artist/album, a length read through NP.playerLength
-  // (length + lengthSupported), and metadata carrying any plain text
-  // as xesam:asText. Duration/position/seek facts come from the
-  // snapshot, so the pane's cache key is the snapshot track's key.
-  QtObject {
-    id: fakePlayer
-
-    readonly property string trackTitle: NP.displayText(
-      root.currentTrack !== null ? String(root.currentTrack.title ?? "") : "")
-    readonly property string trackArtist: NP.displayText(
-      root.currentTrack !== null ? String(root.currentTrack.artist ?? "") : "")
-    readonly property string trackAlbum: NP.displayText(
-      root.currentTrack !== null ? String(root.currentTrack.album ?? "") : "")
-    // Direct null guard (not via lyricsReady): the chained binding
-    // can re-evaluate against a stale ready flag when the sheet is
-    // cleared, and must never dereference the null it just lost.
-    readonly property var metadata: root.lyricsStatus === "ready"
-      && root.currentLyrics !== null
-      && String(root.currentLyrics.text ?? "") !== ""
-      ? ({ "xesam:asText": String(root.currentLyrics.text) }) : ({})
-    // Length is the stable lyrics-key duration (track-first, see
-    // _keyDurationFor), never the settling snapshot duration: the
-    // NP cache key includes a rounded length, and a 0 -> settled
-    // transition between seeding and the pane's read must not move
-    // the key out from under the seeded entry.
-    readonly property real length: root._lyricsKeyDuration()
-    readonly property bool lengthSupported: root._lyricsKeyDuration() > 0
-  }
-
-  readonly property var playerAdapter: fakePlayer
-
-  // The pane's external-state vocabulary ("pending" | "ready" |
-  // "none" | "error"), mapped once from the backend's status so the
-  // panel binds it verbatim and the pane never fetches itself.
-  readonly property string lyricsPaneState: root.lyricsStatus === "loading" ? "pending"
-    : root.lyricsStatus === "ready" ? "ready"
-    : root.lyricsStatus === "none" ? "none"
-    : root.lyricsStatus === "error" ? "error" : "idle"
-
-  // Lines the shared pane can actually render for a sheet: the
-  // backend's timed/untimed lines as sent, or the plain text parsed
-  // the NP way (the shape NP.lyricsFromSearch gives untimed sheets).
-  function _renderableLyricsLines(lyrics) {
-    if (lyrics === null || lyrics === undefined || typeof lyrics !== "object")
-      return []
-    if (Array.isArray(lyrics.lines) && lyrics.lines.length > 0) return lyrics.lines
-    const text = String(lyrics.text ?? "")
-    if (text === "") return []
-    return NP.parsePlainLyrics(text).map(function(x) { return { t: 0, x: x } })
-  }
-
-  // The pane's `unavailable` answer, at controller level: a backend
-  // "none", or a ready sheet with nothing renderable in it. The
-  // playback bar's pad dims/refuses on this exactly as the island's
-  // pad refuses a none pane (closing an open panel stays allowed).
-  readonly property bool lyricsUnavailable: {
-    if (root.lyricsStatus === "none") return true
-    if (root.lyricsStatus !== "ready") return false
-    const lyrics = root.currentLyrics
-    return lyrics === null || root._renderableLyricsLines(lyrics).length === 0
-  }
-
-  // The duration the lyrics cache key is built from: the track's
-  // own duration first (known from queue time, stable), then the
-  // snapshot duration. The pane keys off the adapter length, which
-  // reads this same hel, so seeding and reading cannot disagree
-  // about identity the way 0-early snapshot durations made them.
-  function _keyDurationFor(track, snap) {
-    const trackDur = track !== null && track !== undefined
-      ? (Number(track.durationSec ?? 0) || 0) : 0
-    if (trackDur > 0) return trackDur
-    const snapDur = snap !== null && snap !== undefined
-      ? root._num(snap.durationSec, 0) : 0
-    return snapDur > 0 ? snapDur : root.durationSec
-  }
-
-  function _lyricsKeyDuration() {
-    return root._keyDurationFor(root.currentTrack, root.snapshot)
-  }
-
-  function _lyricsKeyFor(track, duration) {
-    return NP.lyricsCacheKey(
-      NP.displayText(String(track.title ?? "")),
-      NP.displayText(String(track.artist ?? "")),
-      NP.displayText(String(track.album ?? "")), duration)
-  }
-
-  // Seed the shared NowPlaying cache exactly as MpdPlayerController
-  // does ({synced, lines}, null for a negative answer), keyed on the
-  // adapter's recording identity. This only runs inside
-  // _applyLyrics (fenced by trackId by its callers, key built from
-  // the snapshot track they matched — a sheet for track A can never
-  // be seeded under track B's key) or from _onSnapshot's
-  // pre-assignment reseed below. Every seed also lands under the
-  // length-0 key: while the duration is still settling the pane
-  // may legitimately compute either identity, and both must hit.
-  function _seedLyricsCacheFor(track, duration, status, lyrics) {
-    if (track === null || track === undefined) return
-    const keys = [root._lyricsKeyFor(track, duration)]
-    const zeroKey = root._lyricsKeyFor(track, 0)
-    if (zeroKey !== keys[0]) keys.push(zeroKey)
-    if (status === "none") {
-      for (let i = 0; i < keys.length; i++) NP.lyricsCachePut(keys[i], null)
-      return
-    }
-    if (status !== "ready") return
-    const lines = root._renderableLyricsLines(lyrics)
-    const fromLines = lyrics !== null && lyrics !== undefined
-      && Array.isArray(lyrics.lines) && lyrics.lines.length > 0
-    const value = lines.length === 0 ? null : {
-      synced: fromLines && lyrics.synced === true,
-      lines: lines
-    }
-    for (let i = 0; i < keys.length; i++) NP.lyricsCachePut(keys[i], value)
-  }
-
-  function _seedLyricsCache(status, lyrics) {
-    root._seedLyricsCacheFor(root.currentTrack, root._lyricsKeyDuration(),
-      status, lyrics)
-  }
-
-  function _applyLyrics(trackId, status, lyrics) {
-    const nextStatus = String(status ?? "idle")
-    const nextLyrics = nextStatus === "ready"
-      && lyrics !== null && lyrics !== undefined && typeof lyrics === "object"
-      ? lyrics : null
-    // Seed before the status flips: the pane is notified
-    // synchronously on the flip and reads the cache on that edge,
-    // so a seed that lands after "ready" would miss and stick on
-    // its negative answer (the mpd-player ordering).
-    root._seedLyricsCache(nextStatus, nextLyrics)
-    root.currentLyricsTrackId = String(trackId ?? "")
-    root.lyricsStatus = nextStatus
-    root.currentLyrics = nextLyrics
-  }
-
-  function _onLyricsChanged(payload) {
-    const event = payload !== null && payload !== undefined
-      && typeof payload === "object" ? payload : ({})
-    const trackId = String(event.trackId ?? "")
-    // Fenced by trackId: a stale track's sheet never lands on the
-    // current one (the snapshot seed covers the opposite race).
-    if (trackId !== root.currentLyricsTrackId) return
-    root._applyLyrics(trackId, String(event.status ?? "idle"), event.lyrics)
-  }
-
-  function refreshLyrics() {
-    const trackId = root.currentLyricsTrackId
-    if (trackId === "") return
-    root._call("lyrics", {}, function(result) {
-      if (trackId !== root.currentLyricsTrackId) return
-      const reply = result !== null && result !== undefined
-        && typeof result === "object" ? result : ({})
-      const replyId = String(reply.trackId ?? "")
-      if (replyId !== "" && replyId !== trackId) return
-      root._applyLyrics(trackId, String(reply.status ?? "idle"), reply.lyrics)
-    }, function() {
-      if (trackId === root.currentLyricsTrackId
-          && root.lyricsStatus === "loading")
-        root.lyricsStatus = "error"
-    })
-  }
-
-  function setLyricsVisible(visible) {
-    if (visible === true && root.idleEmpty) return
-    root.lyricsVisible = visible === true
-    if (root.lyricsVisible) root.refreshLyrics()
-  }
-
-  function toggleLyrics() {
-    root.setLyricsVisible(!root.lyricsVisible)
-  }
-
-  // Enlarged artwork overlay (window-hosted, opened from the
-  // playback bar's artwork): opening demands the large tier so the
-  // enlarged view never waits on the bar's 128px thumbnail.
-  property bool artworkExpanded: false
-  // Which artwork the overlay shows (player bar vs a detail cover);
-  // empty falls back to the current track's artwork.
-  property string artworkExpandedUrl: ""
-
-  property string _expandedArtUrl: ""
-
-  function _setExpandedArtwork(url) {
-    const u = String(url ?? "")
-    if (u === root._expandedArtUrl) return
-    if (root._expandedArtUrl !== "")
-      root.releaseArtworkDemand(root._expandedArtUrl, 640)
-    root._expandedArtUrl = u
-    if (u !== "") root.ensureArtwork(u, 640)
-  }
-
-  function openArtwork() {
-    if (root.currentArtworkUrl === "") return
-    root.artworkExpandedUrl = root.currentArtworkUrl
-    root._setExpandedArtwork(root.currentArtworkUrl)
-    root.artworkExpanded = true
-  }
-
-  function openArtworkUrl(url) {
-    const u = String(url ?? "")
-    if (u === "") return
-    root.artworkExpandedUrl = u
-    root._setExpandedArtwork(u)
-    root.artworkExpanded = true
-  }
-
-  function closeArtwork() {
-    root._setExpandedArtwork("")
-    root.artworkExpanded = false
-    root.artworkExpandedUrl = ""
-  }
-
-  function fetchLyrics(title, artist, album, durationSec, onDone) {
-    root._call("lyrics", {
-      title: String(title ?? ""), artist: String(artist ?? ""),
-      album: String(album ?? ""), durationSec: root._num(durationSec, 0)
-    }, function(result) {
-      const lyrics = result !== null && result !== undefined
-        && typeof result === "object" && result.lyrics !== undefined
-        ? result.lyrics : result
-      root._settleDone(onDone, lyrics ?? null, null)
-    }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
-  // Save the current track's lyrics beside its file. A code "exists"
-  // failure settles through onDone so the panel can offer the force
-  // re-save instead of the generic notification.
-  function saveLyrics(force, onDone) {
-    root._call("lyricsSave", force === true ? { force: true } : {},
-      function(result) {
-        const path = result !== null && result !== undefined
-          && typeof result === "object" ? String(result.path ?? "") : ""
-        if (path !== "") root.notify("Lyrics saved to " + path)
-        else root.notify("Lyrics saved")
-        root._settleDone(onDone, result ?? ({}), null)
-      }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
-  // --- artwork demand cache (bounded LRU, retrying) --------------------------
+  function showLocalLibrary(view, args) { return root.localState.showLocalLibrary(view, args) }
+  function _openLocalView(query) { return root.localState._openLocalView(query) }
+  function openLocalCollection(view, item) { return root.localState.openLocalCollection(view, item) }
+  function backLocalLibrary() { return root.localState.backLocalLibrary() }
+  function loadLocalLibrary(offset) { return root.localState.loadLocalLibrary(offset) }
+  function rescanLocalLibrary() { return root.localState.rescanLocalLibrary() }
+  function deleteLocalTrack(trackId) { return root.localState.deleteLocalTrack(trackId) }
+  // --- Lyrics --------------------------------------------------------------
   //
-  // Demand-tracked: cards register want on ensureArtwork and
-  // release on destruction/model change; a wanted key is never
-  // evicted. Failures (error/empty reply, disconnect) schedule a
-  // backoff retry (1s/4s/15s/60s cap) driven by ONE timer for the
-  // earliest due key; reconnects re-request every wanted key;
-  // artworkReady events fill wanted keys as a fallback. The cap is
-  // 512 entries, least-recently-DEMANDED first (ensureArtwork and
-  // stores touch; reads never do).
+  // YtMusicLyrics owns current-track lyrics state, adapter and on-demand reads.
+  // Aliases keep every existing surface binding on the controller
+  // root; thin wrappers keep its public action API intact.
+  property YtMusicLyrics lyricsState: YtMusicLyrics {
+    id: lyricsState
+    controller: root
+  }
+  property alias currentLyricsTrackId: lyricsState.currentLyricsTrackId
+  property alias lyricsStatus: lyricsState.lyricsStatus
+  property alias currentLyrics: lyricsState.currentLyrics
+  property alias lyricsVisible: lyricsState.lyricsVisible
+  property alias lyricsReady: lyricsState.lyricsReady
+  property alias lyricsLines: lyricsState.lyricsLines
+  property alias lyricsSynced: lyricsState.lyricsSynced
+  property alias lyricsText: lyricsState.lyricsText
+  property alias playerAdapter: lyricsState.playerAdapter
+  property alias lyricsPaneState: lyricsState.lyricsPaneState
+  property alias lyricsUnavailable: lyricsState.lyricsUnavailable
+
+  function _renderableLyricsLines(lyrics) { return root.lyricsState._renderableLyricsLines(lyrics) }
+  function _keyDurationFor(track, snap) { return root.lyricsState._keyDurationFor(track, snap) }
+  function _lyricsKeyDuration() { return root.lyricsState._lyricsKeyDuration() }
+  function _lyricsKeyFor(track, duration) { return root.lyricsState._lyricsKeyFor(track, duration) }
+  function _seedLyricsCacheFor(track, duration, status, lyrics) { return root.lyricsState._seedLyricsCacheFor(track, duration, status, lyrics) }
+  function _seedLyricsCache(status, lyrics) { return root.lyricsState._seedLyricsCache(status, lyrics) }
+  function _applyLyrics(trackId, status, lyrics) { return root.lyricsState._applyLyrics(trackId, status, lyrics) }
+  function _onLyricsChanged(payload) { return root.lyricsState._onLyricsChanged(payload) }
+  function refreshLyrics() { return root.lyricsState.refreshLyrics() }
+  function setLyricsVisible(visible) { return root.lyricsState.setLyricsVisible(visible) }
+  function toggleLyrics() { return root.lyricsState.toggleLyrics() }
+  function fetchLyrics(title, artist, album, durationSec, onDone) { return root.lyricsState.fetchLyrics(title, artist, album, durationSec, onDone) }
+  function saveLyrics(force, onDone) { return root.lyricsState.saveLyrics(force, onDone) }
+  // --- Artwork --------------------------------------------------------------
   //
-  // artworkSourceForUrl is a read evaluated inside every card's
-  // Image.source binding: it must not write anything. A read that
-  // touched _artworkOrder made every card's binding depend on, and
-  // then rewrite, the same list, so each arriving image re-ran every
-  // other card's binding in a ping-pong that never settled (offscreen
-  // repro: 60 cards x 60 replies, >25 s, versus instant without the
-  // write); that was the multi-second whole-shell hang on page load.
-  //
-  // _artworkPaths is the one observable fact (card bindings depend on
-  // it). Arriving paths are coalesced and published once per event
-  // loop turn (_flushArtwork), so a burst of replies re-runs each card
-  // binding once, not once per image. _artworkTiers (url -> cached
-  // keys) is private bookkeeping updated in lockstep with every
-  // _artworkPaths publication; reads go through it instead of
-  // scanning every cached key.
+  // YtMusicArtwork owns the bounded artwork demand cache and expanded overlay.
+  // Aliases keep every existing surface binding on the controller
+  // root; thin wrappers keep its public action API intact.
+  property YtMusicArtwork artworkState: YtMusicArtwork {
+    id: artworkState
+    controller: root
+  }
+  property alias artworkExpanded: artworkState.artworkExpanded
+  property alias artworkExpandedUrl: artworkState.artworkExpandedUrl
+  property alias _expandedArtUrl: artworkState._expandedArtUrl
+  property alias _artworkPaths: artworkState._artworkPaths
+  property alias _artworkTiers: artworkState._artworkTiers
+  property alias _artworkIncoming: artworkState._artworkIncoming
+  property alias _artworkFlushQueued: artworkState._artworkFlushQueued
+  property alias _artworkPending: artworkState._artworkPending
+  property alias _barArtUrl: artworkState._barArtUrl
+  property alias _artworkOrder: artworkState._artworkOrder
+  property alias _artworkWanted: artworkState._artworkWanted
+  property alias _artworkFailed: artworkState._artworkFailed
+  property alias _artworkInvalidated: artworkState._artworkInvalidated
+  property alias artworkCacheLimit: artworkState.artworkCacheLimit
 
-  property var _artworkPaths: ({})
-  property var _artworkTiers: ({})
-  property var _artworkIncoming: ({})
-  property bool _artworkFlushQueued: false
-  property var _artworkPending: ({})
-  property string _barArtUrl: ""
-  property var _artworkOrder: []
-  property var _artworkWanted: ({})
-  property var _artworkFailed: ({})
-  property var _artworkInvalidated: BoundedCache.create(512)
-  readonly property int artworkCacheLimit: 512
-
-  Timer {
-    id: artworkRetryTimer
-
-    repeat: false
-    onTriggered: root._artworkRetryDue()
+  function _setExpandedArtwork(url) { return root.artworkState._setExpandedArtwork(url) }
+  function openArtwork() { return root.artworkState.openArtwork() }
+  function openArtworkUrl(url) { return root.artworkState.openArtworkUrl(url) }
+  function closeArtwork() { return root.artworkState.closeArtwork() }
+  function _artKey(url, size) { return root.artworkState._artKey(url, size) }
+  function _artUrlOfKey(key) { return root.artworkState._artUrlOfKey(key) }
+  function _artTouch(key) { return root.artworkState._artTouch(key) }
+  function artworkSourceForUrl(url, size) { return root.artworkState.artworkSourceForUrl(url, size) }
+  function _publishArtworkPaths(paths) { return root.artworkState._publishArtworkPaths(paths) }
+  function artworkSourceForTrack(track, size) { return root.artworkState.artworkSourceForTrack(track, size) }
+  function _artUrlOfInput(input) { return root.artworkState._artUrlOfInput(input) }
+  function artworkFor(input, edge) { return root.artworkState.artworkFor(input, edge) }
+  function ensureArtworkFor(input, edge) { return root.artworkState.ensureArtworkFor(input, edge) }
+  function _artParseKey(key, edge) { return root.artworkState._artParseKey(key, edge) }
+  function releaseArtworkFor(key, edge) { return root.artworkState.releaseArtworkFor(key, edge) }
+  function invalidateArtworkFor(key, edge) { return root.artworkState.invalidateArtworkFor(key, edge) }
+  function ensureArtwork(url, size) { return root.artworkState.ensureArtwork(url, size) }
+  function _fetchArtwork(key, url, size) { return root.artworkState._fetchArtwork(key, url, size) }
+  function _failArtwork(key) { return root.artworkState._failArtwork(key) }
+  function _armArtworkRetry() { return root.artworkState._armArtworkRetry() }
+  function _artworkRetryDue() { return root.artworkState._artworkRetryDue() }
+  function _storeArtwork(key, path) { return root.artworkState._storeArtwork(key, path) }
+  function _flushArtwork() { return root.artworkState._flushArtwork() }
+  function releaseArtworkDemand(url, size) { return root.artworkState.releaseArtworkDemand(url, size) }
+  function invalidateArtwork(url, size) { return root.artworkState.invalidateArtwork(url, size) }
+  function _reRequestWantedArtwork() { return root.artworkState._reRequestWantedArtwork() }
+  function _onArtworkReady(url, size, path) { return root.artworkState._onArtworkReady(url, size, path) }
+  function _resetArtworkCache() {
+    root.artworkState._resetForCacheClear()
   }
 
-  function _artKey(url, size) {
-    return String(Math.round(Number(size) || 96)) + ":" + String(url ?? "")
-  }
-
-  function _artUrlOfKey(key) {
-    const text = String(key ?? "")
-    const cut = text.indexOf(":")
-    return cut >= 0 ? text.slice(cut + 1) : text
-  }
-
-  function _artTouch(key) {
-    const order = root._artworkOrder.filter(function(k) { return k !== key })
-    order.push(key)
-    root._artworkOrder = order
-  }
-
-  // Pure read (see the block comment above): no writes, no touches.
-  function artworkSourceForUrl(url, size) {
-    const u = String(url ?? "")
-    if (u === "") return ""
-    const paths = root._artworkPaths
-    const hit = paths[root._artKey(u, size)]
-    if (hit !== undefined) return hit
-    const bare = paths[u]
-    if (bare !== undefined) return bare
-    // Any cached tier for this URL beats a blank: a failed or
-    // pruned exact-tier demand must not leave a header placeholder
-    // sitting next to the same artwork already decoded at 80/128.
-    const tiers = root._artworkTiers[u]
-    if (tiers !== undefined) {
-      for (let i = 0; i < tiers.length; i++) {
-        const p = paths[tiers[i]]
-        if (p !== undefined) return p
-      }
-    }
-    return ""
-  }
-
-  // Publishes a new path map and keeps the url -> keys index in step.
-  function _publishArtworkPaths(paths) {
-    const tiers = {}
-    for (const key of Object.keys(paths)) {
-      const u = root._artUrlOfKey(key)
-      if (tiers[u] === undefined) tiers[u] = []
-      tiers[u].push(key)
-    }
-    root._artworkTiers = tiers
-    root._artworkPaths = paths
-  }
-
-  function artworkSourceForTrack(track, size) {
-    return track !== null && track !== undefined
-      ? root.artworkSourceForUrl(track.artworkUrl, size) : ""
-  }
-
-  // Shared-kit artwork surface (qs.common.music): {key, url} reads
-  // and demand registration keyed by "<edge>:<url>", matching the
-  // cache keys _artKey already builds. Inputs are normalized
-  // tracks, browse items, or {artworkUrl} wrappers — all carry the
-  // URL the same way.
-  function _artUrlOfInput(input) {
-    if (input === null || input === undefined) return ""
-    if (typeof input === "string") return input
-    return String(input.artworkUrl ?? "")
-  }
-
-  function artworkFor(input, edge) {
-    const u = root._artUrlOfInput(input)
-    if (u === "") return { key: "", url: "" }
-    const sz = Math.round(Number(edge) || 96)
-    return { key: root._artKey(u, sz), url: root.artworkSourceForUrl(u, sz) }
-  }
-
-  function ensureArtworkFor(input, edge) {
-    const u = root._artUrlOfInput(input)
-    if (u === "") return ""
-    const sz = Math.round(Number(edge) || 96)
-    root.ensureArtwork(u, sz)
-    return root._artKey(u, sz)
-  }
-
-  function _artParseKey(key, edge) {
-    const text = String(key ?? "")
-    const cut = text.indexOf(":")
-    if (cut > 0) {
-      const sz = Number(text.slice(0, cut))
-      if (sz > 0) return { url: text.slice(cut + 1), size: Math.round(sz) }
-    }
-    return { url: text, size: Math.round(Number(edge) || 96) }
-  }
-
-  function releaseArtworkFor(key, edge) {
-    const parsed = root._artParseKey(key, edge)
-    if (parsed.url !== "") root.releaseArtworkDemand(parsed.url, parsed.size)
-  }
-
-  function invalidateArtworkFor(key, edge) {
-    const parsed = root._artParseKey(key, edge)
-    if (parsed.url !== "") root.invalidateArtwork(parsed.url, parsed.size)
-  }
-
-  function ensureArtwork(url, size) {
-    const u = String(url ?? "")
-    if (u === "" || root.backend === null) return
-    const sz = Math.round(Number(size) || 96)
-    const key = root._artKey(u, sz)
-    const previous = root._artworkWanted[key]
-    if (previous !== undefined) previous.refs += 1
-    else root._artworkWanted[key] = { url: u, size: sz, refs: 1 }
-    if (root._artworkPaths[key] !== undefined) {
-      root._artTouch(key)
-      return
-    }
-    if (root._artworkPending[key] === true) return
-    const failed = root._artworkFailed[key]
-    if (failed !== undefined && Date.now() < failed.nextAt) {
-      root._armArtworkRetry()
-      return
-    }
-    root._fetchArtwork(key, u, sz)
-  }
-
-  function _fetchArtwork(key, url, size) {
-    if (root._artworkPending[key] === true) return
-    root._artworkPending[key] = true
-    root._call("artwork", { url: url, size: size },
-      function(result) {
-        delete root._artworkPending[key]
-        const path = String(result?.path ?? "")
-        if (path !== "") root._storeArtwork(key, path)
-        else root._failArtwork(key)
-      },
-      function() {
-        delete root._artworkPending[key]
-        root._failArtwork(key)
-      })
-  }
-
-  function _failArtwork(key) {
-    if (root._artworkWanted[key] === undefined) return
-    const attempts = (root._artworkFailed[key]?.attempts ?? 0) + 1
-    const delays = [1000, 4000, 15000, 60000]
-    const delay = delays[Math.min(attempts - 1, delays.length - 1)]
-    const next = Object.assign({}, root._artworkFailed)
-    next[key] = { at: Date.now(), nextAt: Date.now() + delay,
-      attempts: attempts }
-    root._artworkFailed = next
-    root._armArtworkRetry()
-  }
-
-  function _armArtworkRetry() {
-    let earliest = Infinity
-    for (const key of Object.keys(root._artworkFailed)) {
-      if (root._artworkWanted[key] === undefined) continue
-      earliest = Math.min(earliest, root._artworkFailed[key].nextAt)
-    }
-    if (!isFinite(earliest)) {
-      artworkRetryTimer.stop()
-      return
-    }
-    artworkRetryTimer.interval = Math.max(50, earliest - Date.now())
-    artworkRetryTimer.restart()
-  }
-
-  function _artworkRetryDue() {
-    const now = Date.now()
-    const next = Object.assign({}, root._artworkFailed)
-    let changed = false
-    for (const key of Object.keys(next)) {
-      if (root._artworkWanted[key] === undefined
-          || root._artworkPaths[key] !== undefined) {
-        delete next[key]
-        changed = true
-        continue
-      }
-      if (next[key].nextAt > now) continue
-      delete next[key]
-      changed = true
-      if (root._artworkPending[key] !== true) {
-        const w = root._artworkWanted[key]
-        root._fetchArtwork(key, w.url, w.size)
-      }
-    }
-    if (changed) root._artworkFailed = next
-    root._armArtworkRetry()
-  }
-
-  // Queues an arriving path; _flushArtwork publishes the whole burst
-  // once per event loop turn (Qt.callLater coalesces).
-  function _storeArtwork(key, path) {
-    if (key === "" || path === "") return
-    root._artworkIncoming[key] = path
-    if (root._artworkFlushQueued) return
-    root._artworkFlushQueued = true
-    Qt.callLater(root._flushArtwork)
-  }
-
-  function _flushArtwork() {
-    root._artworkFlushQueued = false
-    const incoming = root._artworkIncoming
-    root._artworkIncoming = ({})
-    const keys = Object.keys(incoming)
-    if (keys.length === 0) return
-    const failed = Object.assign({}, root._artworkFailed)
-    const paths = Object.assign({}, root._artworkPaths)
-    const fresh = {}
-    for (let i = 0; i < keys.length; i++) {
-      delete failed[keys[i]]
-      BoundedCache.remove(root._artworkInvalidated, keys[i])
-      paths[keys[i]] = incoming[keys[i]]
-      fresh[keys[i]] = true
-    }
-    // Recency: stored keys move to the back (one pass, no per-key filter).
-    const order = root._artworkOrder.filter(function(k) { return fresh[k] !== true })
-    for (let i = 0; i < keys.length; i++) order.push(keys[i])
-    // Evict least-recently-demanded unwanted keys; wanted keys stay.
-    let over = order.length - root.artworkCacheLimit
-    const kept = []
-    for (let i = 0; i < order.length; i++) {
-      const k = order[i]
-      if (over > 0 && root._artworkWanted[k] === undefined) {
-        delete paths[k]
-        over--
-        continue
-      }
-      kept.push(k)
-    }
-    root._artworkFailed = failed
-    root._artworkOrder = kept
-    root._publishArtworkPaths(paths)
-  }
-
-  function releaseArtworkDemand(url, size) {
-    const key = root._artKey(url, size)
-    const want = root._artworkWanted[key]
-    if (want === undefined) return
-    want.refs -= 1
-    if (want.refs > 0) return
-    delete root._artworkWanted[key]
-    if (root._artworkFailed[key] !== undefined) {
-      delete root._artworkFailed[key]
-      root._armArtworkRetry()
-    }
-  }
-
-  // An Image that failed to load a remembered path (backend disk
-  // eviction): drop it and re-request, at most once a minute per key.
-  function invalidateArtwork(url, size) {
-    const u = String(url ?? "")
-    if (u === "") return
-    const requestedKey = root._artKey(u, size)
-    const stalePath = root.artworkSourceForUrl(u, size)
-    if (stalePath === "") return
-    const now = Date.now()
-    if (now - (BoundedCache.get(root._artworkInvalidated, requestedKey) ?? 0) < 60000
-        && root._artworkFailed[requestedKey] === undefined
-        && root._artworkPaths[requestedKey] !== undefined) return
-    // The Image may be showing a fallback tier (bare URL or another
-    // size) rather than the requested key: drop every cache key for
-    // this URL that resolves to the same dead file.
-    const suffix = ":" + u
-    const deadKeys = Object.keys(root._artworkPaths).filter(function(k) {
-      return (k === u || k.endsWith(suffix))
-        && root._artworkPaths[k] === stalePath
-    })
-    if (deadKeys.length === 0) return
-    const wantedKeys = Object.keys(root._artworkWanted).filter(function(k) {
-      return root._artworkWanted[k].url === u
-    })
-    const rateKeys = [requestedKey].concat(deadKeys, wantedKeys)
-    for (let i = 0; i < rateKeys.length; i++) {
-      const invalidatedAt = BoundedCache.get(root._artworkInvalidated, rateKeys[i])
-      if (invalidatedAt !== undefined && now - invalidatedAt < 60000)
-        return
-    }
-    const failed = Object.assign({}, root._artworkFailed)
-    for (let i = 0; i < rateKeys.length; i++) {
-      BoundedCache.put(root._artworkInvalidated, rateKeys[i], now)
-      delete failed[rateKeys[i]]
-    }
-    root._artworkFailed = failed
-    const paths = Object.assign({}, root._artworkPaths)
-    for (let i = 0; i < deadKeys.length; i++) {
-      delete paths[deadKeys[i]]
-      delete root._artworkIncoming[deadKeys[i]]
-    }
-    root._publishArtworkPaths(paths)
-    root._artworkOrder = root._artworkOrder.filter(function(k) {
-      return deadKeys.indexOf(k) < 0
-    })
-    for (let i = 0; i < wantedKeys.length; i++) {
-      const key = wantedKeys[i]
-      if (root._artworkPaths[key] === undefined
-          && root._artworkPending[key] !== true) {
-        const w = root._artworkWanted[key]
-        root._fetchArtwork(key, w.url, w.size)
-      }
-    }
-  }
-
-  function _reRequestWantedArtwork() {
-    let failed = null
-    for (const key of Object.keys(root._artworkWanted)) {
-      if (root._artworkPaths[key] !== undefined
-          || root._artworkPending[key] === true) continue
-      if (root._artworkFailed[key] !== undefined) {
-        if (failed === null)
-          failed = Object.assign({}, root._artworkFailed)
-        delete failed[key]
-      }
-      const w = root._artworkWanted[key]
-      root._fetchArtwork(key, w.url, w.size)
-    }
-    if (failed !== null) root._artworkFailed = failed
-  }
-
-  function _onArtworkReady(url, size, path) {
-    const u = String(url ?? "")
-    const p = String(path ?? "")
-    if (u === "" || p === "") return
-    const key = root._artKey(u, size)
-    if (root._artworkWanted[key] === undefined
-        || root._artworkPaths[key] !== undefined) return
-    delete root._artworkPending[key]
-    root._storeArtwork(key, p)
-  }
 
   // --- navigation -------------------------------------------------------------
 
@@ -4610,96 +3822,56 @@ Item {
     return true
   }
 
-  // --- settings, diagnostics, backend lifecycle -------------------------------
+  // --- Settings --------------------------------------------------------------
+  //
+  // YtMusicSettings owns settings, diagnostics and cache maintenance.
+  // Aliases keep every existing surface binding on the controller
+  // root; thin wrappers keep its public action API intact.
+  property YtMusicSettings settingsState: YtMusicSettings {
+    id: settingsState
+    controller: root
+  }
+  property alias settings: settingsState.settings
+  property alias settingsText: settingsState.settingsText
+  property alias downloadDirSetting: settingsState.downloadDirSetting
+  property alias downloadQualitySetting: settingsState.downloadQualitySetting
+  property alias downloadLyricsSetting: settingsState.downloadLyricsSetting
+  property alias lyricsAutoSetting: settingsState.lyricsAutoSetting
+  property alias sidebarLockedSetting: settingsState.sidebarLockedSetting
+  property alias downloadConcurrencySetting: settingsState.downloadConcurrencySetting
+  property alias qualityPolicySetting: settingsState.qualityPolicySetting
+  property alias songsOnlySetting: settingsState.songsOnlySetting
+  property alias lyricsSidecarSetting: settingsState.lyricsSidecarSetting
+  property alias trackCacheMiBSetting: settingsState.trackCacheMiBSetting
+  property alias trayEnabledSetting: settingsState.trayEnabledSetting
+  property alias trayHintShownSetting: settingsState.trayHintShownSetting
+  property alias discordPresenceSetting: settingsState.discordPresenceSetting
+  property alias providerModeSetting: settingsState.providerModeSetting
+  property alias _settingBusy: settingsState._settingBusy
+  property alias _settingErrors: settingsState._settingErrors
+  property alias diagnosticsText: settingsState.diagnosticsText
+  property alias diagnosticsLoading: settingsState.diagnosticsLoading
+  property alias diagnosticsData: settingsState.diagnosticsData
+  property alias artworkDiskBytes: settingsState.artworkDiskBytes
+  property alias trackCacheBytes: settingsState.trackCacheBytes
+  property alias cacheClearBusy: settingsState.cacheClearBusy
+  property alias backendStateText: settingsState.backendStateText
+  property alias backendVersionText: settingsState.backendVersionText
+  property alias settingsErrorText: settingsState.settingsErrorText
 
-  property var settings: ({})
-  readonly property string settingsText: JSON.stringify(root.settings ?? ({}), null, 2)
-  // Wave-2 download/lyrics settings, projected once here so every
-  // surface reads the same normalized value. Absent keys keep the
-  // backend defaults: folder empty, quality best,
-  // sidecar lyrics on, concurrency 2, automatic lyrics on.
-  readonly property string downloadDirSetting: String(root.settings.downloadDir ?? "")
-  readonly property string downloadQualitySetting: String(
-    root.settings.downloadQuality ?? "") === "bandwidth-conscious"
-    ? "bandwidth-conscious" : "best"
-  readonly property bool downloadLyricsSetting: root.settings.downloadLyrics !== false
-  readonly property bool lyricsAutoSetting: root.settings.lyricsAuto !== false
-  // The rail lock (mpd-player semantics): locked shut means the
-  // sidebar never hover-expands. Default false (absent = unlocked).
-  readonly property bool sidebarLockedSetting: root.settings.sidebarLocked === true
-  readonly property int downloadConcurrencySetting: {
-    const level = Math.round(root._num(root.settings.downloadConcurrency, 2))
-    return Math.max(1, Math.min(4, level > 0 ? level : 2))
-  }
-  // The remaining backend settings, projected once here with the
-  // backend's own defaults for absent keys (settingsGet): quality
-  // default, songs off, sidecar off, track cache 1024 MiB, tray on,
-  // discord off. providerMode prefers the confirmed settings write
-  // and falls back to the snapshot's provider fact.
-  readonly property string qualityPolicySetting: String(
-    root.settings.qualityPolicy ?? "") === "bandwidth-conscious"
-    ? "bandwidth-conscious" : "default"
-  readonly property bool songsOnlySetting: root.settings.songsOnly === true
-  readonly property bool lyricsSidecarSetting: root.settings.lyricsSidecar === true
-  readonly property int trackCacheMiBSetting: {
-    const level = Math.round(root._num(root.settings.trackCacheMiB, 1024))
-    return Math.max(0, Math.min(16384, level))
-  }
-  readonly property bool trayEnabledSetting: root.settings.trayEnabled !== false
-  readonly property bool trayHintShownSetting: root.settings.trayHintShown === true
-  readonly property bool discordPresenceSetting: root.settings.discordPresence === true
-  readonly property string providerModeSetting: {
-    const confirmed = String(root.settings.providerMode ?? "")
-    const mode = confirmed !== "" ? confirmed : root.providerMode
-    return mode === "fixture" ? "fixture" : "innertube"
-  }
-  // Per-key write state for the settings card: busy while that
-  // key's settingsSet is in flight, and the backend's refusal
-  // message under the row afterwards. Both maps are replaced
-  // wholesale so bindings re-evaluate; a successful write or a
-  // fresh settingsGet clears the key's error.
-  property var _settingBusy: ({})
-  property var _settingErrors: ({})
-
-  function settingBusy(key) {
-    return root._settingBusy[String(key ?? "")] === true
+  function settingBusy(key) { return root.settingsState.settingBusy(key) }
+  function settingError(key) { return root.settingsState.settingError(key) }
+  function loadSettings() { return root.settingsState.loadSettings() }
+  function setSetting(key, value, onDone) { return root.settingsState.setSetting(key, value, onDone) }
+  function setCrossfade(sec) { return root.settingsState.setCrossfade(sec) }
+  function loadDiagnostics() { return root.settingsState.loadDiagnostics() }
+  function clearCache(onDone) { return root.settingsState.clearCache(onDone) }
+  function _resetBrowseCache() {
+    root._cacheForgetAll()
   }
 
-  function settingError(key) {
-    return String(root._settingErrors[String(key ?? "")] ?? "")
-  }
+  // --- backend lifecycle -----------------------------------------------------
 
-  property string diagnosticsText: ""
-  property bool diagnosticsLoading: false
-  // The structured diagnostics reply, replaced wholesale per load:
-  // artworkDiskBytes and trackCache.bytes feed the settings card's
-  // usage labels, the rest feeds the diagnostics sub-view.
-  property var diagnosticsData: ({})
-  readonly property real artworkDiskBytes: {
-    const value = Number(root.diagnosticsData.artworkDiskBytes ?? -1)
-    return Number.isFinite(value) && value >= 0 ? value : -1
-  }
-  readonly property real trackCacheBytes: {
-    const value = Number(root.diagnosticsData.trackCache?.bytes ?? -1)
-    return Number.isFinite(value) && value >= 0 ? value : -1
-  }
-  property bool cacheClearBusy: false
-  // The backend's own lifecycle word for the settings footer,
-  // with its version when the reply carries one.
-  readonly property string backendStateText: root.backendFailed ? "failed"
-    : root.backendReady
-      ? String(root.snapshot.lifecycle
-          ?? root.diagnosticsData.lifecycle ?? "ready")
-      : "not running"
-  readonly property string backendVersionText: String(
-    root.diagnosticsData.version ?? root.snapshot.version ?? "")
-
-  // The last settings write the backend refused, as one line. The
-  // window banner is its only surface (visible from every page,
-  // including the rail the lock toggle lives on); a successful
-  // write or a fresh settingsGet clears it. Kept separate from
-  // notifyText so a refusal never notifies twice.
-  property string settingsErrorText: ""
 
   // The last refused like toggle, same single above-bar surface as
   // settingsErrorText (the window banner takes whichever is set,
@@ -5470,130 +4642,6 @@ Item {
     }
   }
 
-  function loadSettings() {
-    root._call("settingsGet", {}, function(result) {
-      const value = result && result.settings && typeof result.settings === "object"
-        ? result.settings : result
-      root.settings = value && typeof value === "object" ? value : ({})
-      root.settingsErrorText = ""
-      root._settingErrors = ({})
-    }, function() { })
-  }
-
-  // One settingsSet per call, confirmed-state only: local settings
-  // are written solely from the successful reply, so a refusal
-  // leaves every surface bound to the previous value (lock icon
-  // included) exactly as it was. Callers that pass onDone own the
-  // refusal inline (the settings card reads settingError(key) and
-  // resets its fields from the callback); callers without one keep
-  // the window banner line via settingsErrorText.
-  function setSetting(key, value, onDone) {
-    const name = String(key ?? "")
-    const settle = function(result, error) {
-      if (typeof onDone === "function") onDone(result, error)
-    }
-    if (name === "" || root._settingBusy[name] === true) {
-      settle(null, { code: "invalid-argument",
-                     message: "That setting is already being saved." })
-      return
-    }
-    const busy = Object.assign({}, root._settingBusy)
-    busy[name] = true
-    root._settingBusy = busy
-    const clearBusy = function() {
-      const next = Object.assign({}, root._settingBusy)
-      delete next[name]
-      root._settingBusy = next
-    }
-    root._call("settingsSet", { key: name, value: value },
-      function(result) {
-        clearBusy()
-        const errors = Object.assign({}, root._settingErrors)
-        delete errors[name]
-        root._settingErrors = errors
-        const next = Object.assign({}, root.settings)
-        next[name] = value
-        if (result && typeof result === "object" && result.settings
-            && typeof result.settings === "object")
-          root.settings = Object.assign(next, result.settings)
-        else
-          root.settings = next
-        root.settingsErrorText = ""
-        settle(result ?? ({}), null)
-      }, function(error) {
-        clearBusy()
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        const errors = Object.assign({}, root._settingErrors)
-        errors[name] = message !== "" ? message : "Couldn't save setting"
-        root._settingErrors = errors
-        if (typeof onDone !== "function") {
-          root.settingsErrorText = message !== ""
-            ? "Couldn't save setting: " + message : "Couldn't save setting"
-        }
-        settle(null, error)
-      })
-  }
-
-  // Crossfade seconds (0 = off; the backend keeps 0.1s precision
-  // and rejects anything outside 0..12, which lands in
-  // settingError("crossfadeSec") for the row's inline line).
-  function setCrossfade(sec) {
-    const raw = Number(sec)
-    const value = Math.round(Math.max(0, Math.min(12, raw)) * 10) / 10
-    root.setSetting("crossfadeSec", value, function() { })
-  }
-
-  function loadDiagnostics() {
-    root.diagnosticsLoading = true
-    root._call("diagnostics", {},
-      function(result) {
-        root.diagnosticsLoading = false
-        const data = result && typeof result === "object"
-          && result.diagnostics && typeof result.diagnostics === "object"
-          ? result.diagnostics : result
-        root.diagnosticsData = data && typeof data === "object" ? data : ({})
-        if (result && typeof result.text === "string" && result.text !== "")
-          root.diagnosticsText = result.text
-        else
-          root.diagnosticsText = JSON.stringify(
-            root.diagnosticsData ?? ({}), null, 2)
-      },
-      function(error) {
-        root.diagnosticsLoading = false
-        root._fail(error)
-      })
-  }
-
-  function clearCache(onDone) {
-    if (root.cacheClearBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument",
-                       message: "The cache is already being cleared." })
-      return
-    }
-    root.cacheClearBusy = true
-    root._call("cacheClear", {}, function(result) {
-      root.cacheClearBusy = false
-      root._artworkIncoming = ({})
-      root._publishArtworkPaths(({}))
-      root._artworkOrder = []
-      root._artworkPending = ({})
-      root._artworkFailed = ({})
-      BoundedCache.clear(root._artworkInvalidated)
-      artworkRetryTimer.stop()
-      root._cacheForgetAll()
-      root.notify("Cache cleared")
-      // The usage labels read diagnostics; refresh them so the
-      // cleared size lands instead of the pre-clear figure.
-      root.loadDiagnostics()
-      if (typeof onDone === "function") onDone(result ?? ({}), null)
-    }, function(error) {
-      root.cacheClearBusy = false
-      if (typeof onDone === "function") onDone(null, error)
-      else root._fail(error)
-    })
-  }
 
   function startBackend() {
     if (root.backend === null) return

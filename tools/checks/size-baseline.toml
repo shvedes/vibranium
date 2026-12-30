@@ -543,7 +543,7 @@ lines = 1058
 
 [[file]]
 path = "src/apps/yt-music/qml/YtMusic/YtMusicController.qml"
-lines = 5616
+lines = 4664
 
 [[file]]
 path = "src/apps/yt-music/qml/YtMusic/YtMusicWindow.qml"
