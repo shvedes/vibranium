@@ -68,8 +68,8 @@ declare -A COMPONENT_EXECUTABLES_OF=()
 # standalone copied vb-native working without it.
 declare -A VB_PATHS=([COMMANDS_LEGACY]=bin [DEFAULT_HYPR]=default/hypr [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
 _vb_path_conf="$_NATIVE_SCRIPT_DIR/../default/path-constants.conf"
-if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
-readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" default/themed "${VB_PATHS[DEFAULT_HYPR]}/animations")
+if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
+readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" default/themed "${VB_PATHS[DEFAULT_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
 
 _say() {
 	printf '%s\n' "$*"
@@ -865,9 +865,9 @@ _stage_qml() {
 	fi
 
 	common_src="${COMPONENT_ROOT[$id]}/${VB_PATHS[COMMON_QML]}"
-	if [[ ! -d "$stage/${VB_PATHS[COMMON_QML]}" ]]; then
+	if [[ ! -d "$stage/qml/Vibranium/Common" ]]; then
 		if [[ -d "$common_src" ]]; then
-			_copy_payload "$common_src" "$stage/${VB_PATHS[COMMON_QML]}" || return 1
+			_copy_payload "$common_src" "$stage/qml/Vibranium/Common" || return 1
 		else
 			_warn "no Vibranium.Common copy to stage for $program"
 		fi
@@ -987,7 +987,7 @@ _stage_shell() {
 }
 
 _stage_generation() {
-	local target=$1 gid=$2 source_root=$3 stage id
+	local target=$1 gid=$2 source_root=$3 stage id _i _d
 
 	stage="$ROOT/.staging/$gid"
 	_PARTIAL_STAGE=$stage
@@ -1004,10 +1004,7 @@ _stage_generation() {
 	fi
 	if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 		mkdir -p "$stage/share/vibranium"
-		(
-			cd "$source_root" &&
-				cp -a --parents --reflink=auto -- "${DAEMON_ASSETS[@]}" "$stage/share/vibranium"
-		) || _die "cannot stage daemon assets for $gid"
+		for _i in "${!DAEMON_ASSETS[@]}"; do _d="$stage/share/vibranium/${DAEMON_INSTALL[$_i]}"; mkdir -p "${_d%/*}"; cp -a --reflink=auto -- "$source_root/${DAEMON_ASSETS[$_i]}" "$_d" || _die "cannot stage daemon assets for $gid"; done
 	fi
 
 	for id in "${COMPONENT_ORDER[@]}"; do
@@ -1196,7 +1193,7 @@ _validate_generation() {
 					return 1
 				}
 			done
-			[[ -d "$gen/${VB_PATHS[COMMON_QML]}" ]] || {
+			[[ -d "$gen/qml/Vibranium/Common" ]] || {
 				_warn "missing Vibranium.Common for $id"
 				return 1
 			}
