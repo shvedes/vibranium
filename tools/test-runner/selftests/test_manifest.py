@@ -160,6 +160,32 @@ class ValidCase(RepoCase):
         self.assertEqual(mf.main(["--root", str(self.root),
                                   "--check-codeowners", str(path)]), 1)
 
+    def test_agents_map_generation_and_drift(self):
+        path = self.root / "AGENTS.md"
+        path.write_text(
+            "# Guide\n\n<!-- BEGIN GENERATED MODULE MAP -->\nold\n"
+            "<!-- END GENERATED MODULE MAP -->\n",
+            encoding="utf-8",
+        )
+        mods, gov, plan, errors = self.validate()
+        self.assertEqual(errors, [])
+        text, aerrs = mf.generate_agents(self.root, mods, gov, plan, path)
+        self.assertEqual(aerrs, [])
+        self.assertIn(
+            "| `x` | app | @maintainer | `src/apps/x` | 2 | `y` | "
+            "`src/apps/x/qml/X.qml` | Test app x |",
+            text,
+        )
+        path.write_text(text, encoding="utf-8")
+        self.assertEqual(mf.main(["--root", str(self.root),
+                                  "--check-agents", str(path)]), 0)
+        path.write_text(text.replace("| `x` |", "| `bogus` |"), encoding="utf-8")
+        self.assertEqual(mf.main(["--root", str(self.root),
+                                  "--check-agents", str(path)]), 1)
+        path.write_text("# Guide without markers\n", encoding="utf-8")
+        self.assertEqual(mf.main(["--root", str(self.root),
+                                  "--agents", str(path)]), 1)
+
     def test_generated_catalog_loads_in_runner_and_check_drift(self):
         mods, gov, plan, errors = self.validate()
         self.assertEqual(errors, [])

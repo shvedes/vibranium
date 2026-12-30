@@ -1,8 +1,8 @@
-# AGENTS.md — Vibranium shell
+# Shell guidance
 
 ## Scope
 
-These instructions apply to `shell/` and its descendants. Follow more specific instructions in nested directories. This is a Quickshell/QML desktop shell: preserve reactive behavior, correct ownership, responsive interaction and compositor contracts. Inspect the existing implementation and shared primitives before introducing new ones. Paths below are relative to `shell/` unless stated otherwise.
+The repository-wide guide is `AGENTS.md` at the repository root. These rules apply to `shell/` and its descendants. Follow more specific instructions in nested directories. This is a Quickshell/QML desktop shell: preserve reactive behavior, correct ownership, responsive interaction and compositor contracts. Inspect the existing implementation and shared primitives before introducing new ones. Paths below are relative to the repository root.
 
 ## Core rules
 
@@ -29,7 +29,7 @@ Choose the owner according to the kind of state:
 - Publish observable properties or replacement values. Do not rely on mutating nested fields of object-valued QML properties to notify consumers.
 - Route keyboard, pointer, menu and IPC inputs expressing the same intent through the same action. Entry points may adapt arguments and reply formats; they must not implement separate business rules.
 - Read-only queries must not construct UI, change focus or trigger interaction side effects.
-- Use `common/state/DesktopLayoutState.qml` for existing cross-surface layout contracts. Consumers should depend on published geometry, not another feature's implementation.
+- Use `shell/common/state/DesktopLayoutState.qml` for existing cross-surface layout contracts. Consumers should depend on published geometry, not another feature's implementation.
 
 ## Motion and geometry
 
@@ -52,7 +52,7 @@ Choose the mechanism based on the synchronization requirement:
 | Effects are genuinely independent | Local clocks using shared motion policy |
 
 - Equal durations do not guarantee synchronized frames. Do not use parallel tweens to approximate a shared progress contract.
-- Use `common/motion/MotionPolicy.qml`, shared `Ui` duration tokens and existing primitives such as `common/ui/Glide.qml` and `common/ui/ColorAnim.qml`. Verify that snapping to the final value also completes actions and releases waiters.
+- Use `qml/Vibranium/Common/Ui/MotionPolicy.qml`, shared `Ui` duration tokens and existing primitives such as `qml/Vibranium/Common/Ui/Glide.qml` and `qml/Vibranium/Common/Ui/ColorAnim.qml`. Verify that snapping to the final value also completes actions and releases waiters.
 - Keep discrete state changes on explicit phase boundaries; derive continuous presentation from progress.
 - A host must follow self-animating content rather than animate its already animated dimensions again. Derive frames and clipping viewports from the same measured region.
 - Distinguish content-space, local and screen-space coordinates. Use typed QML properties for structured values (e.g. `color` when interpolating channels).
@@ -69,8 +69,8 @@ Choose the mechanism based on the synchronization requirement:
 
 - Wait for the observable prerequisite: Loader readiness, model count or extent change, transition completion, or actual focus grant. Check current state when arming a wait so an already-fired edge is not missed.
 - Timers are for real delays (debounce, grace periods) or documented fallbacks when a producer can finish without a signal. Do not use arbitrary timers to guess readiness. `Qt.callLater` may coalesce work or move it outside a binding turn; it is not proof of readiness.
-- Give deferred work an identity. Before committing a result, verify request generation, owner and live prerequisites. Invalidate on close, replacement, unload or output loss. Reuse `common/request/RequestGate.qml` where appropriate.
-- Distinguish requesting focus from receiving the compositor's keyboard grant. Use existing `common/ui/PanelFocus.qml` and `common/bus/SurfaceClaim.qml` contracts. A stale close must release only its own claim.
+- Give deferred work an identity. Before committing a result, verify request generation, owner and live prerequisites. Invalidate on close, replacement, unload or output loss. Reuse `qml/Vibranium/Common/Core/request/RequestGate.qml` where appropriate.
+- Distinguish requesting focus from receiving the compositor's keyboard grant. Use existing `qml/Vibranium/Common/Ui/PanelFocus.qml` and `shell/common/bus/SurfaceClaim.qml` contracts. A stale close must release only its own claim.
 - Preserve selection and scroll intent by stable item ID (and offset where needed), not stale indices. Resolve against the adopted model and wait for live row geometry when necessary. Prefer a temporary empty selection to highlighting the wrong item.
 
 ## Object and model lifetimes
@@ -88,15 +88,15 @@ Use these as implementation references, not as instructions to copy code blindly
 
 | Pattern | Reference |
 | --- | --- |
-| Shared transition progress | `features/wallpaper/WallpaperView.qml` (`transProgress`) |
-| Independent slide and shared glyph fade | `features/bar/CollapsibleSlot.qml` |
-| Discrete handoff on a phase edge | `features/menu/MenuPanel.qml` (`handoff`) |
-| Host follows live child geometry | `common/ui/IslandHost.qml`, `common/ui/SlotGrowth.js`, `common/ui/DropdownSlot.qml` |
-| Stable window with animated content | `features/bar/PrivacyOverlay.qml` |
-| Cross-surface clearance | `common/state/DesktopLayoutState.qml`, `features/notifications/NotificationsView.qml` |
-| Stale asynchronous result protection | `common/request/RequestGate.qml`, `features/bar/modules/ColorPicker/ColorPicker.qml` |
-| Model adoption and scroll restoration | `features/menu/MenuPanel.qml` (`whenSettled`), `common/ui/List.qml` (`keepRow`, `pursue`) |
-| Stable delegates with separate geometry | `features/bar/Zone.qml` |
+| Shared transition progress | `shell/features/wallpaper/WallpaperView.qml` (`transProgress`) |
+| Independent slide and shared glyph fade | `shell/features/bar/CollapsibleSlot.qml` |
+| Discrete handoff on a phase edge | `shell/features/menu/MenuPanel.qml` (`handoff`) |
+| Host follows live child geometry | `shell/common/ui/IslandHost.qml`, `qml/Vibranium/Common/Ui/SlotGrowth.js`, `qml/Vibranium/Common/Ui/DropdownSlot.qml` |
+| Stable window with animated content | `shell/features/privacy/PrivacyOverlay.qml` |
+| Cross-surface clearance | `shell/common/state/DesktopLayoutState.qml`, `shell/features/notifications/NotificationsView.qml` |
+| Stale asynchronous result protection | `qml/Vibranium/Common/Core/request/RequestGate.qml`, `shell/features/bar/modules/ColorPicker/ColorPicker.qml` |
+| Model adoption and scroll restoration | `shell/features/menu/MenuPanel.qml` (`whenSettled`), `qml/Vibranium/Common/Ui/List.qml` (`keepRow`, `pursue`) |
+| Stable delegates with separate geometry | `shell/features/bar/Zone.qml` |
 
 ## Working and verification procedure
 
@@ -107,7 +107,7 @@ When implementing, fix the owning mechanism rather than patching each consumer. 
 Select verification according to the behavior:
 
 - Pure tests: arithmetic, projections and state logic.
-- Offscreen Quickshell: construction, bindings, model changes and intermediate frame values. Inspect `../tests/shell/suites/qml/construction-test.sh` and `../tests/shell/suites/qml/bar-pill-frames-test.sh` for existing patterns.
+- Offscreen Quickshell: construction, bindings, model changes and intermediate frame values. Inspect `shell/boot/tests/component/construction-test.sh` and `shell/features/bar/tests/component/bar-pill-frames-test.sh` for existing patterns.
 - Real compositor: layer mapping, keyboard grants, exclusive space, input regions and screen hotplug. Offscreen tests alone cannot establish these behaviors.
 - Performance traces: distinguish type loading, delegate construction and service startup from frame binding churn or repeated compositor updates. Measure before adding speculative optimizations.
 

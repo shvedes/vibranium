@@ -40,7 +40,7 @@ class PlanFreezeCase(unittest.TestCase):
              "initial_estimate_s": 5},
             {"id": "x/unit/b", "file": "b", "profiles": ["headless", "all"],
              "initial_estimate_s": 7},
-        ], schema=1)
+        ], schema=1, interface_version=plan_freeze.CI_INTERFACE_VERSION)
         self.static_path = self.root / "static.json"
         self.static_path.write_text(json.dumps(self.static), encoding="utf-8")
 
@@ -56,7 +56,7 @@ class PlanFreezeCase(unittest.TestCase):
 
     def test_case_manifest_cannot_alter_target_set(self):
         cases = self.root / "cases.json"
-        cases.write_text(json.dumps({"schema": 1, "cases": {
+        cases.write_text(json.dumps({"schema": 1, "interface_version": 1, "cases": {
             "x/unit/a": ["case-1", "case-2"],
             "x/unit/evil": ["case-x"],
         }}), encoding="utf-8")
@@ -68,7 +68,8 @@ class PlanFreezeCase(unittest.TestCase):
 
     def test_case_manifest_attaches_declared_cases(self):
         cases = self.root / "cases.json"
-        cases.write_text(json.dumps({"schema": 1, "cases": {"x/unit/a": ["c2", "c1"]}}),
+        cases.write_text(json.dumps({"schema": 1, "interface_version": 1,
+                                    "cases": {"x/unit/a": ["c2", "c1"]}}),
                          encoding="utf-8")
         out = self.root / "frozen.json"
         rc = plan_freeze.main(["--static-plan", str(self.static_path),
@@ -81,9 +82,32 @@ class PlanFreezeCase(unittest.TestCase):
 
     def test_empty_static_plan_rejected(self):
         p = self.root / "empty.json"
-        p.write_text(json.dumps(agg.make_plan([], schema=1)), encoding="utf-8")
+        p.write_text(json.dumps(agg.make_plan(
+            [], schema=1, interface_version=plan_freeze.CI_INTERFACE_VERSION)),
+            encoding="utf-8")
         out = self.root / "frozen.json"
         self.assertEqual(plan_freeze.main(["--static-plan", str(p), "--out", str(out)]), 2)
+
+    def test_interface_version_missing_or_mismatched_rejected(self):
+        bad = self.root / "bad.json"
+        plan = dict(self.static)
+        plan.pop("interface_version")
+        plan["digest"] = agg.canonical_plan_digest(plan)
+        bad.write_text(json.dumps(plan), encoding="utf-8")
+        out = self.root / "frozen.json"
+        self.assertEqual(plan_freeze.main(["--static-plan", str(bad), "--out", str(out)]), 2)
+        self.assertFalse(out.exists())
+
+        plan["interface_version"] = plan_freeze.CI_INTERFACE_VERSION + 1
+        plan["digest"] = agg.canonical_plan_digest(plan)
+        bad.write_text(json.dumps(plan), encoding="utf-8")
+        self.assertEqual(plan_freeze.main(["--static-plan", str(bad), "--out", str(out)]), 2)
+
+        cases = self.root / "cases-bad.json"
+        cases.write_text(json.dumps({"schema": 1, "cases": {}}), encoding="utf-8")
+        self.assertEqual(plan_freeze.main([
+            "--static-plan", str(self.static_path), "--case-manifest", str(cases),
+            "--out", str(out)]), 2)
 
 
 class HistoryCase(unittest.TestCase):
@@ -105,13 +129,25 @@ class HistoryCase(unittest.TestCase):
                 "--run-id", "run-1", "--gate-result", "success"]
 
     def test_pr_update_rejected(self):
-        rc = history.main(["update", *self.base_args(), "--gate-kind", "pr"])
+        rc = history.main(["update", *self.base_args(), "--gate-kind", "pr",
+                           "--github-ref", "refs/heads/master"])
         self.assertEqual(rc, 2)
-        rc = history.main(["update", *self.base_args(), "--gate-kind", "master"])
+        rc = history.main(["update", *self.base_args(), "--gate-kind", "master",
+                           "--github-ref", "refs/heads/master"])
         self.assertEqual(rc, 2)
 
+    def test_non_master_ref_write_rejected(self):
+        args = self.base_args() + ["--trusted", "--gate-kind", "master"]
+        self.assertEqual(history.main(["update", *args,
+                                       "--github-ref", "refs/pull/123/merge"]), 2)
+        self.assertEqual(history.main(["update", *args,
+                                       "--github-ref", "refs/heads/feature"]), 2)
+        self.assertEqual(history.main(["update", *args]), 2)
+
     def test_master_update_aggregates_and_recovers(self):
-        args = self.base_args() + ["--trusted", "--gate-kind", "master", "--today", "2026-12-28"]
+        args = self.base_args() + ["--trusted", "--gate-kind", "master",
+                                   "--github-ref", "refs/heads/master",
+                                   "--today", "2026-12-28"]
         self.assertEqual(history.main(["update", *args]), 0)
         self.assertEqual(history.main(["check", "--history-dir", str(self.dir),
                                        "--today", "2026-12-28"]), 0)
@@ -132,7 +168,8 @@ class HistoryCase(unittest.TestCase):
                        encoding="utf-8")
         base = ["--history-dir", str(self.dir), "--results", str(res),
                 "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
-                "--trusted", "--gate-kind", "master"]
+                "--trusted", "--gate-kind", "master",
+                "--github-ref", "refs/heads/master"]
         self.assertEqual(history.main([
             "update", *base, "--run-id", "run-ok",
             "--gate-result", "success", "--today", "2026-12-27"]), 0)
@@ -211,6 +248,7 @@ class HistoryCase(unittest.TestCase):
             "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
             "--run-id", "run-2", "--gate-result", "success",
             "--trusted", "--gate-kind", "master",
+            "--github-ref", "refs/heads/master",
             "--today", "2026-12-28",
         ])
         self.assertEqual(rc, 0)
@@ -220,7 +258,9 @@ class HistoryCase(unittest.TestCase):
         self.assertEqual(len([r for r in raw if r["run_id"] == "run-2"]), 4)
 
     def test_retention_prunes_expired_raw_records(self):
-        args = self.base_args() + ["--trusted", "--gate-kind", "nightly", "--today", "2026-12-28"]
+        args = self.base_args() + ["--trusted", "--gate-kind", "nightly",
+                                   "--github-ref", "refs/heads/master",
+                                   "--today", "2026-12-28"]
         self.assertEqual(history.main(["update", *args]), 0)
         # Add a 91-day-old raw record and re-run pruning.
         raw = self.dir / "raw.jsonl"

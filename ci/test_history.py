@@ -7,8 +7,9 @@ and rolling p50/p95 + pass/fail counts aggregated over 12 months. It also
 records consecutive scheduled full-gate passes used for quarantine exit (N=5).
 
 Security policy enforced here:
-* ``update`` requires ``--trusted`` AND an explicit trusted gate kind
-  (``master`` or ``nightly``); PR/push/merge_group calls are rejected.
+* ``update`` requires ``--trusted``, an explicit trusted gate kind
+  (``master`` or ``nightly``), and ``--github-ref refs/heads/master``;
+  PR/push/merge_group/non-master calls are rejected.
 * ``read`` is read-only: PR workflows fetch the branch read-only and consume
   its data as scheduling hints only. History is never embedded in manifests.
 * Only JSON data written by this module is accepted on read; intake is bounded.
@@ -271,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     up.add_argument("--today", default=None, help="UTC date YYYY-MM-DD (for tests)")
     up.add_argument("--trusted", action="store_true",
                     help="required acknowledgment that this runs in the trusted workflow")
+    up.add_argument("--github-ref", default=None,
+                    help="workflow git ref; writes require refs/heads/master")
 
     rd = sub.add_parser("read", help="read-only timing hints for scheduling")
     rd.add_argument("--history-dir", required=True)
@@ -286,6 +289,10 @@ def main(argv: list[str] | None = None) -> int:
         if not args.trusted or args.gate_kind not in TRUSTED_UPDATE_GATES:
             print("test-history updates are restricted to trusted master/nightly "
                   "workflows (--trusted --gate-kind master|nightly)", file=sys.stderr)
+            return 2
+        if args.github_ref != "refs/heads/master":
+            print("test-history writes are restricted to refs/heads/master "
+                  f"(got {args.github_ref!r})", file=sys.stderr)
             return 2
         day = utc_day(args.today)
         history = Path(args.history_dir)

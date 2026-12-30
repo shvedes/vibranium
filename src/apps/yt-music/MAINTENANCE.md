@@ -9,7 +9,7 @@ Read with:
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the backend works.
 - [PROVIDER-RESEARCH.md](PROVIDER-RESEARCH.md): evidence, and the
   access-control boundary in PROVIDER-RESEARCH.md, which every fix must respect.
-- [HANDOFF.md](HANDOFF.md): open work.
+- [Implementation notes](../../../docs/design/yt-music.md): open work.
 
 ## 1. Where the YouTube-specific code is
 

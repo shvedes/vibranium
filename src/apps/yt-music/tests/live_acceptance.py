@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in live acceptance for the anonymous InnerTube playback profile.
 
-This is HANDOFF 's live procedure: a private PipeWire graph, one
+This is the design doc's live procedure: a private PipeWire graph, one
 live search, playback of the first result, sink-monitor capture and
 control-path checks. It is never part of the default/offline suites:
 it refuses to run unless VB_YT_LIVE_ACCEPT=1 is set in the environment

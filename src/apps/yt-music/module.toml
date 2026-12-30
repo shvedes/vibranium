@@ -10,7 +10,6 @@ root = "src/apps/yt-music"
 source = [
   "src/apps/yt-music/ARCHITECTURE.md",
   "src/apps/yt-music/EXTENDING.md",
-  "src/apps/yt-music/HANDOFF.md",
   "src/apps/yt-music/MAINTENANCE.md",
   "src/apps/yt-music/Makefile",
   "src/apps/yt-music/PROVIDER-RESEARCH.md",

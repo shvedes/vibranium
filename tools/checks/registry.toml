@@ -37,6 +37,15 @@ description = "CODEOWNERS is generated from manifests and governance (no drift)"
 non_vacuity = "tools/test-runner/selftests/test_manifest.py"
 
 [[check]]
+id = "agents-map-drift"
+owner = "test-infrastructure"
+scope = ["AGENTS.md", "**/module.toml", "governance.toml"]
+entrypoint = "tools/test-runner/manifest.py"
+args = ["--root", ".", "--check-agents", "AGENTS.md"]
+description = "the generated module map in root AGENTS.md matches module manifests and governance"
+non_vacuity = "tools/test-runner/selftests/test_manifest.py"
+
+[[check]]
 id = "architecture/imports"
 owner = "test-infrastructure"
 scope = ["shell/**", "qml/Vibranium/Common/Ui/**"]

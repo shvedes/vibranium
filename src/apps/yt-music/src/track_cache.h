@@ -1,6 +1,6 @@
 #pragma once
 
-// Track cache (HANDOFF.md): whole songs kept on disk so playback
+// Track cache (docs/design/yt-music.md): whole songs kept on disk so playback
 // does not depend on the network once a song is here.
 //
 // What it holds: the compressed audio exactly as the provider serves it

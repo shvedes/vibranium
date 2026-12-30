@@ -56,7 +56,8 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("src/build/component.mk", "bucket", "repo-build")
         self.assertOwner("docs/user/install.md", "bucket", "docs")
         self.assertOwner("mkdocs.yml", "bucket", "docs")
-        self.assertOwner("shell/AGENTS.md", "bucket", "docs")
+        self.assertOwner("AGENTS.md", "bucket", "docs")
+        self.assertOwner("docs/design/shell.md", "bucket", "docs")
         self.assertOwner(".agents/skills/vb-dev/SKILL.md", "bucket", "docs")
         self.assertOwner("src/ARCHITECTURE.md", "bucket", "docs")
         self.assertOwner("specs/test-architecture/proposal-v5.md",
