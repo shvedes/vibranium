@@ -91,7 +91,9 @@ set(TE_UNIT_SOURCES
     src/fileio.cpp
     src/linediff.cpp
     src/history.cpp
-    src/vim.cpp)
+    src/vim.cpp
+    src/vimcommands.cpp
+    src/vimkeys.cpp)
 set(TE_SERVICE_SOURCES ${TE_UNIT_SOURCES} src/backendtypes.cpp src/service.cpp)
 
 add_executable(vb-app-text-editor
