@@ -7,8 +7,20 @@ owner = "default"
 api = []
 uses = []
 root = "src/apps/document-viewer"
-source = ["src/apps/document-viewer/**"]
-tests = []
+source = [
+  "src/apps/document-viewer/ARCHITECTURE.md",
+  "src/apps/document-viewer/Makefile",
+  "src/apps/document-viewer/app/**",
+  "src/apps/document-viewer/build/**",
+  "src/apps/document-viewer/module.toml",
+  "src/apps/document-viewer/qml/**",
+  "src/apps/document-viewer/share/**",
+  "src/apps/document-viewer/src/**",
+]
+tests = [
+  "src/apps/document-viewer/tests/component/document-viewer-dialogs-test.sh",
+  "src/apps/document-viewer/tests/unit/document-viewer-navigation.test.mjs",
+]
 fixtures = []
 
 [build]
@@ -18,3 +30,22 @@ env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
 description = "Document Viewer application, MuPDF engine plugin and QML module"
 produces = ["bin/vb-app-document-viewer", "libexec/libvb-document-viewer-engine.so", "qml/DocumentViewer/DocumentViewerWindow.qml"]
 make_targets = ["all"]
+
+[[target]]
+id = "app/document-viewer/component/document-viewer-dialogs"
+file = "src/apps/document-viewer/tests/component/document-viewer-dialogs-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+capabilities = ["filesystem"]
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "app/document-viewer/unit/document-viewer-navigation"
+file = "src/apps/document-viewer/tests/unit/document-viewer-navigation.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2

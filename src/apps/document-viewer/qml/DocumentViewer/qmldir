@@ -4,4 +4,10 @@ singleton Paths 1.0 Paths.qml
 singleton ShellState 1.0 ShellState.qml
 singleton Icons 1.0 Icons.qml
 DocumentViewerController 1.0 DocumentViewerController.qml
+DocumentViewerDialogs 1.0 DocumentViewerDialogs.qml
+DocumentViewerSettingsDialogs 1.0 DocumentViewerSettingsDialogs.qml
+DocumentViewerPromptDialogs 1.0 DocumentViewerPromptDialogs.qml
+DocumentViewerTextDialogs 1.0 DocumentViewerTextDialogs.qml
+DocumentViewerFormDialogs 1.0 DocumentViewerFormDialogs.qml
+DocumentViewerSignatureDialogs 1.0 DocumentViewerSignatureDialogs.qml
 DocumentViewerWindow 1.0 DocumentViewerWindow.qml
