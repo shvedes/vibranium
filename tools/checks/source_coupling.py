@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -160,9 +161,22 @@ def _is_test_file(rel: str, root: Path) -> bool:
 
 
 def _walk_tests(root: Path) -> list[str]:
+    # Prefer tracked/untracked-non-ignored paths so generated build copies
+    # (e.g. src/apps/*/build/qml/...) are never mistaken for test sources.
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z",
+             "--cached", "--others", "--exclude-standard"],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        listed = [p.decode("utf-8") for p in proc.stdout.split(b"\0") if p]
+        if listed:
+            return sorted(rel for rel in listed if _is_test_file(rel, root))
+    except (OSError, subprocess.CalledProcessError):
+        pass
     out = []
     for base, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
+        dirs[:] = sorted(d for d in dirs
+                         if d not in (".git", "__pycache__", "build", "site", ".work"))
         for name in sorted(files):
             full = Path(base) / name
             rel = full.relative_to(root).as_posix()
@@ -412,7 +426,7 @@ def scan_file(root: Path, rel: str, target: str,
 
 
 _DELEGATED_SUITE = re.compile(
-    r"tools/checks/policy/legacy-suites/[A-Za-z0-9_./-]+\.(?:sh|mjs|py)"
+    r"tools/checks/policy/legacy-suites/[A-Za-z0-9_./-]+\.(?:sh|mjs|js|py|qml)"
 )
 
 

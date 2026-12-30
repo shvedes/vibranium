@@ -687,6 +687,15 @@ reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
 expires = "2027-12-31"
 
 [[exemption]]
+target = "shell-feature/bar/component/playback-clock-reactive"
+file = "shell/features/bar/tests/component/playback-clock-reactive-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:212522bd24dcad53"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
 target = "shell-feature/bar/contract/downloader-cli"
 file = "shell/features/bar/tests/contract/downloader-cli-test.sh"
 kind = "delegated-legacy-suite"
@@ -876,6 +885,33 @@ reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
 expires = "2027-12-31"
 
 [[exemption]]
+target = "shell-feature/launcher/component/launcher-dot-phase"
+file = "shell/features/launcher/tests/component/launcher-dot-phase-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:2e5443c9cf8e3ff1"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
+target = "shell-feature/launcher/component/launcher-fit-edge"
+file = "shell/features/launcher/tests/component/launcher-fit-edge-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:fe2789a04a7242f3"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
+target = "shell-feature/launcher/component/launcher-reactive-guards"
+file = "shell/features/launcher/tests/component/launcher-reactive-guards-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:ea17da43b88774c8"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
 target = "shell-feature/launcher/unit/launcher"
 file = "shell/features/launcher/tests/unit/launcher.test.mjs"
 kind = "delegated-legacy-suite"
@@ -898,6 +934,33 @@ target = "shell-feature/launcher/unit/launcher-help-text"
 file = "shell/features/launcher/tests/unit/launcher-help-text.test.mjs"
 kind = "delegated-legacy-suite"
 site = "delegated-legacy-suite:9566b228617af642"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
+target = "shell-feature/lyrics/component/lyrics-scroll-return"
+file = "shell/features/lyrics/tests/component/lyrics-scroll-return-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:8ec0c317cfcf92c0"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
+target = "shell-feature/lyrics/component/lyrics-seek-swap"
+file = "shell/features/lyrics/tests/component/lyrics-seek-swap-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:b04b4a5cc8936acb"
+owner = "test-infrastructure"
+reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
+expires = "2027-12-31"
+
+[[exemption]]
+target = "shell-feature/menu/component/menu-close-shrink-frames"
+file = "shell/features/menu/tests/component/menu-close-shrink-frames-test.sh"
+kind = "delegated-legacy-suite"
+site = "delegated-legacy-suite:2f4172ef85a6342c"
 owner = "test-infrastructure"
 reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
 expires = "2027-12-31"
@@ -1132,69 +1195,6 @@ target = "shell-service/weather/unit/services-calendar-weather"
 file = "shell/services/weather/tests/unit/services-calendar-weather.test.mjs"
 kind = "delegated-legacy-suite"
 site = "delegated-legacy-suite:b59883eefb341b29"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Core/tests/unit/collections.test.mjs"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Core/tests/unit/collections.test.mjs"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:20cd30827cd1e104"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:277d42b62a1d6715"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/focus-test.sh"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/focus-test.sh"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:ec3fae8626fd2aa4"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/textinput-test.sh"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/textinput-test.sh"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:129fe8128c1f6148"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:123c3b01a447fade"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/unit/marquee.test.mjs"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/unit/marquee.test.mjs"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:a1bffe46cd71e4a2"
-owner = "test-infrastructure"
-reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
-expires = "2027-12-31"
-
-[[exemption]]
-target = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs"
-file = "src/apps/file-manager/build/qml/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs"
-kind = "delegated-legacy-suite"
-site = "delegated-legacy-suite:ca3594a4ac6988d9"
 owner = "test-infrastructure"
 reason = "legacy catalog wrapper delegates to an unconverted policy-plane suite"
 expires = "2027-12-31"
