@@ -25,3 +25,6 @@ DocumentViewerPointerActions 1.0 DocumentViewerPointerActions.qml
 DocumentViewerSelection 1.0 DocumentViewerSelection.qml
 DocumentViewerDocumentActions 1.0 DocumentViewerDocumentActions.qml
 DocumentViewerPreferences 1.0 DocumentViewerPreferences.qml
+DocumentViewerDocumentLifecycle 1.0 DocumentViewerDocumentLifecycle.qml
+DocumentViewerSession 1.0 DocumentViewerSession.qml
+DocumentViewerFileActions 1.0 DocumentViewerFileActions.qml
