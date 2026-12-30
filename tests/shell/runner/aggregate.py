@@ -36,6 +36,13 @@ REQUIRED_PROVENANCE_KEYS = (
     "image_digest", "bundle_digest", "packages_digest", "manifest_digest",
     "dependency_digest",
 )
+# Optional run-level fields plan_freeze may add to the frozen plan's
+# provenance; format-checked here too so the aggregate does not accept
+# garbage the producer would have rejected.
+OPTIONAL_PROVENANCE_KEYS = (
+    "clean_build", "build_manifest_digest", "case_manifest_digest",
+)
+CLEAN_BUILD_VALUES = frozenset({"pass", "fail", "not-required"})
 # Run-level provenance that must be identical across every shard's result
 # records and must equal the frozen plan's provenance.
 PROVENANCE_BINDING_KEYS = ("plan_digest", *REQUIRED_PROVENANCE_KEYS)
@@ -57,8 +64,14 @@ DEFAULT_PROVENANCE = {
 }
 
 
-def validate_provenance(provenance: dict, *, require_all: bool = True) -> list[str]:
-    """Validate provenance fields and formats; fail closed on gaps."""
+def validate_provenance(provenance: dict, *, require_all: bool = True,
+                        strict_keys: bool = False) -> list[str]:
+    """Validate provenance fields and formats; fail closed on gaps.
+
+    ``strict_keys`` additionally rejects keys outside the required and
+    optional provenance sets; it is for frozen-plan provenance dicts,
+    not result records (whose own fields are not provenance keys).
+    """
     errors: list[str] = []
     if not isinstance(provenance, dict):
         return ["provenance must be an object"]
@@ -70,6 +83,19 @@ def validate_provenance(provenance: dict, *, require_all: bool = True) -> list[s
         value = provenance[key]
         if not isinstance(value, str):
             errors.append(f"provenance {key} must be a string")
+    if strict_keys:
+        allowed = set(REQUIRED_PROVENANCE_KEYS) | set(OPTIONAL_PROVENANCE_KEYS)
+        for key in sorted(set(provenance) - allowed):
+            errors.append(f"provenance has unknown field {key!r}")
+    if "clean_build" in provenance and (
+            not isinstance(provenance["clean_build"], str)
+            or provenance["clean_build"] not in CLEAN_BUILD_VALUES):
+        errors.append("provenance clean_build must be pass, fail or not-required")
+    for key in ("build_manifest_digest", "case_manifest_digest"):
+        if key in provenance and (
+                not isinstance(provenance[key], str)
+                or not HEX64.match(provenance[key])):
+            errors.append(f"provenance {key} must be 64 lowercase hex characters")
     if errors:
         return errors
     gate = provenance.get("gate_kind", "")
@@ -117,11 +143,18 @@ def load_plan(path: Path) -> tuple[dict | None, list[str]]:
     # Phase 0 producer is merged. A missing field is therefore the legacy
     # shape produced by a pre-interface trusted base; accept it only after the
     # digest/provenance checks below, while any present value must match.
-    if ("interface_version" in plan
-            and plan.get("interface_version") != CI_INTERFACE_VERSION):
-        return None, [f"plan has mismatched interface_version "
-                      f"(expected {CI_INTERFACE_VERSION}, "
-                      f"got {plan.get('interface_version')!r})"]
+    # The shim is bounded by that rollout: once the Phase 0 producer is on
+    # the base ref, versionless plans must be rejected here. Warn loudly
+    # whenever the legacy path is taken so the shim cannot pass unnoticed.
+    if "interface_version" in plan:
+        if plan.get("interface_version") != CI_INTERFACE_VERSION:
+            return None, [f"plan has mismatched interface_version "
+                          f"(expected {CI_INTERFACE_VERSION}, "
+                          f"got {plan.get('interface_version')!r})"]
+    else:
+        print("aggregate: WARNING: frozen plan has no interface_version "
+              "(legacy pre-interface shape); accepting only because its "
+              "digest and provenance validate below", file=sys.stderr)
     if not isinstance(plan.get("targets"), list):
         return None, ["plan targets must be a list"]
     seen = set()
@@ -140,6 +173,10 @@ def load_plan(path: Path) -> tuple[dict | None, list[str]]:
         ids.append(tid)
         if not isinstance(t.get("profiles"), list):
             errors.append(f"plan target {tid!r} has no profiles list")
+        elif not t["profiles"]:
+            # An empty profiles list would let a headless target dodge the
+            # skipped-headless rejection below; it is malformed, not a pass.
+            errors.append(f"plan target {tid!r} has an empty profiles list")
     if not plan["targets"]:
         errors.append("plan has no targets (empty selection is not a passing plan)")
     digest = plan.get("digest")
@@ -148,7 +185,8 @@ def load_plan(path: Path) -> tuple[dict | None, list[str]]:
     if "provenance" not in plan:
         errors.append("plan provenance is missing")
     else:
-        errors.extend(f"plan {e}" for e in validate_provenance(plan.get("provenance")))
+        errors.extend(f"plan {e}" for e in validate_provenance(
+            plan.get("provenance"), strict_keys=True))
     return plan, errors
 
 
@@ -285,7 +323,8 @@ def aggregate(plan: dict, record_files: list[Path]) -> tuple[int, dict, list[str
         errors.append("frozen plan provenance is missing")
         plan_prov = {}
     else:
-        errors.extend(f"frozen plan {e}" for e in validate_provenance(plan_prov))
+        errors.extend(f"frozen plan {e}" for e in validate_provenance(
+            plan_prov, strict_keys=True))
     bound: dict[str, str] = {}
     for tid, rec in by_id.items():
         if rec.get("affected_non_gate"):

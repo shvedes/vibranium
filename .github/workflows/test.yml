@@ -111,7 +111,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # Full history: the size-ratchet base comparison reads the base
+          # revision's baseline and file sizes from git inside the container.
+          fetch-depth: 0
 
       - name: Prepare scratch and runner identity
         run: |
@@ -251,6 +253,7 @@ jobs:
             --security-opt no-new-privileges:true \
             -e HOME=/scratch/home \
             -e PYTHONDONTWRITEBYTECODE=1 \
+            -e "GITHUB_BASE_SHA=${{ steps.identity.outputs.base_sha }}" \
             -v "$CI_SCRATCH/passwd:/etc/passwd:ro" \
             -v "$CI_SCRATCH/group:/etc/group:ro" \
             -v "$CI_SCRATCH/repo:/repo:ro" \
@@ -483,9 +486,17 @@ jobs:
         if: github.event_name == 'pull_request' || needs.checks.outputs.gate_kind != 'pr'
         run: |
           # Build/packaging/migration inputs require cold build on PRs;
-          # full required gates always verify a cold build.
+          # full required gates always verify a cold build. The trigger
+          # over-matches (any Makefile/*.mk/CMakeLists.txt at any depth):
+          # a needless cold build is cheap, a missed one masks breakage
+          # behind the shared cache. A failing diff fails the step closed
+          # instead of reading as "no build inputs changed".
           if [ "${{ needs.checks.outputs.gate_kind }}" = "pr" ]; then
-            if ! git diff --name-only "${{ needs.checks.outputs.base_sha }}...${{ needs.checks.outputs.head_sha }}" | grep -Eq '^(Makefile|src/build/|src/[^/]+/[^/]+/(Makefile|.*\.mk)$|.*\.mk$|install/|install\.sh|migrations/)'; then
+            if ! changed_files="$(git diff --name-only "${{ needs.checks.outputs.base_sha }}...${{ needs.checks.outputs.head_sha }}")"; then
+              echo "cold-build trigger: git diff failed" >&2
+              exit 1
+            fi
+            if ! grep -Eq '(^|/)Makefile$|(^|/)GNUmakefile$|\.mk$|(^|/)CMakeLists\.txt$|^src/build/|^install/|^install\.sh$|^migrations/' <<< "$changed_files"; then
               echo "result=not-required" >> "$GITHUB_OUTPUT"
               exit 0
             fi

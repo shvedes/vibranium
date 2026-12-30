@@ -63,6 +63,17 @@ class PlanFreezeCase(unittest.TestCase):
             out += ["--provenance", f"{key}={value}"]
         return out
 
+    def test_freeze_rejects_empty_profiles(self):
+        static = json.loads(json.dumps(self.static))
+        static["targets"][0]["profiles"] = []
+        bad_path = self.root / "empty-profiles.json"
+        bad_path.write_text(json.dumps(static), encoding="utf-8")
+        out = self.root / "frozen.json"
+        self.assertEqual(plan_freeze.main(
+            ["--static-plan", str(bad_path), "--out", str(out),
+             *self.prov_args()]), 2)
+        self.assertFalse(out.exists())
+
     def test_freeze_matches_aggregate_digest(self):
         out = self.root / "frozen.json"
         rc = plan_freeze.main(["--static-plan", str(self.static_path), "--out", str(out),
@@ -315,15 +326,109 @@ class HistoryCase(unittest.TestCase):
     def test_repair_drops_corrupt_records_and_resets_recovery(self):
         self.dir.mkdir(parents=True)
         (self.dir / "raw.jsonl").write_text(
-            '{"schema": 1, "day": "2026-12-01"}\nnot-json\n', encoding="utf-8")
+            json.dumps({"schema": 1, "day": "2026-12-01", "target": "x/unit/a",
+                        "platform": "linux-x86_64", "key": "k", "status": "OK"})
+            + '\n{"schema": 1, "day": "2026-12-01"}\nnot-json\n', encoding="utf-8")
         (self.dir / "aggregates.jsonl").write_text(
-            '{"schema": 1, "target": "x"}\n{"schema": 99}\n', encoding="utf-8")
+            json.dumps({"schema": 1, "target": "x/unit/a",
+                        "platform": "linux-x86_64", "image": "sha256:abc",
+                        "key": "k", "window_end": "2026-12-01"})
+            + '\n{"schema": 1, "target": "x"}\n{"schema": 99}\n', encoding="utf-8")
         (self.dir / "recovery.json").write_text("{broken", encoding="utf-8")
-        self.assertEqual(history.main(["repair", "--history-dir", str(self.dir)]), 0)
+        # Repair rewrites history, so it is gated like update.
+        self.assertEqual(history.main(["repair", "--history-dir", str(self.dir)]), 2)
+        self.assertEqual(history.main(
+            ["repair", "--history-dir", str(self.dir), "--trusted"]), 0)
         self.assertEqual(len(history.read_jsonl(self.dir / "raw.jsonl")), 1)
         self.assertEqual(len(history.read_jsonl(self.dir / "aggregates.jsonl")), 1)
         rec = json.loads((self.dir / "recovery.json").read_text(encoding="utf-8"))
         self.assertEqual(rec, {"schema": 1, "keys": {}})
+
+    def test_trim_oldest_rows_fits_bound(self):
+        rows = [{"schema": 1, "day": "2026-12-01", "target": f"x/unit/t{i}",
+                 "platform": "linux-x86_64", "key": "k", "status": "OK"}
+                for i in range(10)]
+        kept, dropped = history._trim_oldest_rows(rows, max_bytes=400)
+        self.assertEqual(dropped, len(rows) - len(kept))
+        self.assertTrue(kept)
+        # Newest rows survive; oldest are dropped first.
+        self.assertEqual(kept[-1]["target"], "x/unit/t9")
+        size = sum(len((json.dumps(r, sort_keys=True) + "\n").encode("utf-8"))
+                   for r in kept)
+        self.assertLessEqual(size, 400)
+
+    def test_repair_trims_oversize_history(self):
+        from unittest import mock
+        self.dir.mkdir(parents=True)
+        lines = [json.dumps({"schema": 1, "day": "2026-12-01",
+                             "target": f"x/unit/t{i}", "platform": "linux-x86_64",
+                             "key": "k", "status": "OK"}) for i in range(20)]
+        (self.dir / "raw.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (self.dir / "aggregates.jsonl").write_text("", encoding="utf-8")
+        with mock.patch.object(history, "MAX_RESULTS_BYTES", 400):
+            rc = history.main(["repair", "--history-dir", str(self.dir), "--trusted"])
+        self.assertEqual(rc, 0)
+        kept = history.read_jsonl(self.dir / "raw.jsonl")
+        self.assertTrue(kept)
+        self.assertEqual(kept[-1]["target"], "x/unit/t19")
+        self.assertLessEqual((self.dir / "raw.jsonl").stat().st_size, 400)
+
+    def test_update_self_heals_bad_recovery_json(self):
+        args = self.base_args() + ["--trusted", "--gate-kind", "master",
+                                    "--github-ref", "refs/heads/master",
+                                    "--today", "2026-12-28"]
+        self.dir.mkdir(parents=True)
+        (self.dir / "recovery.json").write_text("{broken", encoding="utf-8")
+        self.assertEqual(history.main(["update", *args]), 0)
+        (self.dir / "recovery.json").write_text("[]", encoding="utf-8")
+        self.assertEqual(history.main(["update", *args]), 0)
+        rec = json.loads((self.dir / "recovery.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["schema"], 1)
+
+    def test_recovery_run_order_is_numeric(self):
+        def row(run, status):
+            return {"schema": 1, "day": "2026-12-28", "target": "x/unit/q",
+                    "platform": "linux-x86_64", "image": "sha256:abc",
+                    "key": "q", "status": status, "duration_ms": 10,
+                    "gate_kind": "master", "source_sha": "0",
+                    "run_id": f"{run}-1", "shard": ""}
+        key = history.recovery_key("x/unit/q", "linux-x86_64")
+        # Chronologically last run (10) fails: streak is 0, not 5.
+        rows = [row(n, "OK") for n in range(2, 7)] + [row(10, "FAIL")]
+        rec = history.update_recovery(rows, {}, full_gate=True)
+        self.assertEqual(rec[key]["consecutive_passes"], 0)
+        self.assertEqual(rec[key]["last_run_id"], "10-1")
+        # A run-9 failure followed by five passes (10-14) is eligible.
+        rows = [row(9, "FAIL")] + [row(n, "OK") for n in range(10, 15)]
+        rec = history.update_recovery(rows, {}, full_gate=True)
+        self.assertEqual(rec[key]["consecutive_passes"], 5)
+        self.assertTrue(rec[key]["recovery_eligible"])
+
+    def test_recovery_prunes_legacy_image_scoped_keys(self):
+        rows = [{"schema": 1, "day": "2026-12-28", "target": "x/unit/q",
+                 "platform": "linux-x86_64", "image": "sha256:abc", "key": "q",
+                 "status": "OK", "duration_ms": 10, "gate_kind": "master",
+                 "source_sha": "0", "run_id": "99-1", "shard": ""}]
+        legacy = {"deadbeefcafebabe": {
+            "target": "x/unit/q", "platform": "linux-x86_64",
+            "image": "sha256:abc", "consecutive_passes": 99,
+            "required_passes": 5, "recovery_eligible": True,
+            "last_run_id": "1-1"}}
+        rec = history.update_recovery(rows, legacy, full_gate=True)
+        self.assertNotIn("deadbeefcafebabe", rec)
+        key = history.recovery_key("x/unit/q", "linux-x86_64")
+        self.assertEqual(rec[key]["consecutive_passes"], 1)
+
+    def test_update_tolerates_corrupt_existing_history(self):
+        self.dir.mkdir(parents=True)
+        (self.dir / "raw.jsonl").write_text("not-json\n", encoding="utf-8")
+        (self.dir / "aggregates.jsonl").write_text("{broken\n", encoding="utf-8")
+        args = self.base_args() + ["--trusted", "--gate-kind", "master",
+                                    "--github-ref", "refs/heads/master",
+                                    "--today", "2026-12-28"]
+        self.assertEqual(history.main(["update", *args]), 0)
+        self.assertEqual(history.main(["check", "--history-dir", str(self.dir),
+                                        "--today", "2026-12-28"]), 0)
 
     def test_multiple_shard_results_are_all_recorded(self):
         shard2 = Path(self.tmp.name) / "results-2.jsonl"
