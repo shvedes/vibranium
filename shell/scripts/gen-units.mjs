@@ -234,6 +234,8 @@ function globToRegExp(glob) {
 
 function readManifestSources(root) {
   const manifests = []
+  const shellDir = path.join(root, 'shell')
+  if (!fs.existsSync(shellDir)) return manifests
   const walkManifests = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => byPath(a.name, b.name))) {
       const full = path.join(dir, entry.name)
@@ -252,7 +254,7 @@ function readManifestSources(root) {
       }
     }
   }
-  walkManifests(root)
+  walkManifests(shellDir)
   return manifests
 }
 
