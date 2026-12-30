@@ -524,4 +524,23 @@ t_file "Find text icon exists" "$ICONS/text-search.svg"
 t_file "Replace text icon exists" "$ICONS/replace.svg"
 t_file "Go to line icon exists" "$ICONS/player/arrow-right-to-line.svg"
 
+ t_section "the split components lint clean"
+# qmllint resolves imports by file location, so stage the shared Vibranium
+# sibling beside the module under a private directory. A split file that
+# reads a root id from another file fails here as an unqualified access.
+if [[ -x $QMLLINT_BIN ]]; then
+  TE_LINT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-te-lint.XXXXXX")"
+  trap_add "rm -rf '$TE_LINT_DIR'"
+  ln -s "$VIBRANIUM_DIR/qml/Vibranium" "$TE_LINT_DIR/Vibranium"
+  TE_LINT_OUT="$TE_LINT_DIR/qmllint.txt"
+  TE_LINT_RC=0
+  "$QMLLINT_BIN" -I "$TE_LINT_DIR" \
+    "$FINDBAR" "$SETTINGS" "$STATUSBAR" "$TOPBAR" >"$TE_LINT_OUT" 2>&1 || TE_LINT_RC=$?
+  t_eq "qmllint accepts the split Text Editor components" "0" "$TE_LINT_RC"
+  t_empty "the split components have no unqualified accesses" \
+    "$(grep 'Unqualified access' "$TE_LINT_OUT" || true)"
+else
+  t_skip "the split components lint clean" "qmllint is not executable at $QMLLINT_BIN"
+fi
+
 t_summary
