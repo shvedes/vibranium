@@ -544,6 +544,104 @@ moved_at = 2026-12-01
         self.write("tests/retirement.toml", moved)
         self.assertErr("moved module still exists")
 
+    def test_numeric_nonfinite_rejected(self):
+        for value in ("inf", "nan", "1e999"):
+            self.write("src/apps/x/module.toml",
+                       MOD_X.replace("deadline_s = 240", f"deadline_s = {value}"))
+            self.assertErr("deadline_s must be a positive number")
+
+    def test_api_glob_matching_no_files_rejected(self):
+        self.write("src/apps/x/module.toml",
+                   MOD_X.replace('api = ["src/apps/x/qml/X.qml"]',
+                                 'api = ["src/apps/x/qml/Missing.qml"]'))
+        self.assertErr("matches no tracked files")
+
+    def test_unclaimed_scannable_file_rejected(self):
+        self.write("src/apps/x/src/secret.cpp", "#include <x>\n")
+        self.write("src/apps/x/module.toml", MOD_X.replace(
+            'source = ["src/apps/x/src/**", "src/apps/x/qml/**"]',
+            'source = ["src/apps/x/src/main.cpp", "src/apps/x/qml/**"]'))
+        self.assertErr("not claimed by any role")
+
+    def test_chained_moved_module_and_target_validate(self):
+        moved = '''schema = 1
+[[moved]]
+kind = "module"
+from = "w"
+to = ["q"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+[[moved]]
+kind = "module"
+from = "q"
+to = ["y"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+[[moved]]
+kind = "target"
+from = "x/unit/old"
+to = ["x/unit/mid"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+[[moved]]
+kind = "target"
+from = "x/unit/mid"
+to = ["x/unit/doc"]
+owner = "test-governance"
+reason = "rename"
+moved_at = 2026-12-01
+'''
+        self.write("tests/retirement.toml", moved)
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+
+    def test_produces_glob_glob_and_question_overlap_rejected(self):
+        self.write("src/lib/y/Makefile", "all:\n\ttrue\n")
+        y_build = MOD_Y + '''
+[build]
+builder = "make"
+component = "src/lib/y"
+produces = ["build/**/out"]
+'''
+        # glob-vs-glob: build/*/out and build/**/out share the build/ prefix
+        self.write("src/lib/y/module.toml", y_build)
+        self.write("src/apps/x/module.toml", MOD_X.replace(
+            'produces = ["bin/vb-app-x", "tests/x-unit"]',
+            'produces = ["bin/vb-app-x", "tests/x-unit", "build/*/out"]'))
+        self.assertErr("build.produces overlap")
+        # '?' glob vs literal it matches
+        self.write("src/lib/y/module.toml", y_build.replace(
+            'produces = ["build/**/out"]', 'produces = ["build/x-1"]'))
+        self.write("src/apps/x/module.toml", MOD_X.replace(
+            'produces = ["bin/vb-app-x", "tests/x-unit"]',
+            'produces = ["bin/vb-app-x", "tests/x-unit", "build/x-?"]'))
+        self.assertErr("build.produces overlap")
+        # Same-prefix globs with disjoint literal final segments do not
+        # collide: build/*/out vs build/*/other is fine.
+        self.write("src/lib/y/module.toml", y_build.replace(
+            'produces = ["build/**/out"]', 'produces = ["build/*/other"]'))
+        self.write("src/apps/x/module.toml", MOD_X.replace(
+            'produces = ["bin/vb-app-x", "tests/x-unit"]',
+            'produces = ["bin/vb-app-x", "tests/x-unit", "build/*/out"]'))
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+
+    def test_long_successor_chain_does_not_recurse(self):
+        lines = ["schema = 1"]
+        count = 1200
+        for i in range(count):
+            nxt = f"x/unit/old{i + 1}" if i + 1 < count else "x/unit/doc"
+            lines.append(
+                f'[[retired]]\nkind = "target"\nid = "x/unit/old{i}"\n'
+                f'owner = "test-governance"\nreason = "replaced"\n'
+                f'successors = ["{nxt}"]\nremoved_at = 2026-12-01\n')
+        self.write("tests/retirement.toml", "\n".join(lines))
+        _, _, _, errors = self.validate()
+        self.assertEqual(errors, [])
+
     def test_manifest_discovery_requires_exact_module_toml_name(self):
         self.write("src/apps/x/evilmodule.toml", "not = [valid\n")
         _, _, _, errors = self.validate()

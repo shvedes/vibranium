@@ -123,7 +123,11 @@ jobs:
           set -euo pipefail
           # Components come from the validated module manifests: one build
           # declaration per module, never a hand-maintained directory glob.
-          mapfile -t components < <(python3 - <<'PY'
+          # Components are written to a file first so a derivation failure
+          # fails this step loudly (process substitution would swallow the
+          # python exit status and only the empty check would notice).
+          components_file="$(mktemp)"
+          python3 - > "$components_file" <<'PY'
           import subprocess, tomllib
           from pathlib import Path
           files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
@@ -144,10 +148,35 @@ jobs:
               components.add(component)
           if not components:
               raise SystemExit("no manifest build components found")
+          # Every shipped component directory must be traced: an app/service/
+          # tool Makefile with no manifest build component is silent CodeQL
+          # coverage loss, so fail here instead of building around it.
+          Makefile_dirs = {
+              str(Path(rel).parent) for rel in files
+              if Path(rel).name == "Makefile"
+              and rel.startswith(("src/apps/", "src/services/", "src/tools/"))
+              and len(Path(rel).parts) == 4
+          }
+          missing = sorted(Makefile_dirs - components)
+          if missing:
+              raise SystemExit(
+                  "component Makefiles without a manifest build component: "
+                  + ", ".join(missing))
+          # BUILD_DIR names flatten '/' to '-'; two components must never
+          # flatten to the same directory.
+          flattened = {}
+          for component in sorted(components):
+              key = component.replace("/", "-")
+              if key in flattened:
+                  raise SystemExit(
+                      f"CodeQL BUILD_DIR collision: {flattened[key]!r} and "
+                      f"{component!r} both flatten to {key!r}")
+              flattened[key] = component
           for component in sorted(components):
               print(component)
           PY
-          )
+          mapfile -t components < "$components_file"
+          rm -f "$components_file"
           if [ "${#components[@]}" -eq 0 ]; then
             echo "no manifest build components found" >&2
             exit 1

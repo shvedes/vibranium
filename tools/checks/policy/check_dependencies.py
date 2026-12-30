@@ -18,7 +18,6 @@ not silently pass.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import os
 import re
@@ -38,25 +37,29 @@ LEGACY_FIELDS = {"module", "owner", "reason", "retires_when"}
 EXEMPTION_FIELDS = {"module", "kind", "scope", "owner", "reason", "retires_when"}
 
 CPP_INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
-CPP_INCLUDE_IDENT = re.compile(r'^\s*#\s*include\s+([A-Za-z_][A-Za-z0-9_]*)\s*$')
+CPP_INCLUDE_IDENT = re.compile(r'^\s*#\s*include\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?://.*)?$')
 CPP_DEFINE = re.compile(r'^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\s+[<"]([^>"]+)[>"]')
 QML_URI_IMPORT = re.compile(
-    r'^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+[0-9]+(?:\.[0-9]+)?)?(?:\s+as\s+\w+)?\s*$'
+    r'^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s+[0-9]+(?:\.[0-9]+)?)?(?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$'
 )
-QML_REL_IMPORT = re.compile(r'^\s*import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*$')
-QML_JS_IMPORT = re.compile(r'^\s*\.import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*$')
+QML_REL_IMPORT = re.compile(r'^\s*import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$')
+QML_JS_IMPORT = re.compile(r'^\s*\.import\s+["\']([^"\']+)["\'](?:\s+as\s+\w+)?\s*;?\s*(?://.*)?$')
 JS_IMPORT = re.compile(r'\bimport\s+(?:[^"\']*?\s+from\s+)?["\']([^"\']+)["\']')
+JS_EXPORT_FROM = re.compile(r'\bexport\s+(?:[^"\']*?\s+from\s+)["\']([^"\']+)["\']')
+JS_DYNAMIC_LITERAL = re.compile(r'\bimport\s*\(\s*["\']([^"\']+)["\']\s*\)')
 JS_REQUIRE = re.compile(r'\brequire\s*\(\s*["\']([^"\']+)["\']\s*\)')
 DYNAMIC_RESOLVED = re.compile(r'Qt\.resolvedUrl\s*\(\s*["\']([^"\']+)["\']')
 DYNAMIC_LITERAL_CALL = re.compile(
     r'Qt\.(?:resolvedUrl|createComponent|createQmlObject)\s*\(\s*["\']([^"\']+)["\']'
 )
 DYNAMIC_NONLITERAL = re.compile(
-    r'Qt\.(?:resolvedUrl|createComponent)\s*\(\s*(?!["\']|Qt\.resolvedUrl\s*\(\s*["\'])'
+    r'Qt\.(?:resolvedUrl|createComponent|createQmlObject)\s*\(\s*(?!["\']|Qt\.resolvedUrl\s*\(\s*["\'])'
 )
 DYNAMIC_IMPORT = re.compile(r'\bimport\s*\(\s*(?!["\'])')
-BASH_SOURCE = re.compile(r'^\s*(?:source|\.)\s+([^\s;#]+)')
+BASH_SOURCE = re.compile(
+    r'(?:^|[;&|()]|\bthen\b|\bdo\b|\bif\b|\bwhile\b|\buntil\b|!)\s*(?:source|\.)\s+([^\s;#]+)')
 BASH_ASSIGN = re.compile(r'^\s*(?:local\s+|readonly\s+|export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.+?)\s*$')
+BASH_VAR_REF = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)')
 
 
 def _load_ledger(path: Path, modules: dict[str, Any], gov: mf.Governance) -> tuple[dict, dict, list[str]]:
@@ -160,6 +163,25 @@ class Scanner:
         for f in all_files:
             if "/include/" in f:
                 self.include_by_suffix[f.split("/include/", 1)[1]] = f
+        # One level of macro indirection also reaches macros defined in a
+        # same-module header (the common `#include "cfg.h"` + `#include MAC`
+        # shape), not only macros defined earlier in the same file.
+        self.module_macros: dict[str, dict[str, str]] = {}
+        for f in all_files:
+            if not f.endswith((".h", ".hh", ".hpp", ".hxx")):
+                continue
+            owner = self.file_module.get(f)
+            if owner is None:
+                continue
+            try:
+                text = (root / f).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            table = self.module_macros.setdefault(owner.id, {})
+            for line in text.splitlines():
+                md = CPP_DEFINE.match(line)
+                if md:
+                    table[md.group(1)] = md.group(2)
 
     def _api_file_ok(self, target: mf.ModuleSpec, file_rel: str) -> bool:
         return any(mf._matches(file_rel, [ap]) for ap in target.api)
@@ -175,7 +197,14 @@ class Scanner:
     def _target_file_ref(self, m: mf.ModuleSpec, file: str, target_file: str,
                          kind: str, detail: str) -> None:
         target = self.file_module.get(target_file)
-        if target is m or target is None:
+        if target is m:
+            return
+        if target is None:
+            # A resolved repository file no module claims as source (test,
+            # fixture or unclaimed tree) is not a published API surface.
+            self._add(m, file, kind,
+                      f"reference to file owned by no module source: "
+                      f"{target_file} ({detail})")
             return
         self._target_module(m, target, file, kind, detail, target_file=target_file)
 
@@ -263,7 +292,7 @@ class Scanner:
             text = (self.root / file).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return
-        macros: dict[str, str] = {}
+        macros: dict[str, str] = dict(self.module_macros.get(m.id, {}))
         for line in text.splitlines():
             md = CPP_DEFINE.match(line)
             if md:
@@ -288,10 +317,14 @@ class Scanner:
                     continue
             else:
                 target = self._resolve_relative(file, inc, "include")
+                if target is None and inc in self.file_module:
+                    # Root-relative angle include naming a repository file
+                    # (e.g. <src/lib/y/include/y.h>) is a repo reference,
+                    # not a system header.
+                    target = inc
                 if target is None:
-                    # System and generated headers are not repository files;
-                    # an include naming a repository module path is handled
-                    # by the relative resolution above.
+                    # Remaining angle includes are system/generated headers,
+                    # which are not repository files.
                     if "<" in line and not inc.startswith(("vb/", ".")):
                         continue
                     if inc.startswith(("vb/", "../", "./")) or inc.endswith((".h", ".hpp")) and "/" in inc:
@@ -336,6 +369,13 @@ class Scanner:
             if DYNAMIC_NONLITERAL.search(line):
                 self._add(m, file, "dynamic-load",
                           "dynamic QML load with non-literal target requires an exemption")
+            for mm in JS_DYNAMIC_LITERAL.finditer(line):
+                target = self._resolve_relative(file, mm.group(1), "dynamic-load")
+                if target is None:
+                    self._add(m, file, "dynamic-load",
+                              f"unresolved dynamic import {mm.group(1)!r}")
+                else:
+                    self._target_file_ref(m, file, target, "dynamic-load", mm.group(1))
             if DYNAMIC_IMPORT.search(line):
                 self._add(m, file, "dynamic-load",
                           "dynamic import() expression requires an exemption")
@@ -365,7 +405,10 @@ class Scanner:
                 else:
                     self._target_file_ref(m, file, target, "js-import", ref)
                 continue
-            for mm in list(JS_IMPORT.finditer(line)) + list(JS_REQUIRE.finditer(line)):
+            refs = (list(JS_IMPORT.finditer(line)) + list(JS_EXPORT_FROM.finditer(line))
+                    + list(JS_DYNAMIC_LITERAL.finditer(line))
+                    + list(JS_REQUIRE.finditer(line)))
+            for mm in refs:
                 ref = mm.group(1)
                 if not ref.startswith((".", "/")):
                     self._add(m, file, "js-import", f"bare JS import {ref!r}")
@@ -384,30 +427,55 @@ class Scanner:
             text = (self.root / file).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return
+
+        def expand(value: str, variables: dict[str, str]) -> str:
+            def repl(match: re.Match) -> str:
+                name = match.group(1) or match.group(2)
+                return variables.get(name, match.group(0))
+            return BASH_VAR_REF.sub(repl, value)
+
+        # Record literal assignments, expanding references to known
+        # variables transitively (`Y="$D/y.sh"` with `D=...` known earlier
+        # resolves too). A second pass resolves forward references
+        # (`Y="$D/y.sh"` before `D=...`), which bash also expands at the
+        # source site. References to unknown variables stay $-marked and
+        # are findings at the source site below.
         variables: dict[str, str] = {}
+        assignments: list[tuple[str, str]] = []
         for line in text.splitlines():
+            if line.strip().startswith("#"):
+                continue
             ma = BASH_ASSIGN.match(line)
             if ma:
-                val = ma.group(2).strip().strip('"\'')
-                if val and not val.startswith("$"):
-                    variables[ma.group(1)] = val
+                assignments.append(
+                    (ma.group(1), ma.group(2).strip().strip('"\'').strip()))
+        for _pass in range(2):
+            for name, raw_value in assignments:
+                val = expand(raw_value, variables)
+                if val:
+                    variables[name] = val
         for line in text.splitlines():
-            ms = BASH_SOURCE.match(line)
+            if line.strip().startswith("#"):
+                continue
+            ms = BASH_SOURCE.search(line)
             if not ms:
                 continue
-            arg = ms.group(1).strip('"\'')
-            if arg.startswith("$"):
-                arg = variables.get(arg[1:].strip("{}"), arg)
+            raw = ms.group(1).strip('"\'')
+            arg = expand(raw, variables)
             if arg.startswith("vb-lib-"):
                 self._add(m, file, "bash-source",
                           f"bare {arg} source requires resolution or an exemption")
                 continue
-            if arg.startswith("$(") or arg.startswith("${"):
+            if "$" in arg:
                 self._add(m, file, "bash-source",
-                          f"indirect bash source {ms.group(1)!r} requires an exemption")
+                          f"indirect bash source {raw!r} requires an exemption")
                 continue
             target = self._resolve_relative(file, arg, "bash-source")
             if target is None:
+                if arg.startswith("/"):
+                    continue  # absolute system/staged path, not a repo file
+                self._add(m, file, "bash-source",
+                          f"unresolved bash source {arg!r}")
                 continue
             self._target_file_ref(m, file, target, "bash-source", arg)
 
@@ -417,7 +485,7 @@ class Scanner:
             matched = None
             for ex in self.exemptions:
                 if (ex.get("module") == f["module"] and ex.get("kind") == f["kind"]
-                        and fnmatch.fnmatchcase(f["file"], str(ex.get("scope", "")))):
+                        and mf._matches(f["file"], [str(ex.get("scope", ""))])):
                     ex["_used"] = True
                     matched = ex
                     break
@@ -457,8 +525,9 @@ def check(root: Path, ledger_path: Path, *, as_json: bool = False) -> int:
             "check": CHECK, "rule": f"dependency/{f['kind']}", "file": f["file"],
             "module": f["module"], "detail": f["detail"],
         })
-    for v in violations:
-        print("VB_POLICY_VIOLATION " + json.dumps(v, sort_keys=True))
+    if not as_json:
+        for v in violations:
+            print("VB_POLICY_VIOLATION " + json.dumps(v, sort_keys=True))
     if as_json:
         print(json.dumps({"check": CHECK, "violations": violations}, indent=2, sort_keys=True))
     else:

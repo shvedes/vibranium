@@ -166,6 +166,103 @@ retires_when = "when x declares uses/api"
         self.assertEqual(code, 1)
         self.assertIn("unresolved Vibranium include", out)
 
+    def test_angle_root_relative_include_is_a_repo_reference(self):
+        self.write("src/apps/x/src/x.cpp", "#include <src/lib/y/include/y.h>\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("undeclared dependency on lib/y", out)
+
+    def test_macro_include_trailing_comment_and_header_macro(self):
+        self.write("src/apps/x/src/x.cpp",
+                   '#define Y_H "../../../lib/y/include/y.h"\n#include Y_H // y\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+        self.write("src/apps/x/src/cfg.h",
+                   '#define Y_H "../../../lib/y/include/y.h"\n')
+        self.write("src/apps/x/src/x.cpp", '#include "cfg.h"\n#include Y_H\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+
+    def test_qml_uri_import_trailing_comment_is_matched(self):
+        self.write("src/apps/x/src/x.cpp", "")
+        self.write("src/apps/x/src/x.qml",
+                   "import Vibranium.Common.Core 1.0 // core\nItem {}\n")
+        code, out = self.run_check()
+        self.assertIn("unresolved module URI", out)
+        self.write("src/apps/x/src/x.qml",
+                   "import Vibranium.Common.Core 1.0;\nItem {}\n")
+        code, out = self.run_check()
+        self.assertIn("unresolved module URI", out)
+
+    def test_create_qml_object_nonliteral_requires_exemption(self):
+        self.write("src/apps/x/src/x.cpp", "")
+        self.write("src/apps/x/src/x.qml",
+                   "Item {\n  Component.onCompleted: Qt.createQmlObject(expression, this)\n}\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("dynamic QML load with non-literal target", out)
+
+    def test_js_dynamic_literal_and_export_from_are_scanned(self):
+        self.write("src/apps/x/src/x.cpp", "")
+        self.write("src/lib/y/src/y.mjs", "export const y = 1\n")
+        self.write("src/apps/x/src/x.mjs",
+                   'const m = await import("../../../lib/y/src/y.mjs")\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+        self.write("src/apps/x/src/x.mjs",
+                   'export { y } from "../../../lib/y/src/y.mjs"\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+
+    def test_bash_transitive_midline_and_unresolved_source(self):
+        self.write("src/apps/x/src/x.cpp", "")
+        self.write("src/lib/y/src/y.sh", "echo y\n")
+        self.write("src/apps/x/src/x.sh",
+                   'D="../../../lib/y/src"\nY="$D/y.sh"\nsource "$Y"\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+        self.write("src/apps/x/src/x.sh",
+                   "true && source ../../../lib/y/src/y.sh\n")
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+        self.write("src/apps/x/src/x.sh",
+                   "source ../../../lib/y/src/missing.sh\n")
+        code, out = self.run_check()
+        self.assertIn("unresolved bash source", out)
+        # Command-position forms and forward variable references resolve.
+        self.write("src/apps/x/src/x.sh",
+                   "if source ../../../lib/y/src/y.sh; then true; fi\n")
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+        self.write("src/apps/x/src/x.sh",
+                   'Y="$D/y.sh"\nD="../../../lib/y/src"\nsource "$Y"\n')
+        code, out = self.run_check()
+        self.assertIn("undeclared dependency on lib/y", out)
+
+    def test_reference_to_unowned_file_fails(self):
+        self.write("tools/thing.h", "int thing();\n")
+        self.write("src/apps/x/src/x.cpp", '#include "../../../../tools/thing.h"\n')
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("owned by no module source", out)
+
+    def test_exemption_scope_does_not_cross_directories(self):
+        self.write("src/apps/x/src/x.cpp", "")
+        self.write("src/apps/x/src/sub/x.qml",
+                   "Item {\n  Component.onCompleted: Qt.createComponent(expr)\n}\n")
+        self.write("ledger.toml", '''schema = 1
+[[exemption]]
+module = "app/x"
+kind = "dynamic-load"
+scope = "src/apps/x/src/*.qml"
+owner = "test-governance"
+reason = "dynamic target supplied by the host"
+retires_when = "when the loader becomes a static import"
+''')
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("stale exemption", out)
+
 
 def include_y() -> str:
     return '#include "../../../lib/y/include/y.h"\n'

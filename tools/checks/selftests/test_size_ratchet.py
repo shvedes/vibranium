@@ -2,10 +2,13 @@
 """Tests for the move-stable source-file size ratchet."""
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "policy"))
@@ -15,6 +18,14 @@ import check_size_ratchet as ratchet  # noqa: E402
 
 class RatchetCase(unittest.TestCase):
     def setUp(self):
+        # CI exports GITHUB_BASE_SHA into the harness process (and its
+        # non-vacuity subprocesses inherit it); synthetic temp roots are
+        # not that repo, so base mode must start scrubbed. The base
+        # comparison test sets it explicitly.
+        self._env_patch = mock.patch.dict(os.environ)
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+        os.environ.pop("GITHUB_BASE_SHA", None)
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.baseline = self.root / "baseline.toml"
@@ -101,6 +112,61 @@ class RatchetCase(unittest.TestCase):
         self.write_baseline({"src/gone.py": 900})
         violations, _, _ = self.evaluate()
         self.assertTrue(any("no live descendants" in v for v in violations), violations)
+
+    def test_cc_family_extensions_are_counted(self):
+        self.write_baseline({})
+        self.write("src/new.cc", 801)
+        violations, _, _ = self.evaluate()
+        self.assertTrue(any("new file src/new.cc" in v for v in violations), violations)
+
+    def test_baseline_limit_is_pinned_in_code(self):
+        self.write_baseline({}, limit=900)
+        self.write("src/new.py", 850)
+        violations, _, _ = self.evaluate()
+        self.assertTrue(any("new_file_limit must be 800" in v for v in violations),
+                        violations)
+
+    def test_extensionless_shebang_script_is_counted(self):
+        self.write_baseline({})
+        p = self.root / "bin" / "vb-tool"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("#!/bin/bash\n" + "x\n" * 900, encoding="utf-8")
+        violations, _, _ = self.evaluate()
+        self.assertTrue(any("new file bin/vb-tool" in v for v in violations),
+                        violations)
+
+    def test_base_comparison_rejects_cap_rise_and_new_file_entry(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.root), *args], check=True,
+                           capture_output=True, text=True)
+        git("init", "-q")
+        self.write("src/big.py", 900)
+        committed = self.root / "tools/checks/size-baseline.toml"
+        committed.parent.mkdir(parents=True, exist_ok=True)
+        committed.write_text(ratchet._baseline_text({"src/big.py": 900}, 800),
+                             encoding="utf-8")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base")
+        base_sha = subprocess.run(
+            ["git", "-C", str(self.root), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True).stdout.strip()
+        # Grow the file and raise its cap in the same change: snapshot-exact
+        # alone would pass, the base comparison must not.
+        self.write("src/big.py", 1000)
+        self.write_baseline({"src/big.py": 1000})
+        with mock.patch.dict(os.environ, {"GITHUB_BASE_SHA": base_sha}):
+            violations, _, _ = self.evaluate()
+        self.assertTrue(any("rises 900 -> 1000" in v for v in violations), violations)
+        # A baseline entry for a file that does not exist in the base fails.
+        self.write("src/big.py", 900)
+        self.write("src/new.py", 900)
+        self.write_baseline({"src/big.py": 900, "src/new.py": 900})
+        with mock.patch.dict(os.environ, {"GITHUB_BASE_SHA": base_sha}):
+            violations, _, _ = self.evaluate()
+        self.assertTrue(any("no file in base" in v for v in violations), violations)
+        # Without GITHUB_BASE_SHA the snapshot rules alone apply (local mode).
+        violations, _, _ = self.evaluate()
+        self.assertFalse(any("base" in v for v in violations), violations)
 
     def test_lineage_cycle_is_reported(self):
         self.write_baseline({})

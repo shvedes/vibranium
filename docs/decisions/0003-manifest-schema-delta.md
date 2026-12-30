@@ -154,8 +154,10 @@ moved_at = "2027-01-05"
 - **Phase 1 implementation status:** `manifest.py` now validates strict
   numeric types, IDs, API subsets, symlink containment, cross-module role and
   `produces` overlaps, retirement successor chains/cycles and `[[moved]]`
-  lineage; `static/size-ratchet` enforces the 800-line/new-file and
-  shrink-only baseline rules; `architecture/dependencies` enforces declared
+  lineage; `static/size-ratchet` enforces the 800-line/new-file rule
+  (pinned in the check) and exact snapshot totals against the committed
+  shrink-only baseline (base-relative entry comparison is review-visible
+  only, as documented in the check); `architecture/dependencies` enforces declared
   `uses`/published `api` for the pilot subgraph with a legacy-module/exemption
   ledger. `builder = "cmake"` and remaining module migrations stay in later
   phases as documented in the baseline gaps.
