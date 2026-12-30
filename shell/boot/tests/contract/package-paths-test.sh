@@ -36,6 +36,13 @@ PREFIX="$TMP/pkg"
   --text-editor-artifact "$ARTIFACT" > "$TMP/stage.log" 2>&1
 t_eq "the package layout stages successfully" "0" "$?"
 USR="$PREFIX/usr"
+SHELL_PREFIX="$TMP/pkg-shell"
+"$ROOT/tools/package/stage.py" --prefix "$SHELL_PREFIX" --package vibranium-shell > "$TMP/stage-shell.log" 2>&1
+t_eq "the shell package stages successfully" "0" "$?"
+t_file "the shell package installs shared QML under Vibranium/Common" \
+  "$SHELL_PREFIX/usr/lib/vibranium/qml/Vibranium/Common/Context/qmldir"
+t_no_file "the shell package has no nested qml/qml tree" \
+  "$SHELL_PREFIX/usr/lib/vibranium/qml/qml/Vibranium/Common/Context/qmldir"
 
 t_section "package-owned layout"
 t_file "the shell unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium-shell.service"
