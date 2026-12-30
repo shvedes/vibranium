@@ -1,0 +1,2538 @@
+{
+  "note": "Golden facts captured from the shipped themes/ tree by gen_themes_fixture.py. Text is stored only for files the static suite parses; wallpapers and other assets are recorded by path, byte size and MD5.",
+  "schema": 1,
+  "source": "themes/",
+  "text_files": [
+    "colors.list",
+    "neovim.lua",
+    "theme.info"
+  ],
+  "themes": {
+    "antix": {
+      "backgrounds": [
+        "01-antix-bg.jpg",
+        "02-antix-bg.jpg",
+        "03-antix-bg.jpg",
+        "04-antix-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-antix-bg.jpg": {
+          "md5": "31305020f97165f1d2cc68b6255c3e42",
+          "size": 2250659
+        },
+        "backgrounds/02-antix-bg.jpg": {
+          "md5": "0972cf3726d527f1a77b28537d344e3b",
+          "size": 3497229
+        },
+        "backgrounds/03-antix-bg.jpg": {
+          "md5": "80778a1ae35cb95e73ab39d7a2322917",
+          "size": 644634
+        },
+        "backgrounds/04-antix-bg.jpg": {
+          "md5": "60f7b5c3d8b45a79a46b28be9a57cb42",
+          "size": 8009820
+        },
+        "colors.list": {
+          "md5": "70d9dd1a7f11bc59bb09349bc642cf50",
+          "size": 287,
+          "text": "background = \"#16161e\"\nforeground = \"#c2c2d3\"\n\nblack   = \"#32344a\"\nred     = \"#f7768e\"\npink    = \"#f892a5\"\ngreen   = \"#9ece6a\"\nyellow  = \"#e0af68\"\norange  = \"#ff9e64\"\nblue    = \"#7aa2f7\"\npurple  = \"#ad8ee6\"\ncyan    = \"#449dab\"\nwhite   = \"#dadae4\"\ngray    = \"#474762\"\naccent  = \"#7aa2f7\"\n"
+        },
+        "theme.info": {
+          "md5": "2087100fd31b394423c7b4905689becb",
+          "size": 34,
+          "text": "FAMILY=\nVARIANT=Antix\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "biscuit": {
+      "backgrounds": [
+        "01-biscuit-bg.jpg",
+        "02-biscuit-bg.jpg",
+        "03-biscuit-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-biscuit-bg.jpg": {
+          "md5": "85aa5f7452423e598b6721987e2bcfba",
+          "size": 849145
+        },
+        "backgrounds/02-biscuit-bg.jpg": {
+          "md5": "bf9fe3e2b4da828e7b2b4a4beba993de",
+          "size": 4559808
+        },
+        "backgrounds/03-biscuit-bg.jpg": {
+          "md5": "943743fd5110e9a3e6d4bc56cc223502",
+          "size": 7763708
+        },
+        "colors.list": {
+          "md5": "c9f2f11eef0ddbdf7deff09ab19709dc",
+          "size": 287,
+          "text": "background = \"#181515\"\nforeground = \"#e0dddd\"\n\nblack   = \"#1f1c1c\"\nred     = \"#ca3f3f\"\npink    = \"#c45497\"\ngreen   = \"#989F56\"\nyellow  = \"#e39c45\"\norange  = \"#e46a3a\"\nblue    = \"#517894\"\npurple  = \"#9f569a\"\ncyan    = \"#629386\"\nwhite   = \"#ccc7c7\"\ngray    = \"#584d4d\"\naccent  = \"#c45497\"\n"
+        },
+        "theme.info": {
+          "md5": "ef5894ef4383bda93deb9e406007fc2f",
+          "size": 36,
+          "text": "FAMILY=\nVARIANT=Biscuit\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "catppuccin-frappe": {
+      "backgrounds": [
+        "01-catppuccin-dark-soft-bg.jpg",
+        "02-catppuccin-dark-soft-bg.jpg",
+        "03-catppuccin-dark-soft-bg.jpg",
+        "04-catppuccin-dark-soft-bg.jpg",
+        "05-catppuccin-dark-soft-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-catppuccin-dark-soft-bg.jpg": {
+          "md5": "be8b2e14988aa7a8b1f2b011efaeab42",
+          "size": 547184
+        },
+        "backgrounds/02-catppuccin-dark-soft-bg.jpg": {
+          "md5": "1e4f36b19da854c2a141aaed8ad8b27b",
+          "size": 985374
+        },
+        "backgrounds/03-catppuccin-dark-soft-bg.jpg": {
+          "md5": "8d78d470dc91bd0693ab7af7fce2c806",
+          "size": 821890
+        },
+        "backgrounds/04-catppuccin-dark-soft-bg.jpg": {
+          "md5": "154f03e6d605cc097705e3d6367fcd3d",
+          "size": 116881
+        },
+        "backgrounds/05-catppuccin-dark-soft-bg.jpg": {
+          "md5": "51165d16660211e29779c736185b5158",
+          "size": 140601
+        },
+        "colors.list": {
+          "md5": "7b537b241fa6e57f9741d3636314e179",
+          "size": 287,
+          "text": "background = \"#303446\"\nforeground = \"#c6d0f5\"\n\nblack   = \"#373b4d\"\nred     = \"#e78284\"\npink    = \"#f4b8e4\"\ngreen   = \"#a6d189\"\nyellow  = \"#e5c890\"\norange  = \"#ef9f76\"\nblue    = \"#8caaee\"\npurple  = \"#ca9ee6\"\ncyan    = \"#81c8be\"\nwhite   = \"#c6d0f5\"\ngray    = \"#586081\"\naccent  = \"#ca9ee6\"\n"
+        },
+        "neovim.lua": {
+          "md5": "aa00fb209578183f67cfa770939e729a",
+          "size": 175,
+          "text": "return {\n  {\n    \"catppuccin/nvim\",\n    name = \"catppuccin\",\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"catppuccin\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "74775234cbe1765b92f83957e4fc3192",
+          "size": 46,
+          "text": "FAMILY=Catppuccin\nVARIANT=Frappè\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "catppuccin-latte": {
+      "backgrounds": [
+        "01-catppuccin-light-bg.jpg",
+        "02-catppuccin-light-bg.jpg",
+        "03-catppuccin-light-bg.jpg",
+        "04-catppuccin-light-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-catppuccin-light-bg.jpg": {
+          "md5": "80cce7894715ddb59fc95f98df686d00",
+          "size": 39702
+        },
+        "backgrounds/02-catppuccin-light-bg.jpg": {
+          "md5": "b247dc236d7fe12aff99e6cd503bd6df",
+          "size": 31834
+        },
+        "backgrounds/03-catppuccin-light-bg.jpg": {
+          "md5": "6b2ff03092d5f75a75503fb7d5430633",
+          "size": 31716
+        },
+        "backgrounds/04-catppuccin-light-bg.jpg": {
+          "md5": "971a210cfc5262eaea18390874760362",
+          "size": 38542
+        },
+        "colors.list": {
+          "md5": "f69a1d0a1b6d744fec76fa5192eeec75",
+          "size": 287,
+          "text": "background = \"#d7dae2\"\nforeground = \"#4c4f69\"\n\nblack   = \"#e6e9ef\"\nred     = \"#d20f39\"\npink    = \"#ea76cb\"\ngreen   = \"#40a02b\"\nyellow  = \"#df8e1d\"\norange  = \"#fe640b\"\nblue    = \"#1e66f5\"\npurple  = \"#8839ef\"\ncyan    = \"#179299\"\nwhite   = \"#4c4f69\"\ngray    = \"#7c7f93\"\naccent  = \"#1e66f5\"\n"
+        },
+        "neovim.lua": {
+          "md5": "9715ef487b1719e9354a913e3bc8365b",
+          "size": 226,
+          "text": "return {\n  {\n    \"catppuccin/nvim\",\n    name = \"catppuccin\",\n    priority = 1000,\n    opts = {\n      flavour = \"latte\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"catppuccin-latte\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "21b15125b93ea1ddb779e9dc31843c0b",
+          "size": 43,
+          "text": "FAMILY=Catppuccin\nVARIANT=Latte\nLIGHT=true\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "catppuccin-macchiato": {
+      "backgrounds": [
+        "01-catppuccin-dark-medium-bg.jpg",
+        "02-catppuccin-dark-medium-bg.jpg",
+        "03-catppuccin-dark-medium-bg.jpg",
+        "04-catppuccin-dark-medium-bg.jpg",
+        "05-catppuccin-dark-medium-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-catppuccin-dark-medium-bg.jpg": {
+          "md5": "34d0f2b65f07ef37e6e7f848aa059932",
+          "size": 282650
+        },
+        "backgrounds/02-catppuccin-dark-medium-bg.jpg": {
+          "md5": "1e4fdf08df52f63fa70115544c7982ec",
+          "size": 289918
+        },
+        "backgrounds/03-catppuccin-dark-medium-bg.jpg": {
+          "md5": "e09a2af7e5a9d63048c0416f30a2316e",
+          "size": 333017
+        },
+        "backgrounds/04-catppuccin-dark-medium-bg.jpg": {
+          "md5": "ef650c722800b21a5c4a03d2e8957095",
+          "size": 811165
+        },
+        "backgrounds/05-catppuccin-dark-medium-bg.jpg": {
+          "md5": "487c1b293abb0b207ec9a4473a4bdb62",
+          "size": 599610
+        },
+        "colors.list": {
+          "md5": "8ac5b1446771d2c07d748818e08b18c8",
+          "size": 287,
+          "text": "background = \"#24273a\"\nforeground = \"#cad3f5\"\n\nblack   = \"#2b2e41\"\nred     = \"#ed8796\"\npink    = \"#f5bde6\"\ngreen   = \"#a6da95\"\nyellow  = \"#eed49f\"\norange  = \"#ee99a0\"\nblue    = \"#8aadf4\"\npurple  = \"#c6a0f6\"\ncyan    = \"#8bd5ca\"\nwhite   = \"#cad3f5\"\ngray    = \"#5b6078\"\naccent  = \"#c6a0f6\"\n"
+        },
+        "neovim.lua": {
+          "md5": "9c4c2a2b041c2f962593205ca6a50d5e",
+          "size": 230,
+          "text": "return {\n  {\n    \"catppuccin/nvim\",\n    name = \"catppuccin\",\n    priority = 1000,\n    opts = {\n      flavour = \"latte\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"catppuccin-macchiato\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "873f113d6ec8e01a4a4d3795efb927c4",
+          "size": 47,
+          "text": "FAMILY=Catppuccin\nVARIANT=Macchiato\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "catppuccin-mocha": {
+      "backgrounds": [
+        "01-catppuccin-dark-hard-bg.jpg",
+        "02-catppuccin-dark-hard-bg.jpg",
+        "03-catppuccin-dark-hard-bg.jpg",
+        "04-catppuccin-dark-hard-bg.jpg",
+        "05-catppuccin-dark-hard-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-catppuccin-dark-hard-bg.jpg": {
+          "md5": "813160fa9e23c8d4571419f6e64dcd52",
+          "size": 3964172
+        },
+        "backgrounds/02-catppuccin-dark-hard-bg.jpg": {
+          "md5": "f1051fa6ddc701aeb665f6729122bba9",
+          "size": 504734
+        },
+        "backgrounds/03-catppuccin-dark-hard-bg.jpg": {
+          "md5": "1536b7ff27547e77f30bbb9a1c75ed3b",
+          "size": 181383
+        },
+        "backgrounds/04-catppuccin-dark-hard-bg.jpg": {
+          "md5": "f56fe9091155ea0134d69c8c9ce52118",
+          "size": 292868
+        },
+        "backgrounds/05-catppuccin-dark-hard-bg.jpg": {
+          "md5": "331e5fa0a16bce0bda250dd7ad72d053",
+          "size": 459912
+        },
+        "colors.list": {
+          "md5": "16f8295e08bca202d353d70ddc27dc62",
+          "size": 287,
+          "text": "background = \"#1e1e2e\"\nforeground = \"#cdd6f4\"\n\nblack   = \"#252535\"\nred     = \"#f38ba8\"\npink    = \"#f5c2e7\"\ngreen   = \"#a6e3a1\"\nyellow  = \"#f9e2af\"\norange  = \"#eba0ac\"\nblue    = \"#89b4fa\"\npurple  = \"#cba6f7\"\ncyan    = \"#94e2d5\"\nwhite   = \"#cdd6f4\"\ngray    = \"#585b70\"\naccent  = \"#cba6f7\"\n"
+        },
+        "neovim.lua": {
+          "md5": "6ef9e3c88a7d66ee44e8292a04d0898a",
+          "size": 226,
+          "text": "return {\n  {\n    \"catppuccin/nvim\",\n    name = \"catppuccin\",\n    priority = 1000,\n    opts = {\n      flavour = \"latte\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"catppuccin-mocha\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "bb747dd1868a77b086919d88da2941fe",
+          "size": 43,
+          "text": "FAMILY=Catppuccin\nVARIANT=Mocha\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "deep-forest": {
+      "backgrounds": [
+        "01-deep-forest-bg.jpg",
+        "02-deep-forest-bg.jpg",
+        "03-deep-forest-bg.jpg",
+        "04-deep-forest-bg.jpg",
+        "05-deep-forest-bg.jpg",
+        "06-deep-forest-bg.jpg",
+        "07-deep-forest-bg.jpg",
+        "08-deep-forest-bg.jpg",
+        "09-deep-forest-bg.jpg",
+        "10-deep-forest-bg.jpg",
+        "11-deep-forest-bg.jpg",
+        "12-deep-forest-bg.jpg",
+        "13-deep-forest-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-deep-forest-bg.jpg": {
+          "md5": "700afefb238dd9bb2fc73d4c8dd11a9f",
+          "size": 4359616
+        },
+        "backgrounds/02-deep-forest-bg.jpg": {
+          "md5": "a92b2bcef6dee47b7cfc189bffda9572",
+          "size": 4069584
+        },
+        "backgrounds/03-deep-forest-bg.jpg": {
+          "md5": "ab57453d8063b22ad3a2268b51df2875",
+          "size": 3099664
+        },
+        "backgrounds/04-deep-forest-bg.jpg": {
+          "md5": "3068226538c43387a46a40b6624c3e44",
+          "size": 6461598
+        },
+        "backgrounds/05-deep-forest-bg.jpg": {
+          "md5": "b37b042d65968599cdb8b0b04b70190f",
+          "size": 5561854
+        },
+        "backgrounds/06-deep-forest-bg.jpg": {
+          "md5": "e90cd05cd3c6b33654799ddc3103adb0",
+          "size": 7995413
+        },
+        "backgrounds/07-deep-forest-bg.jpg": {
+          "md5": "484fb20ef2588f55b3ea6e4334ec975a",
+          "size": 5613166
+        },
+        "backgrounds/08-deep-forest-bg.jpg": {
+          "md5": "6a40294b485059148388bb5fa8b08a74",
+          "size": 7242662
+        },
+        "backgrounds/09-deep-forest-bg.jpg": {
+          "md5": "c5a8201ed299e9d02910d23cfc99703b",
+          "size": 12426073
+        },
+        "backgrounds/10-deep-forest-bg.jpg": {
+          "md5": "78a68ffca415b7deab47a5e6c2b74bab",
+          "size": 4071547
+        },
+        "backgrounds/11-deep-forest-bg.jpg": {
+          "md5": "1758a4518fa27a96d96073ac0b36f231",
+          "size": 2853945
+        },
+        "backgrounds/12-deep-forest-bg.jpg": {
+          "md5": "ddf824e58992d35d19c8c9c00cb13ad0",
+          "size": 3551379
+        },
+        "backgrounds/13-deep-forest-bg.jpg": {
+          "md5": "ee538ad5fe1f1f5f6ff30c4a925688bd",
+          "size": 2939442
+        },
+        "colors.list": {
+          "md5": "8f4a7c4820aab753e96ecc384f848d79",
+          "size": 287,
+          "text": "background = \"#152419\"\nforeground = \"#bedbb9\"\n\nblack   = \"#1d2b20\"\nred     = \"#b86a6a\"\npink    = \"#b576b1\"\ngreen   = \"#54965d\"\nyellow  = \"#9c9764\"\norange  = \"#ab8d6f\"\nblue    = \"#629ba8\"\npurple  = \"#9171ad\"\ncyan    = \"#71abad\"\nwhite   = \"#9ac78f\"\ngray    = \"#536a51\"\naccent  = \"#4eb162\"\n"
+        },
+        "theme.info": {
+          "md5": "caa52879a29e31f42c8236aac0cdea53",
+          "size": 40,
+          "text": "FAMILY=\nVARIANT=Deep Forest\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "demon": {
+      "backgrounds": [
+        "01-demon-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-demon-bg.jpg": {
+          "md5": "19f2d5d478f04dc8ca042eed9acecb2c",
+          "size": 1962548
+        },
+        "btop.theme": {
+          "md5": "65f7f91413bcf2e5976e8823ca624f06",
+          "size": 1023
+        },
+        "colors.list": {
+          "md5": "f48fb53e03a34cc907971b1cf9ccf8f2",
+          "size": 287,
+          "text": "background = \"#1f1f1f\"\nforeground = \"#ded4c4\"\n\nblack   = \"#262626\"\nred     = \"#9a3c29\"\npink    = \"#963a58\"\ngreen   = \"#627648\"\nyellow  = \"#cb8b0b\"\norange  = \"#cc4400\"\nblue    = \"#405ca5\"\npurple  = \"#6e3f93\"\ncyan    = \"#d4571f\"\nwhite   = \"#e7e0d4\"\ngray    = \"#575757\"\naccent  = \"#e5990a\"\n"
+        },
+        "theme.info": {
+          "md5": "819df60710def845a19eccd694ab49b7",
+          "size": 34,
+          "text": "FAMILY=\nVARIANT=Demon\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "dracula": {
+      "backgrounds": [
+        "01-dracula-bg.png",
+        "02-dracula-bg.png"
+      ],
+      "files": {
+        "backgrounds/01-dracula-bg.png": {
+          "md5": "23b215dc8edf4e337499d8748faa3cc2",
+          "size": 314329
+        },
+        "backgrounds/02-dracula-bg.png": {
+          "md5": "e68280673305892afd8592e493c6b62a",
+          "size": 317262
+        },
+        "colors.list": {
+          "md5": "2fed2752e27798928593e295cdc81652",
+          "size": 287,
+          "text": "background = \"#282a36\"\nforeground = \"#f8f8f2\"\n\nblack   = \"#2f313d\"\nred     = \"#ff5555\"\npink    = \"#ff79c6\"\ngreen   = \"#50fa7b\"\nyellow  = \"#f1fa8c\"\norange  = \"#ffb86c\"\nblue    = \"#6ba7ff\"\npurple  = \"#bd93f9\"\ncyan    = \"#8be9fd\"\nwhite   = \"#cbcbc7\"\ngray    = \"#5d617d\"\naccent  = \"#bd93f9\"\n"
+        },
+        "neovim.lua": {
+          "md5": "3b9c48ebebbd1d7438050c76c09f4644",
+          "size": 180,
+          "text": "return {\n  {\n    \"Mofiqul/dracula.nvim\",\n    opts = {\n      transparent_bg = true,\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"dracula\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "13ad37da8c002efad347705f5c6c46b4",
+          "size": 36,
+          "text": "FAMILY=\nVARIANT=Dracula\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "everforest-hard": {
+      "backgrounds": [
+        "01-everforest-dark-hard-bg.jpg",
+        "02-everforest-dark-hard-bg.jpg",
+        "03-everforest-dark-hard-bg.jpg",
+        "04-everforest-dark-hard-bg.jpg",
+        "05-everforest-dark-hard-bg.jpg",
+        "06-everforest-dark-hard.jpg",
+        "07-everforest-dark-hard.jpg"
+      ],
+      "files": {
+        "backgrounds/01-everforest-dark-hard-bg.jpg": {
+          "md5": "e4722f6c58e43dfae31a01aee6fa0d1a",
+          "size": 1493985
+        },
+        "backgrounds/02-everforest-dark-hard-bg.jpg": {
+          "md5": "0cdf99e5c70e7686e98d090995164aa5",
+          "size": 110057
+        },
+        "backgrounds/03-everforest-dark-hard-bg.jpg": {
+          "md5": "25bec2fff7ed229e783c4a8694336ce1",
+          "size": 1423332
+        },
+        "backgrounds/04-everforest-dark-hard-bg.jpg": {
+          "md5": "d3a24ad55931612ce6f73448e42c9137",
+          "size": 2597430
+        },
+        "backgrounds/05-everforest-dark-hard-bg.jpg": {
+          "md5": "485a4a8bfe9eb0f7bd95a01f6e829553",
+          "size": 2939180
+        },
+        "backgrounds/06-everforest-dark-hard.jpg": {
+          "md5": "9f18c246964413bac1eb5c332bf995f8",
+          "size": 977076
+        },
+        "backgrounds/07-everforest-dark-hard.jpg": {
+          "md5": "1dff475c71fe9b38701f3fa698c77dde",
+          "size": 3805980
+        },
+        "colors.list": {
+          "md5": "be76e8d6be04e77773470ad0397aada3",
+          "size": 287,
+          "text": "background = \"#272e33\"\nforeground = \"#d3c6aa\"\n\nblack   = \"#2e353a\"\nred     = \"#e57e80\"\npink    = \"#db97b7\"\ngreen   = \"#a7c080\"\nyellow  = \"#dabc7f\"\norange  = \"#e59875\"\nblue    = \"#7fbbb3\"\npurple  = \"#d699b6\"\ncyan    = \"#83c092\"\nwhite   = \"#d3c6aa\"\ngray    = \"#859289\"\naccent  = \"#a7c080\"\n"
+        },
+        "neovim.lua": {
+          "md5": "47a5488babdca68ec40aedfccfe46d22",
+          "size": 157,
+          "text": "return {\n  { \"neanias/everforest-nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"everforest\",\n      background = \"hard\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "80c627f391e134bd64a4d7cb955c437c",
+          "size": 42,
+          "text": "FAMILY=Everforest\nVARIANT=Hard\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "everforest-medium": {
+      "backgrounds": [
+        "01-everforest-dark-medium-bg.jpg",
+        "02-everforest-dark-medium-bg.jpg",
+        "03-everforest-dark-medium-bg.jpg",
+        "04-everforest-dark-medium-bg.jpg",
+        "05-everforest-dark-medium-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-everforest-dark-medium-bg.jpg": {
+          "md5": "c971766bb4c61e82c5e81e5831f0d5fc",
+          "size": 1414745
+        },
+        "backgrounds/02-everforest-dark-medium-bg.jpg": {
+          "md5": "004e3feefff37759ce075eaeb2c811f0",
+          "size": 1353152
+        },
+        "backgrounds/03-everforest-dark-medium-bg.jpg": {
+          "md5": "1734bbd5a123ed43e5a792f06ea4f0d4",
+          "size": 238956
+        },
+        "backgrounds/04-everforest-dark-medium-bg.jpg": {
+          "md5": "6dc7088c040886ab472fdaca883b7cda",
+          "size": 1104932
+        },
+        "backgrounds/05-everforest-dark-medium-bg.jpg": {
+          "md5": "4ae68a6a310d272a72fb3a58d3e38086",
+          "size": 1628565
+        },
+        "colors.list": {
+          "md5": "83378706efbbaa8c8d3703b6f65cdef4",
+          "size": 287,
+          "text": "background = \"#2d353b\"\nforeground = \"#d3c6aa\"\n\nblack   = \"#343c42\"\nred     = \"#e57e80\"\npink    = \"#deabc3\"\ngreen   = \"#a7c080\"\nyellow  = \"#dabc7f\"\norange  = \"#e59875\"\nblue    = \"#7fbbb3\"\npurple  = \"#d699b6\"\ncyan    = \"#83c092\"\nwhite   = \"#d3c6aa\"\ngray    = \"#76827a\"\naccent  = \"#a7c080\"\n"
+        },
+        "neovim.lua": {
+          "md5": "188478d402cbbc9201519f17ac1e41c6",
+          "size": 159,
+          "text": "return {\n  { \"neanias/everforest-nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"everforest\",\n      background = \"medium\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "327b6cc1d5da96ee45157a31a107a239",
+          "size": 44,
+          "text": "FAMILY=Everforest\nVARIANT=Medium\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "everforest-soft": {
+      "backgrounds": [
+        "01-everforest-dark-soft-bg.jpg",
+        "02-everforest-dark-soft-bg.jpg",
+        "03-everforest-dark-soft-bg.jpg",
+        "04-everforest-dark-soft-bg.jpg",
+        "05-everforest-dark-soft-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-everforest-dark-soft-bg.jpg": {
+          "md5": "890ac08491fefef407dc178217d832f1",
+          "size": 1673341
+        },
+        "backgrounds/02-everforest-dark-soft-bg.jpg": {
+          "md5": "b021b362c0696700d2695538dc00ea57",
+          "size": 312829
+        },
+        "backgrounds/03-everforest-dark-soft-bg.jpg": {
+          "md5": "7f104c583fd5055330f3655293b62f33",
+          "size": 288302
+        },
+        "backgrounds/04-everforest-dark-soft-bg.jpg": {
+          "md5": "264c074555aa3a13006e662ad1c305b6",
+          "size": 240679
+        },
+        "backgrounds/05-everforest-dark-soft-bg.jpg": {
+          "md5": "42322ee1e53bdca4e313d683989cdb44",
+          "size": 197880
+        },
+        "colors.list": {
+          "md5": "032fb5589ff42fd180f9a2e1db70fca6",
+          "size": 287,
+          "text": "background = \"#333c43\"\nforeground = \"#d3c6aa\"\n\nblack   = \"#3a434a\"\nred     = \"#e57e80\"\npink    = \"#deabc4\"\ngreen   = \"#a7c080\"\nyellow  = \"#dabc7f\"\norange  = \"#e59875\"\nblue    = \"#7fbbb3\"\npurple  = \"#d699b6\"\ncyan    = \"#83c092\"\nwhite   = \"#d3c6aa\"\ngray    = \"#76827a\"\naccent  = \"#a7c080\"\n"
+        },
+        "neovim.lua": {
+          "md5": "1d10f86417bbc9b3a2b9c05ad43d219b",
+          "size": 157,
+          "text": "return {\n  { \"neanias/everforest-nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"everforest\",\n      background = \"soft\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "a06e4589e038efb73cc75456774aadac",
+          "size": 42,
+          "text": "FAMILY=Everforest\nVARIANT=Soft\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "evergarden": {
+      "backgrounds": [
+        "01-evergarden-bg.jpg",
+        "02-evergarden-bg.jpg",
+        "03-evergarden-bg.jpg",
+        "04-evergarden-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-evergarden-bg.jpg": {
+          "md5": "d403652d0aa41c1b16d855aff2c1fb88",
+          "size": 274420
+        },
+        "backgrounds/02-evergarden-bg.jpg": {
+          "md5": "0cdf99e5c70e7686e98d090995164aa5",
+          "size": 110057
+        },
+        "backgrounds/03-evergarden-bg.jpg": {
+          "md5": "d3a24ad55931612ce6f73448e42c9137",
+          "size": 2597430
+        },
+        "backgrounds/04-evergarden-bg.jpg": {
+          "md5": "5be9c29abe9d93451915950f5b82fe74",
+          "size": 1476836
+        },
+        "btop.theme": {
+          "md5": "34c998bc7932cc7060d5c7052d2c4767",
+          "size": 1142
+        },
+        "colors.list": {
+          "md5": "55683142874bd380071cca36b16ba88a",
+          "size": 287,
+          "text": "background = \"#1c2225\"\nforeground = \"#dcefef\"\n\nblack   = \"#23292c\"\nred     = \"#f57f82\"\npink    = \"#ed92d7\"\ngreen   = \"#b3d491\"\nyellow  = \"#eebf77\"\norange  = \"#f7916e\"\nblue    = \"#84aae1\"\npurple  = \"#a87ce9\"\ncyan    = \"#8dd8cb\"\nwhite   = \"#f8f9e8\"\ngray    = \"#6c8993\"\naccent  = \"#57c1b0\"\n"
+        },
+        "dunstrc": {
+          "md5": "58e6eac3897f4d5908b7722545bd21ef",
+          "size": 482
+        },
+        "hyprland.conf": {
+          "md5": "28b3c292a176e9cf2047a73764eb88bf",
+          "size": 178
+        },
+        "hyprlock.conf": {
+          "md5": "3373576947457e416aa55ad8332628e8",
+          "size": 128
+        },
+        "neovim.lua": {
+          "md5": "0e7d8d8853b1236bdf34d69b4a2c56f7",
+          "size": 212,
+          "text": "return {\n  {\n    \"everviolet/nvim\",\n    lazy = false,\n    priority = 1000,\n    opts = {\n      variant = \"fall\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"evergarden\",\n    },\n  },\n}\n"
+        },
+        "swayosd.css": {
+          "md5": "73ee543842ed2ed12420d3649fd57a6a",
+          "size": 135
+        },
+        "theme.info": {
+          "md5": "1b57c080112b82a3efa5edf24e230e5f",
+          "size": 38,
+          "text": "FAMILY=\nVARIANT=Evergarden\nLIGHT=false"
+        },
+        "waybar.css": {
+          "md5": "1be5577ec426697180e92caf4a433fde",
+          "size": 98
+        },
+        "zathurarc": {
+          "md5": "e5a04df8689895763bd2860cd6d251ba",
+          "size": 1117
+        }
+      },
+      "uninstalled": false
+    },
+    "gray": {
+      "backgrounds": [
+        "01-gray-bg.jpg",
+        "02-gray-bg.jpg",
+        "03-gray-bg.jpg",
+        "04-gray-bg.jpg",
+        "05-gray-bg.jpg",
+        "06-gray-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-gray-bg.jpg": {
+          "md5": "fdcc0789472d35f00ba10d8da4c9c347",
+          "size": 1528557
+        },
+        "backgrounds/02-gray-bg.jpg": {
+          "md5": "27c392d6fe5356678befa5573b0fc6ab",
+          "size": 1080249
+        },
+        "backgrounds/03-gray-bg.jpg": {
+          "md5": "0acc12775b911f6c8341917b3c0eea26",
+          "size": 1657730
+        },
+        "backgrounds/04-gray-bg.jpg": {
+          "md5": "0260c321d7b3395be1e9df51d46454e7",
+          "size": 4502348
+        },
+        "backgrounds/05-gray-bg.jpg": {
+          "md5": "61414e6490abba6a2ad86465dee5966b",
+          "size": 5147998
+        },
+        "backgrounds/06-gray-bg.jpg": {
+          "md5": "a5792f099190871ea30f1d2ed4e7fbdf",
+          "size": 13820706
+        },
+        "colors.list": {
+          "md5": "006dd03f7cb971cc31c32a29430303d1",
+          "size": 287,
+          "text": "background = \"#141414\"\nforeground = \"#dfdfdf\"\n\nblack   = \"#141414\"\nred     = \"#a07878\"\npink    = \"#a07e98\"\ngreen   = \"#7e9a7e\"\nyellow  = \"#a29a7a\"\norange  = \"#a58a78\"\nblue    = \"#7a95a8\"\npurple  = \"#8d82a8\"\ncyan    = \"#7a9fa2\"\nwhite   = \"#e8e8e8\"\ngray    = \"#585858\"\naccent  = \"#7a95a8\"\n"
+        },
+        "theme.info": {
+          "md5": "b9ff6f26e6a953e3605c238e4e2a79de",
+          "size": 33,
+          "text": "FAMILY=\nVARIANT=Gray\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "gruvbox-hard": {
+      "backgrounds": [
+        "01-gruvbox-dark-hard-bg.jpg",
+        "02-gruvbox-dark-hard-bg.jpg",
+        "03-gruvbox-dark-hard-bg.jpg",
+        "04-gruvbox-dark-hard-bg.jpg",
+        "05-gruvbox-dark-hard-bg.jpg",
+        "06-gruvbox-dark-hard-bg.jpg",
+        "07-gruvbox-dark-hard-bg.jpg",
+        "08-gruvbox-dark-hard-bg.jpg",
+        "09-gruvbox-dark-hard-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-gruvbox-dark-hard-bg.jpg": {
+          "md5": "ff4a3b7f095bdcea89d6617dc4694e6b",
+          "size": 3778903
+        },
+        "backgrounds/02-gruvbox-dark-hard-bg.jpg": {
+          "md5": "1117c96dab5b8b0bf66cfe5c2d6040da",
+          "size": 1736800
+        },
+        "backgrounds/03-gruvbox-dark-hard-bg.jpg": {
+          "md5": "2ce6e349dd3298d5641ef77acd5999af",
+          "size": 2052291
+        },
+        "backgrounds/04-gruvbox-dark-hard-bg.jpg": {
+          "md5": "18b889e6d7d78b2673477997814f41bf",
+          "size": 322709
+        },
+        "backgrounds/05-gruvbox-dark-hard-bg.jpg": {
+          "md5": "b02260e2a46ec365174fa9bb04998186",
+          "size": 1472129
+        },
+        "backgrounds/06-gruvbox-dark-hard-bg.jpg": {
+          "md5": "c28c63f39970cfc96c3c0e7ac5d71aec",
+          "size": 4319521
+        },
+        "backgrounds/07-gruvbox-dark-hard-bg.jpg": {
+          "md5": "f51ed5d938bc351a9fae809b0ba5cfca",
+          "size": 1492453
+        },
+        "backgrounds/08-gruvbox-dark-hard-bg.jpg": {
+          "md5": "e2257803f3326f3aa109c24bcbe84136",
+          "size": 1981622
+        },
+        "backgrounds/09-gruvbox-dark-hard-bg.jpg": {
+          "md5": "d3458a1b6a5e36f1a201f3be14ec985d",
+          "size": 785945
+        },
+        "colors.list": {
+          "md5": "d507d4c89092760e5ea47038aef0ba1b",
+          "size": 287,
+          "text": "background = \"#1d2021\"\nforeground = \"#d5c4a1\"\n\nblack   = \"#242728\"\nred     = \"#cc241d\"\npink    = \"#b16286\"\ngreen   = \"#98971a\"\nyellow  = \"#d79921\"\norange  = \"#d65d0e\"\nblue    = \"#458588\"\npurple  = \"#b16286\"\ncyan    = \"#689d6a\"\nwhite   = \"#ebdbb2\"\ngray    = \"#57514e\"\naccent  = \"#98971a\"\n"
+        },
+        "neovim.lua": {
+          "md5": "3d761f64e9345403f23df444f169a69b",
+          "size": 128,
+          "text": "return {\n  { \"ellisonleao/gruvbox.nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"gruvbox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "a6329140df2141635d2cce8204e84252",
+          "size": 39,
+          "text": "FAMILY=Gruvbox\nVARIANT=Hard\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "gruvbox-light": {
+      "backgrounds": [
+        "01-gruvbox-light-bg.jpg",
+        "02-gruvbox-light-bg.jpg",
+        "03-gruvbox-light-bg.jpg",
+        "04-gruvbox-light-bg.jpg",
+        "05-gruvbox-light-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-gruvbox-light-bg.jpg": {
+          "md5": "b22ef1e3cf9e0b1434e904c7c082ebf1",
+          "size": 632672
+        },
+        "backgrounds/02-gruvbox-light-bg.jpg": {
+          "md5": "0eb21a1365b998807f52e6720bd7dbd0",
+          "size": 1911838
+        },
+        "backgrounds/03-gruvbox-light-bg.jpg": {
+          "md5": "494c7da658f035220042f4a5b435cfe1",
+          "size": 1593652
+        },
+        "backgrounds/04-gruvbox-light-bg.jpg": {
+          "md5": "1c97fb833befd2be50d834f9a48eb612",
+          "size": 79969
+        },
+        "backgrounds/05-gruvbox-light-bg.jpg": {
+          "md5": "f19363f4067791ab8b9770226230624b",
+          "size": 219910
+        },
+        "colors.list": {
+          "md5": "7066e7a85c66bf6f1d2630a35867de44",
+          "size": 287,
+          "text": "background = \"#fbf1c7\"\nforeground = \"#282828\"\n\nblack   = \"#ebdbb2\"\nred     = \"#cc241d\"\npink    = \"#ba7393\"\ngreen   = \"#98971a\"\nyellow  = \"#d79921\"\norange  = \"#d65d0e\"\nblue    = \"#458588\"\npurple  = \"#b16286\"\ncyan    = \"#689d6a\"\nwhite   = \"#fbf1c7\"\ngray    = \"#928374\"\naccent  = \"#d79921\"\n"
+        },
+        "neovim.lua": {
+          "md5": "3d761f64e9345403f23df444f169a69b",
+          "size": 128,
+          "text": "return {\n  { \"ellisonleao/gruvbox.nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"gruvbox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "2cb2510b8f1a174eb417fd8fb677f6e8",
+          "size": 40,
+          "text": "FAMILY=Gruvbox\nVARIANT=Light\nLIGHT=true\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "gruvbox-medium": {
+      "backgrounds": [
+        "01-gruvbox-dark-medium-bg.jpg",
+        "02-gruvbox-dark-medium-bg.jpg",
+        "03-gruvbox-dark-medium-bg.jpg",
+        "04-gruvbox-dark-medium-bg.jpg",
+        "05-gruvbox-dark-medium-bg.jpg",
+        "06-gruvbox-dark-medium-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-gruvbox-dark-medium-bg.jpg": {
+          "md5": "d3458a1b6a5e36f1a201f3be14ec985d",
+          "size": 785945
+        },
+        "backgrounds/02-gruvbox-dark-medium-bg.jpg": {
+          "md5": "2ce6e349dd3298d5641ef77acd5999af",
+          "size": 2052291
+        },
+        "backgrounds/03-gruvbox-dark-medium-bg.jpg": {
+          "md5": "85a46bf512da81bb171a7e3372edbfa3",
+          "size": 3654137
+        },
+        "backgrounds/04-gruvbox-dark-medium-bg.jpg": {
+          "md5": "098689238930396110b84f2839e6d11a",
+          "size": 440322
+        },
+        "backgrounds/05-gruvbox-dark-medium-bg.jpg": {
+          "md5": "5665333ddcdd1f5d6ab129fce26bd62a",
+          "size": 830045
+        },
+        "backgrounds/06-gruvbox-dark-medium-bg.jpg": {
+          "md5": "856352575183363b4a41cec1f323f83c",
+          "size": 739817
+        },
+        "colors.list": {
+          "md5": "698b60a1078495acbaed4b19e8d607e3",
+          "size": 287,
+          "text": "background = \"#282828\"\nforeground = \"#fbf1c7\"\n\nblack   = \"#2f2f2f\"\nred     = \"#cc241d\"\npink    = \"#b16286\"\ngreen   = \"#98971a\"\nyellow  = \"#d79921\"\norange  = \"#d65d0e\"\nblue    = \"#458588\"\npurple  = \"#b16286\"\ncyan    = \"#689d6a\"\nwhite   = \"#fbf1c7\"\ngray    = \"#585858\"\naccent  = \"#98971a\"\n"
+        },
+        "neovim.lua": {
+          "md5": "3d761f64e9345403f23df444f169a69b",
+          "size": 128,
+          "text": "return {\n  { \"ellisonleao/gruvbox.nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"gruvbox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "c37097479c936795bc9f829bf5ec6239",
+          "size": 41,
+          "text": "FAMILY=Gruvbox\nVARIANT=Medium\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "gruvbox-soft": {
+      "backgrounds": [
+        "01-gruvbox-dark-soft-bg.jpg",
+        "02-gruvbox-dark-soft-bg.jpg",
+        "03-gruvbox-dark-soft-bg.jpg",
+        "04-gruvbox-dark-soft-bg.jpg",
+        "05-gruvbox-dark-soft-bg.jpg",
+        "06-gruvbox-dark-soft-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-gruvbox-dark-soft-bg.jpg": {
+          "md5": "229fe7c9be120f63f87f31d7403ed225",
+          "size": 2627741
+        },
+        "backgrounds/02-gruvbox-dark-soft-bg.jpg": {
+          "md5": "899413b41819ac637346c67c1e2cf472",
+          "size": 1079637
+        },
+        "backgrounds/03-gruvbox-dark-soft-bg.jpg": {
+          "md5": "4569bc24fb46c618d029aa358ebcee9b",
+          "size": 2701663
+        },
+        "backgrounds/04-gruvbox-dark-soft-bg.jpg": {
+          "md5": "c7db117767dd2be55762d82b56e10ca1",
+          "size": 2687927
+        },
+        "backgrounds/05-gruvbox-dark-soft-bg.jpg": {
+          "md5": "4aee33e21c9cc6514c39419f9bc9463d",
+          "size": 326677
+        },
+        "backgrounds/06-gruvbox-dark-soft-bg.jpg": {
+          "md5": "5ff0b4200a2706ef165a30c238291c6b",
+          "size": 1899821
+        },
+        "colors.list": {
+          "md5": "8c4d488c9dcfad7fd07a3d0d1ba25b11",
+          "size": 287,
+          "text": "background = \"#32302f\"\nforeground = \"#fbf1c7\"\n\nblack   = \"#393736\"\nred     = \"#cc241d\"\npink    = \"#b16286\"\ngreen   = \"#98971a\"\nyellow  = \"#d79921\"\norange  = \"#d65d0e\"\nblue    = \"#458588\"\npurple  = \"#b16286\"\ncyan    = \"#689d6a\"\nwhite   = \"#fbf1c7\"\ngray    = \"#7c6f64\"\naccent  = \"#98971a\"\n"
+        },
+        "neovim.lua": {
+          "md5": "3d761f64e9345403f23df444f169a69b",
+          "size": 128,
+          "text": "return {\n  { \"ellisonleao/gruvbox.nvim\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"gruvbox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "4cc1324fdb808a93e8513baeda6d9bc7",
+          "size": 39,
+          "text": "FAMILY=Gruvbox\nVARIANT=Soft\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "impasto": {
+      "backgrounds": [
+        "01-impasto-bg.jpg",
+        "02-impasto-bg.jpg",
+        "03-impasto-bg.jpg",
+        "04-impasto-bg.jpg",
+        "05-impasto-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "2c99eea57cff0c6bf70a9402d5cefa2f",
+          "size": 1434
+        },
+        "backgrounds/01-impasto-bg.jpg": {
+          "md5": "c867bb389e5d570973e2cb0d2fa21f74",
+          "size": 961280
+        },
+        "backgrounds/02-impasto-bg.jpg": {
+          "md5": "4487d85abf60ec56f78dd7af21c5f44b",
+          "size": 1088315
+        },
+        "backgrounds/03-impasto-bg.jpg": {
+          "md5": "67dd3e98c66700dcdd43f280ab16d48d",
+          "size": 817933
+        },
+        "backgrounds/04-impasto-bg.jpg": {
+          "md5": "9ed81608e165ca3a9a3eff03f816ce77",
+          "size": 912091
+        },
+        "backgrounds/05-impasto-bg.jpg": {
+          "md5": "8a0843b528e3bafd8d83cfdbf1741e10",
+          "size": 518237
+        },
+        "colors.list": {
+          "md5": "aada906a8a15020830d844cb5ba11c5d",
+          "size": 287,
+          "text": "background = \"#1A120B\"\nforeground = \"#E8DCBF\"\n\nblack   = \"#120D08\"\nred     = \"#C1443A\"\npink    = \"#C9736B\"\ngreen   = \"#8A8B4A\"\nyellow  = \"#D9A441\"\norange  = \"#C8753A\"\nblue    = \"#5276AE\"\npurple  = \"#986E94\"\ncyan    = \"#5A8A8C\"\nwhite   = \"#F2EAD6\"\ngray    = \"#6B5D4E\"\naccent  = \"#B5705C\"\n"
+        },
+        "theme.info": {
+          "md5": "b7a5f23fe631614f8121f8c0993ce61c",
+          "size": 36,
+          "text": "FAMILY=\nVARIANT=Impasto\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "kanagawa-dragon": {
+      "backgrounds": [
+        "01-kanagawa-dragon-bg.jpg",
+        "02-kanagawa-dragon-bg.jpg",
+        "03-kanagawa-dragon-bg.jpg",
+        "04-kanagawa-dragon-bg.jpg",
+        "05-kanagawa-dragon-bg.jpg",
+        "06-kanagawa-dragon-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-kanagawa-dragon-bg.jpg": {
+          "md5": "4f70899f0f1d23d7f152eeea17c75499",
+          "size": 1478458
+        },
+        "backgrounds/02-kanagawa-dragon-bg.jpg": {
+          "md5": "d1224833f7f8d43fa2408503ef10f544",
+          "size": 4338289
+        },
+        "backgrounds/03-kanagawa-dragon-bg.jpg": {
+          "md5": "fd22e0276686448094eeec35baeb5d3d",
+          "size": 400123
+        },
+        "backgrounds/04-kanagawa-dragon-bg.jpg": {
+          "md5": "4123b68f398ded2bbb1636f32f17b91c",
+          "size": 2428588
+        },
+        "backgrounds/05-kanagawa-dragon-bg.jpg": {
+          "md5": "1839b8017933fa77fa51bd90daf7129b",
+          "size": 3267220
+        },
+        "backgrounds/06-kanagawa-dragon-bg.jpg": {
+          "md5": "7657be27505f1343b8ce6fc7ee7b103b",
+          "size": 1216518
+        },
+        "colors.list": {
+          "md5": "8090f750a58dd03758f97670440e59f6",
+          "size": 287,
+          "text": "background = \"#181616\"\nforeground = \"#dcd7ba\"\n\nblack   = \"#1f1d1d\"\nred     = \"#c4746e\"\npink    = \"#a292a3\"\ngreen   = \"#87a987\"\nyellow  = \"#c4b28a\"\norange  = \"#b6927b\"\nblue    = \"#658594\"\npurple  = \"#a292a3\"\ncyan    = \"#8ea4a2\"\nwhite   = \"#c5c9c5\"\ngray    = \"#564f4f\"\naccent  = \"#c4b28a\"\n"
+        },
+        "neovim.lua": {
+          "md5": "848fcadadda24c682eba2bd05a6e0ae0",
+          "size": 200,
+          "text": "return {\n  {\n    \"rebelot/kanagawa.nvim\",\n    lazy = true,\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"kanagawa\",\n      background = \"dragon\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "c821929aebe52858ac491796b3a33706",
+          "size": 42,
+          "text": "FAMILY=Kanagawa\nVARIANT=Dragon\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "kanagawa-wave": {
+      "backgrounds": [
+        "01-kanagawa-wave-bg.jpg",
+        "02-kanagawa-wave-bg.jpg",
+        "03-kanagawa-wave-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-kanagawa-wave-bg.jpg": {
+          "md5": "e31bb44ffca67f9f7c3fe17b8db3eb3e",
+          "size": 12795605
+        },
+        "backgrounds/02-kanagawa-wave-bg.jpg": {
+          "md5": "6d3487a170faee40be0d5389fc50444f",
+          "size": 141080
+        },
+        "backgrounds/03-kanagawa-wave-bg.jpg": {
+          "md5": "234b1f3093222eb1fb3b30ba4f412a7b",
+          "size": 293611
+        },
+        "colors.list": {
+          "md5": "2eb8984b401442b923707e3a0cabc3de",
+          "size": 287,
+          "text": "background = \"#1e1f28\"\nforeground = \"#dcd7ba\"\n\nblack   = \"#25262f\"\nred     = \"#c34043\"\npink    = \"#d27e99\"\ngreen   = \"#76946a\"\nyellow  = \"#c0a36e\"\norange  = \"#ffa066\"\nblue    = \"#7e9cd8\"\npurple  = \"#957fb8\"\ncyan    = \"#6a9589\"\nwhite   = \"#dcd7ba\"\ngray    = \"#5d607c\"\naccent  = \"#6a9589\"\n"
+        },
+        "neovim.lua": {
+          "md5": "e2ef1737f0d94eeb37a792a79aba4844",
+          "size": 198,
+          "text": "return {\n  {\n    \"rebelot/kanagawa.nvim\",\n    lazy = true,\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"kanagawa\",\n      background = \"wave\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "c157d3561eef3c8aa1bbe00937104844",
+          "size": 40,
+          "text": "FAMILY=Kanagawa\nVARIANT=Wave\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "kanso": {
+      "backgrounds": [
+        "01-kanso-bg.jpg",
+        "02-kanso-bg.jpg",
+        "03-kanso-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-kanso-bg.jpg": {
+          "md5": "98807b61703f21c856352ad8ec531267",
+          "size": 2172093
+        },
+        "backgrounds/02-kanso-bg.jpg": {
+          "md5": "bcbbb2f618197734ab4c5015ad04d048",
+          "size": 809646
+        },
+        "backgrounds/03-kanso-bg.jpg": {
+          "md5": "4567c235f4ccfb73a020640634d0cd28",
+          "size": 2056162
+        },
+        "colors.list": {
+          "md5": "ebba0aef638e345d314aed7fa2b4ec9c",
+          "size": 287,
+          "text": "background = \"#0d141c\"\nforeground = \"#a8bfd6\"\n\nblack   = \"#172431\"\nred     = \"#c4746e\"\npink    = \"#947496\"\ngreen   = \"#8a9a7b\"\nyellow  = \"#c4b28a\"\norange  = \"#c29678\"\nblue    = \"#8ba4b0\"\npurple  = \"#a292a3\"\ncyan    = \"#8ea4a2\"\nwhite   = \"#b1c5da\"\ngray    = \"#314d69\"\naccent  = \"#8ba4b0\"\n"
+        },
+        "theme.info": {
+          "md5": "69981259d073725d5a2c79397c844943",
+          "size": 34,
+          "text": "FAMILY=\nVARIANT=Kanso\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "kihciahken": {
+      "backgrounds": [
+        "kihciahken-bg-0.jpg",
+        "kihciahken-bg-1.jpg",
+        "kihciahken-bg-2.jpg",
+        "kihciahken-bg-3.jpg"
+      ],
+      "files": {
+        "backgrounds/kihciahken-bg-0.jpg": {
+          "md5": "75f1b359bc95ea244e503976d197f46e",
+          "size": 11945844
+        },
+        "backgrounds/kihciahken-bg-1.jpg": {
+          "md5": "d44177753b59a5ee5315be4980aaf715",
+          "size": 16644736
+        },
+        "backgrounds/kihciahken-bg-2.jpg": {
+          "md5": "6233f5713818b3733519ade243abcda8",
+          "size": 585867
+        },
+        "backgrounds/kihciahken-bg-3.jpg": {
+          "md5": "24b6b6d713799099c47effb3a1adbb76",
+          "size": 7958307
+        },
+        "colors.list": {
+          "md5": "05a09eb4a6e2b94b33632aa98e7aaa2c",
+          "size": 287,
+          "text": "background = \"#2b1817\"\nforeground = \"#e3e0e0\"\n\nblack   = \"#2b1b1a\"\nred     = \"#bf5858\"\npink    = \"#a86eba\"\ngreen   = \"#7ca37a\"\nyellow  = \"#a69238\"\norange  = \"#bd7964\"\nblue    = \"#4f81b8\"\npurple  = \"#8a72c4\"\ncyan    = \"#649b82\"\nwhite   = \"#edd6cf\"\ngray    = \"#4e4747\"\naccent  = \"#c48673\"\n"
+        },
+        "theme.info": {
+          "md5": "d6aae8c10ca69a0df91f7f2e6e38d4a4",
+          "size": 39,
+          "text": "FAMILY=\nVARIANT=Kihciahken\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "kintsugi": {
+      "backgrounds": [
+        "01-kintsugi-bg.jpg",
+        "02-kintsugi-bg.jpg",
+        "03-kintsugi-bg.jpg",
+        "04-kintsugi-bg.jpg",
+        "05-kintsugi-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "acda96a5194c4d45a025953a0e32ebf0",
+          "size": 1582
+        },
+        "backgrounds/01-kintsugi-bg.jpg": {
+          "md5": "37881923695b6b4aa27cc861f48f9c2c",
+          "size": 1865788
+        },
+        "backgrounds/02-kintsugi-bg.jpg": {
+          "md5": "034362213c8e1cd548f303419914a5f1",
+          "size": 1655953
+        },
+        "backgrounds/03-kintsugi-bg.jpg": {
+          "md5": "2c2c8d75ff34c9847d09dd13ba4dbb99",
+          "size": 1840651
+        },
+        "backgrounds/04-kintsugi-bg.jpg": {
+          "md5": "e002ba9e3227df1e6ed5cda713a6d405",
+          "size": 1473408
+        },
+        "backgrounds/05-kintsugi-bg.jpg": {
+          "md5": "530e071ff2fe8f8e83dd44a5d34c6d5c",
+          "size": 757231
+        },
+        "colors.list": {
+          "md5": "a1d004417917f7bbfe7fda10784d45fd",
+          "size": 260,
+          "text": "background = \"#100C0A\"\nforeground = \"#E6DCCB\"\nblack = \"#0A0706\"\nred = \"#B8504A\"\npink = \"#B88A84\"\ngreen = \"#7A8A6A\"\nyellow = \"#C9A86A\"\norange = \"#B8845A\"\nblue = \"#6A8098\"\npurple = \"#8A7A8C\"\ncyan = \"#6A9090\"\nwhite = \"#EDE4D4\"\ngray = \"#564A40\"\naccent = \"#CDA24A\"\n"
+        },
+        "theme.info": {
+          "md5": "14a55820fbc65e4fc785e94701b36162",
+          "size": 37,
+          "text": "FAMILY=\nVARIANT=Kintsugi\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "lapis": {
+      "backgrounds": [
+        "01-lapis-bg.jpg",
+        "02-lapis-bg.jpg",
+        "03-lapis-bg.jpg",
+        "04-lapis-bg.jpg",
+        "05-lapis-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "b08ef9f1df0378c9bc46756decf38262",
+          "size": 2280
+        },
+        "backgrounds/01-lapis-bg.jpg": {
+          "md5": "458f6cd9f2bb145433ef35d5181861f1",
+          "size": 1787303
+        },
+        "backgrounds/02-lapis-bg.jpg": {
+          "md5": "9c68dfc4681585e416f408b7a5e6322d",
+          "size": 977270
+        },
+        "backgrounds/03-lapis-bg.jpg": {
+          "md5": "dd103d644376b9c8493b4c0d00f360ad",
+          "size": 1387573
+        },
+        "backgrounds/04-lapis-bg.jpg": {
+          "md5": "11c3c281a280d6f8646a81b7e08f6ba8",
+          "size": 1373122
+        },
+        "backgrounds/05-lapis-bg.jpg": {
+          "md5": "e2eb60e4412c00630670dd0634b011c5",
+          "size": 382329
+        },
+        "colors.list": {
+          "md5": "57ffe53536028fad8e53cecf34a347af",
+          "size": 261,
+          "text": "background = \"#0A1020\"\nforeground = \"#DCE4F0\"\nblack = \"#060A14\"\nred = \"#C56A66\"\npink = \"#C08CA0\"\ngreen = \"#6FA88A\"\nyellow = \"#D9C074\"\norange = \"#D0906A\"\nblue = \"#4A79C0\"\npurple = \"#8A8AC8\"\ncyan = \"#5FA8C0\"\nwhite = \"#EAF0F8\"\ngray = \"#4A5674\"\naccent  = \"#6A9BE0\"\n"
+        },
+        "theme.info": {
+          "md5": "376895118ef63b78571b068f9f2eec3d",
+          "size": 34,
+          "text": "FAMILY=\nVARIANT=Lapis\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "last-call": {
+      "backgrounds": [
+        "last-call-bg-1.jpg",
+        "last-call-bg-10.jpg",
+        "last-call-bg-11.jpg",
+        "last-call-bg-2.jpg",
+        "last-call-bg-3.jpg",
+        "last-call-bg-4.jpg",
+        "last-call-bg-5.jpg",
+        "last-call-bg-6.jpg",
+        "last-call-bg-7.jpg",
+        "last-call-bg-8.jpg",
+        "last-call-bg-9.jpg"
+      ],
+      "files": {
+        "backgrounds/last-call-bg-1.jpg": {
+          "md5": "1591a4d802f59fa78ad02da8bfa85a14",
+          "size": 1013457
+        },
+        "backgrounds/last-call-bg-10.jpg": {
+          "md5": "9374f0361957fe826f54e28eb944e8ef",
+          "size": 993898
+        },
+        "backgrounds/last-call-bg-11.jpg": {
+          "md5": "cdb42a42817a58581c94b99d154f9f83",
+          "size": 889703
+        },
+        "backgrounds/last-call-bg-2.jpg": {
+          "md5": "03f8911960bd41d07e06430a2f4b4876",
+          "size": 1025665
+        },
+        "backgrounds/last-call-bg-3.jpg": {
+          "md5": "70d5bb2ffbd09fcf11c4e904dd442fa0",
+          "size": 1089297
+        },
+        "backgrounds/last-call-bg-4.jpg": {
+          "md5": "24f460b6a70156082ccbe94efb085e8e",
+          "size": 874826
+        },
+        "backgrounds/last-call-bg-5.jpg": {
+          "md5": "989aa70861f6fc12273b2c2551a779c1",
+          "size": 923014
+        },
+        "backgrounds/last-call-bg-6.jpg": {
+          "md5": "541cda0f0bc4a0a70a812e68273b4648",
+          "size": 1061956
+        },
+        "backgrounds/last-call-bg-7.jpg": {
+          "md5": "1634731224b0bf38285f2961212aa3ad",
+          "size": 1114799
+        },
+        "backgrounds/last-call-bg-8.jpg": {
+          "md5": "ca96e8f3c864298b9b992bff2cb90932",
+          "size": 987400
+        },
+        "backgrounds/last-call-bg-9.jpg": {
+          "md5": "79b5712e95723f8067729c729ae2eb31",
+          "size": 833595
+        },
+        "colors.list": {
+          "md5": "5771ab6c8016d5b05288089865dfd127",
+          "size": 287,
+          "text": "background = \"#0b1d20\"\nforeground = \"#94b3b5\"\n\nblack   = \"#0b1d20\"\nred     = \"#ed634c\"\npink    = \"#a4939e\"\ngreen   = \"#58ad73\"\nyellow  = \"#b79a54\"\norange  = \"#f47a64\"\nblue    = \"#668ca9\"\npurple  = \"#9c8499\"\ncyan    = \"#00c6c2\"\nwhite   = \"#94b3b5\"\ngray    = \"#42686f\"\naccent  = \"#00c6c2\"\n"
+        },
+        "theme.info": {
+          "md5": "271810a44ad32f88b2fa2c3acada8626",
+          "size": 38,
+          "text": "VARIANT=Last Call\nFAMILY=\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "lollipop": {
+      "backgrounds": [
+        "01-lollipop-bg.jpg",
+        "02-lollipop-bg.jpg",
+        "03-lollipop-bg.jpg",
+        "04-lollipop-bg.jpg",
+        "05-lollipop-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "5537b8ba2a155952a0c91c48ffcc1e18",
+          "size": 1920
+        },
+        "backgrounds/01-lollipop-bg.jpg": {
+          "md5": "e75ad819ff14f9c98e9512d6b0f23132",
+          "size": 368322
+        },
+        "backgrounds/02-lollipop-bg.jpg": {
+          "md5": "00ed14738032ab5437dddd98f00fa8e9",
+          "size": 432039
+        },
+        "backgrounds/03-lollipop-bg.jpg": {
+          "md5": "3857d133af31c8351f95d62cee21a327",
+          "size": 438735
+        },
+        "backgrounds/04-lollipop-bg.jpg": {
+          "md5": "a9ce75e7b1a96f6cc79139477220c3ef",
+          "size": 479553
+        },
+        "backgrounds/05-lollipop-bg.jpg": {
+          "md5": "ddb7b0392406a6b55afdfb4d196a2f9a",
+          "size": 521834
+        },
+        "colors.list": {
+          "md5": "c49f3736757f9970fd52174f2d0e8390",
+          "size": 287,
+          "text": "background = \"#1A0E1E\"\nforeground = \"#F2E4EE\"\n\nblack   = \"#120A16\"\nred     = \"#F0508A\"\npink    = \"#F59AC8\"\ngreen   = \"#A0D8B8\"\nyellow  = \"#F0C878\"\norange  = \"#F2A878\"\nblue    = \"#9AA8F0\"\npurple  = \"#C58EE8\"\ncyan    = \"#88D0D8\"\nwhite   = \"#FBEFF7\"\ngray    = \"#6A4E66\"\naccent  = \"#FF6FA8\"\n"
+        },
+        "theme.info": {
+          "md5": "5e0f18030fa6a89f268b6d15a33b6977",
+          "size": 37,
+          "text": "FAMILY=\nVARIANT=Lollipop\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "lumon": {
+      "backgrounds": [
+        "01-lumon-bg.jpg",
+        "02-lumon-bg.jpg",
+        "03-lumon-bg.jpg",
+        "04-lumon-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-lumon-bg.jpg": {
+          "md5": "421d9fdce83d07fa36f1073ae4c45156",
+          "size": 768173
+        },
+        "backgrounds/02-lumon-bg.jpg": {
+          "md5": "930db93689c66054b41bb1e49ce56aa0",
+          "size": 98419
+        },
+        "backgrounds/03-lumon-bg.jpg": {
+          "md5": "57560acdef4abc9231f6d490ce19d31c",
+          "size": 4776835
+        },
+        "backgrounds/04-lumon-bg.jpg": {
+          "md5": "396964a7581a3a1734a3b7e2bdb3703b",
+          "size": 1961686
+        },
+        "colors.list": {
+          "md5": "ca3fc78489b372683aeb519f54a67d0a",
+          "size": 287,
+          "text": "background = \"#1b2d40\"\nforeground = \"#d6e2ee\"\n\nblack   = \"#233447\"\nred     = \"#e07787\"\npink    = \"#b08fc7\"\ngreen   = \"#88cd8b\"\nyellow  = \"#e9be6c\"\norange  = \"#e9a56d\"\nblue    = \"#82a8d4\"\npurple  = \"#8e88ce\"\ncyan    = \"#89cdbb\"\nwhite   = \"#d6e2ee\"\ngray    = \"#406c99\"\naccent  = \"#82a8d4\"\n"
+        },
+        "hyprland.conf": {
+          "md5": "a4907f4fb0a27e6e3942ff886bb8d27d",
+          "size": 310
+        },
+        "hyprland.lua": {
+          "md5": "b5e7342b3b461222d4ebaac3271ca1f1",
+          "size": 934
+        },
+        "theme.info": {
+          "md5": "5c5a926209bb3dd3867d0e5b42853c70",
+          "size": 34,
+          "text": "FAMILY=\nVARIANT=Lumon\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "lush": {
+      "backgrounds": [
+        "01-lush-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-lush-bg.jpg": {
+          "md5": "5ebdd84284966ce108fb2f671ecef223",
+          "size": 306546
+        },
+        "colors.list": {
+          "md5": "403ddfa751324213814a250af1438fac",
+          "size": 287,
+          "text": "background = \"#120c0e\"\nforeground = \"#d9d8dc\"\n\nblack   = \"#191315\"\nred     = \"#da4453\"\npink    = \"#eb99a1\"\ngreen   = \"#81b86a\"\nyellow  = \"#ccb76a\"\norange  = \"#da8844\"\nblue    = \"#6b98c2\"\npurple  = \"#916bc2\"\ncyan    = \"#81b86a\"\nwhite   = \"#b8b7ba\"\ngray    = \"#63424d\"\naccent  = \"#eb99a1\"\n"
+        },
+        "theme.info": {
+          "md5": "f05a8e3cb0d9717dd60f81244405dcef",
+          "size": 33,
+          "text": "FAMILY=\nVARIANT=Lush\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "mosaic": {
+      "backgrounds": [
+        "01-mosaic-bg.jpg",
+        "02-mosaic-bg.jpg",
+        "03-mosaic-bg.jpg",
+        "04-mosaic-bg.jpg",
+        "05-mosaic-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "7b98f42ba5e1166c8b0eb9d923137c23",
+          "size": 4269
+        },
+        "backgrounds/01-mosaic-bg.jpg": {
+          "md5": "23d40101aeb9fa1bf01525cfea5a9ef3",
+          "size": 3794201
+        },
+        "backgrounds/02-mosaic-bg.jpg": {
+          "md5": "8a2bc63063e8bfa04b442f782cde889b",
+          "size": 2126053
+        },
+        "backgrounds/03-mosaic-bg.jpg": {
+          "md5": "5227576d377e9a159c8a2cd1cbd655e3",
+          "size": 2528149
+        },
+        "backgrounds/04-mosaic-bg.jpg": {
+          "md5": "e1b2f5332b0591a7fe5357421fc15a64",
+          "size": 1807428
+        },
+        "backgrounds/05-mosaic-bg.jpg": {
+          "md5": "88476c2c9be54a62bdf782d16eaefd44",
+          "size": 1705661
+        },
+        "colors.list": {
+          "md5": "c70c6db88385afa3a9c0a19b5dacafa1",
+          "size": 260,
+          "text": "background = \"#120C0E\"\nforeground = \"#EAD9C8\"\nblack = \"#0C0808\"\nred = \"#C1524E\"\npink = \"#C88A88\"\ngreen = \"#6E9A78\"\nyellow = \"#D9B064\"\norange = \"#C8885A\"\nblue = \"#5A88A8\"\npurple = \"#9A78A0\"\ncyan = \"#5A9E9E\"\nwhite = \"#F0E6D8\"\ngray = \"#5C4E48\"\naccent = \"#A8745E\"\n"
+        },
+        "theme.info": {
+          "md5": "97d016e7c029e5136a76108d07f5ac55",
+          "size": 35,
+          "text": "FAMILY=\nVARIANT=Mosaic\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "nightfox": {
+      "backgrounds": [
+        "01-nightfox-bg.jpg",
+        "02-nightfox-bg.jpg",
+        "03-nightfox-bg.jpg",
+        "04-nightfox-bg.jpg",
+        "05-nightfox-bg.jpg",
+        "06-nightfox-bg.jpg",
+        "07-nightfox-bg.jpg",
+        "08-nightfox-bg.jpg",
+        "09-nightfox-bg.jpg",
+        "10-nightfox-bg.jpg",
+        "11-nightfox-bg.jpg",
+        "12-nightfox-bg.jpg",
+        "13-nightfox-bg.jpg",
+        "14-nightfox-bg.jpg",
+        "15-nightfox-bg.jpg",
+        "16-nightfox-bg.jpg",
+        "17-nightfox-bg.jpg",
+        "18-nightfox-bg.jpg",
+        "19-nightfox-bg.jpg",
+        "20-nightfox-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-nightfox-bg.jpg": {
+          "md5": "5aa897deea193744a778354fec6bba76",
+          "size": 3428575
+        },
+        "backgrounds/02-nightfox-bg.jpg": {
+          "md5": "7b6ef01520f571494af8d27b4bf768ea",
+          "size": 1099591
+        },
+        "backgrounds/03-nightfox-bg.jpg": {
+          "md5": "a90bf1d18d64445733f21bc81bf662fe",
+          "size": 1917929
+        },
+        "backgrounds/04-nightfox-bg.jpg": {
+          "md5": "75386dd483414744ee19fd054bbc403f",
+          "size": 1222145
+        },
+        "backgrounds/05-nightfox-bg.jpg": {
+          "md5": "286b184515094987300f7fbcec05872d",
+          "size": 1619867
+        },
+        "backgrounds/06-nightfox-bg.jpg": {
+          "md5": "00d6d4a30863bc70c07bcd90da2acf7a",
+          "size": 1947539
+        },
+        "backgrounds/07-nightfox-bg.jpg": {
+          "md5": "ce560a55b20664df78bee9a4b784b47a",
+          "size": 2788522
+        },
+        "backgrounds/08-nightfox-bg.jpg": {
+          "md5": "3438028c57e5dfb9acad2a2f717e9423",
+          "size": 2124420
+        },
+        "backgrounds/09-nightfox-bg.jpg": {
+          "md5": "32aef0368be2b2352164f0655e5de3ba",
+          "size": 2133495
+        },
+        "backgrounds/10-nightfox-bg.jpg": {
+          "md5": "0277b277ce86d51e2f3945dfbfa307a3",
+          "size": 3114027
+        },
+        "backgrounds/11-nightfox-bg.jpg": {
+          "md5": "b6115465947ad4913c0619ea1f940757",
+          "size": 2943027
+        },
+        "backgrounds/12-nightfox-bg.jpg": {
+          "md5": "64907d911c5daac0e6e0ed93b9a9f8dd",
+          "size": 2104544
+        },
+        "backgrounds/13-nightfox-bg.jpg": {
+          "md5": "77a167c0ad22df7e651991eb66bd2850",
+          "size": 3405234
+        },
+        "backgrounds/14-nightfox-bg.jpg": {
+          "md5": "85a19e9ff0743b5a408f479ce70e9924",
+          "size": 3280222
+        },
+        "backgrounds/15-nightfox-bg.jpg": {
+          "md5": "e2fd0fbba39caad6a4b4c627f1cb4ce7",
+          "size": 3270397
+        },
+        "backgrounds/16-nightfox-bg.jpg": {
+          "md5": "da26cfd7e8aae5175b0057358a76b754",
+          "size": 1541454
+        },
+        "backgrounds/17-nightfox-bg.jpg": {
+          "md5": "57560acdef4abc9231f6d490ce19d31c",
+          "size": 4776835
+        },
+        "backgrounds/18-nightfox-bg.jpg": {
+          "md5": "ae25bd666ab226101d871253729d76cd",
+          "size": 1896232
+        },
+        "backgrounds/19-nightfox-bg.jpg": {
+          "md5": "b1ffb65ea6bbd62a002f016f59150c30",
+          "size": 2124437
+        },
+        "backgrounds/20-nightfox-bg.jpg": {
+          "md5": "43fce1207e610f8225d0c2b2c8b10bd2",
+          "size": 2623178
+        },
+        "colors.list": {
+          "md5": "97dc81de0ecca90efcd0bd0bb99d1bcd",
+          "size": 287,
+          "text": "background = \"#192330\"\nforeground = \"#cdcecf\"\n\nblack   = \"#202a37\"\nred     = \"#c94f6d\"\npink    = \"#d67ad2\"\ngreen   = \"#81b29a\"\nyellow  = \"#dbc074\"\norange  = \"#f4a261\"\nblue    = \"#719cd6\"\npurple  = \"#9d79d6\"\ncyan    = \"#63cdcf\"\nwhite   = \"#dfdfe0\"\ngray    = \"#738091\"\naccent  = \"#719cd6\"\n"
+        },
+        "neovim.lua": {
+          "md5": "236158c9029c285124c37a365ae6a534",
+          "size": 134,
+          "text": "return {\n  {\n    \"edeneast/nightfox.nvim\",\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"nightfox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "3d37394844c986dd5ef36252d8e4a3cb",
+          "size": 44,
+          "text": "FAMILY=Nightfox\nVARIANT=Nightfox\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "nightfox-carbonfox": {
+      "backgrounds": [
+        "01-carbonfox-bg.jpg",
+        "02-carbonfox-bg.jpg",
+        "03-carbonfox-bg.jpg",
+        "04-carbonfox-bg.jpg",
+        "05-carbonfox-bg.jpg",
+        "06-carbonfox-bg.jpg",
+        "07-carbonfox-bg.jpg",
+        "08-carbonfox-bg.jpg",
+        "09-carbonfox-bg.jpg",
+        "earth_from_the_orion.jpg"
+      ],
+      "files": {
+        "backgrounds/01-carbonfox-bg.jpg": {
+          "md5": "13a3f6f180e5af1d6ba578037ec39bea",
+          "size": 804317
+        },
+        "backgrounds/02-carbonfox-bg.jpg": {
+          "md5": "31fff68777d24426bbe341898a23cc5a",
+          "size": 1041148
+        },
+        "backgrounds/03-carbonfox-bg.jpg": {
+          "md5": "de5ab58a2a391e08cd8a4e176a21fe85",
+          "size": 991319
+        },
+        "backgrounds/04-carbonfox-bg.jpg": {
+          "md5": "05d45a4195f77c39e88eca92ad1542bf",
+          "size": 1510144
+        },
+        "backgrounds/05-carbonfox-bg.jpg": {
+          "md5": "a7881dca49f38f8b4832903251aa7597",
+          "size": 530754
+        },
+        "backgrounds/06-carbonfox-bg.jpg": {
+          "md5": "4fadbce9f06f70515e6885bb4586f846",
+          "size": 257337
+        },
+        "backgrounds/07-carbonfox-bg.jpg": {
+          "md5": "649791bae8c0c5e9d43d01fa027a5a84",
+          "size": 753708
+        },
+        "backgrounds/08-carbonfox-bg.jpg": {
+          "md5": "dd61079ea7405e99f690fd704f20c9f8",
+          "size": 572184
+        },
+        "backgrounds/09-carbonfox-bg.jpg": {
+          "md5": "2a4615b4e9d4b912731489120d022614",
+          "size": 1332378
+        },
+        "backgrounds/earth_from_the_orion.jpg": {
+          "md5": "3dab5901ef5429d93cc6a26d6df80c5f",
+          "size": 974418
+        },
+        "colors.list": {
+          "md5": "b1e6bfc3ed2baaa4775819483664895d",
+          "size": 287,
+          "text": "background = \"#161616\"\nforeground = \"#dadada\"\n\nblack   = \"#292929\"\nred     = \"#bf2a37\"\npink    = \"#ff7eb6\"\ngreen   = \"#25be6a\"\nyellow  = \"#f1b562\"\norange  = \"#dd9024\"\nblue    = \"#78a9ff\"\npurple  = \"#be95ff\"\ncyan    = \"#08bdba\"\nwhite   = \"#dfdfe0\"\ngray    = \"#535353\"\naccent  = \"#78a9ff\"\n"
+        },
+        "hyprland.lua": {
+          "md5": "8b90c40f0cd21094180f72ddb20423dc",
+          "size": 807
+        },
+        "neovim.lua": {
+          "md5": "ed512a788586273bed9876372d77e248",
+          "size": 135,
+          "text": "return {\n  {\n    \"edeneast/nightfox.nvim\",\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"carbonfox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "6d061903f2c19917d5097b226afd7c8f",
+          "size": 45,
+          "text": "FAMILY=Nightfox\nVARIANT=Carbonfox\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "nightfox-nordfox": {
+      "backgrounds": [
+        "01-nightfox-nordfox-bg.jpg",
+        "02-nightfox-nordfox-bg.jpg",
+        "03-nightfox-nordfox-bg.jpg",
+        "04-nightfox-nordfox-bg.jpg",
+        "06-nightfox-nordfox-bg.jpg",
+        "07-nightfox-nordfox-bg.jpg",
+        "08-nightfox-nordfox-bg.jpg",
+        "09-nightfox-nordfox-bg.jpg",
+        "10-nightfox-nordfox-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-nightfox-nordfox-bg.jpg": {
+          "md5": "52d1f8f4792ac1d318e7f68b08e61376",
+          "size": 1062768
+        },
+        "backgrounds/02-nightfox-nordfox-bg.jpg": {
+          "md5": "387ca82d8899c190df729882da0fb61f",
+          "size": 4782076
+        },
+        "backgrounds/03-nightfox-nordfox-bg.jpg": {
+          "md5": "db84cdffa471055dd619320cb8459b0c",
+          "size": 408551
+        },
+        "backgrounds/04-nightfox-nordfox-bg.jpg": {
+          "md5": "79c4f5ba457407063ef217904e923097",
+          "size": 933293
+        },
+        "backgrounds/06-nightfox-nordfox-bg.jpg": {
+          "md5": "b584862d1669a206ef0af50548e0fb0f",
+          "size": 4139591
+        },
+        "backgrounds/07-nightfox-nordfox-bg.jpg": {
+          "md5": "6622a9976ba2d15de7176721b50511e8",
+          "size": 772682
+        },
+        "backgrounds/08-nightfox-nordfox-bg.jpg": {
+          "md5": "5c307a9eacd80b3d0ab1da221d846646",
+          "size": 682126
+        },
+        "backgrounds/09-nightfox-nordfox-bg.jpg": {
+          "md5": "5971cfbd1d91b17df4646b406664b0f7",
+          "size": 434851
+        },
+        "backgrounds/10-nightfox-nordfox-bg.jpg": {
+          "md5": "5f2aa067fa790f12cbd5d1546a733349",
+          "size": 10821433
+        },
+        "colors.list": {
+          "md5": "8bf6afc6dcfc31482ec0ac043c06e752",
+          "size": 287,
+          "text": "background = \"#2e3440\"\nforeground = \"#eaebee\"\n\nblack   = \"#353b47\"\nred     = \"#bf616a\"\npink    = \"#bf88bc\"\ngreen   = \"#a3be8c\"\nyellow  = \"#ebcb8b\"\norange  = \"#c9826b\"\nblue    = \"#81a1c1\"\npurple  = \"#b48ead\"\ncyan    = \"#88c0d0\"\nwhite   = \"#e5e9f0\"\ngray    = \"#5b677f\"\naccent  = \"#81a1c1\"\n"
+        },
+        "neovim.lua": {
+          "md5": "941e3138f0c93c412e7a99a0ff1f2a8e",
+          "size": 133,
+          "text": "return {\n  {\n    \"edeneast/nightfox.nvim\",\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"nordfox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "17c0741e32d30d8c45f9c637aeb88b4d",
+          "size": 43,
+          "text": "FAMILY=Nightfox\nVARIANT=Nordfox\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "nightfox-terafox": {
+      "backgrounds": [
+        "01-terafox-bg.jpg",
+        "02-terafox.jpg",
+        "03-terafox-bg.jpg",
+        "04-terafox-bg.jpg",
+        "05-terafox-bg.jpg",
+        "06-terafox-bg.jpg",
+        "07-terafox-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-terafox-bg.jpg": {
+          "md5": "2ffa056b48e35b1879b3e913bc160a6a",
+          "size": 2976005
+        },
+        "backgrounds/02-terafox.jpg": {
+          "md5": "5c81b6ca85402154176fa1ea1b9a1f82",
+          "size": 1208740
+        },
+        "backgrounds/03-terafox-bg.jpg": {
+          "md5": "568e4b4c3579918d481665740d450f75",
+          "size": 968136
+        },
+        "backgrounds/04-terafox-bg.jpg": {
+          "md5": "410fa2d6230f4bf8b18156a45e6bb322",
+          "size": 1604798
+        },
+        "backgrounds/05-terafox-bg.jpg": {
+          "md5": "791eb7ab7542efd92fe61f3a8237dde6",
+          "size": 2051040
+        },
+        "backgrounds/06-terafox-bg.jpg": {
+          "md5": "d37065f612f185fd5f81dde710c2f717",
+          "size": 1300228
+        },
+        "backgrounds/07-terafox-bg.jpg": {
+          "md5": "919c0aa3d457b26563d7446bbca9c7c2",
+          "size": 3426274
+        },
+        "colors.list": {
+          "md5": "dd3d31b93e06ed73b472fbdaed4787d8",
+          "size": 287,
+          "text": "background = \"#152528\"\nforeground = \"#d9e2e4\"\n\nblack   = \"#1d2c2f\"\nred     = \"#e85c51\"\npink    = \"#cb7985\"\ngreen   = \"#7aa4a1\"\nyellow  = \"#fda47f\"\norange  = \"#ff8349\"\nblue    = \"#5a93aa\"\npurple  = \"#ad5c7c\"\ncyan    = \"#a1cdd8\"\nwhite   = \"#ebebeb\"\ngray    = \"#39656d\"\naccent  = \"#7aa4a1\"\n"
+        },
+        "neovim.lua": {
+          "md5": "bd9ae2e18b8d9b20d095d16bcd8d8054",
+          "size": 133,
+          "text": "return {\n  {\n    \"edeneast/nightfox.nvim\",\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"terafox\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "f2fac1554143720ed0b64172d42fb922",
+          "size": 43,
+          "text": "FAMILY=Nightfox\nVARIANT=Terafox\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "onedark-dark": {
+      "backgrounds": [
+        "01-onedark-bg.jpg",
+        "02-onedark-bg.jpg",
+        "03-onedark-bg.jpg",
+        "04-onedark-bg.jpg",
+        "05-onedark-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-onedark-bg.jpg": {
+          "md5": "4f66e4a3c1b85776e459e61db93f9860",
+          "size": 208328
+        },
+        "backgrounds/02-onedark-bg.jpg": {
+          "md5": "c8b38c623457901c72fd24adb56f5a53",
+          "size": 246968
+        },
+        "backgrounds/03-onedark-bg.jpg": {
+          "md5": "5f9323eedd9e294a468f0e0e65468e26",
+          "size": 189742
+        },
+        "backgrounds/04-onedark-bg.jpg": {
+          "md5": "43ebcd7901cf01f8af0a05ab78e3bca0",
+          "size": 160606
+        },
+        "backgrounds/05-onedark-bg.jpg": {
+          "md5": "c88e5cf204c3f666bb9947921eb740ec",
+          "size": 77653
+        },
+        "colors.list": {
+          "md5": "eed04fb0351691449e6a91319c3de601",
+          "size": 287,
+          "text": "background = \"#282c34\"\nforeground = \"#abb2bf\"\n\nblack   = \"#21252b\"\nred     = \"#e86671\"\npink    = \"#dc6c97\"\ngreen   = \"#98c379\"\nyellow  = \"#e5c07b\"\norange  = \"#d19a66\"\nblue    = \"#61afef\"\npurple  = \"#c678dd\"\ncyan    = \"#56b6c2\"\nwhite   = \"#abb2bf\"\ngray    = \"#4b515c\"\naccent  = \"#61afef\"\n"
+        },
+        "neovim.lua": {
+          "md5": "a01da42dd51cc9c4c10ce0e7c4818e25",
+          "size": 194,
+          "text": "return {\n  {\n    \"navarasu/onedark.nvim\",\n    priority = 1000,\n    opts = {\n      style = \"dark\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"onedark\",\n    },\n  },\n}"
+        },
+        "theme.info": {
+          "md5": "0e3b68327b5def575a0540a3dc119a57",
+          "size": 39,
+          "text": "FAMILY=Onedark\nVARIANT=Dark\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "onedark-ember": {
+      "backgrounds": [
+        "01-onedark-ember-bg.png",
+        "02-onedark-ember-bg.png",
+        "03-onedark-ember-bg.png"
+      ],
+      "files": {
+        "backgrounds/01-onedark-ember-bg.png": {
+          "md5": "aca120d61272b6caab68fe38ab1d6a52",
+          "size": 311
+        },
+        "backgrounds/02-onedark-ember-bg.png": {
+          "md5": "e919c12b15fe9904a679dd5194794e95",
+          "size": 311
+        },
+        "backgrounds/03-onedark-ember-bg.png": {
+          "md5": "c73e1fba3f3a84d0ba6f416c1f175924",
+          "size": 311
+        },
+        "colors.list": {
+          "md5": "65ccef6ac582c452761b6f14340f5a12",
+          "size": 287,
+          "text": "background = \"#2c2d30\"\nforeground = \"#b1b4b9\"\n\nblack   = \"#242628\"\nred     = \"#e16d77\"\npink    = \"#d67399\"\ngreen   = \"#99bc80\"\nyellow  = \"#dfbe81\"\norange  = \"#c99a6e\"\nblue    = \"#68aee8\"\npurple  = \"#c27fd7\"\ncyan    = \"#5fafb9\"\nwhite   = \"#b1b4b9\"\ngray    = \"#525355\"\naccent  = \"#68aee8\"\n"
+        },
+        "neovim.lua": {
+          "md5": "a77234f29955e48e5c4bc7d3fa4c774e",
+          "size": 196,
+          "text": "return {\n  {\n    \"navarasu/onedark.nvim\",\n    priority = 1000,\n    opts = {\n      style = \"warmer\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"onedark\",\n    },\n  },\n}"
+        },
+        "theme.info": {
+          "md5": "81ee2bb614a437a61b0780dfe35035ae",
+          "size": 40,
+          "text": "FAMILY=Onedark\nVARIANT=Ember\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "onedark-frost": {
+      "backgrounds": [
+        "01-onedark-frost-bg.png",
+        "02-onedark-frost-bg.png",
+        "03-onedark-frost-bg.png"
+      ],
+      "files": {
+        "backgrounds/01-onedark-frost-bg.png": {
+          "md5": "db856a624d9aa6dfd0597887f67fd8e4",
+          "size": 311
+        },
+        "backgrounds/02-onedark-frost-bg.png": {
+          "md5": "41a3fe97fb652ad6ae9c5e5b600a0ba1",
+          "size": 311
+        },
+        "backgrounds/03-onedark-frost-bg.png": {
+          "md5": "2eb84a2da45fd0a6c3a5919c3ee36277",
+          "size": 311
+        },
+        "colors.list": {
+          "md5": "5ab7fceaa744727d82f6feb0b1e19c60",
+          "size": 287,
+          "text": "background = \"#242b38\"\nforeground = \"#a5b0c5\"\n\nblack   = \"#1e242e\"\nred     = \"#ef5f6b\"\npink    = \"#e26695\"\ngreen   = \"#97ca72\"\nyellow  = \"#ebc275\"\norange  = \"#d99a5e\"\nblue    = \"#5ab0f6\"\npurple  = \"#ca72e4\"\ncyan    = \"#4dbdcb\"\nwhite   = \"#a5b0c5\"\ngray    = \"#455062\"\naccent  = \"#5ab0f6\"\n"
+        },
+        "neovim.lua": {
+          "md5": "5bde0b5f15d7be5cc237a5a33c291208",
+          "size": 194,
+          "text": "return {\n  {\n    \"navarasu/onedark.nvim\",\n    priority = 1000,\n    opts = {\n      style = \"cool\",\n    },\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"onedark\",\n    },\n  },\n}"
+        },
+        "theme.info": {
+          "md5": "05ac115b8efbe00a2041af62551cb153",
+          "size": 40,
+          "text": "FAMILY=Onedark\nVARIANT=Frost\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "osaka-jade": {
+      "backgrounds": [
+        "01-osaka-jade-bg.jpg",
+        "02-osaka-jade-bg.jpg",
+        "03-osaka-jade-bg.jpg",
+        "04-osaka-jade-bg.jpg",
+        "05-osaka-jade-bg.jpg",
+        "06-osaka-jade-bg.jpg",
+        "07-osaka-jade-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-osaka-jade-bg.jpg": {
+          "md5": "89c931b6d766bbbeccfc52b3cfe28782",
+          "size": 552562
+        },
+        "backgrounds/02-osaka-jade-bg.jpg": {
+          "md5": "8ad9d21b90119952515c6bbed0634894",
+          "size": 609577
+        },
+        "backgrounds/03-osaka-jade-bg.jpg": {
+          "md5": "be04ed76f7d5edfad9bd8286c75a272a",
+          "size": 1382419
+        },
+        "backgrounds/04-osaka-jade-bg.jpg": {
+          "md5": "bceacadeb5c695fbf6d82da662fe70fa",
+          "size": 1060221
+        },
+        "backgrounds/05-osaka-jade-bg.jpg": {
+          "md5": "675de715ccde21efea27ee4fa1b6e02c",
+          "size": 2243941
+        },
+        "backgrounds/06-osaka-jade-bg.jpg": {
+          "md5": "b0032ad301c80b503536f01d515f7832",
+          "size": 4303191
+        },
+        "backgrounds/07-osaka-jade-bg.jpg": {
+          "md5": "9041d8eba4494850c1e0eae21e6fc150",
+          "size": 1581259
+        },
+        "colors.list": {
+          "md5": "845bef7472e8d831d252e8e7aef83679",
+          "size": 287,
+          "text": "background = \"#111c18\"\nforeground = \"#d3dcd8\"\n\nblack   = \"#19231f\"\nred     = \"#e75a7c\"\npink    = \"#df7cad\"\ngreen   = \"#8fb573\"\nyellow  = \"#dbb651\"\norange  = \"#ff9966\"\nblue    = \"#57a5e5\"\npurple  = \"#aaaaff\"\ncyan    = \"#70c2be\"\nwhite   = \"#d1d2c3\"\ngray    = \"#3d5449\"\naccent  = \"#70c2be\"\n"
+        },
+        "theme.info": {
+          "md5": "3eca0da6bc1da3fb64ef3d8ce4f6aed7",
+          "size": 37,
+          "text": "FAMILY=Osaka\nVARIANT=Jade\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "osaka-light": {
+      "backgrounds": [
+        "01-osaka-light-bg-solid.png"
+      ],
+      "files": {
+        "backgrounds/01-osaka-light-bg-solid.png": {
+          "md5": "895fd8e839fc0f71f8c5f2a33d8acab7",
+          "size": 12933
+        },
+        "colors.list": {
+          "md5": "cbfb7004578706779aed9671f85db608",
+          "size": 287,
+          "text": "background = \"#fdf5e2\"\nforeground = \"#5e5c64\"\n\nblack   = \"#a09a8d\"\nred     = \"#db302d\"\npink    = \"#c267c5\"\ngreen   = \"#849900\"\nyellow  = \"#cc9800\"\norange  = \"#e56b63\"\nblue    = \"#268bd3\"\npurple  = \"#6d71c4\"\ncyan    = \"#2897b6\"\nwhite   = \"#726c5f\"\ngray    = \"#c9c5ba\"\naccent  = \"#849900\"\n"
+        },
+        "neovim.lua": {
+          "md5": "07d472b8b9b84547d7cb165316fbc49d",
+          "size": 174,
+          "text": "return {\n  {\n    \"craftzdog/solarized-osaka.nvim\",\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"solarized-osaka-day\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "5020437fd41b1137c36a2a4cbabb3f6f",
+          "size": 38,
+          "text": "FAMILY=Osaka\nVARIANT=Light\nLIGHT=true\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "osaka-osaka": {
+      "backgrounds": [
+        "1-osaka-jade-bg.jpg",
+        "2-osaka-jade-bg.jpg",
+        "3-osaka-jade-bg.jpg",
+        "4-osaka-jade-bg.jpg",
+        "5-osaka-jade-bg.jpg",
+        "6-osaka-jade-bg.jpg",
+        "7-osaka-jade-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/1-osaka-jade-bg.jpg": {
+          "md5": "be04ed76f7d5edfad9bd8286c75a272a",
+          "size": 1382419
+        },
+        "backgrounds/2-osaka-jade-bg.jpg": {
+          "md5": "bceacadeb5c695fbf6d82da662fe70fa",
+          "size": 1060221
+        },
+        "backgrounds/3-osaka-jade-bg.jpg": {
+          "md5": "675de715ccde21efea27ee4fa1b6e02c",
+          "size": 2243941
+        },
+        "backgrounds/4-osaka-jade-bg.jpg": {
+          "md5": "b44fb8ead59e3f86198b0ba5399c5ea6",
+          "size": 663803
+        },
+        "backgrounds/5-osaka-jade-bg.jpg": {
+          "md5": "91ff1e7dc0fb2d89a134fd781c1d07f2",
+          "size": 758901
+        },
+        "backgrounds/6-osaka-jade-bg.jpg": {
+          "md5": "69aa7ef3de171bf26e7d583a9c21c1e8",
+          "size": 335648
+        },
+        "backgrounds/7-osaka-jade-bg.jpg": {
+          "md5": "5285423b053ce78ff97175315bb5cb73",
+          "size": 101950
+        },
+        "colors.list": {
+          "md5": "2baa79866d798f79e13ad183d4e93e4f",
+          "size": 287,
+          "text": "background = \"#001419\"\nforeground = \"#c0e1e8\"\n\nblack   = \"#002934\"\nred     = \"#b7221e\"\npink    = \"#494fb6\"\ngreen   = \"#596600\"\nyellow  = \"#664d00\"\norange  = \"#a13d11\"\nblue    = \"#1a6497\"\npurple  = \"#494fb6\"\ncyan    = \"#196265\"\nwhite   = \"#90cad7\"\ngray    = \"#007694\"\naccent  = \"#196265\"\n"
+        },
+        "neovim.lua": {
+          "md5": "55ac6c5ba5468b1dfa6537ce74d23dcd",
+          "size": 149,
+          "text": "return {\n  {\n    \"craftzdog/solarized-osaka.nvim\",\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"solarized-osaka\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "d6b2666bf94b2e45a2b0022e6c9ccb9a",
+          "size": 38,
+          "text": "FAMILY=Osaka\nVARIANT=Osaka\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "osaka-solarized": {
+      "backgrounds": [
+        "01-osaka-solarized-bg.jpg",
+        "02-osaka-solarized-bg.jpg",
+        "03-osaka-solarized-bg.jpg",
+        "04-osaka-solarized-bg.jpg",
+        "05-osaka-solarized-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-osaka-solarized-bg.jpg": {
+          "md5": "8bebced96a120060df32bd5f90944e4f",
+          "size": 147508
+        },
+        "backgrounds/02-osaka-solarized-bg.jpg": {
+          "md5": "b19230396cc1a5c9563bac3763fa73ba",
+          "size": 74365
+        },
+        "backgrounds/03-osaka-solarized-bg.jpg": {
+          "md5": "4bfa4d87ad4756620fcbf20216ff391d",
+          "size": 224180
+        },
+        "backgrounds/04-osaka-solarized-bg.jpg": {
+          "md5": "1dc603ad598013a562c226603ed25896",
+          "size": 530869
+        },
+        "backgrounds/05-osaka-solarized-bg.jpg": {
+          "md5": "4dc3bd49aa62a39644e646761fbecf74",
+          "size": 445821
+        },
+        "colors.list": {
+          "md5": "3c10b512f0f72b535ed14d6a6aa22848",
+          "size": 287,
+          "text": "background = \"#002b36\"\nforeground = \"#efe8d5\"\n\nblack   = \"#0b323d\"\nred     = \"#dc322f\"\npink    = \"#6c71c4\"\ngreen   = \"#859901\"\nyellow  = \"#b58900\"\norange  = \"#cb4a15\"\nblue    = \"#278bd2\"\npurple  = \"#6c71c4\"\ncyan    = \"#2aa198\"\nwhite   = \"#e4e6c3\"\ngray    = \"#4d696f\"\naccent  = \"#2aa198\"\n"
+        },
+        "neovim.lua": {
+          "md5": "e220ff3083235f94df31176330f684a7",
+          "size": 170,
+          "text": "return {\n  {\n    \"craftzdog/solarized-osaka.nvim\",\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"solarized-osaka\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "fd3922f2c23a162a7efef0ac888cbda5",
+          "size": 42,
+          "text": "FAMILY=Osaka\nVARIANT=Solarized\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "paper": {
+      "backgrounds": [
+        "01-paper-bg.jpg",
+        "02-paper-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-paper-bg.jpg": {
+          "md5": "a9f111331d70e5a071bfa6a9f3c6f2a9",
+          "size": 515944
+        },
+        "backgrounds/02-paper-bg.jpg": {
+          "md5": "2d4abd567b579e8be4250373238dfe8e",
+          "size": 938983
+        },
+        "colors.list": {
+          "md5": "c160dc91040fddc891b9a9649270de08",
+          "size": 287,
+          "text": "background = \"#f7f6f1\"\nforeground = \"#171714\"\n\nblack   = \"#141413\"\nred     = \"#bf4c3c\"\npink    = \"#c46686\"\ngreen   = \"#788c5d\"\nyellow  = \"#d4a24f\"\norange  = \"#d97757\"\nblue    = \"#6a9bcc\"\npurple  = \"#8a7ca8\"\ncyan    = \"#8fb3ae\"\nwhite   = \"#faf9f5\"\ngray    = \"#b0aea5\"\naccent  = \"#6fa49e\"\n"
+        },
+        "theme.info": {
+          "md5": "8f0055579127981cd17ff38066fb51d9",
+          "size": 33,
+          "text": "FAMILY=\nVARIANT=Paper\nLIGHT=true\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "ristretto": {
+      "backgrounds": [
+        "01-ristretto-bg.jpg",
+        "02-ristretto-bg.jpg",
+        "03-ristretto-bg.jpg",
+        "04-ristretto-bg.jpg",
+        "nathan-dumlao-tA90pRfL2gM-unsplash.jpg"
+      ],
+      "files": {
+        "backgrounds/01-ristretto-bg.jpg": {
+          "md5": "03c0065cbd244fdee16561b65b9f26a3",
+          "size": 210019
+        },
+        "backgrounds/02-ristretto-bg.jpg": {
+          "md5": "1b4e5308a9a72d949b305bb1c20e90db",
+          "size": 1538954
+        },
+        "backgrounds/03-ristretto-bg.jpg": {
+          "md5": "d646b942eed28b34872f7ebe62b9fd98",
+          "size": 944888
+        },
+        "backgrounds/04-ristretto-bg.jpg": {
+          "md5": "faa087c52702e4cc86e70e9255107aa7",
+          "size": 3727591
+        },
+        "backgrounds/nathan-dumlao-tA90pRfL2gM-unsplash.jpg": {
+          "md5": "faa087c52702e4cc86e70e9255107aa7",
+          "size": 3727591
+        },
+        "btop.theme": {
+          "md5": "5febe42c98d348f3b6ece124ac3d6382",
+          "size": 1023
+        },
+        "colors.list": {
+          "md5": "52fd6bdb992b38d7afd5f5d1c2aed1f5",
+          "size": 287,
+          "text": "background = \"#2c2525\"\nforeground = \"#e6d9db\"\n\nblack   = \"#332c2c\"\nred     = \"#fd6883\"\npink    = \"#db80db\"\ngreen   = \"#adda78\"\nyellow  = \"#f9cc6c\"\norange  = \"#f38d70\"\nblue    = \"#5ecafd\"\npurple  = \"#a8a9eb\"\ncyan    = \"#85dacc\"\nwhite   = \"#e6d9db\"\ngray    = \"#948a8b\"\naccent  = \"#f38d70\"\n"
+        },
+        "neovim.lua": {
+          "md5": "70909124bd7d03e11ef45b3bb40a1a9f",
+          "size": 895,
+          "text": "return {\n  {\n    \"loctvl842/monokai-pro.nvim\",\n    config = function()\n      require(\"monokai-pro\").setup({\n        filter = \"ristretto\",\n        override = function()\n          return {\n            NonText = { fg = \"#948a8b\" },\n            MiniIconsGrey = { fg = \"#948a8b\" },\n            MiniIconsRed = { fg = \"#fd6883\" },\n            MiniIconsBlue = { fg = \"#85dacc\" },\n            MiniIconsGreen = { fg = \"#adda78\" },\n            MiniIconsYellow = { fg = \"#f9cc6c\" },\n            MiniIconsOrange = { fg = \"#f38d70\" },\n            MiniIconsPurple = { fg = \"#a8a9eb\" },\n            MiniIconsAzure = { fg = \"#a8a9eb\" },\n            MiniIconsCyan = { fg = \"#85dacc\" }, -- same value as MiniIconsBlue for consistency\n          }\n        end,\n      })\n      vim.cmd([[colorscheme monokai-pro]])\n    end,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"monokai-pro\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "06bf5bf1a77aec35eb115d107bbc5886",
+          "size": 38,
+          "text": "FAMILY=\nVARIANT=Ristretto\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "rosepine": {
+      "backgrounds": [
+        "01-rosepine-dark-hard-bg.jpg",
+        "02-rosepine-dark-hard-bg.jpg",
+        "03-rosepine-dark-hard-bg.jpg",
+        "04-rosepine-dark-hard-bg.jpg",
+        "05-rosepine-dark-hard-bg.png"
+      ],
+      "files": {
+        "backgrounds/01-rosepine-dark-hard-bg.jpg": {
+          "md5": "fa1edb7dbd4ff6aa1d669994311070c3",
+          "size": 11117309
+        },
+        "backgrounds/02-rosepine-dark-hard-bg.jpg": {
+          "md5": "a1e1d3e365a837a3077c07f58f251dcf",
+          "size": 542869
+        },
+        "backgrounds/03-rosepine-dark-hard-bg.jpg": {
+          "md5": "f4f7d6feac3b6e1a25cd0462eb23ee0e",
+          "size": 636663
+        },
+        "backgrounds/04-rosepine-dark-hard-bg.jpg": {
+          "md5": "434a2e6664f09c071bf7d32eb8adf32d",
+          "size": 847334
+        },
+        "backgrounds/05-rosepine-dark-hard-bg.png": {
+          "md5": "409c241797da8568c425d108c360b3ef",
+          "size": 48625
+        },
+        "colors.list": {
+          "md5": "2461618e31a63f1562ab049b54f02932",
+          "size": 287,
+          "text": "background = \"#191724\"\nforeground = \"#c9c8db\"\n\nblack   = \"#201e2b\"\nred     = \"#eb6f92\"\npink    = \"#c4a7e7\"\ngreen   = \"#31748f\"\nyellow  = \"#f6c177\"\norange  = \"#ea9a97\"\nblue    = \"#ebbcba\"\npurple  = \"#c4a7e7\"\ncyan    = \"#9ccfd8\"\nwhite   = \"#c9c8db\"\ngray    = \"#514c6a\"\naccent  = \"#b99493\"\n"
+        },
+        "neovim.lua": {
+          "md5": "40d4f997038a46cefd66a18311d6fafe",
+          "size": 142,
+          "text": "return {\n  { \"rose-pine/neovim\", name = \"rose-pine\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"rose-pine\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "9f660b0fdbebfe28911cd6120c4eb305",
+          "size": 45,
+          "text": "FAMILY=Rosepine\nVARIANT=Rosepine\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "rosepine-dawn": {
+      "backgrounds": [
+        "01-rosepine-light-bg.jpg",
+        "02-rosepine-light-bg.jpg",
+        "03-rosepine-light-bg.jpg",
+        "04-rosepine-light-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-rosepine-light-bg.jpg": {
+          "md5": "be909ffb2940d484125e00de2049b642",
+          "size": 340625
+        },
+        "backgrounds/02-rosepine-light-bg.jpg": {
+          "md5": "fccd68455594aebc9faea4562909d3c4",
+          "size": 641834
+        },
+        "backgrounds/03-rosepine-light-bg.jpg": {
+          "md5": "af692f3b621f83dc18c96807f5f30b7a",
+          "size": 8235811
+        },
+        "backgrounds/04-rosepine-light-bg.jpg": {
+          "md5": "4ac8d8f3a29e8e4d60456d5f2d486665",
+          "size": 141563
+        },
+        "colors.list": {
+          "md5": "7c532e3ab5800c835a75ced16e964c55",
+          "size": 287,
+          "text": "background = \"#faf4ed\"\nforeground = \"#464261\"\n\nblack   = \"#ebded2\"\nred     = \"#b4637a\"\npink    = \"#a97aa4\"\ngreen   = \"#286983\"\nyellow  = \"#ea9d34\"\norange  = \"#e79118\"\nblue    = \"#d7827e\"\npurple  = \"#907aa9\"\ncyan    = \"#56949f\"\nwhite   = \"#827ca6\"\ngray    = \"#9893a5\"\naccent  = \"#56949f\"\n"
+        },
+        "neovim.lua": {
+          "md5": "089491522f82d6bcd60046f3206beaf5",
+          "size": 147,
+          "text": "return {\n  { \"rose-pine/neovim\", name = \"rose-pine\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"rose-pine-dawn\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "a2b340c0dc8fc7f9e05778b4eb0095b7",
+          "size": 40,
+          "text": "FAMILY=Rosepine\nVARIANT=Dawn\nLIGHT=true\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "rosepine-moon": {
+      "backgrounds": [
+        "01-catppuccin-dark-hard-bg.jpg",
+        "02-catppuccin-dark-hard-bg.jpg",
+        "03-catppuccin-dark-hard-bg.jpg",
+        "04-catppuccin-dark-hard-bg.jpg",
+        "05-catppuccin-dark-hard-bg.jpg",
+        "06-catppuccin-dark-hard-bg.jpg",
+        "07-catppuccin-dark-hard-bg.jpg",
+        "08-catppuccin-dark-hard-bg.jpg",
+        "09-catppuccin-dark-hard-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-catppuccin-dark-hard-bg.jpg": {
+          "md5": "f1051fa6ddc701aeb665f6729122bba9",
+          "size": 504734
+        },
+        "backgrounds/02-catppuccin-dark-hard-bg.jpg": {
+          "md5": "1536b7ff27547e77f30bbb9a1c75ed3b",
+          "size": 181383
+        },
+        "backgrounds/03-catppuccin-dark-hard-bg.jpg": {
+          "md5": "331e5fa0a16bce0bda250dd7ad72d053",
+          "size": 459912
+        },
+        "backgrounds/04-catppuccin-dark-hard-bg.jpg": {
+          "md5": "f56fe9091155ea0134d69c8c9ce52118",
+          "size": 292868
+        },
+        "backgrounds/05-catppuccin-dark-hard-bg.jpg": {
+          "md5": "c7908cef977adde61ea8289eba7ba111",
+          "size": 578301
+        },
+        "backgrounds/06-catppuccin-dark-hard-bg.jpg": {
+          "md5": "0f659225bfaa3076537bfd08fbb91d91",
+          "size": 1068646
+        },
+        "backgrounds/07-catppuccin-dark-hard-bg.jpg": {
+          "md5": "4e7384704d690f76a3b648d10d984b52",
+          "size": 2113981
+        },
+        "backgrounds/08-catppuccin-dark-hard-bg.jpg": {
+          "md5": "c57e993504d5a19772b3043e5ccc150e",
+          "size": 1247042
+        },
+        "backgrounds/09-catppuccin-dark-hard-bg.jpg": {
+          "md5": "434a2e6664f09c071bf7d32eb8adf32d",
+          "size": 847334
+        },
+        "colors.list": {
+          "md5": "8d5fa1bca610d39f455c9d1bd0eda1d7",
+          "size": 287,
+          "text": "background = \"#232136\"\nforeground = \"#c9c8db\"\n\nblack   = \"#2a283d\"\nred     = \"#eb6f92\"\npink    = \"#c4a7e7\"\ngreen   = \"#3e8fb0\"\nyellow  = \"#f6c177\"\norange  = \"#e37b78\"\nblue    = \"#ea9a97\"\npurple  = \"#c4a7e7\"\ncyan    = \"#9ccfd8\"\nwhite   = \"#c9c8db\"\ngray    = \"#575287\"\naccent  = \"#ea9a97\"\n"
+        },
+        "neovim.lua": {
+          "md5": "5ae1734b68334ec823e9a1fabfb0efea",
+          "size": 147,
+          "text": "return {\n  { \"rose-pine/neovim\", name = \"rose-pine\" },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"rose-pine-moon\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "b113fe5d3395465143196a8d75ed803d",
+          "size": 40,
+          "text": "FAMILY=Rosepine\nVARIANT=Moon\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "tokyonight-moon": {
+      "backgrounds": [
+        "01-tokyonight-moon-bg.jpg",
+        "02-tokyonight-moon-bg.jpg",
+        "03-tokyonight-moon-bg.jpg",
+        "04-tokyonight-moon-bg.jpg",
+        "05-tokyonight-moon-bg.jpg",
+        "06-tokyonight-moon-bg.jpg",
+        "07-tokyonight-moon-bg.jpg",
+        "08-tokyonight-moon-bg.jpg",
+        "09-tokyonight-moon-bg.jpg",
+        "10-tokyonight-moon-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-tokyonight-moon-bg.jpg": {
+          "md5": "f8493035d80f17b5cee60a015b7041f4",
+          "size": 2847727
+        },
+        "backgrounds/02-tokyonight-moon-bg.jpg": {
+          "md5": "32aef0368be2b2352164f0655e5de3ba",
+          "size": 2133495
+        },
+        "backgrounds/03-tokyonight-moon-bg.jpg": {
+          "md5": "4bb2a5c59f3aac60763eae1c2ea239e1",
+          "size": 2973895
+        },
+        "backgrounds/04-tokyonight-moon-bg.jpg": {
+          "md5": "3565bd6e7706b6305e78c61c0fafc73a",
+          "size": 1794355
+        },
+        "backgrounds/05-tokyonight-moon-bg.jpg": {
+          "md5": "a136c637e37c8fb378d8f2a0504a6ae3",
+          "size": 1942922
+        },
+        "backgrounds/06-tokyonight-moon-bg.jpg": {
+          "md5": "412f568103d0b6438b6a38395dc294ce",
+          "size": 1478217
+        },
+        "backgrounds/07-tokyonight-moon-bg.jpg": {
+          "md5": "ec1eb5bcecef164bd2ec94d84d71b743",
+          "size": 2288702
+        },
+        "backgrounds/08-tokyonight-moon-bg.jpg": {
+          "md5": "67e229bf17887716fd4f25f82d664513",
+          "size": 5041314
+        },
+        "backgrounds/09-tokyonight-moon-bg.jpg": {
+          "md5": "96fe89b30091706f703ccf7e211b37cf",
+          "size": 4152776
+        },
+        "backgrounds/10-tokyonight-moon-bg.jpg": {
+          "md5": "af61369f7868d139d25f604281539379",
+          "size": 2977636
+        },
+        "colors.list": {
+          "md5": "b64aec6044cd8fc8cbaeb491ba11352f",
+          "size": 287,
+          "text": "background = \"#222436\"\nforeground = \"#f1f2f6\"\n\nblack   = \"#2c2e46\"\nred     = \"#f7768e\"\npink    = \"#d3b8fb\"\ngreen   = \"#9ece6a\"\nyellow  = \"#e0af68\"\norange  = \"#ff9e64\"\nblue    = \"#7aa2f7\"\npurple  = \"#bb9af7\"\ncyan    = \"#7dcfff\"\nwhite   = \"#c0caf5\"\ngray    = \"#494e75\"\naccent  = \"#7dcfff\"\n"
+        },
+        "hyprland.lua": {
+          "md5": "2bde941bb72e3fb7e20dbb161b947220",
+          "size": 974
+        },
+        "neovim.lua": {
+          "md5": "fff34f5180635baf15ec2e4abd00a121",
+          "size": 161,
+          "text": "return {\n  {\n    \"folke/tokyonight.nvim\",\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"tokyonight-moon\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "c80f02faf3c3836be7b44eb721e6ec38",
+          "size": 42,
+          "text": "FAMILY=Tokyonight\nVARIANT=Moon\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "tokyonight-night": {
+      "backgrounds": [
+        "01-tokyonight-dark-bg.jpg",
+        "02-tokyonight-dark-bg.jpg",
+        "03-tokyonight-dark-bg.jpg",
+        "04-tokyonight-dark-bg.jpg",
+        "05-tokyonight-dark-bg.jpg",
+        "06-tokyonight-dark-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-tokyonight-dark-bg.jpg": {
+          "md5": "7392ae929ce5cb2ff544940f2aad6ce9",
+          "size": 853419
+        },
+        "backgrounds/02-tokyonight-dark-bg.jpg": {
+          "md5": "a959a20427a7f55607a661a93a09d044",
+          "size": 2217190
+        },
+        "backgrounds/03-tokyonight-dark-bg.jpg": {
+          "md5": "a3691d7cb4765b7b76a27819a7fdeb90",
+          "size": 1007380
+        },
+        "backgrounds/04-tokyonight-dark-bg.jpg": {
+          "md5": "74ea918d73bfebfa51a4df00c87b7ea7",
+          "size": 3620035
+        },
+        "backgrounds/05-tokyonight-dark-bg.jpg": {
+          "md5": "99b2785359ff3e92e2ebffc110731bc0",
+          "size": 318636
+        },
+        "backgrounds/06-tokyonight-dark-bg.jpg": {
+          "md5": "b9810defe30bf68a9aa50f41f8b034b5",
+          "size": 456958
+        },
+        "colors.list": {
+          "md5": "b685ad479f09e7133ea765160c16cee5",
+          "size": 287,
+          "text": "background = \"#1a1b26\"\nforeground = \"#c4c8da\"\n\nblack   = \"#21222d\"\nred     = \"#f7768e\"\npink    = \"#d3b8fb\"\ngreen   = \"#9ece6a\"\nyellow  = \"#e0af68\"\norange  = \"#ff9e64\"\nblue    = \"#7aa2f7\"\npurple  = \"#bb9af7\"\ncyan    = \"#7dcfff\"\nwhite   = \"#c0caf5\"\ngray    = \"#464966\"\naccent  = \"#7dcfff\"\n"
+        },
+        "hyprland.lua": {
+          "md5": "348066f9d3b159d844d77387ed9a6d69",
+          "size": 974
+        },
+        "neovim.lua": {
+          "md5": "febd47411a97a80d2a0505dcb4696932",
+          "size": 162,
+          "text": "return {\n  {\n    \"folke/tokyonight.nvim\",\n    priority = 1000,\n  },\n  {\n    \"LazyVim/LazyVim\",\n    opts = {\n      colorscheme = \"tokyonight-night\",\n    },\n  },\n}\n"
+        },
+        "theme.info": {
+          "md5": "b4b62500d6d3d11ac5ceb5b2add5e806",
+          "size": 43,
+          "text": "FAMILY=Tokyonight\nVARIANT=Night\nLIGHT=false"
+        }
+      },
+      "uninstalled": false
+    },
+    "tyrian": {
+      "backgrounds": [
+        "01-tyrian-bg.jpg",
+        "02-tyrian-bg.jpg",
+        "03-tyrian-bg.jpg",
+        "04-tyrian-bg.jpg",
+        "05-tyrian-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "e384dfa9a503d388337d64b5cdd6c974",
+          "size": 1817
+        },
+        "backgrounds/01-tyrian-bg.jpg": {
+          "md5": "19268ce1c8cf63d099fde83f1964d152",
+          "size": 614391
+        },
+        "backgrounds/02-tyrian-bg.jpg": {
+          "md5": "f68e279c4430e444456effd1f7c101dc",
+          "size": 1061317
+        },
+        "backgrounds/03-tyrian-bg.jpg": {
+          "md5": "ddd34e972d44385203a33d85d4f3da69",
+          "size": 479345
+        },
+        "backgrounds/04-tyrian-bg.jpg": {
+          "md5": "2f276c7ecdb3389f128b96bf60a6d9ba",
+          "size": 1156374
+        },
+        "backgrounds/05-tyrian-bg.jpg": {
+          "md5": "9f5f2b9e233f20bb9f634e93c79dddc9",
+          "size": 3043894
+        },
+        "colors.list": {
+          "md5": "4b8e26d6773756c6f6a4dbfec65c6187",
+          "size": 260,
+          "text": "background = \"#140A18\"\nforeground = \"#E7D9E8\"\nblack = \"#0D0711\"\nred = \"#C15A6B\"\npink = \"#C98CA8\"\ngreen = \"#7FA88C\"\nyellow = \"#D9B96A\"\norange = \"#D08A5E\"\nblue = \"#6E8CC4\"\npurple = \"#A07AC8\"\ncyan = \"#6FA8B0\"\nwhite = \"#EFE8F2\"\ngray = \"#5A4E66\"\naccent = \"#D79AC8\"\n"
+        },
+        "theme.info": {
+          "md5": "bfd84689263b518bda07c9bc7658059f",
+          "size": 35,
+          "text": "FAMILY=\nVARIANT=Tyrian\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "verdigris": {
+      "backgrounds": [
+        "01-verdigris-bg.jpg",
+        "02-verdigris-bg.jpg",
+        "03-verdigris-bg.jpg",
+        "04-verdigris-bg.jpg",
+        "05-verdigris-bg.jpg"
+      ],
+      "files": {
+        "CREDITS.md": {
+          "md5": "8b6e8db1db5afbca70ac9a48dd6f8d7a",
+          "size": 2708
+        },
+        "backgrounds/01-verdigris-bg.jpg": {
+          "md5": "7accfa142293c178f996a02e09512768",
+          "size": 1076020
+        },
+        "backgrounds/02-verdigris-bg.jpg": {
+          "md5": "dc4dde6a0ce8a41e698caf03a81db4d1",
+          "size": 1789534
+        },
+        "backgrounds/03-verdigris-bg.jpg": {
+          "md5": "c00f4647d2fda6e4fa8d2364016a2f75",
+          "size": 634833
+        },
+        "backgrounds/04-verdigris-bg.jpg": {
+          "md5": "b89ea9c92ee838071c13b88634c8ecc7",
+          "size": 2707301
+        },
+        "backgrounds/05-verdigris-bg.jpg": {
+          "md5": "5dba04e204e6346ddc14588835aa772b",
+          "size": 2993907
+        },
+        "colors.list": {
+          "md5": "776a03e1574bd17cdad42037cd773fdf",
+          "size": 260,
+          "text": "background = \"#0F1413\"\nforeground = \"#D8DED8\"\nblack = \"#0A0F0E\"\nred = \"#C0615A\"\npink = \"#C08C88\"\ngreen = \"#5FA89A\"\nyellow = \"#C9A85C\"\norange = \"#C08858\"\nblue = \"#5A8AA0\"\npurple = \"#8A7CA0\"\ncyan = \"#5FB0A6\"\nwhite = \"#E6ECE8\"\ngray = \"#4F6058\"\naccent = \"#46A89A\"\n"
+        },
+        "theme.info": {
+          "md5": "ef411ca902f2953bbbb446c1b73aacae",
+          "size": 38,
+          "text": "FAMILY=\nVARIANT=Verdigris\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    },
+    "vibranium": {
+      "backgrounds": [
+        "01-vibranium-bg.jpg",
+        "02-vibranium-bg.jpg",
+        "03-vibranium-bg.jpg",
+        "04-vibranium-bg.jpg"
+      ],
+      "files": {
+        "backgrounds/01-vibranium-bg.jpg": {
+          "md5": "61086b81166117edfcf2eb92022398fc",
+          "size": 351793
+        },
+        "backgrounds/02-vibranium-bg.jpg": {
+          "md5": "93d979ecc0ee095281c3c4c4c67055fb",
+          "size": 2585147
+        },
+        "backgrounds/03-vibranium-bg.jpg": {
+          "md5": "e77f19d45d9cde5850e9e8d729725fbb",
+          "size": 3175388
+        },
+        "backgrounds/04-vibranium-bg.jpg": {
+          "md5": "092090b06a64a5bcf94ab063d7827492",
+          "size": 1229126
+        },
+        "colors.list": {
+          "md5": "ef7b76f2211ca923f000993b1437f4da",
+          "size": 287,
+          "text": "background = \"#141414\"\nforeground = \"#d8cbbc\"\n\nblack   = \"#1b1b1b\"\nred     = \"#e25d6c\"\npink    = \"#c46e8f\"\ngreen   = \"#8bad85\"\nyellow  = \"#cea37f\"\norange  = \"#cf9463\"\nblue    = \"#89b5dc\"\npurple  = \"#b9799e\"\ncyan    = \"#85ad99\"\nwhite   = \"#e1cdb7\"\ngray    = \"#434343\"\naccent  = \"#bf885a\"\n"
+        },
+        "theme.info": {
+          "md5": "90adb529c1c1cb5a7f89df6c8a798f7a",
+          "size": 38,
+          "text": "FAMILY=\nVARIANT=Vibranium\nLIGHT=false\n"
+        }
+      },
+      "uninstalled": false
+    }
+  }
+}

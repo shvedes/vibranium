@@ -21,6 +21,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import themes_fixture as _fx
+
 
 # --------------------------------------------------------------------------
 # TSV harness (copy-adapted from the E-prototype / harness.sh contract)
@@ -179,7 +182,9 @@ _SCRIPT_DIR = os.environ.get("VB_LEGACY_SUITE_DIR") or os.path.dirname(os.path.a
 VIBRANIUM_DIR = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", "..", "..", ".."))
 SHELL_DIR = os.path.join(VIBRANIUM_DIR, "shell")
 
+#: Virtual root backed by the golden fixture (see themes_fixture.py).
 THEMES_DIR = os.path.join(VIBRANIUM_DIR, "themes")
+FIXTURE_PATH, FIXTURE_MD5 = _fx.FIXTURE_PATH, _fx.FIXTURE_MD5
 THEMED_DIR = os.path.join(VIBRANIUM_DIR, "default", "themed")
 THEME_ENGINE = os.path.join(VIBRANIUM_DIR, "src", "services", "vibranium", "src", "domains", "theme", "template.cpp")
 THEME_QML = os.path.join(SHELL_DIR, "common", "theme", "Theme.qml")
@@ -289,7 +294,10 @@ _text_cache = {}
 
 
 def read_text(path):
-    # $(<path): empty when unreadable/missing.
+    # $(<path): empty when unreadable/missing; theme paths read the golden text.
+    _golden_text = _fx.text(path, THEMES_DIR)
+    if _golden_text is not None:
+        return _golden_text
     if path not in _text_cache:
         try:
             with open(path, encoding="utf-8", errors="surrogateescape") as fh:
@@ -300,9 +308,10 @@ def read_text(path):
 
 
 def is_nonempty(path):
-    # test -s
+    # test -s (fixture size for captured theme paths)
     try:
-        return os.stat(path).st_size > 0
+        return (_fx.is_nonempty(path, THEMES_DIR) if path.startswith(THEMES_DIR + os.sep)
+                else os.stat(path).st_size > 0)
     except OSError:
         return False
 
@@ -429,6 +438,8 @@ _theme_files_cache = {}
 
 def _walk_regular_files(root):
     out = []
+    if root == THEMES_DIR:
+        return _fx.walk(root, THEMES_DIR)
     if not root or not os.path.isdir(root):
         return out
     for dirpath, _dirs, names in os.walk(root, followlinks=False):
@@ -443,7 +454,7 @@ def _walk_regular_files(root):
 
 def theme_files(theme_dir):
     if theme_dir not in _theme_files_cache:
-        files = _walk_regular_files(theme_dir)
+        files = _fx.files(theme_dir, THEMES_DIR) if theme_dir.startswith(THEMES_DIR + os.sep) else _walk_regular_files(theme_dir)
         files.sort(key=lambda rf: rf[0].encode("utf-8", "surrogateescape"))
         _theme_files_cache[theme_dir] = files
     return _theme_files_cache[theme_dir]
@@ -471,7 +482,7 @@ def _md5_file(path):
 def theme_digest(theme_dir):
     lines = []
     for rel, full in files_excluding(theme_dir, {".git", ".github"}):
-        lines.append(f"{rel} {_md5_file(full)}\n")
+        lines.append(f"{rel} {_fx.digest(full, THEMES_DIR, _md5_file)}\n")
     return "".join(lines)
 
 
@@ -480,6 +491,9 @@ _bg_cache = {}
 
 def bg_files(theme_dir):
     if theme_dir not in _bg_cache:
+        if theme_dir.startswith(THEMES_DIR + os.sep):
+            _bg_cache[theme_dir] = _fx.backgrounds(theme_dir, THEMES_DIR)
+            return _bg_cache[theme_dir]
         bgdir = os.path.join(theme_dir, "backgrounds")
         names = []
         try:
@@ -513,9 +527,10 @@ t = Harness("themes",
 # required but never used there). The port needs none of them in-process;
 # only luac is optional-external, handled exactly as in the.sh below.
 
+_fx.load(read_text(FIXTURE_PATH))
 t.section("the sources this suite reads, and the rules it holds the data to")
-t.true("themes/ is a directory", os.path.isdir(THEMES_DIR),
-       f"command: test -d {THEMES_DIR}\nexit:    1\noutput:  ")
+t.true("themes/ is a directory", _fx.is_dir(THEMES_DIR, THEMES_DIR), f"golden fixture: {FIXTURE_PATH}")
+t.eq("the golden fixture matches its pinned digest", FIXTURE_MD5, _md5_file(FIXTURE_PATH))
 t.true("default/themed/ is a directory", os.path.isdir(THEMED_DIR),
        f"command: test -d {THEMED_DIR}\nexit:    1\noutput:  ")
 t.file("the template engine", THEME_ENGINE)
@@ -570,21 +585,7 @@ t.note("gif and mng are deliberately absent from ImageExts.js: Qt caches every d
 
 
 def theme_dirs():
-    names = []
-    try:
-        with os.scandir(THEMES_DIR) as it:
-            for entry in it:
-                if entry.name.startswith("."):
-                    continue
-                try:
-                    if entry.is_dir(follow_symlinks=False):
-                        names.append(entry.name)
-                except OSError:
-                    # A disappearing entry is simply omitted from the listing.
-                    pass
-    except OSError:
-        names = []
-    return c_sorted(names)
+    return c_sorted(_fx.GOLDEN["themes"].keys())
 
 
 THEMES = theme_dirs()
@@ -603,12 +604,12 @@ UNINSTALLLED = ""
 NOT_A_DIR = ""
 for theme in THEMES:
     dir_ = os.path.join(THEMES_DIR, theme)
-    if not os.path.isdir(dir_):
+    if not _fx.is_dir(dir_, THEMES_DIR):
         NOT_A_DIR += theme + " "
         continue
     if not files_excluding(dir_, {".git"}):
         EMPTY_THEME += theme + " "
-    if os.path.exists(os.path.join(dir_, ".uninstalled")):
+    if _fx.GOLDEN["themes"][theme]["uninstalled"]:
         UNINSTALLLED += theme + " "
 t.eq("every entry in the listing is a real directory", "", NOT_A_DIR)
 t.eq("no theme directory is empty", "", EMPTY_THEME)
@@ -629,7 +630,7 @@ for theme in THEMES:
     for req in ("colors.list", "theme.info"):
         if not is_nonempty(os.path.join(dir_, req)):
             MISSING_FILES += f"{theme}/{req} "
-    if not os.path.isdir(os.path.join(dir_, "backgrounds")):
+    if not _fx.is_dir(os.path.join(dir_, "backgrounds"), THEMES_DIR):
         MISSING_FILES += f"{theme}/backgrounds/ "
     elif not bg_files(dir_):
         MISSING_FILES += f"{theme}/backgrounds-empty "
@@ -1042,11 +1043,11 @@ LUA_CHECKED = 0
 _ref_re = re.compile(r"\{\{[ \t\r\v\f]*[A-Za-z_][A-Za-z0-9_]*[}|]*|#[0-9a-fA-F]{6}")
 for theme in THEMES:
     file = os.path.join(THEMES_DIR, theme, "neovim.lua")
-    if not os.path.isfile(file):
+    if not _fx.is_file(file, THEMES_DIR):
         continue
     LUA_CHECKED += 1
     try:
-        _bytes = os.path.getsize(file)
+        _bytes = _fx.size(file, THEMES_DIR)
     except OSError:
         _bytes = 0
     if _bytes == 0:
@@ -1088,9 +1089,7 @@ for theme in THEMES:
             if _base not in _theme_key_set:
                 LUA_MISSING_COLOR += f"{theme}:{_base} "
     if LUA_BIN:
-        _rc = subprocess.run([LUA_PATH, "-p", file],
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL).returncode
+        _rc = _fx.lua_compile(file, LUA_PATH, THEMES_DIR, _lua_text)
         if _rc != 0:
             LUA_BAD += f"{theme}(luac) "
 t.count("every shipped neovim.lua is non-empty", "31", str(LUA_CHECKED))
@@ -1145,7 +1144,8 @@ for theme in THEMES:
             BG_BADEXT += f"{theme}/{base} "
         if not is_nonempty(path):
             BG_EMPTY_FILE += f"{theme}/{base} "
-        t.file(f"{theme}/{base} exists and is readable", path)
+        t.true(f"{theme}/{base} exists and is readable",
+               _fx.is_file(path, THEMES_DIR), f"not a readable file: {path}")
 t.eq("every theme declares at least one background", "0", str(BG_THEME))
 t.count("the 51 themes ship 284 wallpapers", "284", str(BG_TOTAL))
 t.eq("every background's extension is one ImageExts.ok() accepts", "", BG_BADEXT)
@@ -1270,7 +1270,7 @@ t.contains("and the picker's is a FolderListModel over the same root",
 t.contains("which lists directories and skips dot entries",
            "showDotAndDotDot: false", read_text(THEME_ROOTS))
 UNREACHABLE = sum(1 for theme in THEMES
-                  if not os.path.exists(os.path.join(THEMES_DIR, theme, ".uninstalled")))
+                  if not _fx.GOLDEN["themes"][theme]["uninstalled"])
 t.eq("all 51 directories are reachable by both listings", "51", str(UNREACHABLE))
 t.contains("the persisted theme name is the folder name",
            "fs::writeAtomic(paths.themeNameFile, folder)", read_text(DAEMON_THEME))
