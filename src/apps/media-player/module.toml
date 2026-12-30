@@ -22,6 +22,7 @@ tests = [
   "src/apps/media-player/tests/contract/media-player-motion-test.sh",
   "src/apps/media-player/tests/contract/media-player-native-test.sh",
   "src/apps/media-player/tests/unit/media-player-info.test.mjs",
+  "src/apps/media-player/tests/unit/media-player-revision-cache.test.mjs",
 ]
 fixtures = []
 
@@ -81,6 +82,15 @@ initial_estimate_s = 45
 [[target]]
 id = "app/media-player/unit/media-player-info"
 file = "src/apps/media-player/tests/unit/media-player-info.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/media-player/unit/media-player-revision-cache"
+file = "src/apps/media-player/tests/unit/media-player-revision-cache.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"
