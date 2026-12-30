@@ -19,30 +19,42 @@ or mismatched inputs.
   Actions cache. Consumers `docker load` the archive — no registry, no
   external tokens, never a per-shard image build.
 * `ci/build_bundle.py` delegates artifact preparation to the single runner
-  (`--prepare-artifacts --cache-mode cold`) once, stages an immutable test
-  bundle with a build manifest digest, emits `case-manifest.json` and
-  collects any built packages. Shards mount the restored bundle with
-  `--reuse-only` and never compile or write compiler caches.
+  (`--prepare-artifacts --cache-mode reuse`) once against a fresh per-run
+  cache, stages an immutable test bundle with a build manifest digest
+  (`GITHUB_SHA` is passed into the build container), emits `case-manifest.json`
+  and collects any built packages. Shards mount the restored bundle with
+  `--reuse-only` and never compile or write compiler caches. When a change
+  touches build/packaging/migration inputs (including component Makefiles),
+  the workflow also runs a separate cold clean-build verification whose
+  decision is recorded in the frozen plan provenance as `clean_build`.
 
 ## Frozen plan and aggregate
 
 * `ci/plan_freeze.py` merges `tools/test-runner/manifest.py --json` (whose
   generated runner view is `tests/shell/catalog.toml`) with the build case
   manifest and records trusted event provenance (`gate_kind`, `base_sha`,
-  `head_sha`, `merge_group_sha`, `source_sha`, image/bundle/package digests).
-  The static plan and case manifest are generated inside the container and
-  must declare the current `interface_version`; missing or mismatched
-  versions fail closed. Rollout exception: the Phase 0 PR that introduced
-  `interface_version` runs the pre-change base checkout, which neither emits
-  nor checks the field, and its shards run the PR runner against that old
-  frozen plan. The check binds from the next run after merge; adding an
-  `interface_version` assertion to `aggregate.load_plan` is a follow-up once
-  the trusted base emits the field.
+  `head_sha`, `merge_group_sha`, `source_sha`, image/bundle/packages/manifest
+  digests, dependency digest and `clean_build`). Provenance fields are
+  required, format-checked and carried into every shard result; the runner
+  aggregate compares every result's provenance to the frozen plan and rejects
+  missing, malformed or mismatched values. The static plan and case manifest
+  are generated inside the container and must declare the current
+  `interface_version`; missing or mismatched versions fail closed. Rollout
+  exception: the Phase 0 PR that introduced `interface_version` runs the
+  pre-change base checkout, which neither emits nor checks the field; the
+  check binds from the next run after merge. Phase 1 adds the
+  `interface_version` assertion to `aggregate.load_plan` as well.
 * Shards consume the frozen plan with `--shard I/N`;
   `tests/shell/runner/aggregate.py` / `python3 -m tests.shell.runner --aggregate`
-  is the sole authority for the exact-once aggregate verdict.
+  is the sole authority for the exact-once aggregate verdict. A `SKIP` for a
+  target whose plan profiles include `headless` is a coverage gap and fails
+  the aggregate; only non-headless profiles (compositor/benchmark) may be
+  skipped and are reported as `skipped_non_gate`.
 * `ci/summary.py` only renders runner records and the runner's aggregate
-  JSON; it never re-classifies assertions or targets.
+  JSON; it never re-classifies assertions or targets. Provider `BLOCK` rows
+  are ingested from provider result files into the aggregate's explicit
+  `gate_debt` table; they stay informational through Step 5 per #35 §5 and
+  become blocking (or explicitly waived) before Step 8.
 * Shard and provider result artifacts include `github.run_attempt`;
   `ci/select_artifacts.py` selects the highest attempt per shard/provider for
   the aggregate, and the history job records only shards from the current
@@ -61,22 +73,30 @@ or mismatched inputs.
   Missing image/KVM reports `BLOCK`, never `SKIP` or pass.
 * `ci/setup_github.sh` — idempotently creates the orphan `test-history`
   branch with its initial history files and configures the `master` ruleset
-  requiring the aggregate gate. When the repository plan does not support
-  merge queues, the script records the proposal-v5 fallback: the full
-  required gate runs on every PR (never affected-only).
+  requiring the aggregate gate. Approval requirements follow `governance.toml`
+  (`@shvedes` keeps zero approvals/Code Owner off; a second maintainer turns
+  them on). A failing ruleset write is only downgraded to the merge-queue
+  fallback when the API error names merge queue; otherwise it fails, and the
+  applied ruleset is read back and verified. When the repository plan does
+  not support merge queues, the script records the proposal-v5 fallback: the
+  full required gate runs on every PR (never affected-only).
 
 ## test-history orphan branch and quarantine
 
 `ci/test_history.py` maintains schema v1 raw per-target timing/flakiness
-records (90-day retention), rolling 12-month p50/p95 aggregates and
-consecutive full-gate pass streaks for N=5 quarantine recovery. `update`
-requires `--trusted`, a trusted gate kind, and `--github-ref
-refs/heads/master`; the workflow also gates the job and the push on
-`refs/heads/master`. PRs read the branch read-only for scheduling hints.
-History is never embedded in manifests. `tests/shell/quarantine.toml` is the separate,
-environment-scoped (platform/adapter/image) quarantine registry; active
-quarantined results are visible non-blocking `QUARANTINED_FAIL`/
-`QUARANTINED_PASS`, and expiry fails the runner before execution.
+records (12-month retention so the rolling 12-month aggregates are computed
+from the full window), rolling 12-month p50/p95 aggregates and consecutive
+full-gate pass streaks for N=5 quarantine recovery. Recovery is keyed by
+target+platform (image-digest churn does not reset it), preserves keys absent
+from a run, advances `last_run_id`, writes atomically and tolerates/repairs
+corrupt lines (`repair` subcommand). `update` requires `--trusted`, a trusted
+gate kind, and `--github-ref refs/heads/master`; the workflow also gates the
+job and the push on `refs/heads/master`. PRs read the branch read-only for
+scheduling hints. History is never embedded in manifests.
+`tests/shell/quarantine.toml` is the separate, environment-scoped
+(platform/adapter/image) quarantine registry; active quarantined results are
+visible non-blocking `QUARANTINED_FAIL`/`QUARANTINED_PASS`, and expiry fails
+the runner before execution.
 
 ## Security boundaries
 
@@ -95,8 +115,9 @@ quarantined results are visible non-blocking `QUARANTINED_FAIL`/
   unprivileged UID/GID with `--network none`, `--cap-drop ALL`,
   `no-new-privileges:true`, read-only checkout.
 * Repository-controlled stdout is fenced with `::stop-commands::` and a
-  host-generated token; artifact uploads scrub symlinks; artifact
-  downloads are pinned to the same `github.run_id` and verified by digest.
+  host-generated token registered with `::add-mask::`; artifact uploads
+  scrub symlinks; artifact downloads are pinned to the same `github.run_id`
+  and verified by digest.
 * Residual PR-controlled surfaces: the workflow file itself and
   `ci/Dockerfile` (built on cache miss) still execute on the runner host
   until full relocation to the container/VM. PR-produced data also crosses

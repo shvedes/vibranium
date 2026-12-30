@@ -7,11 +7,11 @@
 `config/systemd/user/` holds units that hardcode `%h/.local/bin/vibranium/...`
 (including app D-Bus activation duplicates of `src/apps/*/share/*.service`
 templates); `vibranium-shell.service` runs `qs` with generation drop-ins and
-`ExecStopPost=vb-native shell-exit`; `vibranium.service` is
+`ExecStopPost=vb-native shell-exit`; `config/systemd/user/vibranium.service` is
 `WantedBy=default.target` with `After=dbus.socket`. `install/post-install/20-systemd.sh`
 enables `ly@tty1`, user services and a timer, and masks `at-spi-dbus-bus` for
 every user. `default/uwsm/env` is symlinked into `~/.config/uwsm/env` by
-`13-symlinks.sh` and exports `VIBRANIUM`, XDG roots and PATH. `vb-setup` is
+`install/post-install/13-symlinks.sh` and exports `VIBRANIUM`, XDG roots and PATH. `vb-setup` is
 user-run; `install` owns home file installation.
 
 ## Decision
@@ -24,7 +24,7 @@ user-run; `install` owns home file installation.
    packaged system configuration; `vibranium-shell.service` gets its
    `QS_CONFIG_PATH`/`QML_IMPORT_PATH` from package paths in package mode (no
    `vb-native` generation drop-in), while checkout/developer mode keeps the
-   generation drop-in and `ExecStopPost`. `vibranium.service` keeps its
+   generation drop-in and `ExecStopPost`. `config/systemd/user/vibranium.service` keeps its
    user-session activation with `After=dbus.socket` and explicit ordering where
    consumers require it; no migrate unit is introduced until the migration
    runner's ordering contract lands. `vb-update` runs

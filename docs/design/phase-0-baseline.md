@@ -77,25 +77,36 @@ above are the state of `master` at `0e2f0f6b` before the branch.
 - **Contracts and decisions:** Phase 0 decisions are in `docs/decisions/` and
   the transport/API inventory is in `docs/design/transport-inventory.md`.
 
+## Phase 1 update
+
+Phase 1 (`refactor/phase-1`) closes part of the Phase 0 gaps: manifest
+validation fixes, move/split `[[moved]]` lineage, the size ratchet
+(`static/size-ratchet`), dependency contract enforcement
+(`architecture/dependencies`) with the Text Editor pilot `uses`/`api`
+subgraph and a shrink-only ledger, wrapper-aware source-coupling coverage,
+strict CI provenance binding, history retention/recovery fixes, the
+bin/lib/share path resolver, generated-docs fallback resolution, and M7
+packaging/session decisions 0008-0013. The `interface_version` assertion now
+lives in `tests/shell/runner/aggregate.py`, and the frozen plan/result
+provenance is compared field by field.
+
 ## Known gaps carried into later milestones
 
-- CI follow-ups: `tests/shell/runner/aggregate.py` does not assert the frozen
-  plan's `interface_version` yet (deferred until the trusted base emits it;
-  the Phase 0 rollout run freezes with the old base helper), and the docs
-  workflow pins only the two direct MkDocs packages until the transitive
-  lockfile/Zensical evaluation in
+- The docs workflow pins only the two direct MkDocs packages until the
+  transitive lockfile/Zensical evaluation in
   [`docs/decisions/0001-docs-publication.md`](../decisions/0001-docs-publication.md).
-- M4 trust-boundary follow-up: compare the PR plan's target ids against the
-  trusted base plan and `tests/retirement.toml`, failing the gate when a
-  target disappears without a retirement-ledger entry. Base gate scripts
-  currently validate only the shape/interface of PR-produced
-  `static-plan.json` and shard results.
-- All 60 manifests still declare empty `api` and `uses`; import enforcement,
-  populated pilot dependencies, and CMake builders are later work. The schema
-  delta is recorded in `docs/decisions/0003-manifest-schema-delta.md`; move
-  and split lineage are not yet implemented in the validator.
-- No size ratchet, guide path checker, typed QML API, or CMake build exists
-  yet. Legacy catalog wrappers and policy predicates remain in place.
+- M4 trust-boundary follow-up: comparing the PR plan's target ids against the
+  trusted base plan and `tests/retirement.toml` requires a new base gate
+  interface (two-PR rollout); the current base scripts validate only the
+  shape/interface of PR-produced `static-plan.json` and shard results.
+- The remaining 49 modules still declare empty `api` and `uses` and are listed
+  in `tools/checks/dependency-exemptions.toml` until they migrate; the CMake
+  builder is M8 work. The schema delta is in
+  `docs/decisions/0003-manifest-schema-delta.md`.
+- No guide path checker, typed QML API, or CMake/QML-module registration
+  exists yet. Legacy catalog wrappers and policy predicates remain in place;
+  `source_coupling.py` covers their delegated implementations through the
+  shrink-only ledger.
 - `tests/shell/README.md` contains historical run metrics and suite counts
   from earlier phases; the generated `tests/shell/catalog.toml` is the source
   of truth for target counts and profiles.
