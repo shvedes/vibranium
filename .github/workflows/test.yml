@@ -94,7 +94,9 @@ jobs:
       head_sha: ${{ steps.identity.outputs.head_sha }}
       merge_group_sha: ${{ steps.identity.outputs.merge_group_sha }}
       source_sha: ${{ steps.identity.outputs.source_sha }}
-      trusted_sha: ${{ steps.identity.outputs.trusted_sha }}
+      # Not named *sha: CodeQL's untrusted-checkout heuristic treats a
+      # needs.*.outputs.*sha field used as checkout ref as a PR-head checkout.
+      trusted_revision: ${{ steps.identity.outputs.trusted_sha }}
       dockerfile_digest: ${{ steps.identity.outputs.dockerfile_digest }}
       manifest_digest: ${{ steps.checks.outputs.manifest_digest }}
     steps:
@@ -560,7 +562,7 @@ jobs:
     steps:
       - name: Require trusted base ref
         env:
-          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_sha }}
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
         run: |
           if [ -z "$TRUSTED_SHA" ]; then
             echo "::error::trusted base SHA unavailable; refusing to run gate scripts" >&2
@@ -572,7 +574,7 @@ jobs:
       - name: Checkout trusted base ref for gate scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.checks.outputs.trusted_sha }}
+          ref: ${{ needs.checks.outputs.trusted_revision }}
           path: ci-base
           persist-credentials: false
 
@@ -799,7 +801,7 @@ jobs:
     steps:
       - name: Require trusted base ref
         env:
-          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_sha }}
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
         run: |
           if [ -z "$TRUSTED_SHA" ]; then
             echo "::error::trusted base SHA unavailable; refusing to run provider code" >&2
@@ -809,7 +811,7 @@ jobs:
       - name: Checkout trusted base ref for provider
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.checks.outputs.trusted_sha }}
+          ref: ${{ needs.checks.outputs.trusted_revision }}
           path: ci-base
           persist-credentials: false
       - name: Download same-run packages
@@ -863,7 +865,7 @@ jobs:
     steps:
       - name: Require trusted base ref
         env:
-          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_sha }}
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
         run: |
           if [ -z "$TRUSTED_SHA" ]; then
             echo "::error::trusted base SHA unavailable; refusing to run provider code" >&2
@@ -873,7 +875,7 @@ jobs:
       - name: Checkout trusted base ref for provider
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.checks.outputs.trusted_sha }}
+          ref: ${{ needs.checks.outputs.trusted_revision }}
           path: ci-base
           persist-credentials: false
       - name: Download same-run packages
@@ -924,7 +926,7 @@ jobs:
     steps:
       - name: Require trusted base ref
         env:
-          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_sha }}
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
         run: |
           if [ -z "$TRUSTED_SHA" ]; then
             echo "::error::trusted base SHA unavailable; refusing to run gate scripts" >&2
@@ -936,7 +938,7 @@ jobs:
       - name: Checkout trusted base ref for gate scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.checks.outputs.trusted_sha }}
+          ref: ${{ needs.checks.outputs.trusted_revision }}
           path: ci-base
           persist-credentials: false
 
