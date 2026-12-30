@@ -21,7 +21,6 @@ import sys
 import tomllib
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
 CHECK = "static/size-ratchet"
 NEW_FILE_LIMIT = 800
@@ -39,6 +38,7 @@ def _files(root: Path) -> list[str]:
         if out:
             return [p.decode("utf-8") for p in out.split(b"\0") if p]
     except (OSError, subprocess.CalledProcessError):
+        # Not a git checkout: fall back to walking the working tree.
         pass
     found: list[str] = []
     for base, dirs, names in os.walk(root):
