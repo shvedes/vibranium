@@ -393,7 +393,7 @@ SettingsCard {
       width: 200
       compact: true
       value: settingsCard.emptyDoubleClickLabel
-      dropdown: emptyDoubleClickDropdown
+      dropdown: settingsCard.emptyDoubleClickDropdown
     }
   }
 

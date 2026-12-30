@@ -66,7 +66,7 @@ DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "inte
 t_eq "the module declares the facade, backend, controller, surface, content and shared sidebar movement" \
   "AppWindow AppWindowLoader Exec FileDragPreview FileManagerApp FileManagerBackend FileManagerController FileManagerSurface FileManagerWindow Icons Log Paths ShellState SidebarReorderColumn TimeFormat" "$DECLARED"
 t_eq "the module exports exactly eight singletons" "8" "$(grep -c '^singleton ' "$QMLDIR")"
-
+source "$VB_REPO_ROOT/tools/checks/policy/legacy-suites/static/file-manager-lint.sh"
 t_section "the facade owns the app id and its requests"
 t_file_contains "it carries the fileManager session section" 'readonly property string sessionSection: "fileManagerSession"' "$APP"
 t_file_contains "the tag is the app id" 'readonly property string tag: "fileManager"' "$APP"

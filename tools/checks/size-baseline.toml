@@ -387,7 +387,7 @@ lines = 1417
 
 [[file]]
 path = "src/apps/file-manager/qml/FileManager/FileManagerApp.qml"
-lines = 2291
+lines = 2279
 
 [[file]]
 path = "src/apps/file-manager/qml/FileManager/FileManagerBulkRename.qml"
