@@ -10,4 +10,9 @@ DocumentViewerPromptDialogs 1.0 DocumentViewerPromptDialogs.qml
 DocumentViewerTextDialogs 1.0 DocumentViewerTextDialogs.qml
 DocumentViewerFormDialogs 1.0 DocumentViewerFormDialogs.qml
 DocumentViewerSignatureDialogs 1.0 DocumentViewerSignatureDialogs.qml
+DocumentViewerSidebar 1.0 DocumentViewerSidebar.qml
+DocumentViewerSidebarPages 1.0 DocumentViewerSidebarPages.qml
+DocumentViewerSidebarOutline 1.0 DocumentViewerSidebarOutline.qml
+DocumentViewerSidebarSearch 1.0 DocumentViewerSidebarSearch.qml
+DocumentViewerSidebarFields 1.0 DocumentViewerSidebarFields.qml
 DocumentViewerWindow 1.0 DocumentViewerWindow.qml
