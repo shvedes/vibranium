@@ -21,7 +21,6 @@ import signal
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -241,6 +240,7 @@ elif action == "log":
             stderr=subprocess.DEVNULL, env=env, start_new_session=True,
         )
     except OSError:
+        # The notification is best effort and must never block migration/login.
         pass
 
 
@@ -293,6 +293,7 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
                 try:
                     os.killpg(proc.pid, signal.SIGTERM)
                 except OSError:
+                    # The process group may already have exited.
                     pass
                 try:
                     proc.wait(timeout=5)
@@ -300,6 +301,7 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except OSError:
+                        # The process group may already have exited after TERM.
                         pass
                     proc.wait(timeout=5)
                 returncode = 124
@@ -309,7 +311,6 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
     except OSError as exc:
         status = "failed"
         reason = str(exc)
-        returncode = 1
     duration = int((time.monotonic() - started) * 1000)
 
     if status != "ok":

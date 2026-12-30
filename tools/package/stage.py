@@ -385,7 +385,6 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
     if with_themes:
         copy_tree(ROOT / "themes", share_dir / "themes")
     if artifact is not None:
-        art_root = artifact.parent / "__single"
         # Existing callers pass one artifact; map it to the standard key.
         if artifact.name.startswith("text-editor-") or artifact.name == "text-editor":
             mapped = artifact.parent / "app--text-editor"
@@ -393,6 +392,7 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
                 try:
                     mapped.symlink_to(artifact)
                 except OSError:
+                    # The compatibility alias is best effort; never fail staging.
                     pass
         stage_artifact_bins(ROOT, artifact, bin_dir)
         stage_artifact_qml(ROOT, artifact, lib_dir / "qml")
@@ -430,8 +430,6 @@ def main(argv: list[str] | None = None) -> int:
         if artifact_root is None:
             artifact_root = artifact.parent
     if args.package:
-        if args.package == "vibranium-core":
-            artifact_root = artifact_root
         stage_package(prefix, args.package, artifact_root)
         print(f"staged {args.package} under {prefix}")
     else:
