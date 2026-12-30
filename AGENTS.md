@@ -170,6 +170,6 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `shell-service/tools` | shell-service | @shvedes | `shell/services/tools` | 3 | — | — | shell-service/tools module |
 | `shell-service/weather` | shell-service | @shvedes | `shell/services/weather` | 2 | — | — | shell-service/weather module |
 | `test-infrastructure` | bucket | @shvedes | `tools/test-runner` | 7 | — | — | test runner, policy checks and their self-tests |
-| `tool/file-picker-portal` | tool | @shvedes | `src/tools/file-picker-portal` | 3 | — | — | tool/file-picker-portal module |
+| `tool/file-picker-portal` | tool | @shvedes | `src/tools/file-picker-portal` | 5 | — | — | tool/file-picker-portal module |
 | `tool/screenshot` | tool | @shvedes | `src/tools/screenshot` | 1 | — | — | tool/screenshot module |
 <!-- END GENERATED MODULE MAP -->

@@ -118,6 +118,7 @@ QtObject {
     root._streamRows = []
     root._paging = false
     root._projectedCount = 0
+    root.window._loadRetry = false
     root._pendingSelectAll = false
     root._loadAll = false
     root.rows = []
@@ -257,7 +258,6 @@ QtObject {
       root.window._showNotice(String(error.message ?? "Could not load more entries"))
     }, message => {
       if (!live() || !Array.isArray(message.entries)) return
-      const rows = ListingLogic.mapEntries(message.entries, FileIcons)
       root._baseRows = ListingLogic.mergeBatch(root._baseRows, message.entries, {
         fileIcons: FileIcons,
         prefs: root.window.prefs,
@@ -328,12 +328,9 @@ QtObject {
   // merge exists to avoid.
   function _syncRowModel(next, updateRoles, knownPrefix) {
     const out = Array.isArray(next) ? next : []
-    const paths = []
-    for (let i = 0; i < out.length; i++) paths.push(String(out[i].path ?? ""))
-    const current = []
-    for (let i = 0; i < root.viewModel.count; i++)
-      current.push(String(root.viewModel.get(i).path ?? ""))
-    const diff = ListingLogic.modelDiff(current, paths, knownPrefix)
+    const diff = ListingLogic.modelDiff(root.viewModel.count,
+      i => { const row = root.viewModel.get(i); return row ? String(row.path ?? "") : "" },
+      out, knownPrefix)
     if (diff.removeCount > 0) root.viewModel.remove(diff.prefix, diff.removeCount)
     if (diff.insertCount > 0)
       root.viewModel.insert(diff.prefix, out.slice(diff.prefix, diff.prefix + diff.insertCount))

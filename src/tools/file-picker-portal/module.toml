@@ -19,6 +19,8 @@ tests = [
   "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh",
   "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh",
   "src/tools/file-picker-portal/tests/unit/picker-places-logic.test.mjs",
+  "src/tools/file-picker-portal/tests/unit/picker-selection-logic.test.mjs",
+  "src/tools/file-picker-portal/tests/unit/picker-listing-logic.test.mjs",
 ]
 fixtures = []
 
@@ -60,6 +62,24 @@ initial_estimate_s = 20
 [[target]]
 id = "tool/file-picker-portal/unit/picker-places-logic"
 file = "src/tools/file-picker-portal/tests/unit/picker-places-logic.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "tool/file-picker-portal/unit/picker-selection-logic"
+file = "src/tools/file-picker-portal/tests/unit/picker-selection-logic.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "tool/file-picker-portal/unit/picker-listing-logic"
+file = "src/tools/file-picker-portal/tests/unit/picker-listing-logic.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"
