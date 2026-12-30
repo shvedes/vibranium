@@ -82,7 +82,7 @@ def _case_error(cases, expected):
     return ""
 
 
-def _count_error(counts, info):
+def _count_error(counts, info, manifest_status="OK"):
     """Return a reason string when TSV counts disagree with the adapter manifest."""
     if not isinstance(counts, dict):
         return "adapter manifest lacks counts"
@@ -91,7 +91,7 @@ def _count_error(counts, info):
         if counts.get(key) != info.get(field, 0):
             return (f"adapter {key} count {counts.get(key)!r} does not match "
                     f"TSV {info.get(field, 0)!r}")
-    if counts.get("BLOCKED", 0):
+    if counts.get("BLOCKED", 0) and manifest_status != "BLOCK":
         return "adapter reported BLOCKED rows without a BLOCK status"
     return ""
 
@@ -115,17 +115,24 @@ def verify(task, status, info, log_path):
         pass
     if status in ("TIMEOUT", "CANCELLED"):
         return status, info
+    astatus = MANIFEST_STATUS.get(manifest.get("status"), "ERROR")
     reason = ""
     if manifest.get("schema") != 1 or manifest.get("target_id") != task.id \
             or manifest.get("adapter") != getattr(task, "adapter_id", ""):
         reason = "adapter manifest identity does not match target"
+    elif status == "BLOCK" and astatus == "BLOCK":
+        # A blocked suite stops at its first missing dependency, so only the
+        # executed prefix of its case list exists. Keep the block after the
+        # identity check rather than turning it into an infra error.
+        return "BLOCK", {**info,
+                         "reason": info.get("reason") or manifest.get("reason")
+                         or "adapter reported BLOCK"}
     else:
         reason = _case_error(manifest.get("cases"), getattr(task, "adapter_cases", []))
         if not reason:
-            reason = _count_error(manifest.get("counts"), info)
+            reason = _count_error(manifest.get("counts"), info, astatus)
     if reason:
         return "ERROR", {**info, "reason": reason}
-    astatus = MANIFEST_STATUS.get(manifest.get("status"), "ERROR")
     if astatus != "OK" and status == "OK":
         return astatus, {**info, "reason": manifest.get("reason") or
                          f"adapter reported {astatus}"}
