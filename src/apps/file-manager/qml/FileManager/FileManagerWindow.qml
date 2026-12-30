@@ -15784,118 +15784,6 @@ QtObject {
       // A toolbar group divider. The 30px host keeps it on the button row's
       // baseline in a plain Row, and the hairline itself is the shared Divider
       // primitive turned upright.
-      component ToolbarSeparator: Item {
-        width: 9
-        height: 30
-        property bool groupEmpty: false
-        visible: !groupEmpty
-        Divider {
-          anchors.centerIn: parent
-          width: 1
-          height: 16
-          color: Ui.tint("foreground_1", 0.16)
-        }
-      }
-
-      component ToolbarButton: Rectangle {
-        id: tool
-        property string iconName: ""
-        property string tip: ""
-        property bool active: false
-        property bool usable: true
-        property bool middleClickable: false
-        property bool middleUsable: tool.usable
-        property bool danger: false
-        // A conditional toolbar action owns its footprint, not just its
-        // paint: presence collapses the button and the rhythm gap after it
-        // together, so the neighbouring buttons glide with it exactly like
-        // the media player's toolbar (see IconBtn.presence there).
-        property bool present: true
-        property real presence: tool.present ? 1 : 0
-        readonly property real slotWidth: 30
-        readonly property real slotGap: 3
-        // The face reads hover through the root: a child binding that
-        // names the later MouseArea sibling evaluates before it exists
-        // and dies, leaving the face at Rectangle's default lightgray.
-        readonly property bool mouseHovered: hover.containsMouse
-        signal clicked()
-        signal alternateClicked()
-        signal middleClicked()
-        width: (tool.slotWidth + tool.slotGap) * tool.presence
-        height: 30
-        // Transparent: the face below paints the slot; a Rectangle's
-        // default fill would paint the whole footprint white.
-        color: "transparent"
-        visible: tool.presence > 0.001
-        clip: true
-        opacity: tool.presence * (tool.usable ? 1 : 0.38)
-        Behavior on presence {
-          enabled: MotionPolicy.enabled
-          Glide { ms: Ui.normalMs }
-        }
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        // The face paints only the slot; the trailing gap in the footprint
-        // is transparent spacing, so the glyph sits dead center of the
-        // hover/active pill and of the hit area (both are the slot).
-        Rectangle {
-          width: tool.slotWidth * tool.presence
-          height: parent.height
-          radius: RoundingPolicy.radius
-          color: tool.danger && tool.mouseHovered && tool.usable
-              ? Ui.tint("red", 0.16)
-            : tool.active ? Ui.tint("accent", 0.2)
-            : tool.mouseHovered && tool.usable ? Ui.tint("foreground_1", 0.1) : "transparent"
-
-          Behavior on color {
-            enabled: MotionPolicy.enabled
-            ColorAnim {}
-          }
-        }
-        CrossfadeIcon {
-          anchors.horizontalCenter: parent.left
-          anchors.horizontalCenterOffset: tool.slotWidth * tool.presence / 2
-          anchors.verticalCenter: parent.verticalCenter
-          size: 16
-          name: tool.iconName
-          colorKey: tool.danger ? "red" : tool.active ? "accent" : "foreground_1"
-          animate: MotionPolicy.enabled
-        }
-        MouseArea {
-          id: hover
-          width: tool.slotWidth * tool.presence
-          height: parent.height
-          hoverEnabled: true
-          enabled: (tool.usable || (tool.middleClickable && tool.middleUsable))
-            && tool.presence > 0.999
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-            | (tool.middleClickable ? Qt.MiddleButton : 0)
-          cursorShape: Qt.ArrowCursor
-          onClicked: (mouse) => {
-            if (mouse.button === Qt.MiddleButton) {
-              if (tool.middleUsable) {
-                root._focusView()
-                tool.middleClicked()
-              }
-              return
-            }
-            if (!tool.usable) return
-            root._focusView()
-            if (mouse.button === Qt.RightButton) tool.alternateClicked()
-            else tool.clicked()
-          }
-        }
-        ToolTip {
-          anchorItem: tool
-          text: tool.tip
-          open: hover.containsMouse && tool.usable && tool.tip !== "" && !root.menuOpen
-          side: "bottom"
-          maxWidth: 220
-        }
-      }
-
       // The sidebar row implementation is shared with the File Picker
       // (shell/common/file/FileSidebarRow.qml); this alias only supplies
       // the File Manager's modal suppression and content item.
@@ -18151,22 +18039,27 @@ QtObject {
           anchors.leftMargin: Ui.m
           anchors.verticalCenter: parent.verticalCenter
           spacing: 2
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "chevron-left"
             tip: root.splitFocused ? "Back in split pane" : "Back"
             usable: root.splitFocused
               ? root._splitBack.length > 0 : root._back.length > 0
             onClicked: root._goBack()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "chevron-right"
             tip: root.splitFocused ? "Forward in split pane" : "Forward"
             usable: root.splitFocused
               ? root._splitForward.length > 0 : root._forward.length > 0
             onClicked: root._goForward()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "arrow"
             tip: root.splitFocused ? "Up in split pane" : "Up one folder"
             usable: root.splitFocused
@@ -18175,8 +18068,10 @@ QtObject {
               : root.dir !== "" && root._parentLocation(root.dir) !== ""
                 && root._parentLocation(root.dir) !== root.dir
             onClicked: root._goUp()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "home"
             tip: root.splitFocused ? "Home in split pane" : "Home"
             usable: root.splitFocused
@@ -18185,6 +18080,7 @@ QtObject {
             middleUsable: true
             onClicked: root._goHome()
             onMiddleClicked: root._openInNewTab(Paths.home, false)
+            onFocusRequested: root._focusView()
           }
         }
 
@@ -18559,14 +18455,17 @@ QtObject {
           anchors.rightMargin: Ui.m - 3
           anchors.verticalCenter: parent.verticalCenter
           spacing: 0
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerTrashRestoreButton"
             present: root.trashOpen && root.selectedCount > 0
             iconName: "rotate-ccw"
             tip: "Restore selected items"
             onClicked: root._restoreSelection()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerTrashEmptyButton"
             present: root.trashOpen
             usable: root.trashHasItems
@@ -18574,17 +18473,21 @@ QtObject {
             tip: root.trashHasItems ? "Empty the Trash" : "The Trash is empty"
             danger: true
             onClicked: root._confirmEmptyTrash()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator { groupEmpty: !root.trashOpen }
-          ToolbarButton {
+          FileManagerToolbarSeparator { groupEmpty: !root.trashOpen }
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerSplitToggle"
             iconName: "split-mode"
             tip: root.splitOpen ? "Close split view" : "Split view"
             active: root.splitOpen
             usable: root.splitOpen || !root.trashOpen
             onClicked: root._toggleSplitView()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerViewModeButton"
             iconName: root._viewIcon(root.focusViewMode)
             tip: root.focusSearchActive ? "Close search to change the view"
@@ -18592,21 +18495,26 @@ QtObject {
             usable: !root.focusSearchActive
             onClicked: root._cycleView(1)
             onAlternateClicked: root._cycleView(-1)
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             id: sortButton
             iconName: "sort"
             tip: "Sort: " + root._sortKeyLabel(root.focusSortKey)
             onClicked: root._openSortMenu()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerSettingsButton"
             iconName: "settings-general"
             tip: "Settings"
             active: root.settingsOpen
             onClicked: root.settingsOpen ? root._closeSettings() : root._openSettings()
+            onFocusRequested: root._focusView()
           }
         }
       }
