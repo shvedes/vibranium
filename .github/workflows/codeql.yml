@@ -140,7 +140,7 @@ jobs:
               if not build:
                   continue
               builder = build.get("builder", "make")
-              if builder != "make":
+              if builder not in ("make", "cmake"):
                   raise SystemExit(f"{rel}: unsupported CodeQL build builder {builder!r}")
               component = build.get("component")
               if not component:
