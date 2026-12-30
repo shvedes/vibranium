@@ -18,6 +18,7 @@ import "../Vibranium/Common/Core/text/StringUtils.js" as SU
 import "../Vibranium/Common/Core/text/Format.js" as Format
 import "lib/RecentList.js" as RecentList
 import "lib/RevisionCache.js" as RevisionCache
+import "lib/FilePath.js" as FilePath
 
 // The media player window: one image, its neighbours in the folder, a
 // full-width toolbar that can auto-hide, and a status bar over the bottom of
@@ -68,6 +69,9 @@ QtObject {
   // controller builds this file and drives `openPath`, so it needs the window
   // itself rather than a second opinion about whether it is up.
   readonly property Window window: root.win
+  // The filmstrip lives inside the window's content item; this alias lets the
+  // holder's chrome and navigation functions read its live geometry.
+  property alias stripItem: stripStrip
 
   // The controller hands over an intent queued while the window was absent.
   property var controller: null
@@ -1757,7 +1761,8 @@ QtObject {
   readonly property int stripCellW: 108
   readonly property int stripCellGap: 8
   // Retain the delegates until the moving strip is fully behind its clip.
-  readonly property bool _stripMounted: root.stripShown || strip.y > -strip.height
+  // The strip item publishes both facts from its live sliding body.
+  readonly property bool _stripMounted: root.stripItem.mounted
 
   // `visibility` is the compositor's live value, so a window rule, Alt+F11 or
   // hyprctl can leave fullscreen without leaving a stale internal flag.
@@ -1811,8 +1816,7 @@ QtObject {
   // the reservation when a hovered bar itself does not move.
   readonly property real toolbarInset: Math.max(0, toolbar.y + toolbar.height)
   readonly property real statusInset: Math.max(0, statusbar.height - statusbar.y)
-  readonly property real stripInset: Math.max(0, strip.height + strip.y
-    + Math.min(0, stripSlot.y))
+  readonly property real stripInset: root.stripItem.inset
   property real chromeReservation: root.chromePinned ? 1 : 0
   Behavior on chromeReservation {
     enabled: root.animOn
@@ -2367,20 +2371,7 @@ QtObject {
     return Meta.isMedia(file) || Meta.typeKey(file) !== ""
   }
 
-  function pathOf(fileUrl) {
-    const u = String(fileUrl ?? "")
-    if (u === "") return ""
-    const cut = u.indexOf("://")
-    const raw = cut < 0 ? u : u.substring(cut + 3)
-    try {
-      return decodeURIComponent(raw)
-    } catch (err) {
-      // A bare "%" in a file name is not a valid escape and decodeURIComponent
-      // throws on it; the raw remainder is the path as the url spelled it,
-      // which is the honest answer rather than no answer.
-      return raw
-    }
-  }
+  function pathOf(fileUrl) { return FilePath.pathOf(fileUrl) }
 
   // Any input openFile accepts as an encoded file:// URL: a bare absolute path
   // gains its encoding here, a file: URL is normalized through it, and anything
@@ -2696,50 +2687,22 @@ QtObject {
     root._revealStripCurrent()
   }
 
-  // The contentX that puts row `i` in the middle of the strip. Every cell is
-  // the same width and the spacing is uniform, so this is arithmetic rather
-  // than a delegate lookup that would force every cell between here and the
-  // target to be built.
+  // The strip owns its list and scroll clock; these verbs stay on the holder
+  // so navigation, chrome reveal and keyboard steps share one entry point.
   function _stripCenterX(i) {
-    if (typeof stripView === "undefined" || stripView === null) return 0
-    return i * (root.stripCellW + root.stripCellGap) + root.stripCellW / 2
-      - stripView.width / 2
+    return root.stripItem !== null ? root.stripItem.centerX(i) : 0
   }
-
-  // Keep the row inside its own extent. A horizontal list has no vertical
-  // axis, and its contentX can outlive the width it was clamped against when
-  // a dock opens or closes; a parked-out-of-range offset paints an empty band
-  // with no row left to recover from it.
   function _stripClamp() {
-    if (typeof stripView === "undefined" || stripView === null) return
-    const maxX = stripView.scrollEnd
-    const badX = stripView.contentX < -0.5 || stripView.contentX > maxX + 0.5
-    const badY = Math.abs(stripView.contentY) > 0.5
-    if (!badX && !badY) return
-    if (typeof stripScrollAnim !== "undefined" && stripScrollAnim !== null)
-      stripScrollAnim.stop()
-    if (badX)
-      stripView.contentX = Math.max(0, Math.min(maxX, stripView.contentX))
-    if (badY) stripView.contentY = 0
+    if (root.stripItem !== null) root.stripItem.clamp()
   }
-
   function _stripScrollTo(x) {
-    if (typeof stripView === "undefined" || stripView === null) return
-    if (typeof stripScrollAnim === "undefined" || stripScrollAnim === null) return
-    const to = Math.max(0, Math.min(stripView.scrollEnd, x))
-    stripScrollAnim.stop()
-    if (!root.animOn) {
-      stripView.contentX = to
-      return
-    }
-    stripScrollAnim.from = stripView.contentX
-    stripScrollAnim.to = to
-    stripScrollAnim.start()
+    if (root.stripItem !== null) root.stripItem.scrollTo(x)
   }
 
   // Keep the current frame on screen when the strip opens or the picture
   // moves by keyboard. Deferred one tick so a just-opened strip has its width
-  // and its delegates before it is asked to centre a row.
+  // and its delegates before it is asked to centre a row, with the row index
+  // as the identity of the deferred request.
   function _revealStripCurrent() {
     if (!root.stripShown || root.currentIndex < 0) return
     const i = root.currentIndex
@@ -2749,17 +2712,9 @@ QtObject {
     })
   }
 
-  // Reveal placement: the current frame is simply there when the strip
-  // appears, with no glide from wherever the last session left the row.
   function _stripSnapToCurrent() {
-    if (!root.stripShown || root.currentIndex < 0) return
-    const i = root.currentIndex
-    Qt.callLater(function() {
-      if (!root.stripShown || root.currentIndex !== i) return
-      if (typeof stripView === "undefined" || stripView === null) return
-      stripView.contentX = Math.max(0,
-        Math.min(stripView.scrollEnd, root._stripCenterX(i)))
-    })
+    if (root.stripItem !== null)
+      root.stripItem.snapToCurrent(root.currentIndex)
   }
   onCurrentIndexChanged: root._revealStripCurrent()
 
@@ -5055,232 +5010,31 @@ QtObject {
       // ---- image strip ----
       //
       // The strip follows the toolbar and the live edges of both docks.
-      // The clipped slot leaves the first and last cards in reach as the
-      // side panels move.
-      RectangularShadow {
-        x: stripSlot.x
-        // The shade rides the body's bottom edge, so it does not hang under an
-        // empty slot while the strip is still sliding in.
-        y: stripSlot.y + strip.y + strip.height - 1
-        width: stripSlot.width
-        height: 1
-        visible: root._stripMounted
-        color: "#5c000000"
-        blur: 18
-        spread: 1
-        z: 2.9
-      }
-
-      Item {
-        id: stripSlot
-        readonly property bool selectionLocked: root.cropActive || root.exportBusy || root.hasEdits()
+      // MediaPlayerStrip owns the row, its single scroll clock and the
+      // clamping of contentX against the live viewport; the holder supplies
+      // the folder model, the chrome state and the dock widths.
+      MediaPlayerStrip {
+        id: stripStrip
 
         anchors.top: toolbar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: root.infoDockWidth
         anchors.rightMargin: root.rightDockWidth
-        height: root.stripH
-        visible: root._stripMounted
-        // A locked strip still owns hover, drag scrolling and the wheel.
-        enabled: root.stripShown
-        opacity: selectionLocked ? Ui.disabledOpacity : 1
-        Behavior on opacity {
-          enabled: root.animOn
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        clip: true
-        z: 3
 
-        Item {
-          id: strip
-
-          width: parent.width
-          height: root.stripH
-          y: root.stripShown ? 0 : -height
-          Behavior on y {
-            enabled: root.animOn
-            NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-          }
-
-          HoverHandler {
-            onHoveredChanged: root.stripHovered = hovered
-          }
-
-          Rectangle {
-            anchors.fill: parent
-            color: Ui.solid("background_0")
-
-            Rectangle {
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              height: 1
-              color: Ui.tint("foreground_0", 0.15)
-            }
-          }
-
-          ListView {
-            id: stripView
-
-            readonly property real scrollEnd: Math.max(0, contentWidth - width)
-            property real previousScrollEnd: 0
-
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            anchors.topMargin: 6
-            anchors.bottomMargin: 7
-            orientation: ListView.Horizontal
-            spacing: root.stripCellGap
-            clip: true
-            // No delegates for a row that cannot show: a closed strip and an
-            // annotation capture would each hold a screenful of decodes and
-            // their pixmaps for nothing. The mounted slot outlives the exit
-            // slide, so closing keeps its thumbnails until the row is gone.
-            model: root._stripMounted ? root.folderModel : []
-            boundsBehavior: Flickable.StopAtBounds
-            // No hidden preloader: 24 offscreen Images were created before
-            // this row and queued ahead of its visible cells on the image
-            // thread, so a cold strip showed filenames for 4-5s before the
-            // first preview landed. The cacheBuffer below keeps neighbours
-            // warm once the visible row has started decoding, which is the
-            // priority the strip actually needs.
-            cacheBuffer: 480
-            // A drag owns contentX while it lasts; a programmatic glide must
-            // not fight it.
-            onMovementStarted: stripScrollAnim.stop()
-            // The left end rides the slot's left edge. When the strip is at
-            // its right end, follow the changing scroll range frame by frame.
-            onScrollEndChanged: {
-              const keepEnd = !dragging && previousScrollEnd > 0.5
-                && contentX >= previousScrollEnd - 0.5
-              previousScrollEnd = scrollEnd
-              if (keepEnd) {
-                stripScrollAnim.stop()
-                contentX = scrollEnd
-              }
-              root._stripClamp()
-            }
-            onContentXChanged: root._stripClamp()
-            onContentYChanged: root._stripClamp()
-            onCountChanged: root._stripClamp()
-
-            delegate: Item {
-              id: thumbCell
-
-              required property int index
-              required property string fileUrl
-              required property string fileName
-
-              width: root.stripCellW
-              height: stripView.height
-              readonly property bool current: index === root.currentIndex
-              readonly property bool previewVisible: x + width > stripView.contentX
-                && x < stripView.contentX + stripView.width
-
-              Rectangle {
-                anchors.fill: parent
-                radius: RoundingPolicy.radius
-                // Hover is a hard state change, like the shell's menus: the
-                // strip is a row of targets, not a surface to watch light up.
-                color: thumbMa.containsMouse
-                  ? Ui.tint("foreground_0", 0.08) : "transparent"
-              }
-
-              Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: 5
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width - 10
-                height: parent.height - 22
-                radius: RoundingPolicy.radius
-                color: Ui.tint("background_2", 0.90)
-                clip: true
-
-                ThumbnailImage {
-                  // The preview belongs to this cell for as long as the
-                  // delegate lives. Buffered neighbors yield to visible cells.
-                  requestedSource: Meta.isMedia(thumbCell.fileName) ? "" : thumbCell.fileUrl
-                  decodePriority: thumbCell.previewVisible ? 0 : 2
-                  fadeIn: true
-                  sourceSize.width: 220
-                  sourceSize.height: 660
-                }
-
-                VideoCardPreview {
-                  id: videoThumb
-                  path: root.pathOf(thumbCell.fileUrl)
-                  requested: thumbCell.previewVisible
-                }
-
-                Icon {
-                  anchors.centerIn: parent
-                  visible: videoThumb.active && !videoThumb.ready
-                  name: Meta.isAudio(thumbCell.fileName) ? "music" : "play"
-                  size: 21
-                }
-              }
-
-              Text {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 0
-                text: thumbCell.fileName
-                // The current frame is named, not boxed: an accent bold
-                // filename is enough of a marker and leaves the thumbnail
-                // itself undecorated.
-                color: thumbCell.current ? Ui.solid("accent")
-                  : Ui.tint("foreground_0", 0.62)
-                font.pixelSize: Math.max(10, Ui.fontS)
-                font.family: Ui.fontFamily
-                font.weight: thumbCell.current ? Font.DemiBold : Font.Normal
-                elide: Text.ElideMiddle
-                horizontalAlignment: Text.AlignHCenter
-              }
-
-              MouseArea {
-                id: thumbMa
-
-                anchors.fill: parent
-                enabled: !stripSlot.selectionLocked
-                hoverEnabled: true
-                cursorShape: Qt.ArrowCursor
-                onClicked: root.selectIndex(thumbCell.index)
-              }
-            }
-          }
-
-          // One clock for every contentX move the strip makes: a wheel notch, a
-          // keyboard step that recentres the current frame, or a click on a row
-          // that is already partly off screen.
-          NumberAnimation {
-            id: stripScrollAnim
-
-            target: stripView
-            property: "contentX"
-            duration: Ui.normalMs
-            easing.type: Easing.OutCubic
-          }
-
-          // Wheel over the strip browses the row; it must not fall through to
-          // the picture's cursor zoom underneath. NoButton keeps every press
-          // and drag going to the list and its cells.
-          MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.NoButton
-            onWheel: function(wheel) {
-              const delta = wheel.angleDelta.y !== 0
-                ? wheel.angleDelta.y : wheel.angleDelta.x
-              if (delta === 0) return
-              // Wheel up (positive delta) reveals earlier items, the
-              // same direction a vertical list scrolls up.
-              root._stripScrollTo(stripView.contentX - delta)
-              wheel.accepted = true
-            }
-          }
-        }
+        model: root.folderModel
+        thumbnails: root.thumbnails
+        currentIndex: root.currentIndex
+        stripH: root.stripH
+        cellW: root.stripCellW
+        cellGap: root.stripCellGap
+        leftInset: root.infoDockWidth
+        rightInset: root.rightDockWidth
+        shown: root.stripShown
+        animOn: root.animOn
+        selectionLocked: root.cropActive || root.exportBusy || root.hasEdits()
+        onSelected: function(index) { root.selectIndex(index) }
+        onHoverChanged: function(hovered) { root.stripHovered = hovered }
       }
 
       // ---- keyboard shortcuts ----
