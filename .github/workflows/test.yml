@@ -857,7 +857,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Load pinned dependency image for scenarios
         run: docker load --input "${{ runner.temp }}/ci/image/${{ env.IMAGE_ARCHIVE }}"
-      - name: Run package provider (fresh/upgrade/from-generation/remove/migrate/first-login/rollback)
+      - name: Run package provider (fresh/upgrade/remove/migrate/first-login/rollback)
         run: |
           set +e
           python3 ci-base/tools/providers/package/run.py \

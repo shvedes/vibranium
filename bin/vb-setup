@@ -325,9 +325,9 @@ seed_migrations() {
   fi
   mkdir -p "$STATE_ROOT"
   if $fresh && $existing_install; then
-    # Existing checkout installs already ran the first-run hooks. Mark the
-    # current hooks done instead of re-arming new-user actions (MIME
-    # defaults, theme render, monitor scaling, Discord settings).
+    # Existing installs already ran the first-run hooks. Mark the current
+    # hooks done instead of re-arming new-user actions (MIME defaults, theme
+    # render, monitor scaling, Discord settings).
     mkdir -p "$STATE_ROOT/first-run.d"
     local hook
     for hook in "$SHARE/install/first-run"/*.sh; do

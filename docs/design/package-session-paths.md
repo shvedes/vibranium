@@ -37,8 +37,8 @@ copy, and `remove` deletes only unmodified managed files and leaves user
 edits/data. Theme-rendered symlinks into `$VIBRANIUM_STATE/theme` are ignored.
 It enables the preset user units (and keeps the pilot `at-spi-dbus-bus` mask)
 when `systemctl --user` is available, and seeds migration markers on a fresh
-install. Existing checkout installs get the current first-run hooks marked
-done instead of re-arming new-user actions. First-run hooks use per-hook
+install. Existing installs get the current first-run hooks marked done
+instead of re-arming new-user actions. First-run hooks use per-hook
 markers under `$VIBRANIUM_STATE/first-run.d` and split pre-login from
 in-session actions; the legacy `first-run` marker is retired only after every
 hook reports success, and a failing hook no longer skips autostart or the
@@ -92,8 +92,8 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 
 * Six PKGBUILDs exist under `packaging/` and `tools/package/build.py` builds
   them from the same runner artifact cache; the package provider runs
-  fresh/upgrade/from-generation/remove/migrate/first-login/rollback scenarios
-  in a disposable container.
+  fresh/upgrade/remove/migrate/first-login/rollback scenarios in a disposable
+  container.
 * The themes tree is large (~519 MB) and is packaged as its own
   `vibranium-themes` package pulled by the meta package and updated by
   `Update Vibranium`.
@@ -126,7 +126,3 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   `sudo pacman -U` update flow with busy checks, compatibility preflight, a
   single Vibranium-only transaction, per-user QML cache invalidation and
   bounded update checks; `vb-pkg-install`/`vb-pkg-update` remain available.
-* `vb-switch-to-packages` performs the guarded checkout-to-package cleanup,
-  install, restart, named readiness probe and full-state rollback; rollback
-  removes only packages the switch added (no `-s`), never replaces the pacman
-  database, reloads user units and restarts the old shell.

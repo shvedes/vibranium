@@ -69,7 +69,6 @@ nav:
   - Home: index.md
   - User Guide:
       - Installation: user/installation.md
-      - Upgrade to packages: user/upgrade-to-packages.md
       - First steps: user/first-steps.md
       - The Vibranium menu: user/menus.md
       - Keyboard shortcuts: user/keybindings.md

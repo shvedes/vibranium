@@ -23,11 +23,6 @@ The checkout installer is still the entry point for new installs:
 curl -sSfL https://raw.githubusercontent.com/shvedes/vibranium/master/install.sh | bash
 ```
 
-If you already have a checkout installation, the package layout can replace
-it in one guarded step once the packages are built locally; see
-[Upgrade to packages](upgrade-to-packages.md). Local package builds use
-`makepkg` and a single `sudo pacman -U` over only Vibranium packages.
-
 The installer will:
 
 - ask which release branch to install
