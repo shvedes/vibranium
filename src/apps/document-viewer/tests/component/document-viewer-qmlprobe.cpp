@@ -3,9 +3,11 @@
 // the returned result ("OK" or "FAIL ..."). Exits non-zero on any QML error.
 #include <QGuiApplication>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
 
 #include <cstdio>
+#include <memory>
 
 static void logMessage(QtMsgType, const QMessageLogContext &, const QString &msg) {
   std::fprintf(stderr, "QML: %s\n", qPrintable(msg));
@@ -15,12 +17,30 @@ int main(int argc, char **argv) {
   qInstallMessageHandler(logMessage);
   qputenv("QT_QPA_PLATFORM", "offscreen");
   QGuiApplication app(argc, argv);
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: %s <qml-import-root> <probe.qml>\n", argv[0]);
+  if (argc != 3 && argc != 4) {
+    std::fprintf(stderr, "usage: %s <qml-import-root> <probe.qml> [bridge-object]\n", argv[0]);
     return 2;
   }
   QQmlEngine engine;
   engine.addImportPath(QString::fromLocal8Bit(argv[1]));
+  std::unique_ptr<QObject> bridgeObject;
+  if (argc == 4) {
+    // Optional context bridge for probes loading the real window holder.
+    QQmlComponent bridge(&engine);
+    bridge.setData("import QtQml\nQtObject { function ocrInfo() { return ({}) } "
+                   "function signingSupported() { return false } }",
+                   QUrl(QStringLiteral("qrc:/document-viewer-fake-bridge")));
+    if (!bridge.isReady()) {
+      std::fprintf(stderr, "fake bridge failed: %s\n", qPrintable(bridge.errorString()));
+      return 2;
+    }
+    bridgeObject.reset(bridge.create());
+    if (!bridgeObject) return 2;
+    engine.rootContext()->setContextProperty(QStringLiteral("vbDocumentViewer"),
+                                             bridgeObject.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("documentViewerStatePath"),
+                                             QStringLiteral("/tmp/document-viewer-probe-state.json"));
+  }
   QQmlComponent component(&engine, QUrl::fromLocalFile(QString::fromLocal8Bit(argv[2])));
   QObject *probe = component.create();
   if (!probe) {
