@@ -16,6 +16,7 @@ import "lib/PhotoAdjust.js" as PhotoAdjust
 import "lib/ShotLib.js" as ShotLib
 import "../Vibranium/Common/Core/text/StringUtils.js" as SU
 import "../Vibranium/Common/Core/text/Format.js" as Format
+import "lib/RecentList.js" as RecentList
 import "lib/RevisionCache.js" as RevisionCache
 
 // The media player window: one image, its neighbours in the folder, a
@@ -1317,110 +1318,38 @@ QtObject {
   // welcome. Individual frames of that session stay out of the file shelf.
   property bool _folderSession: false
 
-  // A JSON array read back from AppState is a sequence wrap, so
-  // Array.isArray is false for exactly the values that came from disk while it
-  // is true for the JS arrays this window writes in the same session. One JSON
-  // round trip normalizes both spellings before either shelf reads them.
-  function _pathList(value) {
-    if (value === null || value === undefined) return []
-    let list = value
-    if (!Array.isArray(list)) {
-      try { list = JSON.parse(JSON.stringify(list)) } catch (e) { return [] }
-    }
-    if (!Array.isArray(list)) return []
-    const out = []
-    for (let i = 0; i < list.length; i++) {
-      const path = String(list[i] ?? "")
-      if (path !== "") out.push(path)
-    }
-    return out
-  }
-
-  function _recentPathList(value) {
-    const list = root._pathList(value)
-    return list.length > 8 ? list.slice(0, 8) : list
-  }
-
+  // Recent shelves are projections of `editPrefs.recent` and
+  // `editPrefs.folders`; RecentList.js owns the pure list rules, and the
+  // window remains the single writer to ShellState and the ListModels.
   property ListModel recentModel: ListModel {}
   property ListModel recentFolderModel: ListModel {}
 
-  // Model moves keep existing thumbnails and folder listings alive when the
-  // recent order changes.
+  readonly property var recentFiles: RecentList.recentPathList(root.editPrefs.recent)
+  onRecentFilesChanged: RecentList.syncPreviewPaths(root.recentModel, root.recentFiles)
+  readonly property var recentFolders: RecentList.recentPathList(root.editPrefs.folders)
+  onRecentFoldersChanged: RecentList.syncPreviewPaths(root.recentFolderModel, root.recentFolders)
+
+  function _pathList(value) { return RecentList.pathList(value) }
   function _syncPreviewPaths(model, wanted) {
-    if (model === null || model === undefined) return
-    let target = 0
-    while (target < wanted.length) {
-      if (target < model.count
-          && String(model.get(target).path) === wanted[target]) {
-        target++
-        continue
-      }
-      let found = -1
-      for (let i = target + 1; i < model.count; i++) {
-        if (String(model.get(i).path) === wanted[target]) {
-          found = i
-          break
-        }
-      }
-      if (found >= 0) {
-        model.move(found, target, 1)
-      } else {
-        model.insert(target, { path: wanted[target] })
-      }
-      target++
-    }
-    while (model.count > wanted.length) model.remove(model.count - 1)
+    RecentList.syncPreviewPaths(model, wanted)
   }
-
-  readonly property var recentFiles: root._recentPathList(root.editPrefs.recent)
-  onRecentFilesChanged: root._syncPreviewPaths(root.recentModel, root.recentFiles)
-  readonly property var recentFolders: root._recentPathList(root.editPrefs.folders)
-  onRecentFoldersChanged: root._syncPreviewPaths(root.recentFolderModel, root.recentFolders)
-
   function _removeRecentFolder(path) {
-    const list = root._pathList(root.editPrefs.folders)
-    const target = String(path ?? "")
-    const next = []
-    let removed = false
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] === target) removed = true
-      else next.push(list[i])
-    }
-    if (!removed) return false
+    const next = RecentList.remove(root.editPrefs.folders, path)
+    if (next === null) return false
     ShellState.updateSection("mediaPlayer", { folders: next })
     return true
   }
-
-  // A capture temp never belongs on the welcome shelf. The annotation session
-  // already suppresses new entries; this also clears a stale entry from an
-  // earlier build that recorded the same path.
   function _forgetRecent(path) {
-    const target = String(path ?? "")
-    if (target === "") return false
-    const previous = root._pathList(root.editPrefs.recent)
-    const next = []
-    let removed = false
-    for (let i = 0; i < previous.length; i++) {
-      if (previous[i] === target) removed = true
-      else next.push(previous[i])
-    }
-    if (!removed) return false
+    const next = RecentList.remove(root.editPrefs.recent, path)
+    if (next === null) return false
     ShellState.updateSection("mediaPlayer", { recent: next })
     return true
   }
-
   function _noteRecentFolder(dir) {
-    const path = String(dir ?? "")
-    if (path === "") return
-    const previous = root._pathList(root.editPrefs.folders)
-    const list = [path]
-    for (let i = 0; i < previous.length && list.length < 8; i++) {
-      if (previous[i] !== path) list.push(previous[i])
-    }
-    if (previous.length === list.length && previous[0] === path) return
-    ShellState.updateSection("mediaPlayer", { folders: list })
+    const next = RecentList.note(root.editPrefs.folders, dir)
+    if (next === null) return
+    ShellState.updateSection("mediaPlayer", { folders: next })
   }
-
   // One entry per file actually shown, newest first, capped at eight. A path
   // is written only when it displaces something, so opening the same file
   // twice does not rewrite the section for nothing.
@@ -1437,14 +1366,11 @@ QtObject {
     // are removed with the session; a shelf entry for one would always be a
     // dead card. This also covers the instant before `_pasteSource` is set.
     if (path === root._pasteSource || path.startsWith(root.runtimeDir + "/")) return
-    const previous = root._pathList(root.editPrefs.recent)
-    const list = [path]
-    for (let i = 0; i < previous.length && list.length < 8; i++) {
-      if (previous[i] !== path) list.push(previous[i])
-    }
-    if (previous.length === list.length && previous[0] === path) return
-    ShellState.updateSection("mediaPlayer", { recent: list })
+    const next = RecentList.note(root.editPrefs.recent, path)
+    if (next === null) return
+    ShellState.updateSection("mediaPlayer", { recent: next })
   }
+
   onInfoRevealChanged: {
     if (!root.infoReveal) return
     root._infoPanelUsed = true
