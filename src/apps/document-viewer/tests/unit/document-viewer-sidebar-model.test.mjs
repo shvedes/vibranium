@@ -40,19 +40,19 @@ eq('angle delta scales to pixels',
   Model.wheelDelta(wheel(0, 120)), 684)
 const list = { contentHeight: 1000, height: 200, contentY: 100 }
 eq('wheel scrolls towards the delta and clamps at bounds',
-  Model.scrollStep(list, wheel(10, 0), false, null, 0, null),
+  Model.scrollStep(list, wheel(10, 0), false, 0, null),
   { from: 100, to: 4 })
 eq('running animation continues from its pending target',
-  Model.scrollStep(list, wheel(10, 0), true, list, 400, list),
+  Model.scrollStep(list, wheel(10, 0), true, 400, list),
   { from: 100, to: 304 })
 eq('wheel at the top bound yields no step',
   Model.scrollStep({ contentHeight: 1000, height: 200, contentY: 0 },
-    wheel(10, 0), false, null, 0, null), null)
+    wheel(10, 0), false, 0, null), null)
 eq('wheel clamps to the bottom bound',
   Model.scrollStep({ contentHeight: 1000, height: 200, contentY: 800 },
-    wheel(10, 0), false, null, 0, null), { from: 800, to: 704 })
+    wheel(10, 0), false, 0, null), { from: 800, to: 704 })
 eq('null list yields no step',
-  Model.scrollStep(null, wheel(10, 0), false, null, 0, null), null)
+  Model.scrollStep(null, wheel(10, 0), false, 0, null), null)
 
 section('drag row hit testing')
 eq('empty list returns -1', Model.rowAtGlobalY(0, 94, 0, 50, 100), -1)

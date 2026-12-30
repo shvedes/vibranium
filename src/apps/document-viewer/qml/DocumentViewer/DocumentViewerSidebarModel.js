@@ -34,7 +34,7 @@ function wheelDelta(event) {
 // Compute the next scroll position for a wheel event. When the shared animation
 // is already scrolling the same list, start from its pending target so rapid
 // wheel ticks accumulate instead of fighting the running animation.
-function scrollStep(list, event, animRunning, animTarget, animTo, scrollTarget) {
+function scrollStep(list, event, animRunning, animTo, scrollTarget) {
   const delta = wheelDelta(event)
   if (list === null || list === undefined || delta === 0) return null
   const maxY = Math.max(0, Number(list.contentHeight) - Number(list.height))
