@@ -379,7 +379,8 @@ cmd_install() {
   if [[ -d "$STATE_ROOT" ]] && [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
     existing_install=true
   fi
-  if [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" ]]; then
+  if [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" \
+        || -d "$XDG_CONFIG_HOME/vibranium" ]]; then
     existing_install=true
   fi
   load_manifest

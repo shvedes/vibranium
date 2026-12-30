@@ -187,14 +187,19 @@ rollback() {
   # Remove only packages added by this switch; keep the pacman database
   # authoritative and never remove pre-existing packages or their deps.
   if [[ -f "$backup/packages-before.txt" ]]; then
-    sudo -n pacman -Qq 2>/dev/null | LC_ALL=C sort > "$backup/packages-now.txt" || true
-    added=()
-    while IFS= read -r pkg; do
-      [[ -n "$pkg" ]] || continue
-      grep -Fxq "$pkg" "$backup/packages-before.txt" || added+=("$pkg")
-    done < "$backup/packages-now.txt"
-    if (( ${#added[@]} > 0 )); then
-      sudo -n pacman -R --noconfirm "${added[@]}" >/dev/null 2>&1 || true
+    if sudo -n pacman -Qq 2>/dev/null | LC_ALL=C sort > "$backup/packages-now.txt"; then
+      added=()
+      while IFS= read -r pkg; do
+        [[ -n "$pkg" ]] || continue
+        grep -Fxq "$pkg" "$backup/packages-before.txt" || added+=("$pkg")
+      done < "$backup/packages-now.txt"
+      if (( ${#added[@]} > 0 )); then
+        sudo -n pacman -R --noconfirm "${added[@]}" >/dev/null 2>&1 || true
+      fi
+    else
+      # The installed-list query failed; remove only the known Vibranium
+      # package names rather than guessing at additions.
+      sudo -n pacman -R --noconfirm "${names[@]}" >/dev/null 2>&1 || true
     fi
   fi
   # Restore every recorded user path (and remove paths created by the switch).
