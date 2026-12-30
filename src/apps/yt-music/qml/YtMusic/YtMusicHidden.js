@@ -2,10 +2,11 @@
 
 // Pure hidden-items overlay and confirmed-write marks for YtMusicController.
 //
-// The controller owns one replacement value, `_hiddenState`, and every
-// mutation returns a fresh state object (never mutates its input), so QML
-// bindings keyed on `isItemHidden(item)` re-evaluate only when a key set
-// changes and unchanged delegates keep their identity and scroll position.
+// The controller owns one replacement hidden-set value, `_hiddenState`, and a
+// separate `_hiddenApplied` list, so QML bindings keyed on `isItemHidden(item)`
+// re-evaluate only when a key set changes and applied-write bookkeeping never
+// invalidates visible rows. Every mutation returns a fresh value (never mutates
+// its input), so unchanged delegates keep their identity and scroll position.
 //
 // Keys: "set:<setVideoId>" for playlist entries (identity is the entry,
 // not the song), "hist:<feedbackToken>" for history rows, else
@@ -15,7 +16,7 @@
 // redundant detail reload while still reconciling open views.
 
 function emptyState() {
-  return { keys: ({}), artistIds: ({}), artistNames: ({}), applied: [] }
+  return { keys: ({}), artistIds: ({}), artistNames: ({}) }
 }
 
 function hiddenKeyFor(item) {
@@ -90,16 +91,17 @@ function hideArtist(state, artistId, artistName) {
   const prev = state ?? emptyState()
   const aid = String(artistId ?? "")
   const aname = String(artistName ?? "")
+  const ids = prev.artistIds ?? ({})
+  const names = prev.artistNames ?? ({})
   let next = prev
-  if (aid !== "" && (prev.artistIds ?? ({})[aid] !== true))
+  if (aid !== "" && ids[aid] !== true)
     next = Object.assign({}, next,
-      { artistIds: Object.assign({}, prev.artistIds, { [aid]: true }) })
+      { artistIds: Object.assign({}, ids, { [aid]: true }) })
   // The name rule only ever applied with no artist id (the byline
   // text was the only identity available).
-  if (aid === "" && aname !== ""
-      && (prev.artistNames ?? ({})[aname] !== true))
+  if (aid === "" && aname !== "" && names[aname] !== true)
     next = Object.assign({}, next,
-      { artistNames: Object.assign({}, prev.artistNames, { [aname]: true }) })
+      { artistNames: Object.assign({}, names, { [aname]: true }) })
   return next
 }
 
@@ -107,17 +109,18 @@ function unhideArtist(state, artistId, artistName) {
   const prev = state ?? emptyState()
   const aid = String(artistId ?? "")
   const aname = String(artistName ?? "")
+  const ids = prev.artistIds ?? ({})
+  const names = prev.artistNames ?? ({})
   let next = prev
-  if (aid !== "" && (prev.artistIds ?? ({})[aid] === true)) {
-    const ids = Object.assign({}, prev.artistIds)
-    delete ids[aid]
-    next = Object.assign({}, next, { artistIds: ids })
+  if (aid !== "" && ids[aid] === true) {
+    const nextIds = Object.assign({}, ids)
+    delete nextIds[aid]
+    next = Object.assign({}, next, { artistIds: nextIds })
   }
-  if (aid === "" && aname !== ""
-      && (prev.artistNames ?? ({})[aname] === true)) {
-    const names = Object.assign({}, prev.artistNames)
-    delete names[aname]
-    next = Object.assign({}, next, { artistNames: names })
+  if (aid === "" && aname !== "" && names[aname] === true) {
+    const nextNames = Object.assign({}, names)
+    delete nextNames[aname]
+    next = Object.assign({}, next, { artistNames: nextNames })
   }
   return next
 }
@@ -150,29 +153,23 @@ function allItemsHidden(state, items) {
   return true
 }
 
-function markApplied(state, command, scopes) {
+function markApplied(marks, command, scopes) {
   const mark = { command: String(command ?? ""),
     scopes: (scopes ?? []).map(function(s) { return String(s ?? "") }) }
-  const prev = state ?? emptyState()
-  return {
-    state: Object.assign({}, prev,
-      { applied: prev.applied.concat([mark]).slice(-8) }),
-    mark: mark
-  }
+  const prev = Array.isArray(marks) ? marks : []
+  return { marks: prev.concat([mark]).slice(-8), mark: mark }
 }
 
-function clearApplied(state, mark) {
-  const prev = state ?? emptyState()
+function clearApplied(marks, mark) {
+  const prev = Array.isArray(marks) ? marks : []
   if (mark === null || mark === undefined) return prev
-  return Object.assign({}, prev,
-    { applied: prev.applied.filter(function(m) { return m !== mark }) })
+  return prev.filter(function(m) { return m !== mark })
 }
 
-function consumeApplied(state, command, scopes) {
-  const prev = state ?? emptyState()
-  const list = prev.applied
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i]
+function consumeApplied(marks, command, scopes) {
+  const prev = Array.isArray(marks) ? marks : []
+  for (let i = 0; i < prev.length; i++) {
+    const m = prev[i]
     if (m.command !== String(command ?? "")) continue
     if (m.scopes.length !== scopes.length) continue
     let same = true
@@ -180,13 +177,9 @@ function consumeApplied(state, command, scopes) {
       if (m.scopes.indexOf(String(scopes[j] ?? "")) < 0) { same = false; break }
     }
     if (!same) continue
-    return {
-      state: Object.assign({}, prev,
-        { applied: list.slice(0, i).concat(list.slice(i + 1)) }),
-      consumed: true
-    }
+    return { marks: prev.slice(0, i).concat(prev.slice(i + 1)), consumed: true }
   }
-  return { state: prev, consumed: false }
+  return { marks: prev, consumed: false }
 }
 
 function playlistScopes(bareId) {
