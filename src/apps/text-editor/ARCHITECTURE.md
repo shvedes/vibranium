@@ -270,10 +270,16 @@ tolerate its absence.
 
 ## Vim engine
 
-`VimEngine` (`vim.h`, `vim.cpp`) implements motions, operators, counts,
-text objects, visual modes, registers, command-line operations, smartcase
-search and insert-mode `Ctrl-W` using the shared `Document` splice
-primitive. Each logical key press records its sequential edits as one
+`VimEngine` (`vim.h`) implements motions, operators, counts, text objects,
+visual modes, registers, command-line operations, smartcase search and
+insert-mode `Ctrl-W` using the shared `Document` splice primitive. Its
+methods span three translation units: `vim.cpp` owns line/character/word
+helpers, motions, operators, text objects and visual-mode handling;
+`vimkeys.cpp` owns `press`, `pasteSystemText`, `finish` and normal/pending
+key dispatch; `vimcommands.cpp` owns `searchIn` and the command line
+(`:substitute`, search accept/repeat, `:w`/`:q`/`:e`/`:set` actions).
+`vimutil.h` holds the pure code-unit and newline helpers shared by those
+units. Each logical key press records its sequential edits as one
 transaction. Plain editing and Vim therefore share one mutation and
 history system.
 
