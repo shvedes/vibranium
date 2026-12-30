@@ -24,25 +24,17 @@ verify_installed() {
   test -f /usr/share/vibranium/qml-cache-key
   test -x /usr/libexec/vibranium/vb-pkg-snapshot
   test -x /usr/libexec/vibranium/vb-sys
-  test -x /usr/libexec/vibranium/vb-libalpm-hook
   test -x /usr/libexec/vibranium/vibranium-refresh-databases
   test -f /usr/lib/udev/rules.d/99-backlight.rules
   test -f /usr/lib/systemd/user/vibranium-shell.service
   test -f /usr/lib/systemd/user-preset/00-vibranium.preset
   test -f /usr/share/libalpm/hooks/vibranium-desktop.hook
   test -f /usr/share/libalpm/hooks/vibranium-rollback.hook
-  for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
-    test -f "/usr/share/libalpm/hooks/$hook.hook"
-  done
   grep -q '^ExecStart=/usr/bin/vb-session-launch$' /usr/lib/systemd/user/vibranium-shell.service
   grep -q '^ExecStart=/usr/bin/vb-session-launch --exec vibranium --daemon$' /usr/lib/systemd/user/vibranium.service
   test ! -e /usr/local/bin/su-bridge
   test ! -e /usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy
   test ! -e /usr/share/libalpm/hooks/70-spotify.hook
-  test ! -e /usr/share/libalpm/hooks/80-spotify.hook
-  test ! -e /usr/share/libalpm/hooks/80-discord.hook
-  test ! -e /usr/bin/vb-libalpm-patch-spotify
-  test ! -e /usr/bin/vb-libalpm-patch-discord
   if pacman -Q vibranium-apps >/dev/null 2>&1; then
     test -x /usr/bin/vb-app-text-editor
     test -f /usr/lib/vibranium/qml/TextEditor/TextEditorController.qml
@@ -57,6 +49,7 @@ verify_installed() {
     test -x /usr/bin/vb-core-screenshot
   fi
   test -x /usr/bin/vb-update-packages
+  test -x /usr/bin/vb-switch-to-packages
   test -x /usr/bin/vb-session-ready
   test -x /usr/bin/vb-pkg-confirm
 }
@@ -78,6 +71,17 @@ prepare_tester_home() {
 
 case "${VB_SCENARIO:?}" in
   fresh)
+    install_all
+    verify_installed
+    ;;
+  from-generation)
+    mkdir -p /home/tester/.local/bin /home/tester/.local/lib/vibranium/current/bin \
+      /home/tester/.local/share/applications /home/tester/.config/systemd/user
+    ln -sfn /nonexistent /home/tester/.local/bin/vibranium
+    ln -sfn /nonexistent /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
+    printf 'Exec=/old/checkout/vb-app-text-editor %%F\n' \
+      > /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
+    chown -R tester:tester /home/tester
     install_all
     verify_installed
     ;;

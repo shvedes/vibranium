@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Package lifecycle scenarios for systemd container provider.
 
-Fresh / upgrade / remove / migrate / first-login / rollback scenarios consume
-only built packages from the same workflow run. The container boundary is a
-disposable systemd-nspawn or Podman/Docker container with private homes; the
-host is never modified.
+Fresh / upgrade / from-generation / remove / migrate / first-login / rollback
+scenarios consume only built packages from the same workflow run. The container boundary is a disposable
+systemd-nspawn or Podman/Docker container with private homes; the host is
+never modified.
 
 Each scenario returns a runner-compatible result dict:
   ``{"type": "result", "id": "package/<scenario>", "status": "OK"|"BLOCK"|"FAIL", ...}``
@@ -18,7 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-SCENARIOS = ("fresh", "upgrade", "remove", "migrate", "first-login", "rollback")
+SCENARIOS = ("fresh", "upgrade", "from-generation", "remove", "migrate", "first-login", "rollback")
 BLOCK_PROVIDER = "package provider unavailable (systemd container runtime or packages absent)"
 
 
