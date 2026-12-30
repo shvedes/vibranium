@@ -120,6 +120,7 @@ set(TE_QML_FILES
     qml/TextEditor/TextEditorSettingsPanel.qml
     qml/TextEditor/TextEditorStatusBar.qml
     qml/TextEditor/TextEditorSurface.qml
+    qml/TextEditor/TextEditorTopBar.qml
     qml/TextEditor/TextEditorWindow.qml
     qml/TextEditor/VirtualTextEdit.qml
     qml/TextEditor/TextEditorBuffer.mjs
