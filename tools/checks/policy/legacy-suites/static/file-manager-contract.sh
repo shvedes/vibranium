@@ -77,11 +77,9 @@ t_file_contains "close is a facade verb" "function hide()" "$APP"
 t_file_contains "paths go through the shared file URI rule" "FileUri.localAbsolutePath" "$APP"
 t_file_contains "trash: is accepted as a pseudo-location" 'asked === "trash:"' "$APP"
 t_file_contains "the facade uses the shared window loader per window" 'AppWindowLoader {' "$APP"
-t_file_contains "the first window starts the backend session" \
-  'if (wasEmpty) {' "$APP"
+t_file_contains "the first window starts the backend session" 'if (wasEmpty) {' "$APP"
 t_file_contains "the facade owns the open-window list" 'property var windowIds: []' "$APP"
-t_file_contains "visibility derives from the window list" \
-  'readonly property bool visible: root.windowIds.length > 0' "$APP"
+t_file_contains "visibility derives from the window list" 'readonly property bool visible: root.windowIds.length > 0' "$APP"
 t_file_contains "newWindow is a facade verb" "function newWindow(" "$APP"
 t_file_contains "showItems is a facade verb" "function showItems(" "$APP"
 t_file_not_contains "no shell entrance gates precompilation in the standalone host" 'DesktopLayoutState.bootEntrancePlayed' "$APP_WINDOW_LOADER"
@@ -119,8 +117,7 @@ t_file_contains "the migration repairs to the current File Manager id" 'default_
 t_file_contains "the GUI hosts FileManager1 natively" 'org.freedesktop.FileManager1' "$FM_BACKEND/app/filemanagerservice.cpp"
 t_file_contains "the GUI enables FileManager1 at startup" 'startFileManager1()' "$FM_BACKEND/app/main.cpp"
 t_file_not_contains "the main binary no longer dispatches a backend service mode" '--filemanager1' "$FM_BACKEND/app/main.cpp"
-t_true "the shipping source has no separate backend entry" \
-  "$([ ! -f \"$FM_BACKEND/src/main.cpp\" ] && echo true || echo false)"
+t_true "the shipping source has no separate backend entry" "$([ ! -f \"$FM_BACKEND/src/main.cpp\" ] && echo true || echo false)"
 t_file_contains "the GUI entry dispatches the headless picker backend" '--vb-backend' "$FM_BACKEND/app/main.cpp"
 t_file_not_contains "the GUI entry resolves no backend executable" 'resolveBackendPath' "$FM_BACKEND/app/main.cpp"
 t_file_not_contains "the thumbnail decoder no longer uses worker supervision" 'supervisedchild' "$FM_BACKEND/src/thumbnaildecoder.cpp"
@@ -136,8 +133,7 @@ t_file_contains "it lists through the native backend" 'root._request("list"' "$W
 t_file_contains "it asks for streamed listings" 'stream: wantStream' "$WINDOW"
 WATCH_CHANGE="$(awk '/function _directoryChanged\(/,/^  }$/' "$WINDOW")"
 t_contains "watcher reloads paged listings" 'page.cursor !== ""' "$WATCH_CHANGE"
-t_contains "watcher patches complete listings with removed identities" \
-  'new Set(payload.removed ?? [])' "$WATCH_CHANGE"
+t_contains "watcher patches complete listings with removed identities" 'new Set(payload.removed ?? [])' "$WATCH_CHANGE"
 t_file_contains "model edits preserve an ordered subsequence" 'function subsequenceEdits' "$LISTING"
 t_file_contains "streamed rows merge into the current sort" 'Model.mergeRows' "$WINDOW"
 t_file_contains "the shared sorter exposes a linear merge" 'function mergeRows' "$VIBRANIUM_DIR/qml/Vibranium/Common/Io/FilePickerModel.js"
@@ -172,8 +168,7 @@ t_contains "the backend checks cancellation inside recursive work" "cancel.cance
 # copy_file_range(2) can return 0 without reaching EOF on virtual filesystems.
 # Treating that as a terminal condition would truncate the copy silently, so
 # the buffered loop takes over instead.
-t_contains "a zero copy_file_range falls back to buffered copying" \
-  'useRange = false;' "$TREE_SRC"
+t_contains "a zero copy_file_range falls back to buffered copying" 'useRange = false;' "$TREE_SRC"
 ZERO_RANGE="$(awk '/copied == 0/,/continue;/' "$FM_BACKEND/src/filetree.cpp")"
 t_not_contains "a zero copy_file_range is not treated as EOF" \
   'terminal = true' "$ZERO_RANGE"
@@ -383,6 +378,11 @@ t_file_contains "network Properties redacts the address userinfo" 'function _net
 t_file_contains "encrypted prompts still mask their passphrase" 'sensitive: root.window.displayPrompt.sensitive === true' "$FM/FileManagerPromptCard.qml"
 t_file_contains "the password prompt uses the shared field" 'objectName: "fileManagerPromptField"' "$FM/FileManagerPromptCard.qml"
 t_file_contains "Caps Lock reaches the shared password field" 'capsActive: root.window.displayPrompt.sensitive === true && root.window.capsOn' "$FM/FileManagerPromptCard.qml"
+t_file_not_contains "the window does not reach into prompt card ids" 'promptField\.' "$WINDOW"
+t_file_not_contains "the window does not reach into prompt card widget ids" 'promptCard\.' "$WINDOW"
+t_file_contains "the prompt overlay sends field focus to the card" 'promptOverlay.focusField()' "$WINDOW"
+t_file_contains "the prompt overlay selects the suggested name" 'promptOverlay.selectName(base.length)' "$WINDOW"
+t_file_contains "the prompt overlay restores the window-level z" 'z: root.closePrompt === null ? 80 : 98' "$WINDOW"
 t_file_contains "remote file URIs are rejected" 'authority.toLowerCase() !== "localhost"' "$LISTING"
 t_file_contains "remote file URIs show a notice" 'Only local file links can be opened' "$WINDOW"
 t_file_contains "copy absolute path is shell-quoted" \
