@@ -14,6 +14,7 @@ source = [
   "shell/boot/Bar.unit.json",
   "shell/boot/BarUnitHooks.qml",
   "shell/boot/Boot.qml",
+  "shell/boot/BootConfirm.js",
   "shell/boot/BootLate.qml",
   "shell/boot/BootPump.qml",
   "shell/boot/BootServices.qml",

@@ -109,8 +109,10 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   never `/etc`.
 * The migration runner is non-interactive with content-hash identity, lock,
   process-group timeout, quota-bounded atomic backups (per-theme wallpapers
-  excluded; failed backups leave no temp archive), one pre-detach sudo
-  authentication when a terminal exists, file restore on failure, declared
+  excluded; failed backups leave no temp archive), terminal retention and
+  one sudo authentication only when a pending migration declares
+  `# vb-needs-root: true`, file restore on failure (preserving excluded
+  wallpapers), declared
   non-file side effects and Retry/Show-log notifications;
   `migrations/1800000001.sh` is the sacrificial real migration and only fills
   missing MIME defaults.

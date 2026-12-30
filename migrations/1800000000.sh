@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 #
 # Switch document MIME defaults to the native Document Viewer and remove the
 # Zathura packages it replaces. Fresh installs get the same associations from

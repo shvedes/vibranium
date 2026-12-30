@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 #
 # Install the packages the newer native components link directly:
 # ffmpeg and libmediainfo (media player), libpipewire (audio settings).

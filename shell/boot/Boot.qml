@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import "BootTrace.js" as BootTrace
+import "BootConfirm.js" as BootConfirm
 import "../common/text/IpcProtocol.js" as Protocol
 import "Units.catalog.js" as Units
 import "Units.adapter.js" as Adapter
@@ -55,12 +56,8 @@ Item {
 
   // A generation/package that reaches the played entrance is healthy.
   function _confirmGeneration() {
-    const root = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
-    const share = String(Quickshell.env("VIBRANIUM") ?? "").replace(/\/+$/, "")
-    const cfg = String(Quickshell.env("QS_CONFIG_PATH") ?? "").replace(/\/+$/, "")
-    const bin = String(Quickshell.env("VIBRANIUM_PATH") ?? "/usr/bin").replace(/\/+$/, "") || "/usr/bin"
-    const argv = root !== "" ? [root + "/current/scripts/vb-native", "confirm"]
-      : (share !== "" && cfg === share + "/shell") ? [bin + "/vb-pkg-confirm"] : null
+    const argv = BootConfirm.command(Quickshell.env("VIBRANIUM_NATIVE_ROOT"),
+      Quickshell.env("VIBRANIUM"), Quickshell.env("QS_CONFIG_PATH"), Quickshell.env("VIBRANIUM_PATH"))
     if (argv !== null && !Exec.detached(argv)) Log.debug("boot: could not start the runtime confirm")
   }
 

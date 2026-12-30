@@ -32,6 +32,9 @@ fi
 state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium"
 mkdir -p "$state_dir" "$cache_dir"
+channel_file="$state_dir/package-channel"
+printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
+mv -f "$state_dir/.package-channel.$$" "$channel_file"
 
 # Serialize updates: one transaction at a time per user state root.
 lock_file="$state_dir/update-packages.lock"

@@ -104,12 +104,13 @@ The migration runner (`vb-update-migrate`):
   `~/.config/systemd/user`, `~/.config/vibranium`, excluding per-theme
   wallpaper trees) as one atomic, quota-bounded, symlink-safe archive before
   running; failed backups leave no temporary archive;
-* restores those files on failure;
+* restores those files on failure while leaving excluded wallpaper trees
+  untouched;
 * records declared non-file side effects (`# vb-side-effects:`) in
   `$VIBRANIUM_STATE/migrations/history.jsonl` and rejects unknown names;
-* authenticates sudo once in the runner before detaching when a controlling
-  terminal is available (package updates already cache credentials), so
-  migrations that need root can still run;
+* keeps the controlling terminal for migrations that declare
+  `# vb-needs-root: true`, and authenticates sudo once before running only
+  when a pending migration declares a root step;
 * leaves a non-blocking notification with **Retry** and **Show log**
   actions and a machine-readable failure record; it never prompts;
 * pre-seeds markers on a fresh install (`--seed`), so fresh installs do not
@@ -132,8 +133,10 @@ with instructions for resolving conflicts.
 ## Background update checks
 
 `vibranium-update.timer` runs `vb-update-fetch` with bounded timeouts. In
-package mode it compares the installed `vibranium-core` version with the
-cached source tree or its latest tag; in checkout mode it performs one bounded
+package mode it compares the installed build commit with the selected source
+channel (latest release tag, `origin/master` for upstream, or the named
+branch) and falls back to the cached source version when no commit is
+installed; in checkout mode it performs one bounded
 `git fetch` and checks the release or branch state. There is no public-IP
 ping loop and no unbounded retry; offline is a clean no-op. Results are stored
 in `$VIBRANIUM_STATE/update.available` and read by the bar indicator, the

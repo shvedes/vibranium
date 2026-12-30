@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/harness.sh"
 
 t_init "package-rollback" "kept-copy snapshot, launcher trial/rollback and readiness"
 
-require_tools bash env grep mkdir mktemp python3 rm touch
+require_tools bash env grep mkdir mktemp python3 rm sleep touch
 
 ROOT="$VIBRANIUM_DIR"
 SNAPSHOT="$ROOT/packaging/scripts/vb-pkg-snapshot"
@@ -102,7 +102,13 @@ printf '0.3.0\n' > "$T/snap/previous/usr/share/vibranium/version"
 printf '#!/bin/bash\necho snapshot-exec "$@"\n' > "$T/snap/previous/usr/bin/vb-probe"
 chmod +x "$T/snap/previous/usr/bin/vb-probe"
 printf '{}\n' > "$T/snap/previous/snapshot.json"
-printf '#!/bin/bash\nexit 1\n' > "$T/fakebin/qs"
+cat > "$T/fakebin/qs" <<'EOF'
+#!/bin/bash
+if [[ -n ${FAKE_QS_ENV:-} ]]; then
+  printf '%s|%s\n' "${VIBRANIUM_NATIVE_ROOT-unset}" "${VIBRANIUM_NATIVE_CACHE-unset}" > "$FAKE_QS_ENV"
+fi
+exit 1
+EOF
 chmod +x "$T/fakebin/qs"
 launch_env() {
   env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$T" \
@@ -131,6 +137,18 @@ t_eq "dispatch does not rewrite trial state" "$state_before" \
 printf '0.5.0\n' > "$T/current/usr/share/vibranium/version"
 t_eq "a new package version resets the selection to the current root" "$T/current" \
   "$(launch_env "$LAUNCH" --print-root)"
+
+cat > "$T/current/usr/bin/vb-envprobe" <<'EOF'
+#!/bin/bash
+printf '%s|%s\n' "${VIBRANIUM_NATIVE_ROOT-unset}" "${VIBRANIUM_NATIVE_CACHE-unset}"
+EOF
+chmod +x "$T/current/usr/bin/vb-envprobe"
+t_eq "session dispatch strips VIBRANIUM_NATIVE_* variables" "unset|unset" \
+  "$(launch_env VIBRANIUM_NATIVE_ROOT="$T/stale-native" VIBRANIUM_NATIVE_CACHE="$T/stale-cache" \
+    "$LAUNCH" --exec vb-envprobe)"
+launch_env VIBRANIUM_NATIVE_ROOT="$T/stale-native" VIBRANIUM_NATIVE_CACHE="$T/stale-cache" \
+  FAKE_QS_ENV="$T/qs-env" "$LAUNCH" >/dev/null 2>&1 || true
+t_eq "shell launch strips VIBRANIUM_NATIVE_* variables" "unset|unset" "$(<"$T/qs-env")"
 
 t_section "same-version builds get distinct identities"
 mkdir -p "$T/idpayload/usr/bin" "$T/idpayload/usr/share/vibranium" "$T/iddb" "$T/idroot/confirmed.d"
@@ -241,5 +259,35 @@ rc=$?
 set -e
 t_eq "the readiness probe times out when IPC is unavailable" "1" "$rc"
 t_contains "the readiness failure is named" "shell-not-ready" "$(<"$T/notready.out")"
+
+t_section "a confirmed shell stops cleanly on logout"
+mkdir -p "$T/logout-current/usr/share/vibranium" "$T/logout-state" \
+  "$T/logout-fakebin" "$T/logout-snap" "$T/logout-runtime"
+printf '1.0.0\n' > "$T/logout-current/usr/share/vibranium/version"
+printf 'build-logout\n' > "$T/logout-current/usr/share/vibranium/build-id"
+cat > "$T/logout-fakebin/qs" <<EOF
+#!/bin/bash
+"$CONFIRM" >/dev/null 2>&1
+touch "$T/logout-confirmed"
+exec sleep 30
+EOF
+chmod +x "$T/logout-fakebin/qs"
+env -i PATH="$T/logout-fakebin:/usr/bin:/bin" HOME="$T" \
+  XDG_STATE_HOME="$T/logout-state-home" VIBRANIUM_STATE="$T/logout-state" \
+  VB_SESSION_CURRENT_ROOT="$T/logout-current" VB_SNAPSHOT_ROOT="$T/logout-snap" \
+  VB_TRIAL_WINDOW=5 VB_TRIAL_FAILURE_LIMIT=3 "$LAUNCH" >"$T/logout.out" 2>&1 &
+logout_pid=$!
+for _ in $(seq 1 100); do [[ -f "$T/logout-confirmed" ]] && break; sleep 0.1; done
+for _ in $(seq 1 100); do
+  grep -q '"trial": false' "$T/logout-state/package-trial.json" 2>/dev/null && break
+  sleep 0.1
+done
+sleep 1
+kill -TERM "$logout_pid"
+set +e
+wait "$logout_pid"
+logout_rc=$?
+set -e
+t_eq "stopping a confirmed shell exits 0" "0" "$logout_rc"
 
 t_summary

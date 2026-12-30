@@ -136,6 +136,14 @@ def paths_for(root: Path) -> dict[str, str]:
     }
 
 
+def launch_env(root: Path) -> dict[str, str]:
+    """Environment for a selected runtime, dropping checkout generation vars."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("VIBRANIUM_NATIVE_")}
+    env.update(paths_for(root))
+    return env
+
+
 def snapshot_ready() -> bool:
     return (SNAPSHOT / "usr").is_dir() and (SNAPSHOT / "snapshot.json").is_file()
 
@@ -179,8 +187,7 @@ def exec_entrypoint(root: Path, argv: list[str]) -> int:
             print(f"vb-session-launch: {name} not found in {root}/usr/bin", file=sys.stderr)
             return 127
         exe = Path(found)
-    env = dict(os.environ)
-    env.update(paths_for(root))
+    env = launch_env(root)
     try:
         os.execve(str(exe), [str(exe), *argv[1:]], env)
     except OSError as exc:
@@ -189,9 +196,17 @@ def exec_entrypoint(root: Path, argv: list[str]) -> int:
     return 0  # unreachable
 
 
-def supervise_confirmed(proc: subprocess.Popen) -> int:
+def supervise_confirmed(proc: subprocess.Popen, intentional) -> int:
     while proc.poll() is None:
+        if intentional():
+            break
         time.sleep(POLL_S)
+    if intentional():
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        return 0
     return proc.returncode or 0
 
 
@@ -251,8 +266,7 @@ def launch_shell(root: Path, state: dict, changed: bool) -> int:
             "or vb-switch-to-packages")
         print(f"vb-session-launch: {message}", file=sys.stderr)
         return 1
-    env = dict(os.environ)
-    env.update(paths_for(root))
+    env = launch_env(root)
     qs = shutil.which("qs")
     if qs is None:
         print("vb-session-launch: qs not found in PATH", file=sys.stderr)
@@ -326,7 +340,7 @@ def launch_shell(root: Path, state: dict, changed: bool) -> int:
                 current["rollback_failed"] = False
                 current.pop("recovery", None)
             write_state(state_path, current)
-        return supervise_confirmed(proc)
+        return supervise_confirmed(proc, lambda: intentional)
 
     with state_lock():
         current = read_state(state_path)

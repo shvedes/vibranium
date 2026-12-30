@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/harness.sh"
 
 t_init "package-update" "Update Vibranium package path, fences and bounded fetch"
 
-require_tools bash bsdtar env grep mkdir mktemp python3 rm touch
+require_tools bash bsdtar env git grep mkdir mktemp python3 rm touch
 
 ROOT="$VIBRANIUM_DIR"
 UPDATE_PACKAGES="$ROOT/bin/vb-update-packages"
@@ -193,6 +193,35 @@ t_eq "the newer local-source version is recorded" "0.2.0" "$(<"$T/state/update.a
 printf '0.1.0\n' > "$T/src/packaging/VERSION"
 base_env VB_PACKAGE_MODE=1 VIBRANIUM_STATE="$T/state" "$FETCH" >/dev/null 2>&1
 t_no_file "the update marker clears when up to date" "$T/state/update.available"
+t_section "vb-update-fetch follows the selected package channel"
+REPO="$T/git-src"
+git init -q -b master "$REPO"
+git -C "$REPO" config user.email test@example.com
+git -C "$REPO" config user.name Test
+printf 'one\n' > "$REPO/file"
+git -C "$REPO" add file
+git -C "$REPO" commit -qm one
+git -C "$REPO" tag v0.9.0
+printf 'two\n' >> "$REPO/file"
+git -C "$REPO" commit -qam two
+git -C "$REPO" remote add origin "$REPO"
+head_commit="$(git -C "$REPO" rev-parse HEAD)"
+mkdir -p "$T/inst/usr/share/vibranium"
+printf '%s\n' "$head_commit" > "$T/inst/usr/share/vibranium/build-commit"
+base_env VB_PACKAGE_MODE=1 VIBRANIUM_STATE="$T/state" VB_PACKAGE_SOURCE="$REPO" \
+  VB_RUNTIME_ROOT="$T/inst" VB_PACKAGE_CHANNEL=upstream "$FETCH" >/dev/null 2>&1
+t_eq "fetch on the upstream channel succeeds" "0" "$?"
+t_no_file "an installed upstream commit does not report the older release tag" \
+  "$T/state/update.available"
+base_env VB_PACKAGE_MODE=1 VIBRANIUM_STATE="$T/state" VB_PACKAGE_SOURCE="$REPO" \
+  VB_RUNTIME_ROOT="$T/inst" VB_PACKAGE_CHANNEL=release "$FETCH" >/dev/null 2>&1
+t_eq "the release channel reports the latest tag" "0.9.0" \
+  "$(<"$T/state/update.available")"
+base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" upstream >/dev/null 2>&1
+t_eq "package update on the upstream channel succeeds" "0" "$?"
+t_eq "the selected package channel is persisted" "upstream" \
+  "$(<"$T/state/package-channel")"
+
 cat > "$T/fakebin/checkupdates" <<'EOF'
 #!/bin/bash
 i=0

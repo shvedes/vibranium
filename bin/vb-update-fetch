@@ -54,12 +54,20 @@ if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && 
 fi
 
 if $package_mode; then
+  state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
   installed="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//' || true)"
   [[ -n "$installed" ]] || exit 0
   installed_commit=""
-  if [[ -r /usr/share/vibranium/build-commit ]]; then
-    installed_commit="$(tr -d '[:space:]' < /usr/share/vibranium/build-commit 2>/dev/null || true)"
+  runtime_root="${VB_RUNTIME_ROOT:-}"
+  build_commit_file="${VB_BUILD_COMMIT_FILE:-${runtime_root%/}/usr/share/vibranium/build-commit}"
+  if [[ -r "$build_commit_file" ]]; then
+    installed_commit="$(tr -d '[:space:]' < "$build_commit_file" 2>/dev/null || true)"
   fi
+  channel="${VB_PACKAGE_CHANNEL:-}"
+  if [[ -z "$channel" && -r "$state_dir/package-channel" ]]; then
+    channel="$(tr -d '[:space:]' < "$state_dir/package-channel" 2>/dev/null || true)"
+  fi
+  channel="${channel:-release}"
   source_dir="${VB_PACKAGE_SOURCE:-}"
   if [[ -z "$source_dir" || ! -d "$source_dir" ]]; then
     source_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium/source"
@@ -67,12 +75,21 @@ if $package_mode; then
   remote=""
   remote_commit=""
   if [[ -d "$source_dir/.git" ]]; then
-    timeout 15 git -C "$source_dir" fetch --quiet --tags --prune --prune-tags 2>/dev/null || exit 0
-    tag="$(timeout 5 git -C "$source_dir" for-each-ref --sort=-version:refname \
-      --format='%(refname:short)' --count=1 'refs/tags/*' 2>/dev/null || true)"
-    remote="${tag#v}"
-    if [[ -n "$tag" ]]; then
-      remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${tag}^{}" 2>/dev/null || true)"
+    timeout 15 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags 2>/dev/null || exit 0
+    if [[ "$channel" == "release" ]]; then
+      tag="$(timeout 5 git -C "$source_dir" for-each-ref --sort=-version:refname \
+        --format='%(refname:short)' --count=1 'refs/tags/*' 2>/dev/null || true)"
+      remote="${tag#v}"
+      if [[ -n "$tag" ]]; then
+        remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${tag}^{}" 2>/dev/null || true)"
+      fi
+    else
+      remote_ref="origin/master"
+      [[ "$channel" == "upstream" ]] || remote_ref="origin/$channel"
+      if timeout 5 git -C "$source_dir" rev-parse --verify --quiet "${remote_ref}^{}" >/dev/null 2>&1; then
+        remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${remote_ref}^{}" 2>/dev/null || true)"
+        remote="$(timeout 5 git -C "$source_dir" rev-parse --short "${remote_ref}^{}" 2>/dev/null || true)"
+      fi
     fi
   elif [[ -f "$source_dir/packaging/VERSION" ]]; then
     remote="$(tr -d '[:space:]' < "$source_dir/packaging/VERSION" 2>/dev/null || true)"

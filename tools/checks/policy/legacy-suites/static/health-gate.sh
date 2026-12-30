@@ -165,8 +165,8 @@ t_contains "Boot.qml defines the generation confirm helper" \
   'function _confirmGeneration()' "$BOOT_QML"
 t_contains "Boot.qml calls confirm when entrancePlayed fires" \
   'boot._confirmGeneration()' "$BOOT_QML"
-t_contains "the confirm command is the staged native script" \
-  '"/current/scripts/vb-native", "confirm"' "$BOOT_QML"
+t_contains "the confirm command goes through BootConfirm" \
+  'BootConfirm.command(' "$BOOT_QML"
 t_contains "the confirm call is detached from the boot path" \
   'Exec.detached(argv)' "$BOOT_QML"
 
