@@ -88,6 +88,7 @@ target_link_libraries(vb-host PUBLIC
 
 set(TE_UNIT_SOURCES
     src/document.cpp
+    src/fileio.cpp
     src/linediff.cpp
     src/history.cpp
     src/vim.cpp)

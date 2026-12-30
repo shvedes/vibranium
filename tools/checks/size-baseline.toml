@@ -515,7 +515,7 @@ lines = 4942
 
 [[file]]
 path = "src/apps/text-editor/src/service.cpp"
-lines = 2490
+lines = 1970
 
 [[file]]
 path = "src/apps/text-editor/src/vim.cpp"
