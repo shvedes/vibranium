@@ -4548,6 +4548,24 @@ adapter = "bash-contract"
 owner = "default"
 
 [[target]]
+id = "shell-feature/menu/component/menu-panel-open"
+file = "shell/features/menu/tests/component/menu-panel-open-test.sh"
+category = "qml-headless"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 6
+profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "shell-feature/menu/component/menu-result-fade"
 file = "shell/features/menu/tests/component/menu-result-fade-test.sh"
 category = "qml-headless"

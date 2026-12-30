@@ -23,6 +23,8 @@ Item {
   required property var widthAnim
   required property var rowSync
 
+  readonly property alias rowsMotionTimer: rowsMotionTimer
+
   function _installRows(records, plan, generation, sameTurn) {
     if (generation !== panel._pendingGen) return
     // Motionless installs wait for the previous motionless write to land

@@ -206,14 +206,18 @@ Rectangle {
   // MenuPanelHeightFlow. The panel aliases every state property and forwards
   // the same function names, so row sync, install, keyboard routing, probes
   // and the Menu singleton see one state store with unchanged contracts.
+  readonly property Timer showGateTimer: showGate
+  readonly property NumberAnimation widthAnimHandle: widthAnim
+  readonly property Timer rowsMotionTimer: rowInstall.rowsMotionTimer
+
   MenuPanelHeightFlow {
     id: heightFlow
 
     panel: panel
-    listBox: listBox
-    pageHost: pageHost
-    rowsMotionTimer: rowsMotionTimer
-    list: list
+    listBox: panel.listBox
+    pageHost: panel.pageHost
+    rowsMotionTimer: panel.rowsMotionTimer
+    list: panel.list
     shown: panel.shown
     _everShown: panel._everShown
     searching: panel.searching
@@ -279,8 +283,8 @@ Rectangle {
     id: rowSync
 
     panel: panel
-    list: list
-    grid: grid
+    list: panel.list
+    grid: panel.grid
     metrics: metrics
     rowInstall: rowInstall
   }
@@ -289,9 +293,9 @@ Rectangle {
     id: rowInstall
 
     panel: panel
-    list: list
-    listBox: listBox
-    grid: grid
+    list: panel.list
+    listBox: panel.listBox
+    grid: panel.grid
     searchField: panel.searchField
     widthAnim: widthAnim
     rowSync: rowSync
@@ -304,8 +308,8 @@ Rectangle {
     id: keyRoute
 
     panel: panel
-    list: list
-    grid: grid
+    list: panel.list
+    grid: panel.grid
     focusCtrl: focusCtrl
     searchField: panel.searchField
   }
@@ -4266,8 +4270,8 @@ Rectangle {
     id: frameTrace
 
     panel: panel
-    list: list
-    listBox: listBox
+    list: panel.list
+    listBox: panel.listBox
     filterBar: filterBar
   }
 
@@ -4335,8 +4339,11 @@ Rectangle {
   MenuPanelViewTree {
     id: viewTree
 
+    anchors.top: filterBar.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
     panel: panel
-    filterBar: filterBar
     listModel: listModel
   }
 

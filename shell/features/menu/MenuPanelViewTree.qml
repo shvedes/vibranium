@@ -18,7 +18,6 @@ Item {
   id: root
 
   required property var panel
-  required property Item filterBar
   required property var listModel
 
   // Public handles aliased by MenuPanel; ids inside this component are not
@@ -34,7 +33,7 @@ Item {
   Item {
     id: listBox
 
-    anchors.top: root.filterBar.bottom
+    anchors.top: parent.top
     anchors.topMargin: Ui.listTopGap
     anchors.left: parent.left
     anchors.leftMargin: Ui.outerPad
