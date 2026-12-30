@@ -457,4 +457,77 @@ group('golden comparison is strict about order, rows and digest', () => {
     /digest mismatch/)
 })
 
+// ---------------------------------------------------------------------------
+section('module.toml reconciliation of retained declarations')
+// Decision 0004 keeps *.unit.json as validated per-module data referenced by
+// the owning manifest. Isolated fixture roots have no manifests; adding one
+// activates the same two-way check that runs on the production tree.
+function manifestText(source) {
+  return 'schema = 1\nid = "shell-composition"\nkind = "composition"\n' +
+    'summary = "reconciliation fixture"\nowner = "default"\n' +
+    'source = [\n' + source.map((item) => `  ${JSON.stringify(item)},`).join('\n') + '\n]\n'
+}
+function manifestEntries(root) {
+  const decls = declarationsOf(root)
+  return [
+    ...decls.map((d) => d.source),
+    ...decls.filter((d) => d.hooks).map((d) => d.hooks),
+    ...OUTPUTS
+  ].sort()
+}
+function writeManifest(root, source) {
+  fs.writeFileSync(path.join(root, 'shell/boot/module.toml'), manifestText(source))
+}
+
+group('an explicitly referenced tree checks cleanly without mutation', () => {
+  const root = freshRoot()
+  writeManifest(root, manifestEntries(root))
+  const before = snapshot(root)
+  const result = run(root, ['--check'])
+  eq('reconciled --check exits zero', result.ok, true)
+  contains('reconciliation is reported', result.stdout, '52 declarations and 5 hook paths reconciled with module.toml')
+  eq('no file was written', snapshot(root), before)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+group('undeclared, stale, duplicated and uncovered paths fail both modes', () => {
+  const root = freshRoot()
+  const entries = manifestEntries(root)
+  const before = snapshot(root)
+
+  const missing = entries.filter((item) => item !== 'shell/common/unit01.unit.json')
+  writeManifest(root, missing)
+  const unreferenced = run(root, ['--check'])
+  eq('a declaration missing from module.toml fails --check', unreferenced.ok, false)
+  contains('the missing declaration is named', unreferenced.stderr,
+    'shell/common/unit01.unit.json: unit declaration must be an exact source entry in exactly one module.toml')
+  eq('--check did not mutate outputs', snapshot(root), before)
+
+  const stale = [...entries, 'shell/common/unit99.unit.json']
+  writeManifest(root, stale)
+  const staleResult = run(root, ['--check'])
+  eq('a stale unit source entry fails --check', staleResult.ok, false)
+  contains('the stale entry is named', staleResult.stderr,
+    'stale manifest reference to unit declaration shell/common/unit99.unit.json')
+
+  const duplicated = [...entries, 'shell/common/unit01.unit.json']
+  fs.writeFileSync(path.join(root, 'shell/common/module.toml'), manifestText(['shell/common/unit01.unit.json']))
+  writeManifest(root, duplicated)
+  const dupResult = run(root, ['--check'])
+  eq('a declaration claimed by two manifests fails --check', dupResult.ok, false)
+  contains('the duplicate claim is named', dupResult.stderr,
+    'shell/common/unit01.unit.json: unit declaration must be an exact source entry in exactly one module.toml')
+  fs.unlinkSync(path.join(root, 'shell/common/module.toml'))
+
+  writeManifest(root, entries.filter((item) => !OUTPUTS.includes(item)))
+  const uncovered = run(root, ['--check'])
+  eq('generated outputs outside shell-composition source fail --check', uncovered.ok, false)
+  contains('the uncovered output is named', uncovered.stderr,
+    'shell/boot/Units.catalog.js is not covered by shell-composition source globs')
+
+  const publishResult = run(root)
+  eq('publish also refuses an unreconciled tree', publishResult.ok, false)
+  eq('publish did not mutate outputs', snapshot(root), before)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 finish()

@@ -11,6 +11,8 @@ source = [
   "shell/features/pass/*.qml",
   "shell/features/pass/*.js",
   "shell/features/pass/*.json",
+  "shell/features/pass/Pass.unit.json",
+  "shell/features/pass/PassUnitHooks.qml",
 ]
 tests = [
   "shell/features/pass/tests/**",
