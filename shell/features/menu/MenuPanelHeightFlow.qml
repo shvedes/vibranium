@@ -132,14 +132,14 @@ Item {
     root._navInGate = false
     // A row glide the surface no longer shows must not hold the fit shut
     // on the next summon.
-    root._rowsMoving = false
+    root.panel._rowsMoving = false
     root.rowsMotionTimer.stop()
     root._pendingSlideDepth = -1
     root._animatedListH = -1
     root._restoreSlotStartH = -1
     root._searchReturnOpen = false
-    root._scopedReturnOpen = false
-    root._modeRestoreFitOwned = false
+    root.panel._scopedReturnOpen = false
+    root.panel._modeRestoreFitOwned = false
     // The resting size this surface was showing when it closed, and the
     // measurement that produced it, describe the menu that was open. Carried
     // into the next summon they are what a freshly spawned card sized itself
@@ -159,11 +159,11 @@ Item {
     root.list.autoRevealIndex = -1
     root.list.suspendFollow()
     pageHost.x = 0
-    root._pageSlideOpacity = 1
+    root.panel._pageSlideOpacity = 1
   }
 
   function beginPageTransition(summon) {
-    root._handoffReveal = false
+    root.panel._handoffReveal = false
     const gen = ++root._transitionGen
     // The place owed to the page being left: it belongs to the row set that
     // page had, and the page on screen now is a different one. The new
@@ -214,7 +214,7 @@ Item {
     root._transitionActive = true
     root._pendingSlideDepth = Menu.stack.length
     pageHost.x = 0
-    root._pageSlideOpacity = 0
+    root.panel._pageSlideOpacity = 0
     if (summon === true) listBox.lastDepth = Menu.stack.length
     return gen
   }
@@ -245,8 +245,8 @@ Item {
     // `armed` would have the next unrelated height change report as its
     // first frame.
     if (root._spawnArmed) {
-      root._spawnSettledH = root.regionChromeH + root.renderedListH
-      root._spawnArmed = false
+      root.panel._spawnSettledH = root.regionChromeH + root.renderedListH
+      root.panel._spawnArmed = false
     }
     root._pendingSlideDepth = -1
     // The transition owned the size until now. A summon settles both axes
@@ -268,18 +268,18 @@ Item {
         root._animatedListH = root._heightTargetH
         root._committedListH = root._heightTargetH
       }
-      panel.widthAnim.stop()
-      root._widthNow = root.widthTarget
+      panel.widthAnimHandle.stop()
+      root.panel._widthNow = root.widthTarget
       if (Menu.open && !root.shown) {
-        root.shown = true
-        root._everShown = true
-        panel.showGate.stop()
+        root.panel.shown = true
+        root.panel._everShown = true
+        panel.showGateTimer.stop()
       }
     } else {
       if (Menu.open && !root.shown) {
-        root.shown = true
-        root._everShown = true
-        panel.showGate.stop()
+        root.panel.shown = true
+        root.panel._everShown = true
+        panel.showGateTimer.stop()
       }
       if (root._heightTargetH >= 0)
         root._startHeightTransition(root._heightTargetH, -1)
@@ -373,7 +373,7 @@ Item {
     if (heightAnim.running) return
     // The fit tween owned the card for a short-dropdown restore. With it
     // landed, the normal region chain can own the size again.
-    root._modeRestoreFitOwned = false
+    root.panel._modeRestoreFitOwned = false
     Menu.trace("panel.heightDone", {
       target: Math.round(root._heightTargetH * 10) / 10,
       claim: Math.round(root._claimListH * 10) / 10,
@@ -404,7 +404,7 @@ Item {
     // though the tween delivered the restored page's height.
     root._committedListH = root._handoffReveal && target > 0
       ? target : root._modelListH()
-    root._handoffReveal = false
+    root.panel._handoffReveal = false
     if (gen >= 0) Qt.callLater(() => root._finishPageTransition(gen))
   }
 
