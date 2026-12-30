@@ -399,7 +399,7 @@ lines = 1707
 
 [[file]]
 path = "src/apps/file-manager/qml/FileManager/FileManagerWindow.qml"
-lines = 24399
+lines = 24087
 
 [[file]]
 path = "src/apps/file-manager/src/archiveservice.cpp"
