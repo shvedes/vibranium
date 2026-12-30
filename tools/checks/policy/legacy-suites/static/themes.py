@@ -24,7 +24,6 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import themes_fixture as _fx
 
-
 # --------------------------------------------------------------------------
 # TSV harness (copy-adapted from the E-prototype / harness.sh contract)
 # --------------------------------------------------------------------------
@@ -172,7 +171,6 @@ class Harness:
         print(line)
         print(f"{'=' * 62}\n")
         return 0 if self.tfail == 0 else 1
-
 
 # --------------------------------------------------------------------------
 # paths: tests/shell/suites/static/themes-test.py -> repo root (lib.sh logic)
@@ -531,6 +529,8 @@ _fx.load(read_text(FIXTURE_PATH))
 t.section("the sources this suite reads, and the rules it holds the data to")
 t.true("themes/ is a directory", _fx.is_dir(THEMES_DIR, THEMES_DIR), f"golden fixture: {FIXTURE_PATH}")
 t.eq("the golden fixture matches its pinned digest", FIXTURE_MD5, _md5_file(FIXTURE_PATH))
+_fixture_check = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_themes_fixture.py"), "--check"], capture_output=True, text=True)
+t.eq("the golden fixture matches the live themes tree", "0", f"{_fixture_check.returncode} {_fixture_check.stdout}{_fixture_check.stderr}".strip())
 t.true("default/themed/ is a directory", os.path.isdir(THEMED_DIR),
        f"command: test -d {THEMED_DIR}\nexit:    1\noutput:  ")
 t.file("the template engine", THEME_ENGINE)

@@ -77,9 +77,21 @@ def capture() -> dict:
 
 
 def main() -> int:
-    OUT.parent.mkdir(parents=True, exist_ok=True)
+    import sys
     text = json.dumps(capture(), indent=2, ensure_ascii=False,
                       sort_keys=True) + "\n"
+    if "--check" in sys.argv[1:]:
+        try:
+            current = OUT.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"themes fixture unavailable: {exc}")
+            return 1
+        if current != text:
+            print("themes fixture differs from live themes/; run "
+                  "gen_themes_fixture.py and update FIXTURE_MD5 in themes.py")
+            return 1
+        return 0
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text, encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)} ({len(text)} bytes, "
           f"md5={hashlib.md5(text.encode('utf-8')).hexdigest()})")

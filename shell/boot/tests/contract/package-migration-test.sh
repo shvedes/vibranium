@@ -309,6 +309,22 @@ t_contains "missing defaults are still filled" "inode/directory" \
 t_contains "the existing mimeapps entry is unchanged" "text/plain=kate.desktop" \
   "$(<"$T/migrate8/config/mimeapps.list")"
 
+t_section "migration 1800000002 retires a Tyrian theme selection"
+mkdir -p "$T/migrate9/state" "$T/migrate9/config/vibranium/themes"
+printf 'tyrian\n' > "$T/migrate9/state/theme.name"
+env -i PATH=/usr/bin:/bin HOME="$T/migrate9" XDG_STATE_HOME="$T/migrate9/state-home" \
+  XDG_CONFIG_HOME="$T/migrate9/config" VIBRANIUM_STATE="$T/migrate9/state" \
+  bash "$ROOT/migrations/1800000002.sh"
+t_eq "a Tyrian selection falls back to vibranium" "vibranium" \
+  "$(<"$T/migrate9/state/theme.name")"
+printf 'tyrian\n' > "$T/migrate9/state/theme.name"
+mkdir -p "$T/migrate9/config/vibranium/themes/tyrian"
+env -i PATH=/usr/bin:/bin HOME="$T/migrate9" \
+  XDG_CONFIG_HOME="$T/migrate9/config" VIBRANIUM_STATE="$T/migrate9/state" \
+  bash "$ROOT/migrations/1800000002.sh"
+t_eq "a user-installed Tyrian theme selection is kept" "tyrian" \
+  "$(<"$T/migrate9/state/theme.name")"
+
 t_section "vb-setup does not re-arm first-run hooks for existing installs"
 mkdir -p "$FIX/install/first-run" "$T/existing-home/.local/state/vibranium"
 printf '#!/bin/bash\necho ran >> "$HOME/hook-ran"\n' > "$FIX/install/first-run/10-old.sh"
