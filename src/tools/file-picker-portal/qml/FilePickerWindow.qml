@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 // qmllint disable signal-handler-parameters
 import QtQuick
-import QtQml.Models
 import Vibranium.Host 1.0
 import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Core 1.0
@@ -14,9 +13,11 @@ import Vibranium.Common.Io 1.0
 //
 // All filesystem work belongs to the native vb-app-file-manager backend in its
 // own picker session (FilePickerBackend): streamed listings, stat probes,
-// places/devices, mkdir, media facts and thumbnails. This file owns only
-// presentation and interaction - projection (filters), selection,
-// navigation history and the accept path, which stat-validates the final
+// places/devices, mkdir, media facts and thumbnails. This file owns
+// presentation, navigation history, notices, preview and settlement; folder
+// loading/projection (PickerListingController) and selection/accept
+// (PickerSelectionController) are extracted siblings whose state is aliased
+// and functions forwarded here. The accept path stat-validates the final
 // selection against current filesystem state before settling a request.
 // The content the portal host window (PickerHost.qml, a VbAppWindow)
 // hosts: this item fills the window, and `window` is that window. The
@@ -52,6 +53,86 @@ Item {
   readonly property var choices: root.request?.choices ?? []
   readonly property bool choicesVisible: root.choices.length > 0
 
+  // Readiness edge for the surface skeleton: true once the current visit's
+  // first listing has settled (applied or terminally failed).
+  property bool _firstPageSettled: false
+  readonly property bool firstPageReady: root._firstPageSettled
+
+  property int _filterIndex: 0
+  property string dir: ""
+  property string fileName: ""
+  property bool _loadRetry: false
+  property string notice: ""
+  property string previewText: ""
+  property var mediaRows: []
+  property string _mediaPath: ""
+  property int _mediaGen: 0
+  property string pathText: ""
+  property bool pathIsDir: false
+  property var _back: []
+  property var _forward: []
+  property var _choiceSelections: ({})
+
+  // Folder loading, streamed projection and selection/accept live in two
+  // controllers; their state is aliased on this root so probes, views and
+  // keyboard/menu paths keep one authoritative surface contract. The window
+  // still owns navigation, notices, preview/footer refresh and settlement.
+  property PickerListingController _listingCtl: PickerListingController {
+    id: listingController
+    window: root
+    onResetScroll: {
+      listView.contentY = 0
+      listView.contentX = 0
+      listGrid.contentY = 0
+      listGrid.contentX = 0
+      gridView.contentY = 0
+      gridView.contentX = 0
+    }
+  }
+  property alias viewModel: listingController.viewModel
+  property alias rows: listingController.rows
+  property alias _baseRows: listingController._baseRows
+  // While a streamed listing runs, batches project from here; the previous
+  // folder's rows stay adoptable until the final reply lands.
+  property alias _streamRows: listingController._streamRows
+  // How many entries of the current source the projection has consumed.
+  // Streamed batches append, so the projection and the model sync only
+  // have to touch the tail instead of rescanning the whole listing per
+  // batch (which made a 100k folder take ~50 s to settle).
+  property alias _projectedCount: listingController._projectedCount
+  property alias _paging: listingController._paging
+  property alias _loadAll: listingController._loadAll
+  property alias _loadServerSorted: listingController._loadServerSorted
+  property alias _pendingSelectAll: listingController._pendingSelectAll
+  property alias _page: listingController._page
+  property alias loading: listingController.loading
+  property alias loadError: listingController.loadError
+  property alias truncated: listingController.truncated
+  property alias _loadGen: listingController._loadGen
+  property alias _loadSortKey: listingController._loadSortKey
+
+  property PickerSelectionController _selectionCtl: PickerSelectionController {
+    id: selectionController
+    window: root
+    onReveal: (index) => root._reveal(index)
+  }
+  property alias selectedPath: selectionController.selectedPath
+  property alias selectedPaths: selectionController.selectedPaths
+  // O(1) membership for every visible delegate and the accept path. This is
+  // rebuilt only when the selected set changes, not once per row repaint.
+  readonly property alias _selectedLookup: selectionController._selectedLookup
+  property alias anchorIndex: selectionController.anchorIndex
+  property alias anchorPath: selectionController.anchorPath
+  // The Replace verdict is asynchronous. Save stays disabled until the stat
+  // probe has answered, so a quick click cannot overwrite a file the probe
+  // has not seen yet.
+  property alias targetExists: selectionController.targetExists
+  property alias _targetProbed: selectionController._targetProbed
+  property alias _kindProbed: selectionController._kindProbed
+  property alias replaceConfirmed: selectionController.replaceConfirmed
+  property alias _validating: selectionController._validating
+  property alias _pendingSelect: selectionController._pendingSelect
+
   // The dedicated backend session. The host injects its instance (started
   // at request acceptance, before this content attaches) through
   // `backend`; direct instantiation falls back to a private instance with
@@ -65,68 +146,6 @@ Item {
   property var _ownService: PickerService {}
   readonly property var _svc: root.service !== null ? root.service : root._ownService
   readonly property var _backend: root.backend !== null ? root.backend : root._ownBackend
-  // Readiness edge for the surface skeleton: true once the current visit's
-  // first listing has settled (applied or terminally failed).
-  property bool _firstPageSettled: false
-  readonly property bool firstPageReady: root._firstPageSettled
-
-  property int _filterIndex: 0
-  property string dir: ""
-  property string fileName: ""
-  property string selectedPath: ""
-  property var selectedPaths: []
-  // O(1) membership for every visible delegate and the accept path. This is
-  // rebuilt only when the selected set changes, not once per row repaint.
-  readonly property var _selectedLookup: {
-    const map = Object.create(null)
-    for (let i = 0; i < root.selectedPaths.length; i++)
-      map[root.selectedPaths[i]] = true
-    return map
-  }
-  property int anchorIndex: -1
-  property string anchorPath: ""
-  property var rows: []
-  // The views read this ListModel mirror, not `rows` directly. A projection
-  // edit is then an insert/remove on the model; replacing a JS array model
-  // rebuilds the ListView content item and snaps contentY to 0 for a frame.
-  property ListModel _viewModel: ListModel { id: viewModel }
-  property var _baseRows: []
-  // While a streamed listing runs, batches project from here; the previous
-  // folder's rows stay adoptable until the final reply lands.
-  property var _streamRows: null
-  // How many entries of the current source the projection has consumed.
-  // Streamed batches append, so the projection and the model sync only
-  // have to touch the tail instead of rescanning the whole listing per
-  // batch (which made a 100k folder take ~50 s to settle).
-  property int _projectedCount: 0
-  property bool _paging: false
-  property bool _loadAll: false
-  property bool _loadServerSorted: false
-  property bool _loadRetry: false
-  property bool _pendingSelectAll: false
-  property var _page: ({ cursor: "", snapshot: "", hasMore: false, truncated: false, loading: false })
-  property bool loading: false
-  property string loadError: ""
-  property bool truncated: false
-  property string notice: ""
-  property string previewText: ""
-  property var mediaRows: []
-  property string _mediaPath: ""
-  property int _mediaGen: 0
-  property string pathText: ""
-  property bool targetExists: false
-  // The Replace verdict is asynchronous. Save stays disabled until the stat
-  // probe has answered, so a quick click cannot overwrite a file the probe
-  // has not seen yet.
-  property bool _targetProbed: false
-  property bool _kindProbed: false
-  property bool replaceConfirmed: false
-  property bool _validating: false
-  property var _back: []
-  property var _forward: []
-  property var _pendingSelect: null
-  property int _loadGen: 0
-  property var _choiceSelections: ({})
 
   // Places, devices and network drives are owned by one controller so the
   // inventory, hidden/reveal transitions and mount/connect requests stay
@@ -401,7 +420,6 @@ Item {
   property string _pendingNavPath: ""
   property string _pendingView: ""
   property bool _pendingNavRemember: true
-  property bool pathIsDir: false
   property string _layoutKey: ""
   property bool _scrollReset: true
 
@@ -433,8 +451,8 @@ Item {
   }
 
   readonly property var selectedRow: {
-    const path = root.selectedPath
-    const list = root.rows
+    const path = root.selectedPath ?? ""
+    const list = root.rows ?? []
     for (let i = 0; i < list.length; i++) {
       if (list[i].path === path) return list[i]
     }
@@ -546,16 +564,8 @@ Item {
   }
 
   function _teardown() {
-    root._loadGen++
-    root._streamRows = null
-    root._paging = false
-    root._projectedCount = 0
+    root._listingCtl._reset(false)
     root._loadRetry = false
-    root._pendingSelectAll = false
-    root._loadAll = false
-    root._page.loading = false
-    root.loading = false
-    root._validating = false
     root._deleting = false
     root.propsOpen = false
     root.deleteOpen = false
@@ -615,28 +625,14 @@ Item {
     root._deviceRemoveKeys = ({})
     root.sidebarWidth = root._svc.prefs.sidebarWidth
     root._colWidths = Object.assign({}, root._svc.prefs.columns)
-    root.selectedPath = ""
-    root.selectedPaths = []
-    root.anchorIndex = -1
-    root.anchorPath = ""
-    root._pendingSelect = null
-    root.rows = []
-    root._syncRowModel([], true)
-    root._baseRows = []
-    root._streamRows = null
+    root._listingCtl._reset(true)
+    root._selectionCtl._clear()
     root.previewText = ""
     previewFile.path = ""
     root.notice = ""
-    root.loadError = ""
-    root.truncated = false
     root.freeBytes = -1
     root.fileName = String(req.name ?? "")
     root.pathText = ""
-    root.targetExists = false
-    root._targetProbed = false
-    root._kindProbed = false
-    root.replaceConfirmed = false
-    root._validating = false
     root._initChoices(req.choices ?? [])
     root._layoutKey = root._sortStamp() + "|" + (root._svc.prefs.showHidden === true)
     root._backend.startSession()
@@ -767,754 +763,13 @@ Item {
     return root._backend.request(command, args, onOk, onFail, onEvent, root)
   }
 
-  function _sortOptions() {
-    return {
-      foldersFirst: root.prefs.foldersFirst !== false,
-      hiddenLast: root.prefs.hiddenLast === true
-    }
+  function _scheduleReload(generation) {
+    reloadTimer.generation = generation
+    reloadTimer.restart()
   }
 
-  // The backend emits folders-first name order; when the prefs ask for
-  // exactly that, streamed rows are already sorted and re-sorting the
-  // whole listing in JS would be pure cost.
-  property string _loadSortKey: ""
-  function _sortStamp() {
-    // Same field order as the layout key in onPrefsChanged.
-    return [root.prefs.sortKey, root.prefs.sortDescending === true,
-      root.prefs.hiddenLast === true, root.prefs.foldersFirst !== false].join("|")
-  }
-
-  function _isNativeOrder() {
-    return root.prefs.sortKey === "name" && root.prefs.sortDescending !== true
-      && root.prefs.foldersFirst !== false && root.prefs.hiddenLast !== true
-  }
-
-  function _iconOf(row) {
-    if (row.isDir) return "file-folder"
-    const icon = FileIcons.extIconName(row.name)
-    return icon !== "" ? icon : row.kind === "text" ? "file-code" : "file"
-  }
-
-  // One listing entry from the native backend becomes one view row. The
-  // backend's kind/mime/typeLabel are authoritative; the icon glyph keeps
-  // the picker's extension-based painter for continuity with the shell.
-  function _makeRow(entry) {
-    const row = {
-      name: String(entry?.name ?? ""),
-      path: String(entry?.path ?? ""),
-      pathKey: String(entry?.pathKey ?? ""),
-      isDir: entry?.isDir === true,
-      size: Number(entry?.size) || 0,
-      modified: Number(entry?.modified) || 0,
-      mime: String(entry?.mime ?? ""),
-      kind: String(entry?.kind ?? "file"),
-      typeLabel: String(entry?.typeLabel ?? ""),
-      created: Number(entry?.created) || 0,
-      permissions: String(entry?.permissions ?? ""),
-      octal: String(entry?.octal ?? ""),
-      owner: String(entry?.owner ?? ""),
-      group: String(entry?.group ?? ""),
-      isSymlink: entry?.isSymlink === true,
-      target: String(entry?.target ?? ""),
-      hidden: entry?.hidden === true,
-      stripe: 0,
-      icon: ""
-    }
-    row.icon = root._iconOf(row)
-    return row
-  }
-
-  function _rowAllowed(row) {
-    if (root.folderMode && !row.isDir) return false
-    if (row.isDir) return true
-    if (root._loadServerSorted) return true
-    if (root.portalFilters !== null)
-      return FilePickerModel.portalFilterMatches(row, root.activeFilter)
-    if (!FilePickerModel.nameMatchesFilter(row.name, root.activeFilter)) return false
-    if (!FilePickerModel.sizeAllowed(row.size, root.request?.minSize, root.request?.maxSize)) return false
-    return true
-  }
-
-  // All requests now process ordering/filtering in the native backend
-  // (portal patterns verbatim; legacy internal globs pre-normalized by
-  // the model into case-insensitive patterns, plus the size gate). The
-  // backend-native order with no filter takes the historic fast path.
-  function _serverParams() {
-    let patterns = []
-    if (root.portalFilters !== null) {
-      patterns = Array.isArray(root.activeFilter?.patterns)
-        ? root.activeFilter.patterns : []
-      patterns = patterns.map(function(p) {
-        return { type: Number(p?.type) === 1 ? 1 : 0, pattern: String(p?.pattern ?? "") }
-      })
-    } else {
-      const globs = Array.isArray(root.activeFilter?.globs) ? root.activeFilter.globs : []
-      const allFiles = globs.length === 1 && globs[0] === "*"
-      if (!allFiles) patterns = FilePickerModel.legacyFilterPatterns(root.activeFilter)
-    }
-    const sortNative = root.prefs.sortKey === "name"
-      && root.prefs.sortDescending !== true
-      && root.prefs.foldersFirst !== false
-      && root.prefs.hiddenLast !== true
-    const minSize = root.portalFilters !== null ? null : FilePickerModel.finiteNumber(root.request?.minSize)
-    const maxSize = root.portalFilters !== null ? null : FilePickerModel.finiteNumber(root.request?.maxSize)
-    if (sortNative && patterns.length === 0 && minSize === null && maxSize === null)
-      return ({})
-    const params = {
-      sortKey: root.prefs.sortKey,
-      sortDescending: root.prefs.sortDescending === true,
-      foldersFirst: root.prefs.foldersFirst !== false,
-      hiddenLast: root.prefs.hiddenLast === true,
-      filterPatterns: patterns
-    }
-    if (minSize !== null) params.minSize = minSize
-    if (maxSize !== null) params.maxSize = maxSize
-    return params
-  }
-
-  function _loadDir() {
-    if (root.dir === "") return
-    const requested = root.dir
-    const generation = ++root._loadGen
-    const live = () => generation === root._loadGen && root.dir === requested
-      && root._svc.current !== null
-    root._page = { cursor: "", snapshot: "", hasMore: false, truncated: false, loading: true }
-    root._streamRows = []
-    root._paging = false
-    root._projectedCount = 0
-    root._loadRetry = false
-    root._pendingSelectAll = false
-    root._loadAll = false
-    root.rows = []
-    root._syncRowModel([], true)
-    root.loading = true
-    root.loadError = ""
-    if (root._scrollReset) {
-      listView.contentY = 0
-      listView.contentX = 0
-      listGrid.contentY = 0
-      listGrid.contentX = 0
-      gridView.contentY = 0
-      gridView.contentX = 0
-    }
-    root._loadAll = false
-    root._pendingSelectAll = false
-    const serverParams = root._serverParams()
-    root._loadServerSorted = Object.keys(serverParams).length > 0
-    const stream = { entries: [] }
-    root._loadSortKey = root._sortStamp()
-    const applyFinal = result => {
-        if (!live()) return
-      root._baseRows = result.streamed === true ? stream.entries
-        : (result.entries ?? []).map(function(e) { return root._makeRow(e) })
-      if (result.sorted !== true
-          && (!root._isNativeOrder() || root._loadSortKey !== root._sortStamp()))
-        root._baseRows = FilePickerModel.sortRows(root._baseRows, root.prefs.sortKey,
-          root.prefs.sortDescending, root._sortOptions())
-      const projectedBeforeFinal = root._projectedCount
-      root._streamRows = null
-      root._page = {
-        cursor: String(result.cursor ?? ""), snapshot: String(result.snapshot ?? ""),
-        hasMore: result.hasMore === true, truncated: result.truncated === true,
-        loading: false
-      }
-      root.truncated = root._page.truncated
-      if (typeof result.freeBytes === "number" && result.freeBytes >= 0)
-        root.freeBytes = Number(result.freeBytes)
-      root.dirWritable = result.writable === true
-      root.loading = false
-      root._firstPageSettled = true
-      root._scrollReset = false
-      root._project(true, projectedBeforeFinal)
-      root._resolvePendingSelect()
-      root.viewOpacity = 1
-      if (root._page.hasMore && root._loadAll) root._loadMore()
-    }
-    root._request("list", Object.assign({
-      replaceKey: "pickerDirectory",
-      path: requested,
-      showHidden: root.prefs.showHidden === true,
-      stream: true,
-      // Measured: a 5,000-entry first page presents ~3x faster than
-      // 20,000 at 100k entries (202 ms vs 592 ms ask-to-settled in the
-      // perf probe) with no loss once scrolling pages the rest in.
-      limit: 5000
-    }, serverParams), applyFinal, error => {
-      if (!live()) return
-      if (error.code === "backend-stopping") {
-        // The previous visit's backend is still shutting down; the
-        // restart is already requested and onReadyChanged re-runs this
-        // listing against the new process instead of stranding it.
-        root._loadRetry = true
-        return
-      }
-      root._streamRows = null
-      root._page.loading = false
-      root.loading = false
-      root.viewOpacity = 1
-      if (error.code === "stale-listing") {
-        root._loadDir()
-        return
-      }
-      root._firstPageSettled = true
-      root.loadError = String(error.message ?? "Could not read this folder")
-      root._showNotice(root.loadError)
-      // A start folder that does not exist (a portal caller can propose one)
-      // must not strand the dialog: fall back to Home once.
-      if (requested !== root._svc.home
-          && (error.code === "not-found" || error.code === "not-directory")) {
-        root._navigate(root._svc.home, false)
-      }
-    }, message => {
-      if (!live() || !Array.isArray(message.entries)) return
-      const batch = message.entries.map(function(e) { return root._makeRow(e) })
-      // Batches arrive in backend order (folders first, then name). Under
-      // the matching prefs that is already the sort order, so appending
-      // is the whole merge; anything else goes through the shared merge.
-      stream.entries = (root._loadServerSorted
-        || (root._isNativeOrder() && root._loadSortKey === root._sortStamp()))
-        ? stream.entries.concat(batch)
-        : FilePickerModel.mergeRows(stream.entries, batch, root.prefs.sortKey,
-          root.prefs.sortDescending, root._sortOptions())
-      root._project(false)
-    })
-  }
-
-  function _loadMore() {
-    const page = root._page
-    if (!page.cursor || page.loading || root.dir === "") return
-    const requested = root.dir
-    const generation = root._loadGen
-    const live = () => generation === root._loadGen && root.dir === requested
-      && root._svc.current !== null
-    root._page = Object.assign({}, page, { loading: true })
-    root._paging = true
-    const batch = { entries: [] }
-    root._request("list", Object.assign({
-      replaceKey: "pickerDirectory",
-      path: requested,
-      showHidden: root.prefs.showHidden === true,
-      stream: true,
-      limit: 5000,
-      cursor: page.cursor,
-      snapshot: page.snapshot
-    }, root._serverParams()), result => {
-      if (!live()) return
-      root._page = {
-        cursor: String(result.cursor ?? ""), snapshot: String(result.snapshot ?? ""),
-        hasMore: result.hasMore === true, truncated: result.truncated === true,
-        loading: false
-      }
-      root.truncated = root._page.truncated
-      if (result.streamed !== true && Array.isArray(result.entries)) {
-        const rows = result.entries.map(function(e) { return root._makeRow(e) })
-        root._baseRows = FilePickerModel.mergeRows(root._baseRows, rows, root.prefs.sortKey,
-          root.prefs.sortDescending, root._sortOptions())
-      }
-      root._project(false)
-      root._paging = false
-      root._pruneSelection(root.rows)
-      if (root._page.hasMore && root._loadAll) root._loadMore()
-      else if (!root._page.hasMore && root._pendingSelectAll) {
-        root._pendingSelectAll = false
-        root._loadAll = false
-        root._selectAllRowsNow()
-      }
-    }, error => {
-      if (!live()) return
-      root._paging = false
-      root._page = Object.assign({}, root._page, { loading: false })
-      if (error.code === "stale-listing") {
-        root._loadDir()
-        return
-      }
-      root._showNotice(String(error.message ?? "Could not load more entries"))
-    }, message => {
-      if (!live() || !Array.isArray(message.entries)) return
-      const rows = message.entries.map(function(e) { return root._makeRow(e) })
-      root._baseRows = (root._loadServerSorted
-        || (root._isNativeOrder() && root._loadSortKey === root._sortStamp()))
-        ? root._baseRows.concat(rows)
-        : FilePickerModel.mergeRows(root._baseRows, rows, root.prefs.sortKey,
-          root.prefs.sortDescending, root._sortOptions())
-      root._project(false)
-    })
-  }
-
-  // Refresh picker membership from the listing, including its paging and
-  // projection. In-place patches update facts on existing rows.
-  function _directoryChanged(payload) {
-    if (payload.path !== root.dir || root._svc.current === null) return
-    if (!Array.isArray(payload.entries) || (payload.removed?.length ?? 0) > 0
-        || root._streamRows !== null) {
-      reloadTimer.generation = root._loadGen
-      reloadTimer.restart()
-      return
-    }
-    const updates = new Map()
-    for (let i = 0; i < payload.entries.length; i++) {
-      const entry = payload.entries[i]
-      updates.set(String(entry?.pathKey ?? "") !== "" ? String(entry.pathKey) : String(entry?.path ?? ""), entry)
-    }
-    const patched = []
-    for (let i = 0; i < root._baseRows.length; i++) {
-      const row = root._baseRows[i]
-      const key = row.pathKey !== "" ? row.pathKey : row.path
-      const update = updates.get(key)
-      if (update === undefined) continue
-      const fresh = root._makeRow(update)
-      fresh.stripe = row.stripe
-      patched.push({ index: i, row: fresh })
-      updates.delete(key)
-    }
-    if (patched.length === 0 || updates.size > 0) {
-      reloadTimer.generation = root._loadGen
-      reloadTimer.restart()
-      return
-    }
-    for (const update of patched) root._baseRows[update.index] = update.row
-    root._baseRows = FilePickerModel.sortRows(root._baseRows, root.prefs.sortKey,
-      root.prefs.sortDescending, root._sortOptions())
-    root._project(true)
-    root._refreshPreview()
-  }
-
-  function _project(updateRoles, hintOverride) {
-    const source = root._streamRows !== null ? root._streamRows : root._baseRows
-    if (!Array.isArray(source)) return
-    const streaming = (root._streamRows !== null || root._paging) && updateRoles !== true
-    if (streaming) {
-      // Append-only: filter and stripe just the new tail, then sync the
-      // model from the previously projected count. The full rebuild below
-      // still runs for settled projections (sort/filter/watcher changes).
-      const before = root.rows.length
-      const next = root.rows.slice()
-      for (let i = root._projectedCount; i < source.length; i++) {
-        const row = source[i]
-        if (!root._rowAllowed(row)) continue
-        row.stripe = next.length % 2
-        next.push(row)
-      }
-      root._projectedCount = source.length
-      root.rows = next
-      root._syncRowModel(next, false, before)
-      return
-    }
-    const next = []
-    for (let i = 0; i < source.length; i++) {
-      const row = source[i]
-      if (!root._rowAllowed(row)) continue
-      row.stripe = next.length % 2
-      next.push(row)
-    }
-    const hint = hintOverride !== undefined ? Math.max(0, Number(hintOverride) || 0)
-      : ((root._streamRows !== null || root._paging) ? root._projectedCount : 0)
-    root._projectedCount = source.length
-    root.rows = next
-    root._syncRowModel(next, updateRoles === true, hint)
-    if (root._streamRows === null && !root._paging) root._pruneSelection(next)
-  }
-
-  function _pruneSelection(rows) {
-    if (root.selectedPaths.length === 0) return
-    const alive = Object.create(null)
-    for (let i = 0; i < rows.length; i++) alive[rows[i].path] = true
-    const kept = root.selectedPaths.filter(function(p) { return alive[p] === true })
-    if (kept.length !== root.selectedPaths.length) {
-      root.selectedPaths = kept
-      if (!alive[root.selectedPath]) root.selectedPath = kept.length > 0 ? kept[kept.length - 1] : ""
-    }
-  }
-
-  // Diff `rows` against the view model and apply only the changed slice.
-  // Paths are the structural identity, so surviving rows keep their
-  // delegates. Role updates run only on settled projections: streamed
-  // batches append rows whose roles were minted with the row, and comparing
-  // every role of every painted row per batch is the cost the streaming
-  // merge exists to avoid.
-  function _syncRowModel(next, updateRoles, knownPrefix) {
-    const out = Array.isArray(next) ? next : []
-    const count = viewModel.count
-    let prefix = 0
-    const hint = Number(knownPrefix) || 0
-    if (hint > 0 && hint <= out.length && hint <= count
-        && String(viewModel.get(hint - 1).path ?? "") === String(out[hint - 1].path ?? "")) {
-      // Append-only sync: everything before the hint already matches, by
-      // construction of the incremental projection. One boundary check
-      // guards the assumption; a mismatch falls back to the full scan.
-      prefix = hint
-    }
-    while (prefix < out.length && prefix < count
-      && String(viewModel.get(prefix).path ?? "")
-        === String(out[prefix].path ?? "")) prefix++
-    let suffix = 0
-    while (suffix < out.length - prefix && suffix < count - prefix
-      && String(viewModel.get(count - 1 - suffix).path ?? "")
-        === String(out[out.length - 1 - suffix].path ?? "")) suffix++
-    const removeCount = count - prefix - suffix
-    const insertCount = out.length - prefix - suffix
-    if (removeCount > 0) viewModel.remove(prefix, removeCount)
-    if (insertCount > 0) viewModel.insert(prefix, out.slice(prefix, prefix + insertCount))
-    if (!updateRoles) return
-    const keys = ["name", "path", "pathKey", "isDir", "size", "modified", "mime",
-      "kind", "typeLabel", "created", "permissions", "octal", "owner", "group",
-      "isSymlink", "target", "icon", "hidden", "stripe"]
-    // Rows before the structural prefix kept their path and index; their
-    // roles only change when the caller forces a full pass (watcher
-    // patches, sort/filter rebuilds), which passes hint 0.
-    const roleStart = hint > 0 ? prefix : 0
-    for (let i = roleStart; i < viewModel.count; i++) {
-      const row = out[i]
-      const current = viewModel.get(i)
-      if (row === undefined || current === undefined) continue
-      for (let k = 0; k < keys.length; k++) {
-        const key = keys[k]
-        if (current[key] !== row[key]) viewModel.setProperty(i, key, row[key])
-      }
-    }
-  }
-
-  function _pathSelected(path) {
-    if (path === undefined || path === null || path === "") return false
-    return root._selectedLookup[path] === true
-  }
-
-  function _viewPathAt(index) {
-    if (index < 0 || index >= viewModel.count) return ""
-    const row = viewModel.get(index)
-    return row ? String(row.path ?? "") : ""
-  }
-
-  function _statEntry(entry, onDone) {
-    const args = {}
-    if (entry !== null && typeof entry === "object") {
-      if (String(entry.pathKey ?? "") !== "") args.pathKey = String(entry.pathKey)
-      else args.path = String(entry.path ?? "")
-    } else {
-      args.path = String(entry ?? "")
-    }
-    if (String(args.path ?? "") === "" && String(args.pathKey ?? "") === "") {
-      onDone(null, { code: "not-found", message: "This path does not exist" })
-      return
-    }
-    root._request("stat", Object.assign({ countChildren: false }, args),
-      result => onDone(result, null),
-      error => onDone(null, error))
-  }
-
-
-  // ------------------------------------------------------------- selection
-
-  function _selectIndex(index, modifiers, silent) {
-    if (index < 0 || index >= root.rows.length) return
-    const row = root.rows[index]
-    const ctrl = (modifiers & Qt.ControlModifier) !== 0
-    const shift = (modifiers & Qt.ShiftModifier) !== 0
-    root.selectedPath = row.path
-    if (root.multiple && shift && root.anchorIndex >= 0) {
-      const from = Math.min(root.anchorIndex, index)
-      const to = Math.max(root.anchorIndex, index)
-      const next = []
-      for (let i = from; i <= to; i++) next.push(root.rows[i].path)
-      root.selectedPaths = next
-    } else if (root.multiple && ctrl) {
-      const next = root.selectedPaths.slice()
-      const at = next.indexOf(row.path)
-      if (at >= 0) next.splice(at, 1)
-      else next.push(row.path)
-      root.selectedPaths = next
-      if (next.length === 0) root.selectedPath = ""
-      root.anchorIndex = index
-      root.anchorPath = row.path
-    } else {
-      root.selectedPaths = [row.path]
-      root.anchorIndex = index
-      root.anchorPath = row.path
-    }
-    if (silent !== true) root._reveal(index)
-    if (root.saveMode && row.isDir !== true) {
-      root.fileName = row.name
-      root.pathText = row.name
-    }
-  }
-
-  function _reveal(index) {
-    if (root.prefs.view === "icons") gridView.positionViewAtIndex(index, GridView.Contain)
-    else if (root.prefs.view === "list") listGrid.positionViewAtIndex(index, GridView.Contain)
-    else listView.positionViewAtIndex(index, ListView.Contain)
-  }
-
-  function _clickRow(index, modifiers) {
-    root._focusView()
-    root._selectIndex(index, modifiers || 0, false)
-  }
-
-  function _activateRow(row) {
-    if (!row) return
-    if (row.isDir) {
-      root._navigate(row.path, true)
-      return
-    }
-    if (root.saveMode) {
-      root.fileName = row.name
-      root.pathText = row.name
-      return
-    }
-    root._selectIndex(root.rows.indexOf(row), 0, true)
-    root._acceptSelection()
-  }
-
-  function _step(delta) {
-    if (root.rows.length === 0) return
-    // Up/Down walk one visual row: in the icon grid that is a whole
-    // row stride, in List (column flow) and Details it is one entry.
-    const stride = root.prefs.view === "icons" ? root._gridColumns() : 1
-    root._moveSelection(delta * stride)
-  }
-
-  // Left/Right walk one visual column: in List that is a whole
-  // top-to-bottom column; elsewhere one entry.
-  function _horizontalStep(delta) {
-    if (root.rows.length === 0) return
-    const stride = root.prefs.view === "list" ? root._listRowsPerColumn() : 1
-    root._moveSelection(delta * stride)
-  }
-
-  function _moveSelection(delta) {
-    if (root.rows.length === 0) return
-    let at = -1
-    for (let i = 0; i < root.rows.length; i++) {
-      if (root.rows[i].path === root.selectedPath) {
-        at = i
-        break
-      }
-    }
-    // With no current row, Down selects the first entry and Up the last.
-    if (at < 0) at = delta > 0 ? 0 : root.rows.length - 1
-    else at = Math.max(0, Math.min(root.rows.length - 1, at + delta))
-    root._selectIndex(at, 0, false)
-  }
-
-  function _selectedFiles() {
-    const files = Object.create(null)
-    for (let i = 0; i < root.rows.length; i++) {
-      const row = root.rows[i]
-      if (row.isDir !== true) files[row.path] = true
-    }
-    const out = []
-    for (let i = 0; i < root.selectedPaths.length; i++) {
-      const p = root.selectedPaths[i]
-      if (files[p] === true) out.push(p)
-    }
-    return out
-  }
-
-  function _rowForPath(path) {
-    for (let i = 0; i < root.rows.length; i++) {
-      if (root.rows[i].path === path) return root.rows[i]
-    }
-    return null
-  }
-
-  function _clearSelection() {
-    root.selectedPath = ""
-    root.selectedPaths = []
-    root.anchorIndex = -1
-    root.anchorPath = ""
-    root.previewText = ""
-  }
-
-  // ------------------------------------------------------------- accepting
-
-  function _saveTarget(raw) {
-    const text = String(raw ?? "").trim()
-    if (text === "") return ""
-    const expanded = FilePickerModel.expandHome(text, root._svc.home)
-    const absolute = FilePickerModel.isAbsolutePath(expanded)
-      ? expanded : FilePickerModel.joinPath(root.dir, expanded)
-    return FilePickerModel.normalizePath(absolute, root.dir)
-  }
-
-  function _acceptSelection() {
-    if (root._validating || root._svc.current === null) return
-    if (root.folderMode) {
-      const selected = root.selectedRow
-      const target = selected !== null && selected.isDir ? selected : null
-      const path = target !== null ? target.path : root.dir
-      if (path === "") return
-      root._validatePaths([target !== null ? target : { path: path, pathKey: "" }],
-        [true], path)
-      return
-    }
-    if (root.saveMode) {
-      root._acceptTarget(root.pathText)
-      return
-    }
-    const files = root._selectedFiles()
-    if (files.length > 0) {
-      const entries = files.map(function(p) { return root._rowForPath(p) })
-      root._validatePaths(entries, files.map(function() { return false }), null)
-      return
-    }
-    if (root.selectedRow !== null && root.selectedRow.isDir)
-      root._navigate(root.selectedRow.path, true)
-  }
-
-  function _acceptTarget(raw) {
-    const target = root._saveTarget(raw)
-    if (target === "" || target === root.dir) {
-      root._showNotice("Choose a file name")
-      return
-    }
-    if (!root._kindProbed || !root._targetProbed) {
-      root._showNotice("Checking the target...")
-      return
-    }
-    if (root.pathIsDir) {
-      root._showNotice("That is a folder. Choose a file name.")
-      return
-    }
-    if (root.targetExists && !root.replaceConfirmed) {
-      root.replaceConfirmed = true
-      root._showNotice("Press Save again to replace the existing file")
-      return
-    }
-    // Final stat gate: the parent must still be a folder and the target
-    // must not have become one since the probe ran. Nothing is created,
-    // truncated or overwritten here; the caller owns the write that the
-    // portal grants it.
-    root._validating = true
-    const parent = FilePickerModel.parentPath(target)
-    root._statEntry({ path: parent, pathKey: "" }, (parentFacts, parentError) => {
-      if (root._svc.current === null) {
-        root._validating = false
-        return
-      }
-      if (parentError !== null || parentFacts?.isDir !== true) {
-        root._validating = false
-        root._showNotice("That folder is not available")
-        root._probeTarget()
-        return
-      }
-      const row = root._rowForPath(target)
-      root._statEntry(row !== null ? row : { path: target, pathKey: "" },
-        (facts, error) => {
-          root._validating = false
-          if (root._svc.current === null) return
-          if (error === null && facts !== null && facts.isDir === true) {
-            root.replaceConfirmed = false
-            root.targetExists = true
-            root.pathIsDir = true
-            root._showNotice("That is a folder. Choose a file name.")
-            return
-          }
-          if (error !== null && error.code !== "not-found") {
-            // An inconclusive probe must not settle as a save.
-            root._probeTarget()
-            return
-          }
-          const key = row !== null ? String(row.pathKey ?? "") : ""
-          root._finishPaths([target], [key])
-        })
-    })
-  }
-
-  function _validatePaths(entries, expectDirs, folderPath) {
-    const paths = []
-    const keys = []
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]
-      if (entry === null || entry === undefined) continue
-      paths.push(String(entry.path ?? ""))
-      keys.push(String(entry.pathKey ?? ""))
-    }
-    if (paths.length === 0) return
-    root._validating = true
-    let pending = paths.length
-    let failed = false
-    const settleOne = (facts, error, i) => {
-      if (root._svc.current === null) {
-        root._validating = false
-        return
-      }
-      const wantDir = expectDirs[i] === true
-      if (error !== null || facts === null || (facts.isDir === true) !== wantDir)
-        failed = true
-      if (--pending > 0) return
-      root._validating = false
-      if (failed) {
-        root._showNotice("The selection changed. Choose again.")
-        root._loadDir()
-        return
-      }
-      root._finishPaths(folderPath !== null ? [folderPath] : paths,
-        folderPath !== null ? [keys[0] ?? ""] : keys)
-    }
-    for (let i = 0; i < entries.length; i++)
-      root._statEntry(entries[i], (facts, error) => settleOne(facts, error, i))
-  }
-
-  function _finishPaths(paths, pathKeys) {
-    root._svc.finish(paths, {
-      pathKeys: pathKeys ?? [],
-      choices: Object.assign({}, root._choiceSelections),
-      filterIndex: root.filterIndex,
-      writable: true
-    })
-  }
-
-  function _syncFooter() {
-    if (root.request === null) return
-    if (root.saveMode) {
-      // The field holds the save name the user typed: folder, view,
-      // filter and selection changes must not overwrite it. _begin seeds
-      // it for a new visit and clicking a file row fills the picked name.
-      return
-    }
-    // Read the row directly: selectedRow's binding can still be stale while
-    // selectedPathChanged is being delivered.
-    const row = root._rowForPath(root.selectedPath)
-    root.pathText = row !== null ? String(row.name ?? "") : ""
-    root.pathIsDir = row !== null ? row.isDir === true : true
-    root._kindProbed = true
-    root._targetProbed = true
-  }
-
-  function _resolvePendingSelect() {
-    if (root._pendingSelect === null) return
-    const wanted = root._pendingSelect
-    root._pendingSelect = null
-    let found = -1
-    for (let i = 0; i < root.rows.length; i++) {
-      if (root.rows[i].path === wanted) {
-        found = i
-        break
-      }
-    }
-    if (found >= 0) root._selectIndex(found, 0, true)
-    else root._showNotice("Not found")
-  }
-
-  function _pathAccepted(raw) {
-    const text = String(raw ?? "").trim()
-    if (text === "") return
-    if (root.saveMode) {
-      root._acceptTarget(text)
-      return
-    }
-    const expanded = FilePickerModel.expandHome(text, root._svc.home)
-    const p = FilePickerModel.normalizePath(expanded, root.dir)
-    if (p === "") return
-    if (p === root.dir) return
-    const selected = root.selectedRow
-    if (selected !== null && selected.path === p) {
-      root._activateRow(selected)
-      return
-    }
-    const parent = FilePickerModel.parentPath(p)
-    root._pendingSelect = p
-    if (parent !== root.dir) root._navigate(parent, true)
-    else root._resolvePendingSelect()
+  function _scheduleProbe() {
+    probeTimer.restart()
   }
 
   function _showNotice(message) {
@@ -1522,40 +777,61 @@ Item {
     if (root.notice !== "") noticeTimer.restart()
   }
 
-  function _probeTarget() {
-    if (!root.saveMode || root._svc.current === null) return
-    const target = root._saveTarget(root.pathText)
-    if (target === "" || target === root.dir) {
-      root._targetProbed = true
-      root._kindProbed = true
-      root.pathIsDir = target === root.dir
-      root.targetExists = false
-      return
-    }
-    const generation = root._loadGen
-    root._statEntry({ path: target, pathKey: "" }, (facts, error) => {
-      if (root._svc.current === null) return
-      if (generation !== root._loadGen) {
-        // The listing reloaded while the probe ran (for example when the
-        // saved preferences landed, or the folder changed). The reply is
-        // stale: probe the current target again instead of leaving Save
-        // disabled with no pending probe.
-        probeTimer.restart()
-        return
-      }
-      // A name or folder change reset the probe state and rescheduled it.
-      if (root._saveTarget(root.pathText) !== target) return
-      root._targetProbed = true
-      root._kindProbed = true
-      if (error === null && facts !== null) {
-        root.targetExists = true
-        root.pathIsDir = facts.isDir === true
-      } else {
-        root.targetExists = false
-        root.pathIsDir = false
-      }
-    })
+  // Listing and selection/accept state is owned by the two controllers;
+  // every probe-visible function stays forwarded here so the window remains
+  // the single contract for navigation, notices and settlement.
+  function _sortOptions() { return root._listingCtl._sortOptions() }
+  function _sortStamp() { return root._listingCtl._sortStamp() }
+  function _isNativeOrder() { return root._listingCtl._isNativeOrder() }
+  function _iconOf(row) { return root._listingCtl._iconOf(row) }
+  function _makeRow(entry) { return root._listingCtl._makeRow(entry) }
+  function _rowAllowed(row) { return root._listingCtl._rowAllowed(row) }
+  function _serverParams() { return root._listingCtl._serverParams() }
+  function _loadDir() { root._listingCtl._loadDir() }
+  function _loadMore() { root._listingCtl._loadMore() }
+  function _directoryChanged(payload) { root._listingCtl._directoryChanged(payload) }
+  function _project(updateRoles, hintOverride) {
+    root._listingCtl._project(updateRoles, hintOverride)
   }
+  function _pruneSelection(rows) { root._listingCtl._pruneSelection(rows) }
+  function _syncRowModel(next, updateRoles, knownPrefix) {
+    root._listingCtl._syncRowModel(next, updateRoles, knownPrefix)
+  }
+  function _pathSelected(path) { return root._listingCtl._pathSelected(path) }
+  function _viewPathAt(index) { return root._listingCtl._viewPathAt(index) }
+  function _statEntry(entry, onDone) { root._listingCtl._statEntry(entry, onDone) }
+
+  function _selectIndex(index, modifiers, silent) {
+    root._selectionCtl._selectIndex(index, modifiers, silent)
+  }
+  function _reveal(index) {
+    if (root.prefs.view === "icons") gridView.positionViewAtIndex(index, GridView.Contain)
+    else if (root.prefs.view === "list") listGrid.positionViewAtIndex(index, GridView.Contain)
+    else listView.positionViewAtIndex(index, ListView.Contain)
+  }
+  function _clickRow(index, modifiers) { root._selectionCtl._clickRow(index, modifiers) }
+  function _activateRow(row) { root._selectionCtl._activateRow(row) }
+  function _step(delta) { root._selectionCtl._step(delta) }
+  function _horizontalStep(delta) { root._selectionCtl._horizontalStep(delta) }
+  function _moveSelection(delta) { root._selectionCtl._moveSelection(delta) }
+  function _selectedFiles() { return root._selectionCtl._selectedFiles() }
+  function _rowForPath(path) { return root._selectionCtl._rowForPath(path) }
+  function _clearSelection() { root._selectionCtl._clearSelection() }
+  function _saveTarget(raw) { return root._selectionCtl._saveTarget(raw) }
+  function _acceptSelection() { root._selectionCtl._acceptSelection() }
+  function _acceptTarget(raw) { root._selectionCtl._acceptTarget(raw) }
+  function _validatePaths(entries, expectDirs, folderPath) {
+    root._selectionCtl._validatePaths(entries, expectDirs, folderPath)
+  }
+  function _finishPaths(paths, pathKeys) {
+    root._selectionCtl._finishPaths(paths, pathKeys)
+  }
+  function _syncFooter() { root._selectionCtl._syncFooter() }
+  function _resolvePendingSelect() { root._selectionCtl._resolvePendingSelect() }
+  function _pathAccepted(raw) { root._selectionCtl._pathAccepted(raw) }
+  function _probeTarget() { root._selectionCtl._probeTarget() }
+  function _selectAllRows() { root._selectionCtl._selectAllRows() }
+  function _selectAllRowsNow() { root._selectionCtl._selectAllRowsNow() }
 
   // --------------------------------------------------------------- preview
 
@@ -1570,7 +846,7 @@ Item {
     root.mediaRows = []
     root._mediaGen++
     mediaProbeTimer.stop()
-    if (root._svc.prefs.preview !== true || row === null) {
+    if (root._svc.prefs.preview !== true || row === null || row === undefined) {
       root._mediaPath = ""
       previewFile.path = ""
       return
@@ -1691,32 +967,6 @@ Item {
     // page is already globally correct for the new filter (portal
     // patterns verbatim, legacy globs pre-normalized by the model).
     root._loadDir()
-    root._syncFooter()
-  }
-
-  // Select All must cover every matching entry, not just the loaded
-  // pages: chain-load the rest first when more pages exist.
-  function _selectAllRows() {
-    if (!root.multiple) return
-    if (root._page.hasMore && !root._page.loading) {
-      root._pendingSelectAll = true
-      root._loadAll = true
-      root._loadMore()
-      return
-    }
-    root._selectAllRowsNow()
-  }
-
-  function _selectAllRowsNow() {
-    const next = []
-    for (let i = 0; i < root.rows.length; i++) next.push(root.rows[i].path)
-    root.selectedPaths = next
-    // Keep the focus and range anchor coherent with the new selection;
-    // otherwise Shift-click after Ctrl+A extended from a stale row.
-    root.selectedPath = next.length > 0 ? next[next.length - 1] : ""
-    root.anchorIndex = next.length > 0 ? 0 : -1
-    root.anchorPath = next.length > 0 ? next[0] : ""
-    root._refreshPreview()
     root._syncFooter()
   }
 
@@ -3723,7 +2973,7 @@ Item {
             anchors.topMargin: 0
             anchors.bottomMargin: root.viewInset
             clip: true
-            model: viewModel
+            model: root.viewModel
             reuseItems: false
             boundsBehavior: Flickable.StopAtBounds
             // Dragging is reserved for rubber-band selection; wheel and the
@@ -3755,7 +3005,7 @@ Item {
             anchors.topMargin: root.viewInset
             anchors.bottomMargin: root.viewInset
             clip: true
-            model: viewModel
+            model: root.viewModel
             flow: GridView.FlowTopToBottom
             cellWidth: root.listColumnWidth
             cellHeight: root.rowHeight
@@ -3781,7 +3031,7 @@ Item {
             anchors.topMargin: root.viewInset
             anchors.bottomMargin: root.viewInset
             clip: true
-            model: viewModel
+            model: root.viewModel
             cellWidth: root.cellWidth
             cellHeight: root.cellHeight
             reuseItems: false
