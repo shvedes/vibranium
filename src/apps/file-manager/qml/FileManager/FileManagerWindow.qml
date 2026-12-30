@@ -17910,8 +17910,6 @@ QtObject {
       // ------------------------------------------------------------- header
       FileManagerHeader {
         id: header
-        objectName: "fileManagerHeader"
-
         window: root
         content: content
 
@@ -20584,7 +20582,8 @@ QtObject {
       { label: "Group by", icon: "group", cascade: root._groupCascadeEntries(targetPane) }
     ])
     root.menuOpen = true
-    contextMenu.openFor(sortButton.mapToItem(content, 0, 0, sortButton.width, sortButton.height))
+    contextMenu.openFor(header.sortButton.mapToItem(content, 0, 0,
+      header.sortButton.width, header.sortButton.height))
   }
 
   // The context menu is declared inside `content`, but the sort menu is opened
