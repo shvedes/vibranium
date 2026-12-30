@@ -5018,6 +5018,7 @@ QtObject {
         id: overlays
 
         anchors.fill: parent
+        z: 20
         holder: root
         toolbar: toolbar
         toolbarRow: toolbarRow
