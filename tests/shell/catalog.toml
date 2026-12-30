@@ -42,6 +42,9 @@ entry_env_var = "VB_CANVAS_APP_ROOT"
 produces = ["bin/vb-app-canvas", "qml/Canvas/CanvasWindow.qml"]
 make_targets = ["all"]
 
+[artifacts."app/document-viewer"]
+component = "src/apps/document-viewer"
+
 [artifacts."app/file-manager"]
 component = "src/apps/file-manager"
 env_var = "VIBRANIUM_FILE_MANAGER_BACKEND"

@@ -431,22 +431,35 @@ _DELEGATED_SUITE = re.compile(
 )
 
 
+def _delegated_refs(root: Path, rel: str) -> list[str]:
+    try:
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    # Also search with quotes removed so a concatenated delegation such as
+    # `bash ".../static/"impl.sh` resolves to the same literal path. The
+    # is_file gate keeps accidental joins from matching real suites.
+    unquoted = text.replace('"', "").replace("'", "")
+    return sorted({
+        m.group(0)
+        for variant in (text, unquoted)
+        for m in _DELEGATED_SUITE.finditer(variant)
+        if (root / m.group(0)).is_file()
+    })
+
+
 def _delegated_findings(root: Path, rel: str, target: str) -> list[Finding]:
-    """Follow one level of wrapper delegation to legacy-suite implementations.
+    """Follow wrapper delegation to legacy-suite implementations.
 
     The wrapper itself is held to the direct scanner; when it delegates to a
     policy-plane implementation, that implementation is scanned under the
     wrapper's target and represented by one content-addressed finding so any
     new product-source read in the delegated suite changes the site hash.
+    Delegation through intermediate in-repo scripts is followed
+    transitively (bounded depth) so a wrapper cannot hide the delegated
+    suite behind one more hop.
     """
-    try:
-        text = (root / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    delegated = sorted({
-        m.group(0) for m in _DELEGATED_SUITE.finditer(text)
-        if (root / m.group(0)).is_file()
-    })
+    delegated = _delegated_refs(root, rel)
     out: list[Finding] = []
     for impl in delegated:
         inner = scan_file(root, impl, target, {})
@@ -462,6 +475,31 @@ def _delegated_findings(root: Path, rel: str, target: str) -> list[Finding]:
             line=1,
             excerpt=f"{len(inner)} delegated match(es) in {impl}",
         ))
+    seen = set(delegated)
+    queue = [(impl, 1) for impl in delegated]
+    while queue:
+        current, depth = queue.pop(0)
+        if depth >= 4:
+            continue
+        for impl in _delegated_refs(root, current):
+            if impl in seen:
+                continue
+            seen.add(impl)
+            queue.append((impl, depth + 1))
+            inner = scan_file(root, impl, target, {})
+            if not inner:
+                continue
+            signature = "\0".join(sorted(f.site for f in inner))
+            site = _fingerprint(
+                "delegated-legacy-suite", f"{impl}\0{signature}", 0)
+            out.append(Finding(
+                target=target,
+                file=rel,
+                kind="delegated-legacy-suite",
+                site=site,
+                line=1,
+                excerpt=f"{len(inner)} delegated match(es) in {impl} (transitive)",
+            ))
     return out
 
 

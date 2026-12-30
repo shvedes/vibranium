@@ -9,12 +9,24 @@ Rules (proposal-v5 section 2 Rule 2, docs/decisions/0003-manifest-schema-delta):
 * split descendants share their root baseline cap collectively.
 
 The baseline records exact current totals. A shrink must lower the baseline
-in the same change; a move keeps the same root entry; a pull request cannot
-add a new baseline entry for a file that is already over the limit.
+in the same change; a move keeps the same root entry. The check is
+snapshot-exact against the committed baseline and pins `new_file_limit`
+to the code constant, so the limit cannot be raised from the baseline
+file alone. When `GITHUB_BASE_SHA` is set (the CI policy job passes it
+through), entries are also compared with the base revision's baseline:
+raising a cap, or adding an entry for a file that was absent or smaller
+in the base, fails. A base with no baseline file yet (the introducing
+change) is snapshot mode. Without `GITHUB_BASE_SHA` (local runs) only
+the snapshot rules apply, so entry additions remain review-visible
+diffs locally. The `--update` tool itself refuses to raise any cap.
+
+Coverage is by extension or shebang: extensionless scripts (`bin/vb-*`)
+are source files too and must not escape the ratchet by lacking `.sh`.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -24,7 +36,8 @@ from pathlib import Path
 
 CHECK = "static/size-ratchet"
 NEW_FILE_LIMIT = 800
-SOURCE_EXTS = (".qml", ".cpp", ".h", ".hpp", ".js", ".mjs", ".py", ".sh")
+SOURCE_EXTS = (".qml", ".cpp", ".cc", ".cxx", ".c", ".h", ".hh", ".hpp",
+               ".hxx", ".inl", ".js", ".mjs", ".py", ".sh")
 BASELINE_FIELDS = {"schema", "new_file_limit", "file"}
 FILE_FIELDS = {"path", "lines"}
 
@@ -32,7 +45,8 @@ FILE_FIELDS = {"path", "lines"}
 def _files(root: Path) -> list[str]:
     try:
         out = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            ["git", "-C", str(root), "ls-files", "-z", "--cached",
+             "--others", "--exclude-standard"],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         ).stdout
         if out:
@@ -42,7 +56,8 @@ def _files(root: Path) -> list[str]:
         pass
     found: list[str] = []
     for base, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__", "build"))
+        dirs[:] = sorted(d for d in dirs
+                         if d not in (".git", "__pycache__", "build", "site", ".work"))
         for name in sorted(names):
             found.append((Path(base) / name).relative_to(root).as_posix())
     return found
@@ -53,6 +68,97 @@ def _line_count(path: Path) -> int:
         return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
     except OSError:
         return 0
+
+
+def _is_source_file(root: Path, rel: str) -> bool:
+    if rel.endswith(SOURCE_EXTS):
+        return True
+    # Extensionless scripts (bin/vb-*) carry a shebang; sniff only the
+    # first bytes so binaries are never mistaken for scripts.
+    try:
+        with (root / rel).open("rb") as fh:
+            first = fh.readline(256)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"\0" not in first
+
+
+def _source_files(root: Path) -> list[str]:
+    return [f for f in _files(root) if _is_source_file(root, f)]
+
+
+def _git_show(root: Path, spec: str) -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", spec],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _base_baseline(root: Path) -> tuple[dict[str, int] | None, str, list[str]]:
+    """Return (base entries, base sha, errors) for GITHUB_BASE_SHA mode.
+
+    Entries None means snapshot mode: no base sha in the environment, or
+    the base revision predates the baseline file (introduction). A base
+    sha whose commit is missing from the checkout fails closed.
+    """
+    sha = os.environ.get("GITHUB_BASE_SHA", "")
+    if not sha or set(sha) == {"0"}:
+        # Unset or all-zero (branch creation / force-push `before`) means
+        # there is no base revision to compare against: snapshot mode.
+        return None, "", []
+    probe = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", f"{sha}^{{commit}}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if probe.returncode != 0:
+        return None, sha, [
+            f"{CHECK}: GITHUB_BASE_SHA {sha} is not present in this "
+            "checkout; fetch full history so the baseline can be "
+            "compared with the base revision"]
+    text = _git_show(root, f"{sha}:tools/checks/size-baseline.toml")
+    if text is None:
+        return None, sha, []
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return None, sha, [f"{CHECK}: base baseline cannot be loaded: {exc}"]
+    entries: dict[str, int] = {}
+    rows = data.get("file", []) if isinstance(data, dict) else []
+    if isinstance(rows, list):
+        for row in rows:
+            if (isinstance(row, dict) and isinstance(row.get("path"), str)
+                    and isinstance(row.get("lines"), int)):
+                entries[row["path"]] = row["lines"]
+    return entries, sha, []
+
+
+def _base_violations(root: Path, entries: dict[str, int]) -> list[str]:
+    base_entries, sha, errors = _base_baseline(root)
+    if errors:
+        return [f"{CHECK}: {e}" if not e.startswith(CHECK) else e for e in errors]
+    if base_entries is None:
+        return []
+    violations: list[str] = []
+    for path in sorted(entries):
+        lines = entries[path]
+        if path in base_entries:
+            if lines > base_entries[path]:
+                violations.append(
+                    f"{CHECK}: baseline cap for {path} rises "
+                    f"{base_entries[path]} -> {lines} vs base {sha[:12]}")
+        else:
+            base_text = _git_show(root, f"{sha}:{path}")
+            if base_text is None:
+                violations.append(
+                    f"{CHECK}: baseline entry for {path} has no file in "
+                    f"base {sha[:12]}")
+            elif lines > len(base_text.splitlines()):
+                violations.append(
+                    f"{CHECK}: baseline entry for {path} ({lines}) exceeds "
+                    f"its base size ({len(base_text.splitlines())})")
+    return violations
 
 
 def _load_moved(root: Path) -> tuple[dict[str, str], dict[str, int], list[str]]:
@@ -129,6 +235,13 @@ def _load_baseline(path: Path) -> tuple[dict[str, int], int, list[str]]:
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         errors.append(f"{CHECK}: baseline new_file_limit must be a positive integer")
         limit = NEW_FILE_LIMIT
+    elif limit != NEW_FILE_LIMIT:
+        # The limit is policy pinned in code; the baseline file records it
+        # but cannot raise (or lower) it on its own.
+        errors.append(
+            f"{CHECK}: baseline new_file_limit must be {NEW_FILE_LIMIT} "
+            f"(pinned in check_size_ratchet.py), got {limit}")
+        limit = NEW_FILE_LIMIT
     entries: dict[str, int] = {}
     rows = data.get("file", [])
     if not isinstance(rows, list):
@@ -168,7 +281,9 @@ def _baseline_text(entries: dict[str, int], limit: int) -> str:
     for p in sorted(entries):
         lines.extend([
             "[[file]]",
-            f'path = "{p}"',
+            # JSON string syntax is valid TOML basic-string syntax for the
+            # escapes involved (quote, backslash, control characters).
+            f"path = {json.dumps(p, ensure_ascii=False)}",
             f"lines = {entries[p]}",
             "",
         ])
@@ -179,7 +294,7 @@ def evaluate(root: Path, baseline_path: Path) -> tuple[list[str], dict[str, int]
     entries, limit, errors = _load_baseline(baseline_path)
     parents, _moved_at, moved_errors = _load_moved(root)
     errors.extend(moved_errors)
-    files = [f for f in _files(root) if f.endswith(SOURCE_EXTS)]
+    files = _source_files(root)
     groups: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for rel in sorted(files):
         groups[_resolve_root(rel, parents)].append((rel, _line_count(root / rel)))
@@ -208,14 +323,14 @@ def evaluate(root: Path, baseline_path: Path) -> tuple[list[str], dict[str, int]
         violations.append(
             f"{CHECK}: baseline entry {root_path} has no live descendants; remove it"
         )
-    return errors + violations, entries, groups
+    return errors + violations + _base_violations(root, entries), entries, groups
 
 
 def update_baseline(root: Path, baseline_path: Path) -> tuple[int, list[str]]:
     entries, limit, errors = _load_baseline(baseline_path)
     parents, _moved_at, moved_errors = _load_moved(root)
     errors.extend(moved_errors)
-    files = [f for f in _files(root) if f.endswith(SOURCE_EXTS)]
+    files = _source_files(root)
     groups: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for rel in sorted(files):
         groups[_resolve_root(rel, parents)].append((rel, _line_count(root / rel)))
@@ -237,6 +352,7 @@ def update_baseline(root: Path, baseline_path: Path) -> tuple[int, list[str]]:
                         f"{CHECK}: new file {rel} is {n} lines (limit {limit}); "
                         "split it instead of baselining"
                     )
+    errors.extend(_base_violations(root, updated))
     if errors:
         return 2, errors
     baseline_path.write_text(_baseline_text(updated, limit), encoding="utf-8")
@@ -264,9 +380,9 @@ def main(argv: list[str] | None = None) -> int:
         return code
     violations, _entries, _groups = evaluate(root, baseline)
     for v in violations:
+        print("VB_POLICY_VIOLATION " + json.dumps(
+            {"check": CHECK, "rule": "size-ratchet", "detail": v}, sort_keys=True))
         print(v)
-        if v.startswith(CHECK + ":"):
-            pass
     return 1 if violations else 0
 
 

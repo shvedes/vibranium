@@ -23,6 +23,7 @@ import datetime
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -80,6 +81,11 @@ MODULE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*$")
 TARGET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+$")
 SIMPLE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 ENV_VAR_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+# Extensions the dependency scanner reads; a file with one of these under a
+# module root must be claimed by a role (tests/ trees are exempt: test
+# binaries and scenarios are claimed by Makefiles, not manifest roles).
+SCAN_SOURCE_EXTS = (".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx",
+                    ".qml", ".js", ".mjs", ".sh")
 LOADER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*:[A-Za-z_][A-Za-z0-9_.-]*$")
 FROZEN_ENV_WORDS = {
     "PATH", "QT_QPA_PLATFORM", "LANG", "LC_ALL", "TZ", "TERM", "NO_COLOR",
@@ -206,6 +212,49 @@ def _matches(path: str, globs: list[str]) -> bool:
 def _under_path(path: str, prefix: str) -> bool:
     prefix = prefix.rstrip("/")
     return path == prefix or path.startswith(prefix + "/")
+
+
+def _produces_overlap(a: str, b: str) -> bool:
+    """Conservative overlap test for two build.produces patterns.
+
+    Exact equality, a literal path matched by the other side's glob
+    (including ``?``), and literal-prefix compatibility between two
+    globs (``build/*/out`` vs ``build/**/out`` share the ``build/``
+    prefix both must match) all count as overlap. Glob-vs-glob
+    intersection is undecidable in general; prefix compatibility is
+    the conservative over-approximation.
+    """
+    if a == b:
+        return True
+    a_glob = any(ch in a for ch in "*?[")
+    b_glob = any(ch in b for ch in "*?[")
+    if not a_glob and _matches(a, [b]):
+        return True
+    if not b_glob and _matches(b, [a]):
+        return True
+    if a_glob and b_glob:
+        def literal_prefix(p: str) -> str:
+            cut = len(p)
+            for ch in "*?[":
+                idx = p.find(ch)
+                if idx != -1:
+                    cut = min(cut, idx)
+            return p[:cut]
+
+        def literal_final_segment(p: str) -> str:
+            last = p.rsplit("/", 1)[-1]
+            return "" if any(ch in last for ch in "*?[") else last
+
+        pa, pb = literal_prefix(a), literal_prefix(b)
+        if not (pa.startswith(pb) or pb.startswith(pa)):
+            return False
+        # Same-prefix globs with disjoint literal final segments
+        # (build/*/out vs build/*/other) cannot collide.
+        fa, fb = literal_final_segment(a), literal_final_segment(b)
+        if fa and fb and fa != fb:
+            return False
+        return True
+    return False
 
 
 def _is_int(value: Any) -> bool:
@@ -500,8 +549,11 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
             for k, v in output_env_raw.items():
                 if not isinstance(k, str) or not ENV_VAR_RE.match(k):
                     errors.append(f"{where}: build.output_env invalid key {k!r}")
+                # Exact entry or glob match only: _matches' directory-prefix
+                # rule would let a value naming a subpath of a produces
+                # directory pass as "in produces".
                 if not isinstance(v, str) or not any(
-                    v == prod or _matches(v, [prod]) for prod in produces
+                    v == prod or _glob_re(prod).match(v) for prod in produces
                 ):
                     errors.append(
                         f"{where}: build.output_env {k!r} names {v!r}, not in produces"
@@ -592,7 +644,8 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
         if "weight" in item and (not _is_int(item["weight"]) or item["weight"] < 1):
             errors.append(f"{where}: target {tid!r}: weight must be a positive integer")
         for nf in ("deadline_s", "initial_estimate_s"):
-            if nf in item and (not _is_number(item[nf]) or item[nf] <= 0):
+            if nf in item and (not _is_number(item[nf])
+                              or not math.isfinite(item[nf]) or item[nf] <= 0):
                 errors.append(f"{where}: target {tid!r}: {nf} must be a positive number")
         if "profiles" in item:
             plist = item.get("profiles", [])
@@ -725,12 +778,15 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
             if not any(_under_path(ap, r) for r in m.paths):
                 errors.append(f"{where}: api {ap!r} is outside module roots")
             api_files = [f for f in all_files if _matches(f, [ap])]
+            if not api_files:
+                errors.append(f"{where}: api {ap!r} matches no tracked files")
             uncovered = [f for f in api_files if not _matches(f, m.source)]
             if uncovered:
                 errors.append(
                     f"{where}: api {ap!r} is not covered by source globs: {uncovered[0]}"
                 )
         # fixture/source/data/tests role overlap and symlink containment
+        declared_target_files = {t.file for t in m.targets if t.file}
         for f in all_files:
             src = _matches(f, m.source)
             fixture = _matches(f, m.fixtures)
@@ -749,6 +805,17 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                 errors.append(f"{where}: source overlaps data/tests role: {f}")
             if data and tests:
                 errors.append(f"{where}: data overlaps tests role: {f}")
+            # Completeness: an unclaimed scannable file under the module
+            # roots would escape both role validation and the dependency
+            # scanner (which only reads source-claimed files).
+            if (m.kind != "bucket" and f.endswith(SCAN_SOURCE_EXTS)
+                    and "/tests/" not in f and not f.startswith("tests/")
+                    and not (src or fixture or data or tests or api_hit)
+                    and f not in declared_target_files
+                    and any(_under_path(f, r) for r in m.paths)):
+                errors.append(
+                    f"{where}: scannable file under module roots is not "
+                    f"claimed by any role: {f}")
         # test-shaped discovery under module tests roots
         declared_files = {t.file for t in m.targets if t.file}
         for t in m.targets:
@@ -839,11 +906,7 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
         for oid, oprod in produces_by_mod[i + 1:]:
             if mid == oid:
                 continue
-            overlap = prod == oprod
-            if not overlap and "*" in oprod and not any(ch in prod for ch in "*?"):
-                overlap = _matches(prod, [oprod])
-            if not overlap and "*" in prod and not any(ch in oprod for ch in "*?"):
-                overlap = _matches(oprod, [prod])
+            overlap = _produces_overlap(prod, oprod)
             if overlap:
                 errors.append(
                     f"build.produces overlap between {mid} ({prod!r}) and "
@@ -953,29 +1016,52 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
         # Successor references must resolve to a live target, a registered
         # policy check, or another retired entry whose chain terminates.
         if retired_successors:
-            visiting: set[str] = set()
             resolved: dict[str, str] = {}
 
             def resolve_successor(sid: str) -> str:
-                if sid in target_ids:
-                    return "ok"
-                if sid in policy_ids:
+                # Iterative DFS: a long successor chain must produce a
+                # validation error, not a RecursionError traceback.
+                if sid in target_ids or sid in policy_ids:
                     return "ok"
                 if sid not in retired_successors:
                     return f"unknown successor {sid!r}"
-                if sid in visiting:
-                    return f"successor cycle at {sid!r}"
                 if sid in resolved:
                     return resolved[sid]
-                visiting.add(sid)
+                stack = [sid]
+                visiting = {sid}
+                iterators = [iter(retired_successors.get(sid, []))]
                 result = "ok"
-                for nxt in retired_successors.get(sid, []):
-                    outcome = resolve_successor(nxt)
-                    if outcome != "ok":
-                        result = outcome
+                while stack and result == "ok":
+                    advanced = False
+                    for nxt in iterators[-1]:
+                        if nxt in target_ids or nxt in policy_ids:
+                            continue
+                        if nxt not in retired_successors:
+                            result = f"unknown successor {nxt!r}"
+                            break
+                        if nxt in visiting:
+                            result = f"successor cycle at {nxt!r}"
+                            break
+                        if nxt in resolved:
+                            if resolved[nxt] != "ok":
+                                result = resolved[nxt]
+                                break
+                            continue
+                        stack.append(nxt)
+                        visiting.add(nxt)
+                        iterators.append(iter(retired_successors.get(nxt, [])))
+                        advanced = True
                         break
-                visiting.remove(sid)
-                resolved[sid] = result
+                    if result != "ok":
+                        break
+                    if not advanced:
+                        finished = stack.pop()
+                        iterators.pop()
+                        visiting.discard(finished)
+                        resolved[finished] = "ok"
+                if result != "ok":
+                    for node in stack:
+                        resolved[node] = result
                 return result
 
             for rid, successors in sorted(retired_successors.items()):
@@ -1085,13 +1171,13 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                 if src_norm in by_id:
                     errors.append(f"tests/retirement.toml: moved module still exists: {src_norm}")
                 for dest in dest_norms:
-                    if dest not in by_id:
+                    if dest not in by_id and (kind, dest) not in seen_moved:
                         errors.append(f"tests/retirement.toml: moved module destination missing: {dest}")
             elif kind == "target":
                 if src_norm in target_ids:
                     errors.append(f"tests/retirement.toml: moved target still exists: {src_norm}")
                 for dest in dest_norms:
-                    if dest not in target_ids:
+                    if dest not in target_ids and (kind, dest) not in seen_moved:
                         errors.append(f"tests/retirement.toml: moved target destination missing: {dest}")
             if src_norm in dest_norms:
                 errors.append(f"tests/retirement.toml: moved {kind} {src_norm!r} maps to itself")
@@ -1099,21 +1185,40 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
             graph = {src: [d for d in dests] for k, src, dests in moved_edges if k == kind}
             state: dict[str, int] = {}
 
-            def walk(node: str, trail: list[str]) -> None:
-                if state.get(node) == 2:
+            def walk(start: str) -> None:
+                # Iterative DFS with the same gray/black cycle reporting
+                # as the recursive form, without recursion-depth limits.
+                if state.get(start) == 2:
                     return
-                if state.get(node) == 1:
-                    errors.append(
-                        "tests/retirement.toml: moved cycle: " + " -> ".join(trail + [node])
-                    )
-                    return
-                state[node] = 1
-                for nxt in graph.get(node, []):
-                    walk(nxt, trail + [node])
-                state[node] = 2
+                stack = [start]
+                trail = [start]
+                positions = {start: 0}
+                state[start] = 1
+                while stack:
+                    node = stack[-1]
+                    idx = positions[node]
+                    children = graph.get(node, [])
+                    if idx >= len(children):
+                        state[node] = 2
+                        stack.pop()
+                        trail.pop()
+                        continue
+                    positions[node] = idx + 1
+                    nxt = children[idx]
+                    if state.get(nxt) == 2:
+                        continue
+                    if state.get(nxt) == 1:
+                        errors.append(
+                            "tests/retirement.toml: moved cycle: "
+                            + " -> ".join(trail + [nxt]))
+                        continue
+                    state[nxt] = 1
+                    stack.append(nxt)
+                    trail.append(nxt)
+                    positions[nxt] = 0
 
             for node in sorted(graph):
-                walk(node, [])
+                walk(node)
 
     for tid in target_ids:
         if ("target", tid) in retired_ids:

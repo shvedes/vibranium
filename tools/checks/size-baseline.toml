@@ -6,6 +6,30 @@ schema = 1
 new_file_limit = 800
 
 [[file]]
+path = "bin/vb-lib-core"
+lines = 1140
+
+[[file]]
+path = "bin/vb-native"
+lines = 2344
+
+[[file]]
+path = "bin/vb-pkg-install"
+lines = 853
+
+[[file]]
+path = "bin/vb-shell"
+lines = 2698
+
+[[file]]
+path = "bin/vb-util-yt-dlp"
+lines = 861
+
+[[file]]
+path = "bin/vb-webapp-install"
+lines = 814
+
+[[file]]
 path = "qml/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
 lines = 4527
 
@@ -755,7 +779,7 @@ lines = 1287
 
 [[file]]
 path = "tools/test-runner/manifest.py"
-lines = 1647
+lines = 1752
 
 [[file]]
 path = "tools/test-runner/qml-host/main.cpp"

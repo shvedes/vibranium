@@ -196,6 +196,32 @@ class WrapperDelegation(unittest.TestCase):
         self.assertEqual([f.kind for f in changed], ["delegated-legacy-suite"])
         self.assertNotEqual(changed[0].site, site)
 
+    def test_transitive_delegation_is_followed(self):
+        repo = FixtureRepo()
+        self.addCleanup(repo.close)
+        wrapper = "tests/shell/suites/static/wrapper-test.sh"
+        impl = "tools/checks/policy/legacy-suites/static/wrapper.sh"
+        probe = "tools/checks/policy/legacy-suites/static/probe.sh"
+        repo.add(wrapper, '#!/bin/bash\nexec bash "$VB_REPO_ROOT/' + impl + '" "$@"\n')
+        repo.add(impl, '#!/bin/bash\nexec bash "$VB_REPO_ROOT/' + probe + '" "$@"\n')
+        repo.add(probe, 'cat "$VIBRANIUM_DIR/src/apps/x/Window.qml"\n')
+        findings = sc.scan_repo(repo.root)
+        self.assertTrue(findings, "transitive delegation produced no finding")
+        self.assertTrue(all(f.kind == "delegated-legacy-suite" for f in findings), findings)
+        self.assertTrue(any("transitive" in f.excerpt for f in findings), findings)
+
+    def test_concatenated_delegation_is_followed(self):
+        repo = FixtureRepo()
+        self.addCleanup(repo.close)
+        wrapper = "tests/shell/suites/static/wrapper-test.sh"
+        impl = "tools/checks/policy/legacy-suites/static/wrapper.sh"
+        repo.add(wrapper,
+                 '#!/bin/bash\nexec bash "$VB_REPO_ROOT/tools/checks/policy/'
+                 'legacy-suites/static/"wrapper.sh" "$@"\n')
+        repo.add(impl, 'cat "$VIBRANIUM_DIR/src/apps/x/Window.qml"\n')
+        findings = sc.scan_repo(repo.root)
+        self.assertEqual([f.kind for f in findings], ["delegated-legacy-suite"])
+
 
 class RepoScan(unittest.TestCase):
     def test_real_scan_is_deterministic_and_matches_ledger(self):

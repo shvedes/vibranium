@@ -10,3 +10,7 @@ root = "src/apps/document-viewer"
 source = ["src/apps/document-viewer/**"]
 tests = []
 fixtures = []
+
+[build]
+builder = "make"
+component = "src/apps/document-viewer"
