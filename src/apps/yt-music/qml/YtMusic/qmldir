@@ -18,3 +18,4 @@ internal BrowseItemMenu BrowseItemMenu.qml
 internal BrowseMoreCard BrowseMoreCard.qml
 internal SettingsPage SettingsPage.qml
 internal EditPlaylistPopup EditPlaylistPopup.qml
+internal YtMusicDownloads YtMusicDownloads.qml

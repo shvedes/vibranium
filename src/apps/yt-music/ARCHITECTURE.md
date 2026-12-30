@@ -1220,6 +1220,14 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
   - `downloadsClear{what: done|all}` clears list rows; files stay;
   - `downloads` and `downloadsChanged` carry
     `batch{total, finished, failed, running, progress}`.
+  - Frontend: `qml/YtMusic/YtMusicDownloads.qml` is the single writer
+    of download counts, job lists, collection progress, the live
+    downloaded/active id sets and completion-toast bookkeeping.
+    `YtMusicController` aliases those properties and forwards
+    `downloads{}` / `downloadsChanged` plus action verbs; pure
+    normalization and patch rules live in `YtMusicDownloads.js`
+    (node-vm unit suite `yt-music-downloads`). Incrementing
+    `_downloadsSeq` on destruction retires in-flight window replies.
 - **Offline awareness:**
   - `snapshot.network` is `online`, `offline` or `unknown`
     (QNetworkInformation);
