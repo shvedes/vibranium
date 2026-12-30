@@ -1858,6 +1858,9 @@ Item {
     hasVideo: root.hasVideo
     hasAudio: player.hasAudio
     ready: root.ready
+    canPlay: root.source.toString() !== ""
+      && player.error === MM.MediaPlayer.NoError
+      && player.mediaStatus !== MM.MediaPlayer.InvalidMedia
     playing: player.playing
     transportPlaying: root.transportPlaying
     canSeek: root.canSeek
@@ -1886,7 +1889,6 @@ Item {
     frameSize: root.frameSize
     probeHover: root._probeHover
     probeHoverMs: root._probeHoverMs
-    probePreviewVisible: root._probeHover
 
     onTogglePlaybackRequested: root.togglePlayback()
     onPreviousRequested: root.previousRequested()
