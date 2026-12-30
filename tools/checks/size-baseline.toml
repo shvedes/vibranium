@@ -83,7 +83,7 @@ lines = 986
 
 [[file]]
 path = "shell/boot/Boot.qml"
-lines = 2010
+lines = 2007
 
 [[file]]
 path = "shell/boot/tests/contract/activation-contract-test.sh"

@@ -237,6 +237,59 @@ env -i PATH=/usr/bin:/bin HOME="$T/home7" XDG_CONFIG_HOME="$T/home7/.config" \
 t_eq "a migration succeeds when only wallpapers exceed the quota" "0" "$?"
 t_eq "the wallpaper migration ran" "1" "$(wc -l < "$T/home7/wall-count" | tr -d ' ')"
 
+t_section "failed migration restore preserves skipped wallpaper trees"
+mkdir -p "$T/root8/migrations" "$T/state8" \
+  "$T/home8/.config/vibranium/themes/demo/backgrounds"
+printf 'original\n' > "$T/home8/.config/vibranium/settings.json"
+printf 'wallpaper\n' > "$T/home8/.config/vibranium/themes/demo/backgrounds/wall.png"
+printf '#!/bin/bash\n# vb-side-effects: state-files\nprintf changed > "$HOME/.config/vibranium/settings.json"\nexit 1\n' \
+  > "$T/root8/migrations/100-fail-theme.sh"
+chmod +x "$T/root8/migrations/100-fail-theme.sh"
+set +e
+env -i PATH=/usr/bin:/bin HOME="$T/home8" XDG_CONFIG_HOME="$T/home8/.config" \
+  XDG_STATE_HOME="$T/home8/.local/state" VIBRANIUM="$T/root8" \
+  VIBRANIUM_STATE="$T/state8" VB_MIGRATION_BACKUP_QUOTA=4096 \
+  "$MIGRATE" --timeout 5 > "$T/theme-fail.out" 2>&1
+rc=$?
+set -e
+t_eq "the failing theme migration exits non-zero" "1" "$rc"
+t_eq "the declared file is restored on failure" "original" \
+  "$(<"$T/home8/.config/vibranium/settings.json")"
+t_eq "a skipped wallpaper tree survives restore" "wallpaper" \
+  "$(<"$T/home8/.config/vibranium/themes/demo/backgrounds/wall.png")"
+
+t_section "only root migrations ask for sudo and keep the controlling session"
+mkdir -p "$T/root9/migrations" "$T/state9" "$T/home9" "$T/sudo-bin"
+cat > "$T/sudo-bin/sudo" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "${SUDO_LOG:?}"
+exit 0
+EOF
+chmod +x "$T/sudo-bin/sudo"
+printf '#!/bin/bash\nawk %s /proc/$$/stat > "$HOME/noroot-sid"\necho ok >> "$HOME/noroot-ran"\n' \
+  "'{print \$6}'" > "$T/root9/migrations/100-noroot.sh"
+chmod +x "$T/root9/migrations/100-noroot.sh"
+run_migrate_sudo() {
+  env -i PATH="$T/sudo-bin:/usr/bin:/bin" HOME="$T/home9" \
+    XDG_CONFIG_HOME="$T/home9/.config" XDG_STATE_HOME="$T/home9/.local/state" \
+    VIBRANIUM="$T/root9" VIBRANIUM_STATE="$T/state9" SUDO_LOG="$T/sudo.log" \
+    "$MIGRATE" "$@"
+}
+test_sid="$(awk '{print $6}' /proc/$$/stat)"
+run_migrate_sudo >/dev/null 2>&1
+t_eq "a non-root migration succeeds" "0" "$?"
+t_no_file "a non-root migration does not ask for sudo" "$T/sudo.log"
+t_ne "a non-root migration runs detached from the terminal session" \
+  "$test_sid" "$(<"$T/home9/noroot-sid")"
+printf '#!/bin/bash\n# vb-needs-root: true\nawk %s /proc/$$/stat > "$HOME/root-sid"\n' \
+  "'{print \$6}'" > "$T/root9/migrations/200-root.sh"
+chmod +x "$T/root9/migrations/200-root.sh"
+run_migrate_sudo >/dev/null 2>&1
+t_eq "a root migration succeeds" "0" "$?"
+t_contains "a root migration authenticates sudo once" "-n true" "$(<"$T/sudo.log")"
+t_eq "a root migration keeps the controlling session" \
+  "$test_sid" "$(<"$T/home9/root-sid")"
+
 t_section "migration 1800000001 keeps explicit MIME choices"
 mkdir -p "$T/migrate8/config" "$T/migrate8/data/applications" "$T/migrate8/bin"
 printf '[Default Applications]\ntext/plain=kate.desktop\n' > "$T/migrate8/config/mimeapps.list"

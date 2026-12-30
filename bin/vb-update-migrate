@@ -68,25 +68,29 @@ def file_hash(path: Path) -> str:
     return digest.hexdigest()
 
 
-def metadata(path: Path) -> tuple[list[str], list[str]]:
-    """Read optional `# vb-side-effects:` / `# vb-backup:` headers."""
+def metadata(path: Path) -> tuple[list[str], list[str], bool]:
+    """Read optional `# vb-side-effects:`, `# vb-backup:` / root headers."""
     side_effects: list[str] = []
     backups: list[str] = []
+    needs_root = False
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return side_effects, backups
+        return side_effects, backups, needs_root
     for line in lines[:40]:
         stripped = line.strip()
         if not stripped.startswith("#"):
             continue
         body = stripped[1:].strip()
+        if body.lower().startswith("vb-needs-root:"):
+            value = body.split(":", 1)[1].strip().lower()
+            needs_root = value in ("1", "true", "yes")
         for key, target in (("vb-side-effects:", side_effects),
                             ("vb-backup:", backups)):
             if body.lower().startswith(key):
                 values = body[len(key):].strip()
                 target.extend(v.strip() for v in values.split(",") if v.strip())
-    return side_effects, backups
+    return side_effects, backups, needs_root
 
 
 def expand_path(value: str) -> Path:
@@ -118,7 +122,7 @@ def backup_tree(paths: list[Path], destination: Path, quota: int) -> dict:
     """Create one atomic tar.gz backup of existing paths; never follows links."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     tmp = destination.with_name(destination.name + f".tmp-{os.getpid()}")
-    manifest = {"paths": [str(p) for p in paths], "existing": []}
+    manifest = {"paths": [str(p) for p in paths], "existing": [], "skipped": []}
     total = 0
 
     def account(size: int) -> None:
@@ -141,8 +145,13 @@ def backup_tree(paths: list[Path], destination: Path, quota: int) -> dict:
                     continue
                 if path.is_dir() and not path.is_symlink():
                     for cur, dirs, names in os.walk(path, topdown=True, followlinks=False):
-                        dirs[:] = sorted(d for d in dirs
-                                         if not is_wallpaper_dir(Path(cur), d))
+                        keep_dirs = []
+                        for d in sorted(dirs):
+                            if is_wallpaper_dir(Path(cur), d):
+                                manifest["skipped"].append(str(Path(cur) / d))
+                            else:
+                                keep_dirs.append(d)
+                        dirs[:] = keep_dirs
                         names.sort()
                         curpath = Path(cur)
                         account(512)
@@ -182,11 +191,28 @@ def backup_tree(paths: list[Path], destination: Path, quota: int) -> dict:
     return manifest
 
 def restore_backup(paths: list[Path], archive_path: Path, manifest: dict) -> None:
-    for path in paths:
+    protected = [Path(p) for p in manifest.get("skipped", [])]
+
+    def protected_path(path: Path) -> bool:
+        return any(path == root or root in path.parents for root in protected)
+
+    def clear_path(path: Path) -> None:
+        if protected_path(path):
+            return
         if path.is_symlink() or path.is_file():
             path.unlink(missing_ok=True)
-        elif path.is_dir():
-            shutil.rmtree(path)
+            return
+        if path.is_dir():
+            for child in sorted(path.iterdir()):
+                clear_path(child)
+            try:
+                path.rmdir()
+            except OSError:
+                # A skipped descendant keeps this directory populated.
+                pass
+
+    for path in paths:
+        clear_path(path)
     allowed = [str(p) for p in paths]
     with tarfile.open(archive_path, "r:gz") as archive:
         for member in archive.getmembers():
@@ -258,7 +284,7 @@ elif action == "log":
 
 def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int:
     content_hash = file_hash(path)
-    side_effects, declared_backups = metadata(path)
+    side_effects, declared_backups, needs_root = metadata(path)
     unknown = sorted(set(side_effects) - KNOWN_SIDE_EFFECTS)
     if unknown:
         reason = f"unknown declared side effect(s): {', '.join(unknown)}"
@@ -294,9 +320,15 @@ def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int
     reason = ""
     try:
         with log_path.open("wb") as out:
-            proc = subprocess.Popen(["bash", str(path)], stdout=out, stderr=subprocess.STDOUT,
-                                    stdin=subprocess.DEVNULL, env=env,
-                                    start_new_session=True)
+            launch = {"stdin": subprocess.DEVNULL, "env": env}
+            if needs_root:
+                # Keep the controlling terminal so sudo can prompt; the
+                # process group still isolates the timeout kill.
+                launch["process_group"] = 0
+            else:
+                launch["start_new_session"] = True
+            proc = subprocess.Popen(["bash", str(path)], stdout=out,
+                                    stderr=subprocess.STDOUT, **launch)
             try:
                 returncode = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
@@ -481,10 +513,19 @@ def main(argv: list[str] | None = None) -> int:
         pending = []
         for path in files:
             name = path.name
-            if (state / "skipped" / name).is_file() or (state / name).is_file():
+            if (state / "skipped" / name).is_file():
                 continue
+            marker = state / name
+            if marker.is_file():
+                sidecar = state / ".hashes" / name
+                if not sidecar.is_file():
+                    # Legacy basename marker: stay compatible; recorded on the
+                    # first pass and not re-run below.
+                    continue
+                if sidecar.read_text(encoding="utf-8").strip() == file_hash(path):
+                    continue
             pending.append(path)
-        if pending:
+        if any(metadata(path)[2] for path in pending):
             ensure_sudo()
         for path in files:
             name = path.name

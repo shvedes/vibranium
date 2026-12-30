@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 #
 # Install the native components for existing installs. A fresh install builds
 # them during setup; an existing user's runtime directory is still empty.

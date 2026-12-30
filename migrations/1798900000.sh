@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 #
 # Consolidated data migration for the standalone apps, generation-linked
 # activation files and retired QML caches.
