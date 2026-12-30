@@ -70,8 +70,8 @@ _configure_docker() {
   # The mutable upstream helper is streamed into a root shell; the function
   # returns its explicit success status without validating the helper pipeline.
   if ! $ufw_dock_present; then
-    local ufw_docker_url="https://raw.githubusercontent.com/chaifeng/ufw-docker/refs/heads/master/ufw-docker"
-    curl -ssfL "$ufw_docker_url" | sudo bash -s -- install &> /dev/null
+    vb::print "$Y" "Docker firewall rules require manual setup" >&2
+    vb::print "$B" "Install a pinned ufw-docker release from its upstream documentation; Vibranium no longer streams remote code into a root shell." >&2
   fi
 
   return 0 # applied
@@ -233,7 +233,11 @@ if command -v ufw &> /dev/null; then
   vb::print "$G" "Firewall service is down"
   if term::ask_yes_no Y "Would you like to fix it now?"; then
     term::disable_input
-    if sudo systemctl -q enable --now ufw; then
+    if if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+      sudo /usr/libexec/vibranium/vb-sys service-enable ufw
+    else
+      sudo systemctl -q enable --now ufw
+    fi; then
       vb::print "$G" "Enabled and started ${Y}ufw.service${RS}"
     else
       vb::print "$R" "${Y}systemctl${RS} failed"
@@ -346,7 +350,11 @@ case $? in
 esac
 
 vb::print "$Y" "Enabling UFW"
-sudo systemctl -q enable ufw
+if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+  sudo /usr/libexec/vibranium/vb-sys service-enable ufw
+else
+  sudo systemctl -q enable ufw
+fi
 sudo ufw --force enable &> /dev/null
 sudo ufw reload &> /dev/null
 sum_rules+=("UFW service: ${G}enabled${RS} and ${G}active${RS}")

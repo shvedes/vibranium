@@ -6,7 +6,7 @@ After=pipewire.service wireplumber.service
 [Service]
 Type=dbus
 BusName=org.vibranium.Audio
-ExecStart=/usr/bin/vb-audio-coordinator
+ExecStart=/usr/bin/vb-session-launch --exec vb-audio-coordinator
 
 [Install]
 WantedBy=graphical-session.target

@@ -8,7 +8,7 @@ ConditionEnvironment=XDG_CURRENT_DESKTOP=Hyprland
 [Service]
 Type=oneshot
 ExecStart=%h/.local/share/vibranium/bin/vb-update-fetch
-Restart=on-failure
+Restart=no
 
 [Install]
 WantedBy=graphical-session.target

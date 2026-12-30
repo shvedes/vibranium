@@ -7,7 +7,7 @@ Wants=pipewire.service
 
 [Service]
 Type=simple
-ExecCondition=/usr/bin/vb-app-audio-settings --prepare-equalizer
+ExecCondition=/usr/bin/vb-session-launch --exec vb-app-audio-settings --prepare-equalizer
 ExecStart=/usr/bin/pipewire -c %t/vibranium/eq-chain.conf
 Restart=on-failure
 RestartSec=1s

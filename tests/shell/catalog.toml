@@ -48,7 +48,7 @@ make_targets = ["all"]
 component = "src/apps/document-viewer"
 builder = "make"
 env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
-produces = ["bin/vb-app-document-viewer", "qml/DocumentViewer/DocumentViewerWindow.qml"]
+produces = ["bin/vb-app-document-viewer", "libexec/libvb-document-viewer-engine.so", "qml/DocumentViewer/DocumentViewerWindow.qml"]
 make_targets = ["all"]
 
 [artifacts."app/file-manager"]
@@ -2999,6 +2999,24 @@ adapter = "bash-contract"
 owner = "default"
 
 [[target]]
+id = "shell-composition/contract/package-migration"
+file = "shell/boot/tests/contract/package-migration-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 15
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "shell-composition/contract/package-paths"
 file = "shell/boot/tests/contract/package-paths-test.sh"
 category = "cli"
@@ -3009,6 +3027,78 @@ artifacts = ["app/text-editor"]
 isolation = "target"
 deadline_s = 300
 estimate_s = 30
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-privilege"
+file = "shell/boot/tests/contract/package-privilege-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-rollback"
+file = "shell/boot/tests/contract/package-rollback-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-switch"
+file = "shell/boot/tests/contract/package-switch-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-update"
+file = "shell/boot/tests/contract/package-update-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
 profiles = ["headless", "all"]
 module = "shell-composition"
 level = "contract"

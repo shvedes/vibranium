@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Stable package-mode session launcher and runtime dispatcher.
+
+Without arguments it launches Quickshell from the selected runtime root (/usr or
+the kept copy under /var/lib/vibranium/previous), tracks a per-user trial and
+rolls back to the kept copy after three failed starts. ``--exec NAME [ARG...]``
+runs one Vibranium entrypoint (daemon, app, helper) from the selected root with
+the package path environment, so unit/desktop/DBus entrypoints follow the same
+selection. ``--print-root`` prints the selected root for diagnostics.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+SNAPSHOT = Path(os.environ.get("VB_SNAPSHOT_ROOT", "/var/lib/vibranium")) / "previous"
+CURRENT = Path(os.environ.get("VB_SESSION_CURRENT_ROOT", "/"))
+FAILURE_LIMIT = int(os.environ.get("VB_TRIAL_FAILURE_LIMIT", "3"))
+WINDOW_S = float(os.environ.get("VB_TRIAL_WINDOW", "20"))
+POLL_S = 0.5
+
+
+def state_root() -> Path:
+    value = os.environ.get("VIBRANIUM_STATE")
+    if value:
+        path = Path(value)
+    else:
+        path = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "vibranium"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def state_file() -> Path:
+    return state_root() / "package-trial.json"
+
+
+def read_state(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def runtime_version(root: Path) -> str:
+    path = root / "usr/share/vibranium/version"
+    try:
+        return path.read_text(encoding="utf-8").strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def cache_key(root: Path) -> str:
+    share = root / "usr/share/vibranium"
+    parts = []
+    try:
+        candidates = sorted(share.glob("qml-cache-key*"))
+    except OSError:
+        candidates = []
+    for path in candidates:
+        try:
+            if path.is_file():
+                parts.append(path.name + "=" + path.read_text(encoding="utf-8").strip())
+        except OSError:
+            continue
+    if parts:
+        return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:32]
+    return runtime_version(root).replace("/", "_")
+
+
+def qml_cache_dir(root: Path) -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    return base / "vibranium" / "qml" / cache_key(root)
+
+
+def paths_for(root: Path) -> dict[str, str]:
+    bin_dir = root / "usr/bin"
+    share = root / "usr/share/vibranium"
+    qml = root / "usr/lib/vibranium/qml"
+    qml_host = root / "usr/lib/vibranium/qml-host"
+    path = os.environ.get("PATH", "/usr/bin:/bin")
+    return {
+        "PATH": f"{bin_dir}:{path}",
+        "VIBRANIUM": str(share),
+        "VIBRANIUM_PATH": str(bin_dir),
+        "QS_CONFIG_PATH": str(share / "shell"),
+        "QML_IMPORT_PATH": f"{qml}:{qml_host}",
+        "QML_DISK_CACHE_PATH": str(qml_cache_dir(root)),
+        "VB_RUNTIME_ROOT": str(root),
+    }
+
+
+def snapshot_ready() -> bool:
+    return (SNAPSHOT / "usr").is_dir() and (SNAPSHOT / "snapshot.json").is_file()
+
+
+def shell_socket_path() -> Path | None:
+    runtime = os.environ.get("VIBRANIUM_RUNTIME", "").strip()
+    if not runtime:
+        xdg = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        if not xdg:
+            return None
+        runtime = os.path.join(xdg, "vibranium")
+    return Path(runtime) / "shell.sock"
+
+
+def socket_identity() -> tuple[int, int] | None:
+    sock = shell_socket_path()
+    if sock is None:
+        return None
+    try:
+        st = sock.stat()
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return None
+
+
+def ready(root: Path, initial_socket: tuple[int, int] | None = None) -> bool:
+    sock = shell_socket_path()
+    if sock is None or not sock.exists():
+        return False
+    if initial_socket is not None and socket_identity() == initial_socket:
+        # The socket still belongs to the previous shell process; a new shell
+        # has not bound its own socket yet.
+        return False
+    env = dict(os.environ)
+    env.update(paths_for(root))
+    probe = root / "usr/bin/vb-shell"
+    if not probe.is_file():
+        found = shutil.which("vb-shell")
+        if not found:
+            return False
+        probe = Path(found)
+    try:
+        proc = subprocess.run([str(probe), "--json", "--list"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              env=env, timeout=2, check=False)
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def select_root(state: dict) -> tuple[Path, dict]:
+    override = os.environ.get("VB_SESSION_ROOT", "").strip()
+    if override:
+        return Path(override), state
+    current_version = runtime_version(CURRENT)
+    selected_previous = state.get("select") == "previous" and snapshot_ready()
+    if selected_previous:
+        failed_version = state.get("failed_version") or state.get("selected_version") or ""
+        if failed_version and current_version and failed_version != current_version:
+            # A new package update arrived after the rollback: try /usr again
+            # while keeping the confirmed snapshot for the next rollback.
+            state.update({"select": "", "trial": False, "failures": 0,
+                          "selected_version": "", "failed_version": "",
+                          "confirmed_at": "", "started_at": ""})
+            return CURRENT, state
+        return SNAPSHOT, state
+    return CURRENT, state
+
+
+def exec_entrypoint(root: Path, argv: list[str]) -> int:
+    if not argv:
+        print("vb-session-launch: --exec needs a command", file=sys.stderr)
+        return 2
+    name = argv[0]
+    exe = root / "usr/bin" / name
+    if not exe.is_file():
+        found = shutil.which(name)
+        if not found:
+            print(f"vb-session-launch: {name} not found in {root}/usr/bin", file=sys.stderr)
+            return 127
+        exe = Path(found)
+    env = dict(os.environ)
+    env.update(paths_for(root))
+    try:
+        os.execve(str(exe), [str(exe), *argv[1:]], env)
+    except OSError as exc:
+        print(f"vb-session-launch: cannot execute {exe}: {exc}", file=sys.stderr)
+        return 127
+    return 0  # unreachable
+
+
+def launch_shell(root: Path) -> int:
+    state_path = state_file()
+    state = read_state(state_path)
+    current_version = runtime_version(root)
+    if root == CURRENT and not state.get("trial") and not state.get("confirmed_at"):
+        state.update({
+            "trial": True,
+            "select": "",
+            "selected": str(root),
+            "selected_version": current_version,
+            "failures": 0,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "confirmed_at": "",
+        })
+        write_state(state_path, state)
+    elif root == SNAPSHOT:
+        if state.get("selected") != str(root):
+            state.update({"trial": True, "selected": str(root),
+                          "selected_version": current_version, "failures": 0,
+                          "started_at": datetime.now(timezone.utc).isoformat()})
+            write_state(state_path, state)
+    on_trial = bool(state.get("trial"))
+    prior_confirmed = str(state.get("confirmed_at") or "")
+    env = dict(os.environ)
+    env.update(paths_for(root))
+    qs = shutil.which("qs")
+    if qs is None:
+        print("vb-session-launch: qs not found in PATH", file=sys.stderr)
+        return 127
+    initial_socket = socket_identity()
+    try:
+        proc = subprocess.Popen([qs], env=env)
+    except OSError as exc:
+        print(f"vb-session-launch: cannot start qs: {exc}", file=sys.stderr)
+        return 1
+    intentional = False
+
+    def stop(_signum, _frame):
+        nonlocal intentional
+        intentional = True
+        if proc.poll() is None:
+            proc.terminate()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    if not on_trial:
+        # Already confirmed version: supervise the shell and report its exit;
+        # do not count ordinary restarts as trial failures.
+        while proc.poll() is None:
+            if intentional:
+                break
+            time.sleep(POLL_S)
+        if intentional:
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return 0
+        return proc.returncode or 0
+
+    deadline = time.monotonic() + WINDOW_S
+    confirmed = False
+    while proc.poll() is None:
+        current = read_state(state_path)
+        if current.get("confirmed_at") and current.get("confirmed_at") != prior_confirmed:
+            confirmed = True
+            break
+        if ready(root, initial_socket):
+            confirmed = True
+            break
+        if time.monotonic() >= deadline:
+            # A missing first paint/hang counts as a failure; stop the hung
+            # shell so the supervisor can retry with the same or fallback copy.
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            break
+        time.sleep(POLL_S)
+
+    if intentional:
+        # Intentional logout/restart is never a failed start.
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        return 0
+
+    if confirmed:
+        current = read_state(state_path)
+        current.update({
+            "trial": False, "failures": 0,
+            "confirmed_at": current.get("confirmed_at")
+            or datetime.now(timezone.utc).isoformat(),
+        })
+        if root == CURRENT:
+            current["select"] = ""
+        write_state(state_path, current)
+        # Keep supervising the confirmed shell until it exits or is stopped.
+        while proc.poll() is None:
+            if intentional:
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return 0
+            time.sleep(POLL_S)
+        return proc.returncode or 0
+
+    current = read_state(state_path)
+    current_version = runtime_version(root)
+    same = (current.get("selected") == str(root)
+            and current.get("selected_version") == current_version)
+    failures = (int(current.get("failures", 0)) if same else 0) + 1
+    limit = FAILURE_LIMIT
+    if failures >= limit and snapshot_ready():
+        if root == SNAPSHOT:
+            current.update({"trial": False, "failures": failures,
+                            "rollback_failed": True, "select": "previous",
+                            "selected": str(root),
+                            "selected_version": current_version,
+                            "recovery": "both /usr and the kept copy failed; "
+                                        "repair packages with pacman or vb-switch-to-packages"})
+            write_state(state_path, current)
+            print("vb-session-launch: kept copy also failed; stopping switching; "
+                  "run pacman to repair packages", file=sys.stderr)
+            return 1
+        current.update({"select": "previous", "failed_version": runtime_version(CURRENT),
+                        "trial": True, "failures": failures, "selected": str(root),
+                        "selected_version": current_version,
+                        "rollback_at": datetime.now(timezone.utc).isoformat()})
+        write_state(state_path, current)
+        print("vb-session-launch: three failed starts; selecting kept copy", file=sys.stderr)
+        return 1
+    current.update({"trial": True, "failures": failures, "selected": str(root),
+                    "selected_version": current_version})
+    write_state(state_path, current)
+    print(f"vb-session-launch: start failure {failures}/{limit}", file=sys.stderr)
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--print-root", action="store_true")
+    ap.add_argument("--print-cache-key", action="store_true")
+    ap.add_argument("--exec", dest="exec_argv", nargs=argparse.REMAINDER)
+    args = ap.parse_args(argv)
+    state_path = state_file()
+    state = read_state(state_path)
+    root, state = select_root(state)
+    if state_path.exists():
+        write_state(state_path, state)
+    if args.print_root:
+        print(root)
+        return 0
+    if args.print_cache_key:
+        print(cache_key(CURRENT))
+        return 0
+    if args.exec_argv is not None:
+        return exec_entrypoint(root, args.exec_argv)
+    return launch_shell(root)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

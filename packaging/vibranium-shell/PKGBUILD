@@ -1,0 +1,23 @@
+pkgname=vibranium-shell
+pkgdesc="Vibranium Quickshell session, shared QML and Vibranium.Host plugin"
+arch=('x86_64')
+depends=('vibranium-core' 'vibranium-themes' 'quickshell' 'qt6-declarative' 'qt6-svg')
+
+pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
+pkgrel=1
+url="https://github.com/shvedes/vibranium"
+license=('GPL-3.0-or-later')
+options=('!strip' '!debug')
+makedepends=('python')
+source=()
+noextract=()
+sha256sums=()
+
+package() {
+  local repo="${VB_PACKAGE_REPO:-$(cd "$startdir/../.." && pwd)}"
+  local -a args=(--prefix "$pkgdir" --package "$pkgname")
+  if [[ -n ${VB_PACKAGE_ARTIFACTS:-} ]]; then
+    args+=(--artifact-root "$VB_PACKAGE_ARTIFACTS")
+  fi
+  python3 "$repo/tools/package/stage.py" "${args[@]}"
+}

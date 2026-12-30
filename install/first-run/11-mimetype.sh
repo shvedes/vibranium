@@ -38,7 +38,17 @@ declare -A mime_apps=(
 # that already names an explicit default above keeps that default: audio is
 # listed by the player so it can be chosen in a file manager, but installing
 # the shell must not silently replace the configured music player.
-IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$VIBRANIUM/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop")
+media_desktop=""
+for candidate in \
+  "$VIBRANIUM/../applications/org.vibranium.MediaPlayer.desktop" \
+  "$VIBRANIUM/applications/org.vibranium.MediaPlayer.desktop" \
+  "$VIBRANIUM/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"; do
+  if [[ -f "$candidate" ]]; then media_desktop="$candidate"; break; fi
+done
+media_types=()
+if [[ -n "$media_desktop" ]]; then
+  IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$media_desktop")
+fi
 for mime in "${media_types[@]}"; do
   # Audio is offered by the player's desktop entry but never made the default
   # here: a user who already chose a music player keeps it, and an explicit

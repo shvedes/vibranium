@@ -7,8 +7,8 @@ ConditionEnvironment=XDG_CURRENT_DESKTOP=Hyprland
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/vb-update-fetch
-Restart=on-failure
+ExecStart=/usr/bin/vb-session-launch --exec vb-update-fetch
+Restart=no
 
 [Install]
 WantedBy=graphical-session.target

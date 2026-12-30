@@ -10,7 +10,14 @@ The shell talks to the daemon over its control socket in `$XDG_RUNTIME_DIR`; no 
 - the keybind you configured against `vb-cmd-nightshift`
 - the **Night Light** page in the settings menu
 
-The daemon runs as the `wshift` user unit, installed by wshift itself. Vibranium keeps it enabled and running while Night Light is on; turning the feature off restores the unit to stopped, and the first write after enabling it starts the unit again. The indicator reflects the stored `shell.nightLight.enabled` value, so it flips instantly from any surface.
+The daemon runs as the `wshift` user unit. `wshift` is optional until a
+pinned package or commit is configured: Vibranium no longer clones an
+unpinned remote HEAD during installation. Install a pinned `wshift` build
+yourself and enable its user unit `wshift.service`. Once present, Vibranium
+keeps it enabled and running while Night Light is on; turning the feature off
+restores the unit to stopped, and the first write after enabling it starts
+the unit again. The indicator reflects the stored
+`shell.nightLight.enabled` value, so it flips instantly from any surface.
 
 ## Settings
 

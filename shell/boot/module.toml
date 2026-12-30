@@ -50,7 +50,12 @@ tests = [
   "shell/boot/tests/contract/native-lifecycle-test.sh",
   "shell/boot/tests/contract/native-packages-migration-test.sh",
   "shell/boot/tests/contract/no-checkout-at-runtime-test.sh",
+  "shell/boot/tests/contract/package-migration-test.sh",
   "shell/boot/tests/contract/package-paths-test.sh",
+  "shell/boot/tests/contract/package-privilege-test.sh",
+  "shell/boot/tests/contract/package-rollback-test.sh",
+  "shell/boot/tests/contract/package-switch-test.sh",
+  "shell/boot/tests/contract/package-update-test.sh",
   "shell/boot/tests/contract/qml-cache-cleanup-test.sh",
   "shell/boot/tests/contract/shell-generation-test.sh",
   "shell/boot/tests/contract/vb-pkg-remove-test.sh",
@@ -390,4 +395,49 @@ plane = "behavior"
 adapter = "node-vm"
 deadline_s = 90
 initial_estimate_s = 2
+[[target]]
+id = "shell-composition/contract/package-migration"
+file = "shell/boot/tests/contract/package-migration-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 15
+
+[[target]]
+id = "shell-composition/contract/package-privilege"
+file = "shell/boot/tests/contract/package-privilege-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 5
+
+[[target]]
+id = "shell-composition/contract/package-rollback"
+file = "shell/boot/tests/contract/package-rollback-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/package-switch"
+file = "shell/boot/tests/contract/package-switch-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 10
+
+[[target]]
+id = "shell-composition/contract/package-update"
+file = "shell/boot/tests/contract/package-update-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 10
+
 # END MIGRATED TARGETS

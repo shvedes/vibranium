@@ -54,6 +54,11 @@ t_file "the Document Viewer D-Bus activation service is installed" "$USR/share/d
 t_file "the portal activation service is installed" "$USR/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service"
 t_file "the ALPM hook is installed" "$USR/share/libalpm/hooks/vibranium-desktop.hook"
 t_file "the refresh helper is installed under libexec" "$USR/libexec/vibranium/vibranium-refresh-databases"
+t_file "the fixed root helper is installed under libexec" "$USR/libexec/vibranium/vb-sys"
+t_file "the package version file is staged" "$USR/share/vibranium/version"
+t_file "the QML cache key is staged" "$USR/share/vibranium/qml-cache-key"
+t_file "the udisks/udev rule ships from /usr/lib" "$USR/lib/udev/rules.d/99-backlight.rules"
+t_no_file "su-bridge is retired" "$USR/local/bin/su-bridge"
 
 t_section "paths contain no checkout or home leftovers"
 HELLO="$USR/lib/systemd/user/vibranium-shell.service"
@@ -65,13 +70,15 @@ t_not_contains "the shell unit has no generation stop hook" "ExecStopPost" "$(<"
 t_not_contains "the shell unit has no checkout path" "%h/.local" "$(<"$HELLO")"
 LEFT="$(grep -R -n -E '%h/\.local|VIBRANIUM_NATIVE_ROOT|@EXECUTABLE@|@BINDIR@' "$USR/lib/systemd" "$USR/share/applications" "$USR/share/dbus-1" 2>/dev/null || true)"
 t_empty "no staged unit or activation file keeps a checkout placeholder" "$LEFT"
-t_contains "app units execute the packaged binary" "ExecStart=/usr/bin/vb-app-text-editor --dbus-activate" \
+t_contains "app units execute the selected runtime through the dispatcher" \
+  "ExecStart=/usr/bin/vb-session-launch --exec vb-app-text-editor --dbus-activate" \
   "$(<"$USR/lib/systemd/user/app-org.vibranium.TextEditor.service")"
-t_contains "the daemon unit executes /usr/bin/vibranium" "ExecStart=/usr/bin/vibranium --daemon" \
+t_contains "the daemon unit executes the selected runtime through the dispatcher" \
+  "ExecStart=/usr/bin/vb-session-launch --exec vibranium --daemon" \
   "$(<"$USR/lib/systemd/user/vibranium.service")"
 t_contains "the preset enables the shell" "enable vibranium-shell.service" \
   "$(<"$USR/lib/systemd/user-preset/00-vibranium.preset")"
-t_not_contains "the preset leaves the checkout update timer disabled" "vibranium-update.timer" \
+t_contains "the preset enables the package update timer" "enable vibranium-update.timer" \
   "$(<"$USR/lib/systemd/user-preset/00-vibranium.preset")"
 t_contains "the package uwsm env points VIBRANIUM at the share root" 'export VIBRANIUM="/usr/share/vibranium"' \
   "$(<"$USR/share/vibranium/default/uwsm/env")"
@@ -79,9 +86,11 @@ t_contains "the package uwsm env points VIBRANIUM_PATH at /usr/bin" 'export VIBR
   "$(<"$USR/share/vibranium/default/uwsm/env")"
 t_not_contains "the package uwsm env drops the generation layout" "VIBRANIUM_NATIVE_ROOT" \
   "$(<"$USR/share/vibranium/default/uwsm/env")"
-t_contains "the desktop entry executes the packaged app" "Exec=/usr/bin/vb-app-text-editor %F" \
+t_contains "the desktop entry executes the selected runtime" \
+  "Exec=/usr/bin/vb-session-launch --exec vb-app-text-editor %F" \
   "$(<"$USR/share/applications/org.vibranium.TextEditor.desktop")"
-t_contains "the D-Bus service activates the packaged app" "Exec=/usr/bin/vb-app-text-editor --dbus-activate" \
+t_contains "the D-Bus service activates the selected runtime" \
+  "Exec=/usr/bin/vb-session-launch --exec vb-app-text-editor --dbus-activate" \
   "$(<"$USR/share/dbus-1/services/org.vibranium.TextEditor.service")"
 t_contains "the ALPM hook is path-triggered" "Type = Path" "$(<"$USR/share/libalpm/hooks/vibranium-desktop.hook")"
 t_contains "the ALPM hook runs the packaged refresh helper" \

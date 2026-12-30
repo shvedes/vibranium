@@ -20,7 +20,11 @@ _add_user_to_group() {
   done
   if ! $_aug_member; then
     vb::print "$Y" "Adding ${P}${USER}${RS} to the '${P}docker${RS}' group"
-    sudo usermod -aG docker "$USER"
+    if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+      sudo /usr/libexec/vibranium/vb-sys user-group-add docker
+    else
+      sudo usermod -aG docker "$USER"
+    fi
     return 0
   fi
   return 1 # already a member
@@ -155,8 +159,8 @@ _configure_ufw() {
   # The mutable upstream helper is streamed into a root shell; output is
   # suppressed and the function returns 0 without validating the helper result.
   if ! $ufw_docker_present; then
-    local ufw_docker_url="https://raw.githubusercontent.com/chaifeng/ufw-docker/refs/heads/master/ufw-docker"
-    curl -ssfL "$ufw_docker_url" | sudo bash -s -- install &> /dev/null
+    vb::print "$Y" "Docker firewall rules require manual setup" >&2
+    vb::print "$B" "Install a pinned ufw-docker release from its upstream documentation; Vibranium no longer streams remote code into a root shell." >&2
   fi
 
   return 0 # applied
@@ -213,11 +217,19 @@ summary_rules=()
 if term::ask_yes_no Y "Enable systemd socket? (${G}recommended${RS} - starts Docker on first use)"; then
   term::disable_input
   vb::print "$Y" "Enabling docker.socket"
-  sudo systemctl -q enable --now docker.socket
+  if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+    sudo /usr/libexec/vibranium/vb-sys service-enable docker.socket
+  else
+    sudo systemctl -q enable --now docker.socket
+  fi
   summary_rules+=("Docker unit: ${G}docker.socket${RS} enabled and started")
 else
   vb::print "$Y" "Enabling docker.service"
-  sudo systemctl -q enable --now docker.service
+  if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+    sudo /usr/libexec/vibranium/vb-sys service-enable docker.service
+  else
+    sudo systemctl -q enable --now docker.service
+  fi
   summary_rules+=("Docker unit: ${G}docker.service${RS} enabled and started")
 fi
 

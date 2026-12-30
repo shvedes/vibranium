@@ -36,6 +36,7 @@ RUN set -eu; \
       cups \
       dbus \
       diffutils \
+      fakeroot \
       ffmpeg \
       ffmpegthumbnailer \
       file \

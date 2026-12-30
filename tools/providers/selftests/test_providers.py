@@ -41,6 +41,33 @@ class PackageProviderCase(unittest.TestCase):
         self.assertEqual(rec["status"], "BLOCK")
         self.assertIn("no verified container harness", rec["reason"])
 
+    def test_migration_first_login_and_rollback_scenarios_exist(self):
+        for name in ("migrate", "first-login", "rollback"):
+            self.assertIn(name, pkg.SCENARIOS)
+        self.assertEqual(len(pkg.SCENARIOS), len(set(pkg.SCENARIOS)))
+        for script in ("container.sh", "scenario.sh", "run.py"):
+            path = PROVIDERS / "package" / script
+            self.assertTrue(path.is_file(), script)
+        proc = __import__("subprocess").run(
+            ["bash", "-n", str(PROVIDERS / "package/container.sh"),
+             str(PROVIDERS / "package/scenario.sh")],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_valid_manifest_still_blocks_without_harness_command(self):
+        (self.pkgs / "manifest.json").write_text(
+            json.dumps({"schema": 1, "packages": ["vb-test-1-1-x86_64.pkg.tar.zst"]}),
+            encoding="utf-8")
+        (self.pkgs / "vb-test-1-1-x86_64.pkg.tar.zst").write_bytes(b"stub")
+        orig = pkg.shutil.which
+        pkg.shutil.which = lambda name: "/usr/bin/podman" if name == "podman" else None
+        try:
+            rec = pkg.run_scenario("migrate", self.pkgs)
+        finally:
+            pkg.shutil.which = orig
+        self.assertEqual(rec["status"], "BLOCK", rec)
+        self.assertIn("no verified container harness", rec["reason"])
+
     def test_cli_writes_block_results(self):
         run = importlib.util.spec_from_file_location(
             "pkg_run", str(PROVIDERS / "package/run.py"))

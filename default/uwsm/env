@@ -48,6 +48,7 @@ export VIBRANIUM="$XDG_DATA_HOME/vibranium"
 path_add "$HOME/.local/bin"
 path_add "$VIBRANIUM_NATIVE_ROOT/current/scripts"
 path_add "$HOME/.local/bin/vibranium"
+path_add "$VIBRANIUM/bin"
 
 # Theming
 # https://wiki.archlinux.org/title/Cursor_themes#Environment_variable

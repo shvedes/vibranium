@@ -4,4 +4,4 @@ Description=Vibranium Media Player
 Slice=app.slice
 Type=dbus
 BusName=org.vibranium.MediaPlayer
-ExecStart=/usr/bin/vb-app-media-player --dbus-activate
+ExecStart=/usr/bin/vb-session-launch --exec vb-app-media-player --dbus-activate

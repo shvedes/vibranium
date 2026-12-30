@@ -37,6 +37,7 @@
 /.gitignore @shvedes
 /.luarc.json @shvedes
 /.shellcheckrc @shvedes
+/LICENSE @shvedes
 /banner.txt @shvedes
 /logo.svg @shvedes
 /requirements.txt @shvedes

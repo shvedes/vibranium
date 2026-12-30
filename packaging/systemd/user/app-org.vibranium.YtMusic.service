@@ -4,4 +4,4 @@ Description=Vibranium YT Music
 Slice=app.slice
 Type=dbus
 BusName=org.vibranium.YtMusic
-ExecStart=/usr/bin/vb-app-yt-music --dbus-activate
+ExecStart=/usr/bin/vb-session-launch --exec vb-app-yt-music --dbus-activate

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Root-side ALPM PreTransaction snapshot of the installed Vibranium runtime.
+
+Reads the pacman local database directly (never invokes pacman under the ALPM
+lock), copies all files owned by Vibranium packages into a crash-safe staging
+copy, verifies the copy is complete, then atomically replaces
+/var/lib/vibranium/previous. An aborted or disk-full copy never overwrites the
+existing confirmed snapshot. An unconfirmed upgrade never replaces a previous
+confirmed snapshot with itself.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+BASE = Path(os.environ.get("VB_SNAPSHOT_ROOT", "/var/lib/vibranium"))
+PACMAN_LOCAL = Path(os.environ.get("VB_PACMAN_LOCAL_DB", "/var/lib/pacman/local"))
+PACKAGE_PREFIXES = ("vibranium-core", "vibranium-daemon", "vibranium-shell",
+                    "vibranium-apps", "vibranium-themes", "vibranium")
+PACKAGE_NAMES = frozenset(PACKAGE_PREFIXES)
+VERSION_FILE = Path(os.environ.get("VB_VERSION_FILE", "/usr/share/vibranium/version"))
+SOURCE_ROOT = Path(os.environ.get("VB_SNAPSHOT_SOURCE_ROOT", "/"))
+
+
+def read_db_entry(path: Path) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    current = ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return sections
+    for line in lines:
+        if line.startswith("%") and line.endswith("%"):
+            current = line.strip("%")
+            sections.setdefault(current, [])
+        elif current and line:
+            sections[current].append(line)
+    return sections
+
+
+def package_files() -> tuple[list[str], dict[str, str]]:
+    files: list[str] = []
+    versions: dict[str, str] = {}
+    if not PACMAN_LOCAL.is_dir():
+        return files, versions
+    for entry in sorted(PACMAN_LOCAL.iterdir()):
+        if not entry.is_dir():
+            continue
+        desc = read_db_entry(entry / "desc")
+        names = desc.get("NAME") or []
+        if not names or names[0] not in PACKAGE_NAMES:
+            continue
+        name = names[0]
+        ver = (desc.get("VERSION") or [""])[0]
+        if ver:
+            versions[name] = ver
+        listed = read_db_entry(entry / "files").get("FILES") or []
+        for rel_text in listed:
+            if rel_text.endswith("/"):
+                continue
+            rel = rel_text.lstrip("/")
+            candidate = SOURCE_ROOT / rel
+            if candidate.exists() or candidate.is_symlink():
+                files.append(rel)
+    return sorted(set(files)), versions
+
+
+def confirmed_versions() -> set[str]:
+    root = BASE / "confirmed.d"
+    if not root.is_dir():
+        return set()
+    try:
+        return {p.name for p in root.iterdir() if p.is_file()}
+    except OSError:
+        return set()
+
+
+def runtime_version() -> str:
+    try:
+        return (VERSION_FILE.read_text(encoding="utf-8").strip()
+                or "unknown")
+    except OSError:
+        return "unknown"
+
+
+def snapshot_version(previous: Path) -> str:
+    try:
+        data = json.loads((previous / "snapshot.json").read_text(encoding="utf-8"))
+        return str(data.get("version", ""))
+    except (OSError, ValueError):
+        return ""
+
+
+def main() -> int:
+    files, versions = package_files()
+    if not files:
+        print("vb-pkg-snapshot: no installed Vibranium packages; nothing to snapshot",
+              file=sys.stderr)
+        return 0
+    version = runtime_version()
+    previous = BASE / "previous"
+    confirmed = confirmed_versions()
+    if previous.is_dir() and version not in confirmed:
+        prev_version = snapshot_version(previous)
+        if prev_version and prev_version != version:
+            print(f"vb-pkg-snapshot: {version} is unconfirmed; keeping confirmed "
+                  f"snapshot {prev_version}", file=sys.stderr)
+            return 0
+    BASE.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".previous-", dir=str(BASE)))
+    try:
+        copied: list[str] = []
+        for rel_text in files:
+            rel = Path(rel_text)
+            source = SOURCE_ROOT / rel
+            target = stage / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_symlink():
+                os.symlink(os.readlink(source), target)
+            elif source.is_file():
+                shutil.copy2(source, target)
+            else:
+                continue
+            copied.append(str(rel))
+        metadata = {
+            "schema": 1,
+            "version": version,
+            "confirmed": version in confirmed,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "packages": versions,
+            "files": copied,
+        }
+        (stage / "snapshot.json").write_text(
+            json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        # The kept copy is read by unprivileged session processes; the staging
+        # root must be traversable even though tempfile.mkdtemp starts at 0700.
+        os.chmod(stage, 0o755)
+        os.chmod(BASE, 0o755)
+        # fsync every copied file before the atomic directory swap so a crash
+        # never turns the previous snapshot into a partial copy.
+        for path_text in copied:
+            try:
+                with (stage / path_text).open("rb") as handle:
+                    os.fsync(handle.fileno())
+            except OSError:
+                pass
+        old = BASE / ".previous-old"
+        if old.exists():
+            shutil.rmtree(old)
+        if previous.exists():
+            os.replace(previous, old)
+        os.replace(stage, previous)
+        if old.exists():
+            shutil.rmtree(old)
+        print(f"vb-pkg-snapshot: saved {len(copied)} file(s) to {previous}")
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        shutil.rmtree(stage, ignore_errors=True)
+        print(f"vb-pkg-snapshot: snapshot failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

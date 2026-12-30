@@ -178,16 +178,6 @@ fi
 
 SUDO_KEEPALIVE_PID=$!
 
-if ! command -v yay &> /dev/null; then
-  helpers::log::info "Installing AUR helper"
-
-  if ! helpers::install_yay; then
-    helpers::log::error "Failed to install AUR helper"
-    helpers::log::error "Aborting installation"
-    exit 1
-  fi
-fi
-
 # ========================================== #
 
 # Hardware detection must run before packaging: it appends detected

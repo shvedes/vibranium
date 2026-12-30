@@ -2,7 +2,7 @@
 
 source vb-lib-cli
 source vb-lib-core
-
+if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then echo "vb-pkg-install: package mode uses pacman directly; install packages with 'sudo pacman -S'" >&2; exit 1; fi
 VERBOSE=${VERBOSE:-false}
 
 usage() {
