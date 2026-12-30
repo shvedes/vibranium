@@ -99,6 +99,7 @@ adapter = "bash-contract"
 artifacts = ["service/vibranium"]
 deadline_s = 1800
 initial_estimate_s = 240
+exclusive = true
 
 [[target]]
 id = "service/vibranium/unit/daemon-parity"

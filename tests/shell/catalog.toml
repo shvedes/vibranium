@@ -1824,6 +1824,7 @@ level = "contract"
 plane = "behavior"
 adapter = "bash-contract"
 owner = "default"
+exclusive = true
 
 [[target]]
 id = "service/vibranium/unit/daemon-parity"
