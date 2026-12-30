@@ -20,6 +20,7 @@ import "FileManagerGrouping.js" as Grouping
 import "FileManagerLayout.js" as Layout
 import "FileManagerListing.js" as Listing
 import "FileManagerNetworkProtocols.js" as NetworkProtocols
+import "FileManagerOperations.js" as Operations
 import "NotificationTimeout.js" as NotificationTimeout
 import "../Vibranium/Common/Ui/NetworkDrives.js" as NetworkDrives
 import "../Vibranium/Common/Ui/FileListLayout.js" as FileListLayout
@@ -9462,82 +9463,31 @@ QtObject {
   }
 
   function _operationTitle(task) {
-    if (task?.cancelling) return task.slot === "archive" ? "Cancelling…" : "Cancelling..."
-    if (root._operationTitleRich(task)) return "Compressing <font color=\""
-      + String(Ui.solid("accent")) + "\">" + Listing.escapeHtml(String(task.archiveName))
-      + "</font>"
-    if (task?.phase === "preparing") return "Preparing…"
-    return task?.label ?? ""
+    return Operations.title(task, Ui.solid("accent"))
   }
 
-  // Only the running compression title carries markup; a settled card falls
-  // back to its plain result label, which must never be parsed as HTML.
   function _operationTitleRich(task) {
-    return task?.running === true && task?.kind === "archiveCompress"
-      && String(task?.archiveName ?? "") !== ""
+    return Operations.titleRich(task)
   }
 
   function _operationFraction(task) {
-    const total = Number(task?.progress?.total) || 0
-    if (total <= 0) return -1
-    if (!task.running && !task.cancelled && (!task.failed || task.keepSummary)) return 1
-    return Math.max(0, Math.min(1, (Number(task.progress.done) || 0) / total))
+    return Operations.fraction(task)
   }
 
   function _operationStats(task) {
-    const progress = task?.progress
-    const showCounts = task?.running || (task?.cancelled && task.slot === "files")
-    if (!showCounts || !progress || task.hideCounts) return ""
-    const parts = []
-    if (task.running && progress.bytesPerSecond > 0)
-      parts.push(FilePickerModel.formatSize(progress.bytesPerSecond) + "/s")
-    for (const [done, total, name] of [
-      [progress.filesDone, progress.filesTotal, "file"],
-      [progress.foldersDone, progress.foldersTotal, "folder"]
-    ]) {
-      if (total > 0) parts.push(done + "/" + total + " " + name + "s")
-      else if (task.unknownCounts) parts.push(done + " " + name + (done === 1 ? "" : "s"))
-    }
-    if (parts.length === 0 && progress.total > 0 && task.slot === "files")
-      parts.push(progress.done + "/" + progress.total + " items")
-    return parts.join(" • ")
+    return Operations.stats(task)
   }
 
   function _operationSummary(task) {
-    if (!task || (task.failed && !task.keepSummary)) return ""
-    const summary = task.summaryText ?? root._operationSummaryLine(task, "")
-    if (!task.hideCounts) return summary
-    return summary.split(" • ").filter(part => !/^\d[\d,]*\s+(?:files?|folders?)$/.test(part.trim())).join(" • ")
+    return Operations.summary(task)
   }
 
   function _operationSummaryLine(result, fallbackLabel) {
-    const summary = result?.summary && typeof result.summary === "object" ? result.summary : {}
-    const files = Number(summary.files)
-    const folders = Number(summary.folders)
-    const bytes = Number(summary.bytes)
-    const duration = Number(summary.durationMs)
-    const rate = Number(summary.averageBytesPerSecond)
-    const parts = []
-    // A failed root operation has no successful counts. Printing "0 files •
-    // 0 folders" on the error only adds noise; counts appear once at least
-    // one file or folder was actually handled.
-    if (Number.isFinite(files) && files > 0) parts.push(files + (files === 1 ? " file" : " files"))
-    if (Number.isFinite(folders) && folders > 0) parts.push(folders + (folders === 1 ? " folder" : " folders"))
-    if (Number.isFinite(bytes) && bytes > 0) parts.push(FilePickerModel.formatSize(bytes))
-    if (Number.isFinite(duration) && duration > 0) parts.push((duration / 1000).toFixed(1) + " s")
-    if (Number.isFinite(rate) && rate > 0) parts.push(FilePickerModel.formatSize(rate) + "/s avg")
-    return parts.length > 0 ? parts.join(" • ") : String(fallbackLabel ?? "")
+    return Operations.summaryLine(result, fallbackLabel)
   }
 
-  // Counts are the one part of an operation notice that changes value. Keep
-  // the plain strings above for tests and copy, and build the displayed form
-  // here so the amount, never the whole sentence, carries the accent.
   function _accentCounts(text) {
-    const raw = String(text ?? "")
-    if (raw === "") return ""
-    const accent = String(Ui.solid("accent")).replace(/"/g, "")
-    return raw.replace(/(\d[\d,]*(?:\/\d[\d,]*)?)(\s+(?:files?|folders?)\b)/g,
-      '<font color="' + accent + '">$1</font>$2')
+    return Operations.accentCounts(text, Ui.solid("accent"))
   }
 
   // The result formatter owns the copy, move and trash wording. Selection,
