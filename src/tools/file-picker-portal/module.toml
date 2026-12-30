@@ -18,6 +18,7 @@ source = [
 tests = [
   "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh",
   "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh",
+  "src/tools/file-picker-portal/tests/unit/picker-places-logic.test.mjs",
 ]
 fixtures = []
 
@@ -55,3 +56,12 @@ artifacts = ["tool/file-picker-portal"]
 deadline_s = 300
 initial_estimate_s = 20
 # END MIGRATED TARGETS
+
+[[target]]
+id = "tool/file-picker-portal/unit/picker-places-logic"
+file = "src/tools/file-picker-portal/tests/unit/picker-places-logic.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2

@@ -192,15 +192,15 @@ function networkRowIcon(row) {
   return "link"
 }
 
-function portableRows(allRows) {
-  return allRows.filter(function(row) { return Boolean(row?.portable) }).map(function(row) {
+function portableRows(allRows, portableRow) {
+  return allRows.filter(function(row) { return Boolean(portableRow(row)) }).map(function(row) {
     return Object.assign({}, row, { removable: true, portable: true,
       path: String(row.uri ?? row.path ?? ""), device: String(row.uri ?? "") })
   })
 }
 
-function networkOnlyRows(allRows) {
-  return allRows.filter(function(row) { return !row?.portable })
+function networkOnlyRows(allRows, portableRow) {
+  return allRows.filter(function(row) { return !portableRow(row) })
 }
 
 if (typeof module !== "undefined") {
