@@ -22,9 +22,9 @@ maintained successor and reads `mkdocs.yml`.
    excluded from the MkDocs build, site and search via `exclude_docs` in
    `mkdocs.yml`. They still live in this repository and must keep their
    relative links and named paths true; they are reviewed in normal code
-   review and by any path/guide checks, not by MkDocs strict link validation.
-   `AGENTS.md` is the root repository guide and is not part of the published
-   site.
+   review, not by MkDocs strict link validation (no guide path checker exists
+   yet; see `docs/design/phase-0-baseline.md`). `AGENTS.md` is the root
+   repository guide and is not part of the published site.
 3. **Tracking policy:** no committed specs or handoffs. In-progress specs and
    plans live in GitHub issues/PRs; known bugs live in issues; agent scratch
    lives in `.work/` (gitignored); lasting facts live in `docs/design/` or
@@ -32,9 +32,11 @@ maintained successor and reads `mkdocs.yml`.
    root. Nested `AGENTS.md` and `HANDOFF.md` files are not committed. Legacy
    suites read some `ARCHITECTURE.md` files, so those stay in place (stubs
    are acceptable) until their consumers are updated; see `AGENTS.md`.
-4. **Docs CI:** `.github/workflows/docs.yml` deploys only from `master` on
-   changes to `docs/**`, `mkdocs.yml` or the workflow itself (plus manual
-   `workflow_dispatch`, which the job guard skips unless the ref is
+4. **Docs CI:** `.github/workflows/docs.yml` runs a build-only
+   `mkdocs build --strict` job on pull requests touching `docs/**`,
+   `mkdocs.yml` or the workflow itself, with `contents: read` and no Pages
+   permissions. Deployment runs only from `master` on the same paths (plus
+   manual `workflow_dispatch`, which the job guard skips unless the ref is
    `refs/heads/master`), with `contents: read`, `pages: write`, `id-token:
    write`, the `github-pages` environment, a non-cancelling `pages`
    concurrency group, `persist-credentials: false`, full-SHA action pins,
@@ -57,8 +59,9 @@ maintained successor and reads `mkdocs.yml`.
 
 - Internal design pages can name source paths and issue/PR history without
   exposing them on the user site; broken links in those pages are caught by
-  review and guide checks rather than MkDocs.
-- `docs.yml` fails on broken published links, malformed nav, or unpinned
-  drift; the workflow no longer runs on the obsolete `main` branch.
+  review rather than MkDocs.
+- `docs.yml` validates published links, nav and strict builds on PRs and
+  fails deployment on broken links or unpinned drift; the workflow no longer
+  runs on the obsolete `main` branch.
 - The documentation toolchain has an explicit expiry date and a named
   successor to evaluate instead of silently running past upstream EOL.

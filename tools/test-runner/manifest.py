@@ -586,7 +586,7 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
     errors.extend(gerrs)
     all_files = _files(root)
     manifest_paths = sorted(root / rel for rel in all_files
-                            if rel.endswith("module.toml"))
+                            if rel == "module.toml" or rel.endswith("/module.toml"))
     modules: list[ModuleSpec] = []
     seen_ids: dict[str, str] = {}
     for mp in manifest_paths:
@@ -1237,8 +1237,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check-catalog", default=None, help="fail if generated catalog differs from file")
     ap.add_argument("--codeowners", default=None, help="write generated CODEOWNERS")
     ap.add_argument("--check-codeowners", default=None, help="fail if generated CODEOWNERS differs from file")
-    ap.add_argument("--agents", default=None, help="write root AGENTS.md with the generated module map")
-    ap.add_argument("--check-agents", default=None, help="fail if AGENTS.md module map differs from generated output")
+    agents_args = ap.add_mutually_exclusive_group()
+    agents_args.add_argument("--agents", default=None, help="write root AGENTS.md with the generated module map")
+    agents_args.add_argument("--check-agents", default=None, help="fail if AGENTS.md module map differs from generated output")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
     modules, gov, plan, errors = validate_repo(root)

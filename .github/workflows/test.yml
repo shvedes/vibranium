@@ -11,7 +11,9 @@
 #     `ci/select_artifacts.py`, `ci/summary.py`, runner aggregate, package
 #     and session providers) run from a separate checkout pinned to the
 #     trusted base SHA; PR artifacts/plans cross a versioned interface and
-#     missing/mismatched inputs fail closed;
+#     missing/mismatched inputs fail closed. The history job is the sole
+#     exception: it runs `ci/test_history.py` from the default checkout and
+#     is restricted to refs/heads/master at the job, step and script level;
 #   * residual trust surface: the PR-controlled workflow file itself and
 #     `ci/Dockerfile` (built on cache miss) still execute on the runner host
 #     until full relocation; changes to `.github/workflows/` or `ci/` require
