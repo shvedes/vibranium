@@ -112,6 +112,49 @@ QtObject {
     if (holder.contextMenuOpen || holder.tabMenuOpen || holder.sidebarMenuOpen)
       failures.push("closeContextMenus did not clear menu flags")
 
+    // Signature state and actions delegate to the extracted signatures
+    // component while the holder keeps authoritative properties and verbs.
+    if (holder.signatures === null || holder.signatures === undefined
+        || holder.signatures.win !== holder)
+      failures.push("signatures component not wired to holder")
+    if (holder._hasStroke([[[0.1, 0.1], [0.2, 0.2]]]) !== true)
+      failures.push("_hasStroke did not accept a drawn stroke")
+    if (holder._hasStroke([[[0.1, 0.1]]]) !== false)
+      failures.push("_hasStroke accepted a single-point stroke")
+    if (typeof holder._signatureFingerprint({ kind: "typed", text: "A" }) !== "string")
+      failures.push("_signatureFingerprint did not return a string")
+    if (holder._validateStoredSigningKey() !== false || holder.signatureKeyValid !== false)
+      failures.push("_validateStoredSigningKey did not gate unsupported signing")
+
+    holder.signatureLibrary = [
+      { kind: "typed", text: "Ada", style: "script", color: "#1d1d1d", strokes: [], aspect: 3 }
+    ]
+    if (holder.useSavedSignature(0) !== true || holder.signatureText !== "Ada")
+      failures.push("useSavedSignature did not adopt the saved signature")
+    if (!holder.signatureMatchesCurrent(holder.signatureLibrary[0]))
+      failures.push("signatureMatchesCurrent diverged after useSavedSignature")
+
+    holder.openSignatureDialog(false, false)
+    if (holder.activeDialog !== "signature" || holder.dlgSigKind !== "typed")
+      failures.push("openSignatureDialog did not initialize the draft")
+    holder.sigPickKind("drawn")
+    holder.sigStrokeStart(0.1, 0.2)
+    holder.sigStrokeMove(0.5, 0.6)
+    if (!holder.signatureDraftReady)
+      failures.push("drawn signature draft was not ready")
+    holder.sigUndoStroke()
+    if (holder.signatureDraftReady)
+      failures.push("sigUndoStroke did not clear draft readiness")
+    holder.sigStrokeStart(0.1, 0.2)
+    holder.sigStrokeMove(0.5, 0.6)
+    holder.clearSignatureDraft()
+    if (holder.dlgStrokes.length !== 0 || holder.signatureDraftReady)
+      failures.push("clearSignatureDraft did not reset strokes")
+    holder.cancelDialog()
+    holder.removeSavedSignature(0)
+    if (holder.signatureLibrary.length !== 0)
+      failures.push("removeSavedSignature did not remove the entry")
+
     // No document: chrome sections that depend on a document stay hidden.
     if (_count(holder.content, "documentViewerDropOverlay") !== 1)
       failures.push("drop overlay missing")

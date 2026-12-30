@@ -60,12 +60,15 @@ The application exposes:
   document prompts before closing.
 
 `DocumentViewerWindow.qml` remains the single authoritative state owner and
-public verb surface. Its visual chrome, keyboard shortcuts and context-menu /
-OCR helpers are split into `DocumentViewerWindowChrome.qml`,
-`DocumentViewerShortcuts.qml` and `DocumentViewerMenus.qml` (registered in
+public verb surface. Its visual chrome, keyboard shortcuts, context-menu /
+OCR helpers and signature actions are split into
+`DocumentViewerWindowChrome.qml`, `DocumentViewerShortcuts.qml`,
+`DocumentViewerMenus.qml` and `DocumentViewerSignatures.qml` (registered in
 `qml/DocumentViewer/qmldir`). Each receives `win: root` and reads/writes state
 only through the holder; chrome item references are published back as readonly
-properties so holder functions keep one path to live objects.
+properties so holder functions keep one path to live objects. The holder
+retains thin delegating wrappers for extracted verbs so external callers keep
+one stable API.
 
 ## Editing and state
 
