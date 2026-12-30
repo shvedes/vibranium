@@ -43,6 +43,11 @@ VALID_STATUSES = frozenset({"OK", "FAIL", "BLOCK", "TIMEOUT", "ERROR", "CRASH",
 TARGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 MAX_LINE_BYTES = 256 * 1024
 MAX_RESULTS_BYTES = 32 * 1024 * 1024
+# Trusted orphan-branch history files are this module's own append log:
+# a year of raw records at current run volume is tens of MiB, so update
+# reads them under a higher intake cap and trims the oldest records to
+# MAX_RESULTS_BYTES on write instead of wedging at the results bound.
+MAX_HISTORY_BYTES = 256 * 1024 * 1024
 MAX_RAW_RECORDS = 200000
 
 
@@ -81,8 +86,23 @@ def _line_within_bound(line: str, max_bytes: int) -> bool:
 
 def _atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _run_order(run_id: str) -> tuple[int, str]:
+    """Numeric run ordering: workflow run ids are `<number>-<attempt>`, so
+    lexicographic order breaks across digit-length boundaries (`10` must
+    sort after `9`). Non-numeric ids sort before numeric ones."""
+    head = str(run_id).split("-", 1)[0]
+    return (int(head), str(run_id)) if head.isdigit() else (-1, str(run_id))
 
 
 def raw_record(rec: dict, *, platform: str, image_digest: str,
@@ -205,9 +225,16 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
     The streak key is target+platform so a new image digest does not reset it;
     the latest image digest is recorded as informational data.
     """
+    # Preserve only current-scheme entries: the key must be the
+    # target+platform recovery key of the entry's own target/platform.
+    # Legacy result-key (image-scoped) entries and corrupt entries are
+    # pruned here instead of surviving forever.
     keys = {
         k: dict(v) for k, v in (recovery or {}).items()
         if isinstance(v, dict)
+        and isinstance(v.get("target"), str) and v.get("target")
+        and isinstance(v.get("platform"), str) and v.get("platform")
+        and k == recovery_key(v["target"], v["platform"])
     } if isinstance(recovery, dict) else {}
     if not full_gate:
         return keys
@@ -219,7 +246,8 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
             continue
         by_key.setdefault(recovery_key(tid, platform), []).append(r)
     for k, rows in by_key.items():
-        ordered = sorted(rows, key=lambda r: (r.get("day", ""), r.get("run_id", "")))
+        ordered = sorted(
+            rows, key=lambda r: (r.get("day", ""), _run_order(r.get("run_id", ""))))
         streak = 0
         for r in ordered:
             if r.get("gate_kind") not in TRUSTED_UPDATE_GATES:
@@ -247,8 +275,31 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
     return keys
 
 
-def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES) -> list[dict]:
+def _trim_oldest_rows(rows: list[dict], max_bytes: int) -> tuple[list[dict], int]:
+    """Drop oldest (front) rows until the serialized size fits max_bytes.
+
+    Raw history is append-ordered, so the front is the oldest run data;
+    aggregates are recomputed from what remains.
+    """
+    kept = list(rows)
+    total = sum(len((json.dumps(r, sort_keys=True) + "\n").encode("utf-8"))
+                for r in kept)
+    dropped = 0
+    while kept and total > max_bytes:
+        row = kept.pop(0)
+        total -= len((json.dumps(row, sort_keys=True) + "\n").encode("utf-8"))
+        dropped += 1
+    return kept, dropped
+
+
+def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES, *,
+               tolerant: bool = False) -> list[dict]:
+    """Read history JSONL rows. In tolerant mode (the trusted `update`
+    path) corrupt or unsupported existing lines are dropped and reported
+    on stderr instead of wedging every later update; strict mode (the
+    `check`/`read` paths) still fails on them."""
     rows: list[dict] = []
+    dropped = 0
     total = 0
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         while True:
@@ -260,10 +311,22 @@ def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES) -> list[dict]:
                 raise ValueError(f"history file exceeds intake bound: {path}")
             if not line.strip():
                 continue
-            obj = json.loads(line)
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                if not tolerant:
+                    raise
+                dropped += 1
+                continue
             if not isinstance(obj, dict) or obj.get("schema") != SCHEMA:
-                raise ValueError(f"unsupported history record in {path}")
+                if not tolerant:
+                    raise ValueError(f"unsupported history record in {path}")
+                dropped += 1
+                continue
             rows.append(obj)
+    if dropped:
+        print(f"test-history: dropped {dropped} corrupt record(s) from {path}",
+              file=sys.stderr)
     return rows
 
 
@@ -317,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
 
     rp = sub.add_parser("repair", help="drop corrupt history lines and reset invalid recovery")
     rp.add_argument("--history-dir", required=True)
+    rp.add_argument("--trusted", action="store_true",
+                    help="required acknowledgment that this runs in the trusted workflow")
 
     args = ap.parse_args(argv)
     if args.cmd == "update":
@@ -332,11 +397,29 @@ def main(argv: list[str] | None = None) -> int:
         history = Path(args.history_dir)
         history.mkdir(parents=True, exist_ok=True)
         try:
-            raw = read_jsonl(history / "raw.jsonl") if (history / "raw.jsonl").is_file() else []
-            aggs = (read_jsonl(history / "aggregates.jsonl")
+            # Tolerant reads: one corrupt existing line must not wedge every
+            # later trusted update; dropped lines are reported on stderr
+            # and disappear from the rewritten files below.
+            raw = (read_jsonl(history / "raw.jsonl", MAX_HISTORY_BYTES, tolerant=True)
+                   if (history / "raw.jsonl").is_file() else [])
+            aggs = (read_jsonl(history / "aggregates.jsonl", MAX_HISTORY_BYTES,
+                               tolerant=True)
                     if (history / "aggregates.jsonl").is_file() else [])
-            rec = (json.loads((history / "recovery.json").read_text(encoding="utf-8"))
-                   if (history / "recovery.json").is_file() else {"schema": SCHEMA, "keys": {}})
+            # recovery.json self-heals like the JSONL files: a corrupt or
+            # non-object recovery file resets to empty keys (recomputed
+            # from raw below) instead of wedging every trusted update.
+            rec = {"schema": SCHEMA, "keys": {}}
+            if (history / "recovery.json").is_file():
+                try:
+                    parsed = json.loads(
+                        (history / "recovery.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    parsed = None
+                if isinstance(parsed, dict):
+                    rec = parsed
+                else:
+                    print("test-history: recovery.json unreadable or not an "
+                          "object; resetting recovery state", file=sys.stderr)
             seen_ids = {r.get("run_id") for r in raw}
             if args.run_id not in seen_ids:
                 for rp in args.results:
@@ -350,6 +433,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"history update failed: {exc}", file=sys.stderr)
             return 2
         raw, aggs = prune(raw, aggs, day)
+        raw, trimmed = _trim_oldest_rows(raw, MAX_RESULTS_BYTES)
+        if trimmed:
+            print(f"test-history: trimmed {trimmed} oldest raw record(s) "
+                  "to fit the intake bound", file=sys.stderr)
         aggs = recompute_aggregates(raw, day)
         recovery = {"schema": SCHEMA,
                     "keys": update_recovery(raw, rec.get("keys", {}),
@@ -364,14 +451,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "repair":
+        if not args.trusted:
+            print("test-history repair is a trusted-workflow operation "
+                  "(pass --trusted)", file=sys.stderr)
+            return 2
         history = Path(args.history_dir)
         history.mkdir(parents=True, exist_ok=True)
         dropped = 0
+        required_keys = {
+            "raw.jsonl": {"day", "target", "platform", "key", "status"},
+            "aggregates.jsonl": {"target", "platform", "image", "key", "window_end"},
+        }
         for name in ("raw.jsonl", "aggregates.jsonl"):
             path = history / name
             kept = []
             if path.is_file():
-                for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if path.stat().st_size > MAX_HISTORY_BYTES:
+                    print(f"test-history repair: {path} exceeds intake bound",
+                          file=sys.stderr)
+                    return 2
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                # Oversize logs trim from the front (oldest first) instead
+                # of failing: the tail is the window aggregates still use.
+                total = sum(len(line.encode("utf-8", "replace")) + 1 for line in lines)
+                while lines and total > MAX_RESULTS_BYTES:
+                    total -= len(lines.pop(0).encode("utf-8", "replace")) + 1
+                    dropped += 1
+                for line in lines:
                     if not line.strip():
                         continue
                     try:
@@ -379,7 +485,8 @@ def main(argv: list[str] | None = None) -> int:
                     except ValueError:
                         dropped += 1
                         continue
-                    if isinstance(obj, dict) and obj.get("schema") == SCHEMA:
+                    if (isinstance(obj, dict) and obj.get("schema") == SCHEMA
+                            and required_keys[name] <= set(obj)):
                         kept.append(obj)
                     else:
                         dropped += 1

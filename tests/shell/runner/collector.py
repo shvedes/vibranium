@@ -429,12 +429,20 @@ class Collector:
             record["finished_at"] = iso_now()
         # Bind every result row to the run's provenance (source/merge SHA,
         # image, plan, bundle, shard, selection reason). Record-specific
-        # fields take precedence over run-level values.
+        # non-empty fields take precedence over run-level values, but the
+        # empty defaults make_record stamps on provenance fields (notably
+        # plan_digest="") must never clobber the run's bound values:
+        # skipped rows built by hand-rolled paths go through make_record
+        # without a digest, and the aggregate rejects empty plan_digest.
         bound = {k: v for k, v in self.provenance.items()
                  if v is not None and k in RESULT_PROVENANCE_KEYS}
         bound.update({"type": "result", "schema": SCHEMA_VERSION,
                       "run_id": self.run_id, "profile": self.profile})
-        bound.update(record)
+        for key, value in record.items():
+            if (key in RESULT_PROVENANCE_KEYS and value in (None, "")
+                    and bound.get(key) not in (None, "")):
+                continue
+            bound[key] = value
         self._write_raw(bound)
         self.records.append(bound)
         if not self.quiet:

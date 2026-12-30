@@ -118,6 +118,24 @@ class SessionProviderCase(unittest.TestCase):
             rows = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
             self.assertTrue(all(r["status"] == "BLOCK" for r in rows))
 
+    def test_cli_malformed_profile_writes_block_results(self):
+        # Decision 0013: a malformed profile is BLOCK gate debt with a
+        # results file, never a traceback and no file.
+        run = importlib.util.spec_from_file_location(
+            "session_run", str(PROVIDERS / "session/run.py"))
+        mod = importlib.util.module_from_spec(run)
+        run.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as td:
+            profile = Path(td) / "profile.json"
+            profile.write_text(json.dumps({"extra": 5}), encoding="utf-8")
+            out = Path(td) / "session.jsonl"
+            rc = mod.main(["--packages-dir", td, "--results", str(out),
+                           "--profile", str(profile)])
+            self.assertEqual(rc, 2)
+            rows = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 3)
+            self.assertTrue(all(r["status"] == "BLOCK" for r in rows))
+
 
 if __name__ == "__main__":
     unittest.main()

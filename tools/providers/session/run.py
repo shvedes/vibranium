@@ -21,15 +21,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.profile:
         try:
             profile = load_profile(Path(args.profile))
-        except ValueError as exc:
-            print(f"session provider: {exc}", file=sys.stderr)
+        except (ValueError, TypeError) as exc:
+            # Decision 0013: an unavailable/malformed session provider is
+            # explicit BLOCK gate debt, never an absent results file. Write
+            # one BLOCK record per requested hook before failing.
+            reason = f"VM profile could not be loaded: {exc}"
+            rows = [make_record(f"session/compositor/{h}", "BLOCK", reason)
+                    for h in hooks]
+            out = Path(args.results)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows),
+                           encoding="utf-8")
+            print(f"session provider: {reason}", file=sys.stderr)
             return 2
         rows = [run_profile(profile, hook=h) for h in hooks]
     else:
         pkgs = Path(args.packages_dir)
         manifest = pkgs / "manifest.json"
-        has_pkgs = manifest.is_file() and bool(
-            (json.loads(manifest.read_text(encoding="utf-8")) or {}).get("packages"))
+        try:
+            manifest_data = (json.loads(manifest.read_text(encoding="utf-8"))
+                             if manifest.is_file() else None)
+        except (OSError, ValueError):
+            manifest_data = None
+        has_pkgs = bool(
+            (manifest_data or {}).get("packages")
+            if isinstance(manifest_data, dict) else False)
         reason = ("pinned Arch qcow2 image and KVM runner not provisioned"
                   if not has_pkgs else
                   "no pinned Arch qcow2 VM profile configured for this run")

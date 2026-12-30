@@ -11,12 +11,23 @@ ruleset_name="master protection"
 
 # Approval separation follows governance.toml: with one maintainer GitHub
 # cannot accept a self-approval, so the ruleset leaves approvals and Code Owner
-# review off; when a second maintainer is added it turns them on.
-maintainer_count="$(python3 - <<'PY' 2>/dev/null || echo 1
+# review off; when a second maintainer is added it turns them on. A governance
+# file that cannot be read fails loudly instead of silently downgrading to
+# sole-maintainer mode.
+if ! maintainer_count="$(python3 - <<'PY'
 import tomllib
-print(max(1, len(tomllib.load(open("governance.toml", "rb")).get("maintainers", []))))
+print(len(tomllib.load(open("governance.toml", "rb")).get("maintainers", [])))
 PY
-)"
+)"; then
+  echo "setup_github: cannot read maintainers from governance.toml" >&2
+  exit 1
+fi
+case "$maintainer_count" in
+  ''|*[!0-9]*)
+    echo "setup_github: invalid maintainer count from governance.toml: $maintainer_count" >&2
+    exit 1
+    ;;
+esac
 if [ "$maintainer_count" -gt 1 ]; then
   required_approvals=1
   require_code_owner_review=true
@@ -59,7 +70,8 @@ fi
 # review is disabled; the aggregate gate and merge queue remain mandatory.
 payload_file="$(mktemp)"
 err_file="$(mktemp)"
-trap 'rm -f "$payload_file" "$err_file"' EXIT
+readback_file="$(mktemp)"
+trap 'rm -f "$payload_file" "$err_file" "$readback_file"' EXIT
 cat > "$payload_file" <<JSON
 {
   "name": "$ruleset_name",
@@ -128,9 +140,12 @@ apply_ruleset() {
 fallback_used=0
 if ! apply_ruleset "$payload_file" 2>"$err_file"; then
   # Only a merge-queue-unsupported response permits the proposal-v5 fallback:
-  # require the full aggregate gate on every pull request. Any other API error
-  # fails loudly instead of silently stripping the rule.
-  if ! grep -Eqi 'merge[ _-]?queue' "$err_file"; then
+  # require the full aggregate gate on every pull request. The error must
+  # name merge queue as unavailable/unsupported; any other API error (auth,
+  # validation echoing the field name, ...) fails loudly instead of
+  # silently stripping the rule.
+  if ! grep -Eqi 'merge[ _-]?queue' "$err_file" \
+      || ! grep -Eqi 'not[- ]?(enabled|available|supported)|unsupported|unavailable' "$err_file"; then
     cat "$err_file" >&2
     exit 1
   fi
@@ -149,26 +164,43 @@ RULESET_PY
   echo "merge queue rule unavailable; full aggregate gate remains required on every PR" >&2
 fi
 if [ -n "$ruleset_id" ]; then
-  ruleset_json="$(gh api "repos/$repo/rulesets/$ruleset_id")" || {
+  # Read back through a file, not a pipe: `python3 - <<EOF` takes its program
+  # from the heredoc, so a stdin pipe would be overridden by the heredoc
+  # redirection and the verifier would read EOF instead of the ruleset.
+  gh api "repos/$repo/rulesets/$ruleset_id" > "$readback_file" || {
     echo "could not read back ruleset '$ruleset_name' ($ruleset_id)" >&2
     exit 1
   }
-  if ! printf '%s' "$ruleset_json" | python3 - "$aggregate_check" "$fallback_used" <<'RULESET_READBACK'
+  if ! python3 - "$readback_file" "$aggregate_check" "$fallback_used" \
+      "$branch" "$required_approvals" "$require_code_owner_review" <<'RULESET_READBACK'
 import json, sys
-check, fallback = sys.argv[1], sys.argv[2] == "1"
-data = json.load(sys.stdin)
+path, check = sys.argv[1], sys.argv[2]
+fallback = sys.argv[3] == "1"
+branch, approvals = sys.argv[4], int(sys.argv[5])
+code_owner = sys.argv[6] == "true"
+data = json.load(open(path, encoding="utf-8"))
+if data.get("enforcement") != "active":
+    raise SystemExit(f"ruleset read-back enforcement is {data.get('enforcement')!r}, expected 'active'")
+include = data.get("conditions", {}).get("ref_name", {}).get("include", [])
+if f"refs/heads/{branch}" not in include:
+    raise SystemExit(f"ruleset read-back missing branch condition for {branch!r}: {include!r}")
 rules = data.get("rules", [])
-types = {r.get("type") for r in rules}
+by_type = {r.get("type"): r for r in rules if isinstance(r, dict)}
+for required in ("deletion", "non_fast_forward", "pull_request", "required_status_checks"):
+    if required not in by_type:
+        raise SystemExit(f"ruleset read-back missing {required} rule")
+pr = by_type["pull_request"].get("parameters", {})
+if pr.get("required_approving_review_count") != approvals:
+    raise SystemExit("ruleset read-back approving-review count mismatch")
+if bool(pr.get("require_code_owner_review")) != code_owner:
+    raise SystemExit("ruleset read-back code-owner review flag mismatch")
 checks = set()
-for rule in rules:
-    if rule.get("type") == "required_status_checks":
-        params = rule.get("parameters", {})
-        for item in params.get("required_status_checks", []):
-            if isinstance(item, dict) and isinstance(item.get("context"), str):
-                checks.add(item["context"])
+for item in by_type["required_status_checks"].get("parameters", {}).get("required_status_checks", []):
+    if isinstance(item, dict) and isinstance(item.get("context"), str):
+        checks.add(item["context"])
 if check not in checks:
     raise SystemExit(f"ruleset read-back missing required check {check!r}")
-if not fallback and "merge_queue" not in types:
+if not fallback and "merge_queue" not in by_type:
     raise SystemExit("ruleset read-back missing merge_queue rule")
 RULESET_READBACK
   then

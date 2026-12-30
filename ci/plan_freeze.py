@@ -135,6 +135,8 @@ def freeze_plan(static_plan: dict, case_manifest: dict | None = None,
         ids.add(tid)
         if not isinstance(t.get("profiles"), list):
             errors.append(f"static plan target {tid!r} has no profiles list")
+        elif not t["profiles"]:
+            errors.append(f"static plan target {tid!r} has an empty profiles list")
         clean_targets.append(dict(t))
     cases_by_target: dict[str, list[str]] = {}
     if case_manifest is not None:
