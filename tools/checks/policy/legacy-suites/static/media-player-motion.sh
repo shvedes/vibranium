@@ -83,6 +83,7 @@ COMMON_QLDIR_SRC="$(<"$COMMON_QLDIR")"
 SHORTCUTS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerShortcuts.qml"; SHORTCUTS_SRC="$(<"$SHORTCUTS")"
 WELCOME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcome.qml"; WELCOME_SRC="$(<"$WELCOME")"
 OVERLAYS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerOverlays.qml"; OVERLAYS_SRC="$(<"$OVERLAYS")"
+CHROME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerChrome.qml"; CHROME_SRC="$(<"$CHROME")"
 
 t_section "the holder exposes one gate read from the global switch"
 t_contains "the holder declares animOn from MotionPolicy" "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
@@ -112,43 +113,49 @@ t_section "the toolbar splits navigation from session controls"
 t_not_contains "the useless window title is gone" 'text: "IMAGE VIEWER"' "$SRC"
 t_not_contains "the brand copy is gone" "IMAGE VIEWER" "$SRC"
 t_contains "the window title is the app, not the file" 'title: "Media Player"' "$SRC"
-t_contains "a fill spacer separates the two clusters" "Item { Layout.fillWidth: true }" "$SRC"
-NAV_LINE="$(grep -n 'tip:.*"Previous file (Left)"' "$WINDOW" | head -1 | cut -d: -f1)"
-SPACER_LINE="$(grep -n 'Item { Layout.fillWidth: true }' "$WINDOW" | head -1 | cut -d: -f1)"
-EDIT_LINE="$(grep -n 'id: imageEditBtn' "$WINDOW" | head -1 | cut -d: -f1)"
+t_contains "the holder declares the chrome geometry" \
+  "readonly property int toolbarMinW: Math.ceil(chrome.liveToolbarRow.implicitWidth + 24)" "$SRC"
+t_contains "a fill spacer separates the two clusters" "Item { Layout.fillWidth: true }" "$CHROME_SRC"
+NAV_LINE="$(grep -n 'tip:.*"Previous file (Left)"' "$CHROME" | head -1 | cut -d: -f1)"
+SPACER_LINE="$(grep -n 'Item { Layout.fillWidth: true }' "$CHROME" | head -1 | cut -d: -f1)"
+EDIT_LINE="$(grep -n 'id: imageEditBtn' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "navigation and scale sit before the spacer" "true" \
   "$([ -n "$NAV_LINE" ] && [ -n "$SPACER_LINE" ] && [ "$NAV_LINE" -lt "$SPACER_LINE" ] && echo true || echo false)"
 t_eq "the session controls sit after it" "true" \
   "$([ -n "$SPACER_LINE" ] && [ -n "$EDIT_LINE" ] && [ "$SPACER_LINE" -lt "$EDIT_LINE" ] && echo true || echo false)"
 t_contains "divider leading space animates with toolbar presence" \
-  "Layout.leftMargin: (divider.parent === toolbarRow ? 9 : 4) * divider.presence" "$SRC"
-t_contains "divider trailing space animates with toolbar presence" "Layout.rightMargin: 4 * divider.presence" "$SRC"
-EDIT_DIVIDER_LINE="$(grep -n 'id: imageEditBtn' "$WINDOW" | head -1 | cut -d: -f1)"
-AUTOHIDE_LINE="$(grep -n 'tip: root.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$WINDOW" | head -1 | cut -d: -f1)"
-EDIT_END_LINE="$(awk -v start="$EDIT_DIVIDER_LINE" 'NR > start && /ToolDivider \{\}/ { print NR; exit }' "$WINDOW")"
+  "Layout.leftMargin: (divider.parent === toolbarRow ? 9 : 4) * divider.presence" "$CHROME_SRC"
+t_contains "divider trailing space animates with toolbar presence" "Layout.rightMargin: 4 * divider.presence" "$CHROME_SRC"
+EDIT_DIVIDER_LINE="$(grep -n 'id: imageEditBtn' "$CHROME" | head -1 | cut -d: -f1)"
+AUTOHIDE_LINE="$(grep -n 'tip: root.holder.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$CHROME" | head -1 | cut -d: -f1)"
+EDIT_END_LINE="$(awk -v start="$EDIT_DIVIDER_LINE" 'NR > start && /ToolDivider \{\}/ { print NR; exit }' "$CHROME")"
 t_eq "a separator closes the Edit group" "true" \
   "$([ -n "$EDIT_END_LINE" ] && [ "$EDIT_END_LINE" -lt "$AUTOHIDE_LINE" ] && echo true || echo false)"
-t_contains "previous uses a Lucide chevron-left" 'names: ["chevron-left"]' "$SRC"
-t_contains "next uses a Lucide chevron-right" 'names: ["chevron-right"]' "$SRC"
+t_contains "previous uses a Lucide chevron-left" 'names: ["chevron-left"]' "$CHROME_SRC"
+t_contains "next uses a Lucide chevron-right" 'names: ["chevron-right"]' "$CHROME_SRC"
 t_contains "the arrows are quiet without a picture" \
   "readonly property bool canStepFile: root.hasFile && !root._homeTransition" "$SRC"
-t_contains "zoom out uses Lucide zoom-out" 'names: ["zoom-out"]' "$SRC"
-t_contains "zoom in uses Lucide zoom-in" 'names: ["zoom-in"]' "$SRC"
-t_not_contains "the Fit to window button is gone" 'tip: "Fit to window"' "$SRC"
-t_contains "reset view uses the refresh glyph" 'names: ["update"]' "$SRC"
-t_contains "rotation uses the Lucide rotate pair" 'names: ["rotate-ccw"]' "$SRC"
-t_contains "the second rotation uses Lucide rotate-cw" 'names: ["rotate-cw"]' "$SRC"
-t_contains "the edit affordance stays a pencil/brush icon" 'name: "pencil"' "$SRC"
-t_contains "the auto-hide state shows a closed eye" 'name: root.autoHideChrome ? "eye-closed" : "eye"' "$SRC"
-t_contains "the auto-hide glyph takes the accent while active" 'colorKey: parent.active ? "accent" : "foreground_0"' "$SRC"
-t_contains "fullscreen follows the live compositor state" 'names: root.fullscreen ? ["minimize"] : ["maximize"]' "$SRC"
+t_contains "zoom out uses Lucide zoom-out" 'names: ["zoom-out"]' "$CHROME_SRC"
+t_contains "zoom in uses Lucide zoom-in" 'names: ["zoom-in"]' "$CHROME_SRC"
+t_not_contains "the Fit to window button is gone" 'tip: "Fit to window"' "$CHROME_SRC"
+t_contains "reset view uses the refresh glyph" 'names: ["update"]' "$CHROME_SRC"
+t_contains "rotation uses the Lucide rotate pair" 'names: ["rotate-ccw"]' "$CHROME_SRC"
+t_contains "the second rotation uses Lucide rotate-cw" 'names: ["rotate-cw"]' "$CHROME_SRC"
+t_contains "the edit affordance stays a pencil/brush icon" 'name: "pencil"' "$CHROME_SRC"
+t_contains "the auto-hide state shows a closed eye" \
+  'name: root.holder.autoHideChrome ? "eye-closed" : "eye"' "$CHROME_SRC"
+t_contains "the auto-hide glyph takes the accent while active" \
+  'colorKey: parent.active ? "accent" : "foreground_0"' "$CHROME_SRC"
+t_contains "fullscreen follows the live compositor state" \
+  'names: root.holder.fullscreen ? ["minimize"] : ["maximize"]' "$CHROME_SRC"
 t_contains "the topbar rotation pair waits for a decoded, idle image" \
-  "enabled: root.imageLoaded && !root.editMode && !root.exportBusy" "$SRC"
+  "enabled: root.holder.imageLoaded && !root.holder.editMode && !root.holder.exportBusy" "$CHROME_SRC"
 t_contains "the topbar info toggle names both states and its key" \
-  'tip: root.infoOpen ? "Hide file info (I)" : "File info (I)"' "$SRC"
-t_contains "the info toggle is active while the rail is open" "active: root.infoOpen" "$SRC"
-t_contains "the toggle lives beside Edit in the top bar" 'tip: root.infoOpen ? "Hide file info (I)"' "$SRC"
-t_contains "toolbar controls are a reasonable 18px" "size: 18" "$SRC"
+  'tip: root.holder.infoOpen ? "Hide file info (I)" : "File info (I)"' "$CHROME_SRC"
+t_contains "the info toggle is active while the rail is open" "active: root.holder.infoOpen" "$CHROME_SRC"
+t_contains "the toggle lives beside Edit in the top bar" \
+  'tip: root.holder.infoOpen ? "Hide file info (I)"' "$CHROME_SRC"
+t_contains "toolbar controls are a reasonable 18px" "size: 18" "$CHROME_SRC"
 
 t_section "auto-hide and edge hover drive both bars"
 t_contains "the holder declares the auto-hide preference" "property bool autoHideChrome: editPrefs.autoHide === true" "$SRC"
@@ -171,20 +178,13 @@ t_contains "the reveal band is the whole status bar height" "readonly property i
 t_contains "the whole bottom band reveals the status bar" "point.position.y >= content.height - root.edgeRevealBottom" "$SRC"
 t_contains "the edit dock's footer is not a status-bar reveal zone" \
   "root.hoverNearBottom = point.position.x < dockLeft" "$SRC"
-t_contains "the toolbar tracks its own hover" \
-  "root.toolbarHovered = hovered" "$SRC"
-t_contains "the status bar tracks its own hover" \
-  "root.statusbarHovered = hovered" "$SRC"
-t_contains "the toolbar slides offscreen when hidden" \
-  "y: root.topbarShown ? 0 : -height - 2" "$SRC"
-t_contains "the status bar slides offscreen when hidden" \
-  "y: root.statusbarShown ? 0 : height + 2" "$SRC"
-t_contains "the status strip is anchored to the window bottom" \
-  "anchors.bottom: parent.bottom" "$SRC"
-t_contains "the eye toggle is active in auto-hide mode" \
-  "active: root.autoHideChrome" "$SRC"
-t_contains "the toggle explains its current action" \
-  'tip: root.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$SRC"
+t_contains "the toolbar tracks its own hover" "root.holder.toolbarHovered = hovered" "$CHROME_SRC"
+t_contains "the status bar tracks its own hover" "root.holder.statusbarHovered = hovered" "$CHROME_SRC"
+t_contains "the toolbar slides offscreen when hidden" "y: root.holder.topbarShown ? 0 : -height - 2" "$CHROME_SRC"
+t_contains "the status bar slides offscreen when hidden" "y: root.holder.statusbarShown ? 0 : height + 2" "$CHROME_SRC"
+t_contains "the status strip is anchored to the window bottom" "anchors.bottom: parent.bottom" "$CHROME_SRC"
+t_contains "the eye toggle is active in auto-hide mode" "active: root.holder.autoHideChrome" "$CHROME_SRC"
+t_contains "the toggle explains its current action" 'tip: root.holder.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$CHROME_SRC"
 t_contains "Ctrl+H drives that same auto-hide toggle" \
   "onActivated: root.holder.autoHideChrome = !root.holder.autoHideChrome" "$SHORTCUTS_SRC"
 t_contains "the preference is written with the edit settings" \
@@ -209,28 +209,23 @@ t_contains "the status bar uses the default surface" \
 t_contains "the status bar only appears with a file" \
   "root.chromeAllowed && root.hasFile" "$SRC"
 t_contains "the bar spans the window" "anchors.right: parent.right" "$SRC"
-t_contains "the bar is off the bottom when hidden" \
-  "y: root.statusbarShown ? 0 : height + 2" "$SRC"
+t_contains "the bar is off the bottom when hidden" "y: root.holder.statusbarShown ? 0 : height + 2" "$CHROME_SRC"
 t_contains "the status bar keeps the 32px metric" \
   "readonly property int statusBarH: 32" "$SRC"
 t_contains "the top bar uses the same default surface" \
   'color: Ui.solid("background_0")' "$SRC"
-t_contains "the top bar keeps a faint edge" \
-  'color: Ui.tint("foreground_0", 0.15)' "$SRC"
-t_contains "the top bar casts a sibling shadow" \
-  "y: toolbar.y + toolbar.height - 1" "$SRC"
-t_contains "that shadow sits over the docks but below the bar" \
-  "z: 5.5" "$SRC"
-t_not_contains "the status bar has no shadow sibling" \
-  "y: statusbar.y + statusbar.height" "$SRC"
+t_contains "the top bar keeps a faint edge" 'color: Ui.tint("foreground_0", 0.15)' "$CHROME_SRC"
+t_contains "the top bar casts a sibling shadow" "y: toolbar.y + toolbar.height - 1" "$CHROME_SRC"
+t_contains "that shadow sits over the docks but below the bar" "z: 5.5" "$CHROME_SRC"
+t_not_contains "the status bar has no shadow sibling" "y: statusbar.y + statusbar.height" "$CHROME_SRC"
 
 t_section "the status bar groups file facts left and view facts right, dot-separated"
-t_contains "status uses stable readings" "component StatusReading: Row" "$SRC"
-t_contains "file size stays bound to its reading" "value: root.fileSizeText" "$SRC"
-t_contains "folder position stays bound to its reading" "value: root.filePositionText" "$SRC"
+t_contains "status uses stable readings" "component StatusReading: Row" "$CHROME_SRC"
+t_contains "file size stays bound to its reading" "value: root.holder.fileSizeText" "$CHROME_SRC"
+t_contains "folder position stays bound to its reading" "value: root.holder.filePositionText" "$CHROME_SRC"
 t_contains "dimensions print as WxH" 'return Math.round(w) + "x" + Math.round(h)' "$META_SRC"
-t_contains "dimensions stay bound to their reading" "value: root.dimensionsText" "$SRC"
-t_contains "zoom changes update only the zoom reading" "value: Format.percent(root.viewScale)" "$SRC"
+t_contains "dimensions stay bound to their reading" "value: root.holder.dimensionsText" "$CHROME_SRC"
+t_contains "zoom changes update only the zoom reading" "value: Format.percent(root.holder.viewScale)" "$CHROME_SRC"
 t_not_contains "zoom animation cannot rebuild status delegates" "statusParts" "$SRC"
 t_contains "the folder position prints current/total compactly" \
   'return (i + 1) + "/" + n' "$META_SRC"
@@ -349,15 +344,15 @@ t_contains "the arrow gate excludes crops, exports and unsaved edits" \
 t_eq "both navigation verbs share the arrow gate" "2" \
   "$(grep -c 'if (!root.canStepFile) return' "$WINDOW")"
 t_eq "both toolbar chevrons share the arrow gate" "2" \
-  "$(grep -c 'enabled: root.canStepFile' "$WINDOW")"
+  "$(grep -c 'enabled: root.holder.canStepFile' "$CHROME")"
 t_contains "the Edit icon stays accented for unsaved edits" \
-  "accent: imageEditBtn.active || (root.hasFile && root.hasEdits())" "$SRC"
+  "accent: imageEditBtn.active || (root.holder.hasFile && root.holder.hasEdits())" "$CHROME_SRC"
 t_contains "middle-click on Edit resets the image effects" \
-  "if (root.hasFile && root.hasEdits()) root.resetAllEdits()" "$SRC"
+  "if (root.holder.hasFile && root.holder.hasEdits()) root.holder.resetAllEdits()" "$CHROME_SRC"
 t_contains "middle-click on an open image Edit closes its panel" \
-  "if (root.editMode) root.toggleEdit()" "$SRC"
+  "if (root.holder.editMode) root.holder.toggleEdit()" "$CHROME_SRC"
 t_contains "the toolbar button accepts a middle click" \
-  "acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton" "$SRC"
+  "acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton" "$CHROME_SRC"
 t_contains "a clean navigation keeps the dock open" \
   "const keepEditing = root.editMode && !root.hasEdits()" "$SRC"
 t_contains "the new picture starts with an empty document" \
@@ -411,7 +406,7 @@ t_not_contains "Home keeps the pinned info rail preference" \
 t_contains "the pinned rail hides during the Home fade" \
   "&& !root._homeTransition && !root.uiHidden" "$SRC"
 t_contains "the info toggle is only lit with a picture" \
-  "active: root.infoOpen && root.hasFile" "$SRC"
+  "active: root.holder.infoOpen && root.holder.hasFile" "$CHROME_SRC"
 t_contains "Home yields to an active text field" \
   "&& !(root.editMode && editPanel.pickerOpen && editPanel.codeFocused)" "$SRC"
 t_contains "Home stands down during screenshot annotation" \
@@ -443,7 +438,7 @@ t_contains "the pan reset targets the vertical offset" \
 t_contains "the pan reset uses the shared cubic easing" \
   "easing.type: Easing.OutCubic" "$PAN_BLOCK"
 t_contains "the toolbar exposes the same reset" \
-  'tip: "Reset view (R)"' "$SRC"
+  'tip: "Reset view (R)"' "$CHROME_SRC"
 
 t_section "rotation morphs like the annotator's document turn"
 t_contains "the target angle stays cumulative" \
@@ -462,7 +457,7 @@ t_contains "fit uses the animated footprint" \
 t_section "the toolbar keeps its edit and persistence contracts"
 t_contains "the edit toggle is active in edit mode" "active: root.editMode" "$SRC"
 t_contains "the active toggle consumes the accent" \
-  'colorKey: parent.active ? "accent" : "foreground_0"' "$SRC"
+  'colorKey: parent.active ? "accent" : "foreground_0"' "$CHROME_SRC"
 t_not_contains "the old Edit/Done text button is gone" \
   'label: root.editMode ? "Done" : "Edit"' "$SRC"
 t_contains "the window reads the shell state section" \
@@ -701,17 +696,17 @@ t_contains "the slideshow needs somewhere to advance" \
 t_contains "a one-image folder keeps the slideshow control quiet" \
   '&& (root.slideActive || root.slideFolder !== ""' "$SRC"
 t_contains "the slideshow control binds that availability" \
-  "enabled: root.slideAvailable" "$SRC"
+  "enabled: root.holder.slideAvailable" "$CHROME_SRC"
 t_contains "the tip names the one-image folder" \
-  '"No other images in this folder"' "$SRC"
+  '"No other images in this folder"' "$CHROME_SRC"
 t_contains "a start with one image is a no-op too" \
   'if (root.slideFolder === "" && !root.otherImageAvailable) return' "$SRC"
 t_contains "annotation and crop still disable the slideshow through it" \
   "&& !root.annotateSession && !root.cropActive" "$SRC"
 t_contains "zoom out is disabled while cropping" \
-  "enabled: root.imageLoaded && !root.cropActive" "$SRC"
+  "enabled: root.holder.imageLoaded && !root.holder.cropActive" "$CHROME_SRC"
 t_contains "the strip button is disabled while cropping" \
-  "enabled: root.hasFile && root.stripAvailable && !root.cropActive" "$SRC"
+  "enabled: root.holder.hasFile && root.holder.stripAvailable && !root.holder.cropActive" "$CHROME_SRC"
 t_contains "crop refuses a new strip toggle" \
   "if (root.cropActive) return" "$SRC"
 t_contains "annotation refuses to load another index" \
@@ -818,14 +813,14 @@ t_contains "the drag threshold matches the volume lane" \
   "Math.abs(mouse.x - root._pressX) > 6" "$SLIDER_SRC"
 
 t_section "fit is removed and rotation owns its own toolbar group"
-t_contains "the zoom group still exists" 'tip: "Zoom out (-)"' "$SRC"
+t_contains "the zoom group still exists" 'tip: "Zoom out (-)"' "$CHROME_SRC"
 t_contains "toolbar buttons have room between them" "spacing: 5" "$SRC"
 t_contains "the toolbar waits for a decoded image" \
   'readonly property bool imageLoaded: root.hasFile' "$SRC"
 t_contains "zoom out waits for that image" \
-  'tip: "Zoom out (-)"' "$SRC"
+  'tip: "Zoom out (-)"' "$CHROME_SRC"
 t_contains "edit waits for that image" \
-  'enabled: root.imageLoaded && !root.exportBusy' "$SRC"
+  'enabled: root.holder.imageLoaded && !root.holder.exportBusy' "$CHROME_SRC"
 t_contains "the crop commit tweens into the new fit" \
   'function _animateCropView(fromScale)' "$SRC"
 t_contains "the crop tween starts at the old scale" \
@@ -834,11 +829,11 @@ t_contains "crop undo and redo share the tween" \
   'root._animateCropView(fromScale)' "$SRC"
 t_contains "the fit behavior allows the crop tween" \
   '!root._fitDriven || root._cropZoomTransition' "$SRC"
-ROTATE_LINE="$(grep -n 'tip: "Rotate left (Ctrl+Shift+R)"' "$WINDOW" | head -1 | cut -d: -f1)"
-ZOOM_LINE="$(grep -n 'tip: "Zoom out (-)"' "$WINDOW" | head -1 | cut -d: -f1)"
+ROTATE_LINE="$(grep -n 'tip: "Rotate left (Ctrl+Shift+R)"' "$CHROME" | head -1 | cut -d: -f1)"
+ZOOM_LINE="$(grep -n 'tip: "Zoom out (-)"' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "rotation comes before zoom" "true" \
   "$([ -n "$ROTATE_LINE" ] && [ -n "$ZOOM_LINE" ] && [ "$ROTATE_LINE" -lt "$ZOOM_LINE" ] && echo true || echo false)"
-t_contains "the reset control uses the refresh glyph" 'names: ["update"]' "$SRC"
+t_contains "the reset control uses the refresh glyph" 'names: ["update"]' "$CHROME_SRC"
 t_not_contains "no Fit to window tip remains" 'Fit to window' "$SRC"
 
 t_section "reset is enabled only outside the default view"
@@ -871,7 +866,7 @@ t_contains "a pan that returns to centre also settles" \
 t_contains "pan offsets also count" \
   "Math.abs(root.panX) > 0.5" "$SRC"
 t_contains "the reset button reads that gate" \
-  "enabled: root.imageLoaded && root.viewModified" "$SRC"
+  "enabled: root.holder.imageLoaded && root.holder.viewModified" "$CHROME_SRC"
 
 t_section "zoom and reset share one animated scale"
 t_contains "the displayed scale owns a Behavior" "Behavior on viewScale" "$SRC"
@@ -1098,11 +1093,11 @@ t_contains "the legend keeps the tooltip's motion clock" \
   "Behavior on opacity" "$INFO_PANEL_SRC"
 t_contains "the legend stacks its dots in three columns" \
   "columns: 3" "$INFO_PANEL_SRC"
-INFO_BTN_LINE="$(grep -n 'tip: root.infoOpen ? "Hide file info (I)"' "$WINDOW" | head -1 | cut -d: -f1)"
+INFO_BTN_LINE="$(grep -n 'tip: root.holder.infoOpen ? "Hide file info (I)"' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "the info toggle sits beside Edit in the top bar" "true" \
   "$([ -n "$INFO_BTN_LINE" ] && [ -n "$EDIT_LINE" ] && [ "$INFO_BTN_LINE" -gt "$EDIT_LINE" ] && echo true || echo false)"
-STATUS_BLOCK="$(awk '/id: statusbar$/ { inside = 1 } inside { print } inside && /---- in-window prompts/ { exit }' "$WINDOW")"
-t_not_contains "the status bar carries no info toggle" "tip: root.infoOpen" "$STATUS_BLOCK"
+STATUS_BLOCK="$(awk '/id: statusbar$/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$CHROME")"
+t_not_contains "the status bar carries no info toggle" "tip: root.holder.infoOpen" "$STATUS_BLOCK"
 t_contains "the status bar blocks pan drags" \
   "acceptedButtons: Qt.AllButtons" "$STATUS_BLOCK"
 ICON_PLATE_BLOCK="$(awk '/id: iconPlate/ { inside = 1 } inside { print } inside && /^    \}$/ { exit }' "$INFO_PANEL")"
@@ -1137,9 +1132,9 @@ t_contains "a recent folder opens its folder" "folderCard.openFolder(folderCard.
 t_contains "a recent folder uses the picture card's plate" \
   "size: Math.round(folderCard.width * 0.23)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the folder glyph is muted, not accented" \
-  "colorKey: \"foreground_0\"" "$SRC"
+  "colorKey: \"foreground_0\"" "$CHROME_SRC"
 t_contains "the folder plate follows the card rounding" \
-  "radius: RoundingPolicy.radius" "$SRC"
+  "radius: RoundingPolicy.radius" "$CHROME_SRC"
 t_contains "the folder previews are masked to the card" "maskSource: folderPlateMask" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a folder's name rides a full-width translucent foot" \
   "// One full-width strip at the foot, exactly like a" "$(<"$RECENT_FOLDER_CARD")"
@@ -1389,9 +1384,9 @@ t_not_contains "Info keeps Ctrl+I free" \
   'sequence: "Ctrl+I"' "$SRC"
 t_contains "Info toggles from I" 'sequence: "I"' "$SHORTCUTS_SRC"
 t_contains "the rotation tips name their chords" \
-  'tip: "Rotate left (Ctrl+Shift+R)"' "$SRC"
+  'tip: "Rotate left (Ctrl+Shift+R)"' "$CHROME_SRC"
 t_contains "the clockwise turn names Ctrl+R" \
-  'tip: "Rotate right (Ctrl+R)"' "$SRC"
+  'tip: "Rotate right (Ctrl+R)"' "$CHROME_SRC"
 t_contains "Alt+arrows rotate instead of browsing" \
   "if ((event.modifiers & Qt.AltModifier)" "$SHORTCUTS_SRC"
 t_contains "both turns share the edit rotation verb" \
@@ -1418,7 +1413,7 @@ t_contains "it only shows when the folder has siblings" \
 t_contains "the toggle refuses a strip of one" \
   "if (root.annotateSession || !root.stripAvailable) return" "$SRC"
 t_contains "the strip button is disabled without siblings or a loaded image" \
-  "enabled: root.hasFile && root.stripAvailable && !root.cropActive" "$SRC"
+  "enabled: root.holder.hasFile && root.holder.stripAvailable && !root.holder.cropActive" "$CHROME_SRC"
 t_contains "crop prevents switching thumbnails" \
   "selectionLocked: root.cropActive || root.exportBusy || root.hasEdits()" "$SRC"
 STRIP_SLOT="$(sed -n '/id: slot/,/id: body$/p' "$STRIP")"
@@ -1516,9 +1511,9 @@ t_contains "the strip cards read the window's thumbnail queue" \
 t_contains "Escape dismisses the slideshow popover first" \
   "if (root.holder.slideOpen) {" "$SHORTCUTS_SRC"
 t_contains "the toolbar carries the strip button" \
-  "Image strip is unavailable while annotating" "$SRC"
+  "Image strip is unavailable while annotating" "$CHROME_SRC"
 t_contains "a disabled strip says why" \
-  '"No other images in this folder"' "$SRC"
+  '"No other images in this folder"' "$CHROME_SRC"
 t_contains "the strip's wheel browses instead of zooming" \
   "root.scrollTo(StripMath.wheelTarget(view.contentX, delta," "$STRIP_SRC"
 t_contains "the strip visibly dims when an edit blocks selection" \
@@ -1530,7 +1525,7 @@ t_section "the status bar is a read-only strip of facts"
 t_not_contains "no control lives on the status bar" "IconBtn {" "$STATUS_BLOCK"
 t_not_contains "no hint is attached there" "tip:" "$STATUS_BLOCK"
 t_contains "the file's glyph opens the row" 'glyph: "file"' "$STATUS_BLOCK"
-t_contains "every fact carries an icon" "name: reading.glyph" "$SRC"
+t_contains "every fact carries an icon" "name: reading.glyph" "$CHROME_SRC"
 t_contains "the reading group stays centred" \
   "Layout.alignment: Qt.AlignVCenter" "$STATUS_BLOCK"
 t_contains "the bar itself swallows presses" \
@@ -1590,12 +1585,12 @@ t_contains "the bubble owns its stable layer" \
   "property bool autoPlace: true" "$TOOLTIP_SRC"
 t_contains "and reparents off the anchor" \
   "root.parent = surface" "$TOOLTIP_SRC"
-t_contains "the toolbar hints use the primitive" "ToolTip {" "$SRC"
+t_contains "the toolbar hints use the primitive" "ToolTip {" "$CHROME_SRC"
 t_contains "the edit panel hint uses the primitive" "ToolTip {" "$PANEL_SRC"
 t_contains "toolbar hints anchor to their own button" \
-  "anchorItem: ibtn" "$SRC"
+  "anchorItem: ibtn" "$CHROME_SRC"
 t_contains "and keep the button's side preference" \
-  "side: ibtn.tipAbove ? \"top\" : \"bottom\"" "$SRC"
+  "side: ibtn.tipAbove ? \"top\" : \"bottom\"" "$CHROME_SRC"
 
 t_section "the slideshow has its own clock, folder and button"
 t_contains "the interval is persisted" "property int slideMs" "$SRC"
@@ -1619,9 +1614,9 @@ t_contains "the folder chooser opens the picker's folder mode" \
 t_contains "settings ride with the viewer preferences" \
   "slideMs: root.slideMs" "$SRC"
 t_contains "the toolbar carries the button" \
-  'Slideshow is unavailable while annotating' "$SRC"
+  'Slideshow is unavailable while annotating' "$CHROME_SRC"
 t_contains "the button reflects the open panel and the running state" \
-  "active: root.slideOpen || root.slideActive" "$SRC"
+  "active: root.holder.slideOpen || root.holder.slideActive" "$CHROME_SRC"
 t_contains "the panel starts and stops the show" \
   'label: root.holder.slideActive ? "Stop" : "Start"' "$OVERLAYS_SRC"
 t_contains "entering Edit stops the timer" "root.stopSlideshow()" "$SRC"
@@ -1649,14 +1644,14 @@ t_contains "the body starts below the rule" \
   "anchors.top: headerRule.bottom" "$INFO_PANEL_SRC"
 
 t_section "the slideshow button has its own section beside the strip"
-STRIP_BTN_LINE="$(grep -n 'Image strip is unavailable while annotating' "$WINDOW" | head -1 | cut -d: -f1)"
-SLIDE_BTN_LINE="$(grep -n 'Slideshow is unavailable while annotating' "$WINDOW" | head -1 | cut -d: -f1)"
+STRIP_BTN_LINE="$(grep -n 'Image strip is unavailable while annotating' "$CHROME" | head -1 | cut -d: -f1)"
+SLIDE_BTN_LINE="$(grep -n 'Slideshow is unavailable while annotating' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "the slideshow sits after the strip and before the session toggles" "true" \
   "$([ -n "$STRIP_BTN_LINE" ] && [ -n "$SLIDE_BTN_LINE" ] && [ -n "$EDIT_LINE" ] \
     && [ "$SLIDE_BTN_LINE" -gt "$STRIP_BTN_LINE" ] && [ "$SLIDE_BTN_LINE" -lt "$EDIT_LINE" ] \
     && echo true || echo false)"
 t_contains "idle slides use the images glyph" \
-  'names: [root.slideActive ? "pause" : "images"]' "$SRC"
+  'names: [root.holder.slideActive ? "pause" : "images"]' "$CHROME_SRC"
 t_file "the images glyph is shipped" "$ICONS/images.svg"
 t_not_contains "the panel has no title of its own" 'text: "SLIDESHOW"' "$SRC"
 t_contains "a chosen folder is accented" \
@@ -1667,8 +1662,8 @@ t_contains "the popover owns hover while it is open" "z: 24.1" "$OVERLAYS_SRC"
 t_contains "the hover catcher takes no button" "acceptedButtons: Qt.NoButton" "$OVERLAYS_SRC"
 
 t_section "Home unloads the picture, not the viewer"
-t_contains "the toolbar ends with Home" 'tip: "Home"' "$SRC"
-t_contains "Home asks the window to unload" "onClicked: root.requestHome()" "$SRC"
+t_contains "the toolbar ends with Home" 'tip: "Home"' "$CHROME_SRC"
+t_contains "Home asks the window to unload" "onClicked: root.holder.requestHome()" "$CHROME_SRC"
 t_contains "the request is a real function" "function requestHome()" "$SRC"
 t_contains "a dirty picture opens the unsaved prompt" "root._homePending = true" "$SRC"
 t_contains "the prompt names leaving the image" \
@@ -1688,18 +1683,18 @@ t_contains "the folder already listed opens without another Ready" \
   "String(root.folderModel.folder) === url" "$SRC"
 t_contains "Home drops a folder that was still loading" \
   'root._folderRequest = null' "$SRC"
-HOME_LINE="$(grep -n 'tip: "Home"' "$WINDOW" | head -1 | cut -d: -f1)"
-FULL_LINE="$(grep -n 'tip: root.fullscreen ? "Leave fullscreen (F)"' "$WINDOW" | head -1 | cut -d: -f1)"
+HOME_LINE="$(grep -n 'tip: "Home"' "$CHROME" | head -1 | cut -d: -f1)"
+FULL_LINE="$(grep -n 'tip: root.holder.fullscreen ? "Leave fullscreen (F)"' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "Home owns the last, separated section" "true" \
   "$([ -n "$HOME_LINE" ] && [ -n "$FULL_LINE" ] && [ "$HOME_LINE" -gt "$FULL_LINE" ] && echo true || echo false)"
-ZOOM_IN_LINE="$(grep -n 'tip: "Zoom in (+)"' "$WINDOW" | head -1 | cut -d: -f1)"
-RESET_VIEW_LINE="$(grep -n 'tip: "Reset view (R)"' "$WINDOW" | head -1 | cut -d: -f1)"
+ZOOM_IN_LINE="$(grep -n 'tip: "Zoom in (+)"' "$CHROME" | head -1 | cut -d: -f1)"
+RESET_VIEW_LINE="$(grep -n 'tip: "Reset view (R)"' "$CHROME" | head -1 | cut -d: -f1)"
 t_eq "fullscreen now sits after zoom in at the left" "true" \
   "$([ -n "$ZOOM_IN_LINE" ] && [ -n "$FULL_LINE" ] && [ "$FULL_LINE" -gt "$ZOOM_IN_LINE" ] && echo true || echo false)"
 t_eq "fullscreen sits before reset view in the left cluster" "true" \
   "$([ -n "$FULL_LINE" ] && [ -n "$RESET_VIEW_LINE" ] && [ "$FULL_LINE" -lt "$RESET_VIEW_LINE" ] && echo true || echo false)"
 t_contains "Home is disabled while a save or annotation owns the surface" \
-  "enabled: root.hasFile && !root.exportBusy && !root.annotateSession" "$SRC"
+  "enabled: root.holder.hasFile && !root.holder.exportBusy && !root.holder.annotateSession" "$CHROME_SRC"
 t_contains "Home refuses to leave an annotation session" \
   "|| root.annotateSession || root.cropActive || root._homeTransition) return false" "$SRC"
 t_file "the home glyph is shipped" "$ICONS/home.svg"
@@ -1714,14 +1709,10 @@ t_contains "the first row becomes the picture" "root.loadIndex(0)" "$SRC"
 t_contains "an empty folder is reported" '"No supported media in "' "$SRC"
 
 t_section "both bars are pointer surfaces of their own"
-t_eq "the toolbar and the status bar swallow presses" "2" \
-  "$(grep -c 'acceptedButtons: Qt.AllButtons' "$WINDOW")"
-t_eq "both bars swallow wheel notches as well" "2" \
-  "$(grep -c 'onWheel: function(wheel) { wheel.accepted = true }' "$WINDOW")"
-t_contains "the toolbar catcher sits under its controls" \
-  "The controls are later" "$SRC"
-t_contains "the status bar catcher covers the strip" \
-  "reach the pan surface under the window" "$SRC"
+t_eq "the toolbar and the status bar swallow presses" "2" "$(grep -c 'acceptedButtons: Qt.AllButtons' "$CHROME")"
+t_eq "both bars swallow wheel notches as well" "2" "$(grep -c 'onWheel: function(wheel) { wheel.accepted = true }' "$CHROME")"
+t_contains "the toolbar catcher sits under its controls" "The controls are later" "$CHROME_SRC"
+t_contains "the status bar catcher covers the strip" "reach the pan surface under the window" "$CHROME_SRC"
 
 t_section "a hint at the window edge stays inside it"
 t_contains "the tooltip keeps clear of the window border" \
@@ -1749,7 +1740,7 @@ t_contains "the holder hands the computed floor to the window" \
   "minimumWidth: root.minW" "$SRC"
 
 t_section "the slideshow popover hangs from its own icon"
-t_contains "the icon is addressable" "id: slideBtn" "$SRC"
+t_contains "the icon is addressable" "id: slideBtn" "$CHROME_SRC"
 t_contains "the panel maps to the button's centre" \
   "root.toolbar.x + root.toolbarRow.x + root.slideBtn.x + root.slideBtn.width / 2" "$OVERLAYS_SRC"
 SLIDE_PANEL_BLOCK="$(awk '/id: slidePanel/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$OVERLAYS")"
@@ -1837,11 +1828,11 @@ t_contains "video mode excludes the status band" "statusbarShown: root.chromeAll
 t_contains "video exposes both effect classes" \
   "readonly property bool effectsApplied: root.hasVideo && (root.gradeApplied || root.markupApplied)" "$VIDEO_SRC"
 t_contains "video effects keep the Edit icon accented" \
-  "accent: videoEditBtn.active || videoPlayback.item?.effectsApplied === true" "$SRC"
+  "accent: videoEditBtn.active || root.playback.item?.effectsApplied === true" "$CHROME_SRC"
 t_contains "middle-click on the video Edit control resets both effects" \
-  "playback.resetEffects()" "$SRC"
+  "playback.resetEffects()" "$CHROME_SRC"
 t_contains "middle-click on an open video Edit closes its dock" \
-  "playback.adjustmentsOpen = false" "$SRC"
+  "playback.adjustmentsOpen = false" "$CHROME_SRC"
 t_contains "the video reset neutralizes the grade and clears markup" \
   "root.grade = PhotoAdjust.defaults()" "$VIDEO_SRC"
 t_contains "trim mode accents the trim control" \

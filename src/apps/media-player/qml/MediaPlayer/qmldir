@@ -7,6 +7,7 @@ singleton AudioNodes 1.0 AudioNodes.qml
 singleton Icons 1.0 Icons.qml
 MediaPlayerController 1.0 MediaPlayerController.qml
 MediaPlayerWindow 1.0 MediaPlayerWindow.qml
+MediaPlayerChrome 1.0 MediaPlayerChrome.qml
 MediaPlayerShortcuts 1.0 MediaPlayerShortcuts.qml
 MediaPlayerDialogButton 1.0 MediaPlayerDialogButton.qml
 MediaPlayerWelcome 1.0 MediaPlayerWelcome.qml
