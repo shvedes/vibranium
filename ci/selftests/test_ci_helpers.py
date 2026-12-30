@@ -101,7 +101,7 @@ class HistoryCase(unittest.TestCase):
     def base_args(self):
         return ["--history-dir", str(self.dir), "--results", str(self.res),
                 "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
-                "--run-id", "run-1"]
+                "--run-id", "run-1", "--gate-result", "success"]
 
     def test_pr_update_rejected(self):
         rc = history.main(["update", *self.base_args(), "--gate-kind", "pr"])
@@ -124,6 +124,27 @@ class HistoryCase(unittest.TestCase):
         self.assertEqual(history.main(["read", "--history-dir", str(self.dir),
                                        "--target", "x/unit/a"]), 0)
 
+    def test_failed_gate_run_records_and_breaks_recovery(self):
+        res = Path(self.tmp.name) / "q.jsonl"
+        res.write_text(json.dumps({"type": "result", "id": "x/unit/q",
+                                   "status": "OK", "duration_ms": 5}) + "\n",
+                       encoding="utf-8")
+        base = ["--history-dir", str(self.dir), "--results", str(res),
+                "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
+                "--trusted", "--gate-kind", "master"]
+        self.assertEqual(history.main([
+            "update", *base, "--run-id", "run-ok",
+            "--gate-result", "success", "--today", "2026-12-27"]), 0)
+        self.assertEqual(history.main([
+            "update", *base, "--run-id", "run-fail",
+            "--gate-result", "failure", "--today", "2026-12-28"]), 0)
+        raw = history.read_jsonl(self.dir / "raw.jsonl")
+        self.assertEqual({r["gate_result"] for r in raw}, {"success", "failure"})
+        rec = json.loads((self.dir / "recovery.json").read_text(encoding="utf-8"))
+        key = history.result_key("x/unit/q", "linux-x86_64", "sha256:abc")
+        self.assertEqual(rec["keys"][key]["consecutive_passes"], 0)
+        self.assertFalse(rec["keys"][key]["recovery_eligible"])
+
     def test_n5_quarantine_recovery_streak(self):
         rows = []
         for i in range(1, 6):
@@ -140,6 +161,19 @@ class HistoryCase(unittest.TestCase):
         rec2 = history.update_recovery(rows, {}, full_gate=True)
         self.assertEqual(rec2["q"]["consecutive_passes"], 0)
         self.assertFalse(rec2["q"]["recovery_eligible"])
+
+    def test_failed_full_gate_breaks_recovery_streak(self):
+        rows = []
+        for i in range(1, 6):
+            rows.append({"schema": 1, "day": f"2026-12-{20 + i:02d}",
+                         "target": "x/unit/q", "platform": "linux-x86_64",
+                         "image": "sha256:abc", "key": "q", "status": "OK",
+                         "duration_ms": 10, "gate_kind": "master",
+                         "source_sha": "0", "run_id": f"r{i}", "shard": "",
+                         "gate_result": "failure" if i == 5 else "success"})
+        rec = history.update_recovery(rows, {}, full_gate=True)
+        self.assertEqual(rec["q"]["consecutive_passes"], 0)
+        self.assertFalse(rec["q"]["recovery_eligible"])
 
     def test_quarantine_statuses_and_recovery(self):
         rows = []
@@ -174,7 +208,8 @@ class HistoryCase(unittest.TestCase):
             "update", "--history-dir", str(self.dir),
             "--results", str(self.res), "--results", str(shard2),
             "--image-digest", "sha256:abc", "--source-sha", "deadbeef",
-            "--run-id", "run-2", "--trusted", "--gate-kind", "master",
+            "--run-id", "run-2", "--gate-result", "success",
+            "--trusted", "--gate-kind", "master",
             "--today", "2026-12-28",
         ])
         self.assertEqual(rc, 0)

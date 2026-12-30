@@ -66,7 +66,7 @@ def result_key(target_id: str, platform: str, image_digest: str) -> str:
 
 def raw_record(rec: dict, *, platform: str, image_digest: str,
                gate_kind: str, source_sha: str, run_id: str,
-               day: dt.date) -> dict | None:
+               day: dt.date, gate_result: str = "success") -> dict | None:
     """Convert a runner ``result`` record into a history raw record."""
     tid = rec.get("id")
     if not isinstance(tid, str) or not TARGET_ID_RE.match(tid):
@@ -91,12 +91,13 @@ def raw_record(rec: dict, *, platform: str, image_digest: str,
         "source_sha": source_sha,
         "run_id": run_id,
         "shard": rec.get("shard") or "",
+        "gate_result": gate_result,
     }
 
 
 def parse_results(path: Path, *, platform: str, image_digest: str,
                   gate_kind: str, source_sha: str, run_id: str,
-                  day: dt.date) -> list[dict]:
+                  day: dt.date, gate_result: str = "success") -> list[dict]:
     """Stream results.jsonl with bounded intake; ignore non-result records."""
     records: list[dict] = []
     total = 0
@@ -118,7 +119,7 @@ def parse_results(path: Path, *, platform: str, image_digest: str,
                 continue
             row = raw_record(obj, platform=platform, image_digest=image_digest,
                              gate_kind=gate_kind, source_sha=source_sha,
-                             run_id=run_id, day=day)
+                             run_id=run_id, day=day, gate_result=gate_result)
             if row and len(records) < MAX_RAW_RECORDS:
                 records.append(row)
     return records
@@ -192,6 +193,11 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
             if r.get("gate_kind") not in TRUSTED_UPDATE_GATES:
                 streak = 0
                 continue
+            # Recovery requires full-gate passes: a failed gate (even when
+            # this target itself passed) breaks the streak.
+            if r.get("gate_result", "success") != "success":
+                streak = 0
+                continue
             if r.get("status") in ("OK", "QUARANTINED_PASS"):
                 streak += 1
             else:
@@ -260,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     up.add_argument("--image-digest", required=True)
     up.add_argument("--source-sha", required=True)
     up.add_argument("--run-id", required=True)
+    up.add_argument("--gate-result", required=True, choices=("success", "failure"),
+                    help="overall full-gate verdict for this run")
     up.add_argument("--today", default=None, help="UTC date YYYY-MM-DD (for tests)")
     up.add_argument("--trusted", action="store_true",
                     help="required acknowledgment that this runs in the trusted workflow")
@@ -295,7 +303,8 @@ def main(argv: list[str] | None = None) -> int:
                                              image_digest=args.image_digest,
                                              gate_kind=args.gate_kind,
                                              source_sha=args.source_sha,
-                                             run_id=args.run_id, day=day))
+                                             run_id=args.run_id, day=day,
+                                             gate_result=args.gate_result))
         except (OSError, ValueError) as exc:
             print(f"history update failed: {exc}", file=sys.stderr)
             return 2
