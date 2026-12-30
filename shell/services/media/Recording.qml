@@ -136,7 +136,7 @@ Singleton {
       })
       // A session can end before the recorder's supervisor clears its marker.
       if (root.ongoing)
-        Quickshell.execDetached([Paths.vibraniumHome + "/bin/vb-core-recording", "--status"])
+        Quickshell.execDetached([Paths.binRoot + "/vb-core-recording", "--status"])
     })
   }
   Component.onDestruction: {
@@ -206,7 +206,7 @@ Singleton {
   }
 
   function _stopOngoing() {
-    const cmd = Paths.vibraniumHome + "/bin/vb-core-recording"
+    const cmd = Paths.binRoot + "/vb-core-recording"
     Quickshell.execDetached([cmd, "--stop"])
     // Instant collapse comes from pendingIntent through shownOngoing. The
     // watcher owns the three file-backed values, so a coalesced tick during
@@ -215,7 +215,7 @@ Singleton {
   }
 
   function _start(region) {
-    const cmd = Paths.vibraniumHome + "/bin/vb-core-recording"
+    const cmd = Paths.binRoot + "/vb-core-recording"
     if (region === true) {
       Quickshell.execDetached([cmd, "--region"])
       return

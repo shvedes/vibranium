@@ -87,7 +87,7 @@ group('a queued second acceptance cannot launch another theme setter', () => {
   }
   const apply = new Function('root', 'Paths', 'Exec', 'folder',
     liftFunction(PICKER, 'apply'))
-  const accept = (folder) => apply(root, { vibraniumHome: '/project' }, {
+  const accept = (folder) => apply(root, { vibraniumHome: '/project', binRoot: '/project/bin' }, {
     run: (argv) => calls.push(argv),
   }, folder)
 

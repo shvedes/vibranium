@@ -55,6 +55,12 @@ t_eq "the window is a QtObject holder, not a second Window root" "QtObject {" \
 t_contains "the window exposes the real Window through a property" "property Window window:" \
   "$(<"$WINDOW")"
 
+t_file "the CMake project exists" "$NATIVE/CMakeLists.txt"
+t_contains "CMake registers the TextEditor QML module" "qt_add_qml_module(vb-app-text-editor" "$(<"$NATIVE/CMakeLists.txt")"
+t_contains "the typed backend is registered in the QML module" "QML_NAMED_ELEMENT(TextEditorNativeBackend)" "$(<"$NATIVE/app/texteditorbackendbridge.h")"
+t_contains "the QML client uses the typed singleton" "TextEditorNativeBackend" "$(<"$BACKEND_QML")"
+t_contains "the QML client calls typed edit methods" "root._backendBridge.editDoc(" "$(<"$BACKEND_QML")"
+
 t_section "the standalone controller owns file requests"
 t_contains "new is a controller verb" "function mpNew()" "$(<"$APP")"
 t_contains "openPath is a controller verb" "function mpOpenUri(uri)" "$(<"$APP")"
@@ -405,7 +411,7 @@ t_contains "Alt+1 switches tabs" 'sequence: "Alt+1"' "$(<"$WINDOW")"
 t_contains "Alt+9 switches tabs" 'sequence: "Alt+9"' "$(<"$WINDOW")"
 t_contains "large-document analysis runs in the native service" "TextEditorBackend.analyse(" "$(<"$WINDOW")"
 t_contains "the service owns the active document" "TextEditorBackend.loadDoc(" "$(<"$WINDOW")"
-t_contains "edits reach it as splices" 'root.request("edit"' "$(<"$BACKEND_QML")"
+t_contains "edits reach it as splices" 'root._backendBridge.editDoc(' "$(<"$BACKEND_QML")"
 t_contains "a saved document is written by the service" "TextEditorBackend.saveDoc(" "$(<"$WINDOW")"
 t_contains "a failed native write falls back" "root._saveFallback(" "$(<"$WINDOW")"
 t_contains "a closed tab releases its document" "TextEditorBackend.dropDoc(" "$(<"$WINDOW")"

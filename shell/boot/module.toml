@@ -50,6 +50,7 @@ tests = [
   "shell/boot/tests/contract/native-lifecycle-test.sh",
   "shell/boot/tests/contract/native-packages-migration-test.sh",
   "shell/boot/tests/contract/no-checkout-at-runtime-test.sh",
+  "shell/boot/tests/contract/package-paths-test.sh",
   "shell/boot/tests/contract/qml-cache-cleanup-test.sh",
   "shell/boot/tests/contract/shell-generation-test.sh",
   "shell/boot/tests/contract/vb-pkg-remove-test.sh",
@@ -277,6 +278,16 @@ level = "contract"
 plane = "behavior"
 adapter = "bash-contract"
 artifacts = ["app/canvas", "app/paint", "app/text-editor", "app/file-manager", "app/media-player", "app/mpd-player", "app/audio-settings", "app/yt-music"]
+deadline_s = 300
+initial_estimate_s = 30
+
+[[target]]
+id = "shell-composition/contract/package-paths"
+file = "shell/boot/tests/contract/package-paths-test.sh"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+artifacts = ["app/text-editor"]
 deadline_s = 300
 initial_estimate_s = 30
 

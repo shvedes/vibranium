@@ -60,7 +60,7 @@ MOC ?= $(firstword $(wildcard $(shell qmake6 -query QT_INSTALL_LIBEXECS 2>/dev/n
 
 # GUI application: links the static host/session archives plus
 # the portal and daemon clients, the same set the other apps link.
-APP_SOURCES := app/main.cpp app/texteditorbridge.cpp app/texteditorbackendbridge.cpp
+APP_SOURCES := app/main.cpp app/texteditorbridge.cpp app/texteditorbackendbridge.cpp app/texteditorbackendapi.cpp
 APP_OBJECTS := $(patsubst app/%.cpp,$(OBJ_DIR)/teapp/%.o,$(APP_SOURCES))
 BRIDGE_MOC := $(OBJ_DIR)/teapp/moc_texteditorbridge.cpp
 BRIDGE_MOC_OBJ := $(OBJ_DIR)/teapp/moc_texteditorbridge.o

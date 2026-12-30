@@ -62,6 +62,10 @@ Singleton {
     const env = root._trimSlashes(root._env("VIBRANIUM"))
     return env !== "" ? env : root._join(root.dataHome, "vibranium")
   }
+  readonly property string binRoot: {
+    const env = root._trimSlashes(root._env("VIBRANIUM_PATH"))
+    return env !== "" ? env : (root.vibraniumHome !== "" ? root._join(root.vibraniumHome, "bin") : "")
+  }
   readonly property string vibraniumState: {
     const env = root._trimSlashes(root._env("VIBRANIUM_STATE"))
     return env !== "" ? env : root._join(root.stateHome, "vibranium")
@@ -111,7 +115,15 @@ Singleton {
     const cfg = root._trimSlashes(root._env("QS_CONFIG_PATH"))
     return cfg.startsWith("/") && cfg.endsWith("/shell") ? cfg.slice(0, -6) : ""
   }
-  readonly property string shareRoot: root.generationRoot !== "" ? root._join(root.generationRoot, "share/vibranium") : ""
+  readonly property string shareRoot: {
+    if (root.generationRoot === "")
+      return ""
+    // Package layout points QS_CONFIG_PATH at <share>/shell, so the
+    // generation root and VIBRANIUM share root are the same directory.
+    if (root.generationRoot === root.vibraniumHome)
+      return root.vibraniumHome
+    return root._join(root.generationRoot, "share/vibranium")
+  }
 
   // The share-root catalog is used only when it actually exists: a
   // development checkout also presents as <root>/shell, but has no

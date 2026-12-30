@@ -396,7 +396,7 @@ class Scheduler:
         argv = [sys.executable, "-m", "runner.artifacts",
                 os.path.join(self.repo, art.component),
                 "--cache", self.cache_dir, "--jobs", str(self.compiler_jobs),
-                "--mode", self.cache_mode, "--label", art.name]
+                "--mode", self.cache_mode, "--label", art.name, "--builder", art.builder]
         if self.cache_mode != "reuse-only":
             argv.append("--prune")
         for k, v in sorted(art.make_vars.items()):
@@ -404,8 +404,7 @@ class Scheduler:
         # Make targets may use the @BUILD@ placeholder; artifacts.py
         # replaces it with the staging build directory before invoking
         # make (unit binaries live under BUILD_DIR/tests).
-        for tgt in art.make_targets:
-            argv += ["--make-target", tgt]
+        argv += [x for flag, items in (("--make-target", art.make_targets), ("--cmake-target", art.cmake_targets)) for tgt in items for x in (flag, tgt)]
         for prod in art.produces:
             argv += ["--produces", prod]
         # Builds run under the same isolation policy as targets

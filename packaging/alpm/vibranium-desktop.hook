@@ -1,0 +1,13 @@
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/share/applications/*.desktop
+Target = usr/share/mime/packages/*.xml
+Target = usr/share/icons/hicolor/*
+
+[Action]
+Description = Refreshing Vibranium desktop, MIME and icon databases...
+When = PostTransaction
+Exec = /usr/libexec/vibranium/vibranium-refresh-databases

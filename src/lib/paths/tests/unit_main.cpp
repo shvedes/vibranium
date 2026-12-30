@@ -132,6 +132,11 @@ int main()
             "binRootForGeneration joins explicit root");
     checkEq(vb::paths::libRootForGeneration("/gen"), "/gen/lib",
             "libRootForGeneration joins explicit root");
+    checkEq(vb::paths::libRootForGeneration("/usr/"), "/usr/lib/vibranium",
+            "package root maps lib to lib/vibranium");
+    checkEq(vb::paths::libRootForGeneration("/tmp/stage/usr"),
+            "/tmp/stage/usr/lib/vibranium",
+            "staged package prefix maps lib to lib/vibranium");
     checkEq(vb::paths::shareRootForGeneration("/gen/"), "/gen/share/vibranium",
             "shareRootForGeneration joins explicit root");
     checkEq(vb::paths::binRootForGeneration(""), "", "empty root has no bin root");

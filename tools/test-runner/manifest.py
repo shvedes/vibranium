@@ -31,8 +31,10 @@ import sys
 from dataclasses import dataclass, field
 
 try:
+    from buildspec import BuildSpec
     import ownership as ownership_mod
 except ImportError:  # pragma: no cover - package import path
+    from .buildspec import BuildSpec
     from . import ownership as ownership_mod
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -44,7 +46,7 @@ MODULE_FIELDS = {
 }
 BUILD_FIELDS = {
     "builder", "component", "env_var", "entry_env_var", "produces",
-    "make_targets", "make_vars", "output_env", "description",
+    "make_targets", "make_vars", "cmake_targets", "output_env", "description",
 }
 DATA_FIELDS = {"id", "paths", "loader", "allowed_args"}
 TARGET_FIELDS = {
@@ -111,19 +113,6 @@ class DataSpec:
     paths: list[str]
     loader: str
     allowed_args: list[Any] = field(default_factory=list)
-
-
-@dataclass
-class BuildSpec:
-    builder: str = "make"
-    component: str = ""
-    env_var: str = ""
-    entry_env_var: str = ""
-    produces: list[str] = field(default_factory=list)
-    make_targets: list[str] = field(default_factory=list)
-    make_vars: dict[str, str] = field(default_factory=dict)
-    output_env: dict[str, str] = field(default_factory=dict)
-    description: str = ""
 
 
 @dataclass
@@ -504,8 +493,8 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
             if unknown:
                 errors.append(f"{where}: build: unknown fields {sorted(unknown)}")
             builder = raw_build.get("builder", "make")
-            if builder != "make":
-                errors.append(f"{where}: unsupported builder {builder!r} (make only for now)")
+            if builder not in ("make", "cmake"):
+                errors.append(f"{where}: unsupported builder {builder!r} (make or cmake)")
             comp = _norm_rel(raw_build.get("component", ""))
             if comp is None:
                 errors.append(f"{where}: build.component must be a repository-relative path")
@@ -514,6 +503,8 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
                 errors.append(f"{where}: build.component does not exist: {comp}")
             elif builder == "make" and not (root / comp / "Makefile").is_file():
                 errors.append(f"{where}: build.component has no Makefile: {comp}")
+            elif builder == "cmake" and not (root / comp / "CMakeLists.txt").is_file():
+                errors.append(f"{where}: build.component has no CMakeLists.txt: {comp}")
             env_var = raw_build.get("env_var", "")
             if env_var and (not isinstance(env_var, str) or not ENV_VAR_RE.match(env_var)):
                 errors.append(f"{where}: build.env_var invalid {env_var!r}")
@@ -541,6 +532,11 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
                     errors.append(f"{where}: build.make_vars must map strings to strings")
                     continue
                 make_vars[k] = v
+            cmake_targets = _as_str_list(raw_build.get("cmake_targets", []),
+                                         "build.cmake_targets", where, errors)
+            if builder == "cmake" and (make_targets or make_vars): errors.append(f"{where}: build.make_targets/make_vars are invalid with builder cmake")
+            if builder == "make" and cmake_targets:
+                errors.append(f"{where}: build.cmake_targets is invalid with builder make")
             output_env_raw = raw_build.get("output_env", {})
             if not isinstance(output_env_raw, dict):
                 errors.append(f"{where}: build.output_env must be a table")
@@ -563,6 +559,7 @@ def load_module(root: Path, manifest_path: Path, governance: Governance,
                 builder=builder, component=comp, env_var=env_var,
                 entry_env_var=entry, produces=produces,
                 make_targets=make_targets, make_vars=make_vars,
+                cmake_targets=cmake_targets,
                 output_env=output_env,
                 description=str(raw_build.get("description", "")),
             )
@@ -1345,6 +1342,7 @@ def _make_plan(modules: list[ModuleSpec], governance: Governance) -> dict:
                     "entry_env_var": m.build.entry_env_var,
                     "make_targets": m.build.make_targets,
                     "make_vars": m.build.make_vars,
+                    "cmake_targets": m.build.cmake_targets,
                     "output_env": m.build.output_env,
                 },
             }
@@ -1601,10 +1599,10 @@ def plan_to_catalog_toml(plan: dict) -> str:
         lines.append(f"[artifacts.{_toml_key(aid)}]")
         if b.get("component"):
             lines.append(f"component = {_toml_value(b['component'])}")
-        for k in ("env_var", "entry_env_var", "description"):
+        for k in ("builder", "env_var", "entry_env_var", "description"):
             if b.get(k):
                 lines.append(f"{k} = {_toml_value(b[k])}")
-        for k in ("produces", "make_targets"):
+        for k in ("produces", "make_targets", "cmake_targets"):
             if b.get(k):
                 lines.append(f"{k} = {_toml_value(b[k])}")
         if b.get("make_vars"):
