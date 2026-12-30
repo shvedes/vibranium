@@ -13,6 +13,8 @@ if [[ -x $QMLLINT_BIN ]]; then
     FileManagerBookmarkEditor.qml
     FileManagerDiagnosticsDialog.qml
     FileManagerDialogs.qml
+    FileManagerDragFeedback.qml
+    FileManagerDragRouting.qml
     FileManagerHeader.qml
     FileManagerNetworkDialog.qml
     FileManagerNoticePile.qml

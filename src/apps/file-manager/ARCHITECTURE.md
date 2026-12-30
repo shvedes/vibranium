@@ -161,3 +161,10 @@ rename and print loaders and their backend Connections. The window keeps the
 authoritative `_activeDialog` claim, drafts, reveal values and print status,
 and forwards each dialog handle through a read-only alias so all state reads
 and writes go through `window`.
+`FileManagerDragRouting.qml` holds the pointer hit resolution, tab dwell
+timer, destination validation, native drag payload and conflict-checked drop
+routing; `FileManagerDragFeedback.qml` renders the z-94 drag card. The window
+stays the single owner of all `_drag*` facts and forwards its drag entry points
+to the router. Pure rect, nesting, pane, destination and URI payload rules
+live in `FileManagerDragDrop.js` and are covered by
+`tests/unit/file-manager-drag-drop.test.mjs`.
