@@ -379,7 +379,7 @@ lines = 7046
 
 [[file]]
 path = "src/apps/document-viewer/src/documentviewerdoc.cpp"
-lines = 5803
+lines = 404
 
 [[file]]
 path = "src/apps/file-manager/app/filemanagerbackendbridge.cpp"

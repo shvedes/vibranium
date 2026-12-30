@@ -13,6 +13,34 @@ through `pageReady` and `searchFinished`. Rendered pages are served to
 QML by the shared `documentviewer` image provider, backed by a bounded LRU cache
 that is cleared whenever the document changes.
 
+The engine's public contract stays in `src/documentviewerdoc.h`
+(`DocumentViewerDoc`); its implementation is split by responsibility across
+`src/documentviewerdoc*.cpp` translation units sharing
+`documentviewerpdf.h`, `documentviewerselection.h` and
+`documentviewersigning.h` for internal helpers:
+
+- `documentviewerdoc.cpp`: document open/close, editable transactions, page
+  sizes, metadata, outline, object lifetime and text-cache invalidation.
+- `documentviewerdoc_render.cpp`: fitz/page geometry and page rendering with
+  link, annotation and widget overlays.
+- `documentviewerdoc_ocr.cpp`: OCR language discovery, diagnostics and
+  cached per-page OCR.
+- `documentviewerdoc_text.cpp` / `documentviewerselection.h`: structured-text
+  selection geometry, whole-document search and cancellation.
+- `documentviewerdoc_annotations.cpp`, `documentviewerdoc_shapes.cpp`,
+  `documentviewerdoc_signatures.cpp`: annotation creation, custom-shape
+  appearance and OpenSSL PKCS#7/CMS signatures.
+- `documentviewerdoc_redactions.cpp`, `documentviewerdoc_annotedit.cpp`:
+  redaction marks and annotation mutation/resize/image-stamp modes.
+- `documentviewerdoc_io.cpp`: page operations, form widgets, undo snapshots,
+  saving and page-image export.
+- `documentviewerpdf.cpp`, `documentviewerimage.cpp`,
+  `documentviewersigning.cpp`: pure MuPDF/Qt conversion helpers, image and
+  free-text appearance rendering, and optional OpenSSL signer/verifier glue.
+
+All engine units and the bridge link into `libvb-document-viewer-engine.so`;
+the main executable stays free of libmupdf.
+
 All page geometry exchanged with QML is in fitz page space: points at
 72 dpi, top-left origin, with the document page rotation applied. The
 view rotation is an extra clockwise display transform applied by
