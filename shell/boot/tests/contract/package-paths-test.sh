@@ -125,8 +125,8 @@ PY
 cat > "$SETUP/fakebin/xdg-mime" <<'PY'
 #!/bin/sh
 printf '%s\n' "$*" >> "${FAKE_XDG_MIME_LOG:?}"
-if [ "${1:-}" = "query" ] && [ "${2:-}" = "default" ] && [ "${3:-}" = "x-scheme-handler/http" ]; then
-  printf '%s\n' "firefox.desktop"
+if [ "${1:-}" = "query" ] && [ "${2:-}" = "default" ] && [ "${3:-}" = "application/pdf" ]; then
+  printf '%s\n' "chromium.desktop"
 fi
 exit 0
 PY
@@ -140,6 +140,10 @@ run_setup() {
 }
 mkdir -p "$SETUP/home/.config"
 ln -s /nonexistent/vibranium-test-target "$SETUP/home/.config/starship.toml"
+cat > "$SETUP/home/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/http=firefox.desktop
+EOF
 run_setup install > "$SETUP/install.log" 2>&1
 t_eq "vb-setup install succeeds" "0" "$?"
 t_true "a symlinked destination is skipped, not overwritten" test -L "$SETUP/home/.config/starship.toml"
@@ -159,9 +163,9 @@ t_contains "vb-setup masks at-spi for the pilot" "--user mask at-spi-dbus-bus.se
   "$(<"$SETUP/systemctl.log")"
 t_contains "first-run MIME defaults include the packaged editor id" \
   "default org.vibranium.TextEditor.desktop text/plain" "$(<"$SETUP/xdg-mime.log")"
-t_contains "first-run MIME defaults check existing associations first" \
-  "query default x-scheme-handler/http" "$(<"$SETUP/xdg-mime.log")"
-t_eq "an existing browser default is preserved" "0" \
+t_contains "a type with no explicit association is still defaulted despite xdg-mime fallback" \
+  "default org.vibranium.DocumentViewer.desktop application/pdf" "$(<"$SETUP/xdg-mime.log")"
+t_eq "an explicit user mimeapps association is preserved" "0" \
   "$(grep -c '^default chromium\.desktop x-scheme-handler/http$' "$SETUP/xdg-mime.log" || true)"
 printf 'user edit\n' > "$SETUP/home/.config/uwsm/env"
 run_setup install > "$SETUP/install2.log" 2>&1
@@ -180,6 +184,28 @@ rm -f "$SETUP/home/.config/foot/foot.ini.vbnew"
 run_setup install > "$SETUP/install4.log" 2>&1
 t_eq "a repeat install succeeds" "0" "$?"
 t_false "a deleted .vbnew is not recreated for the same template" test -e "$SETUP/home/.config/foot/foot.ini.vbnew"
+printf '\n# template v3\n' >> "$USR/share/vibranium/config/foot/foot.ini"
+run_setup install > "$SETUP/install5.log" 2>&1
+t_eq "a newer template after a skipped offer installs" "0" "$?"
+t_contains "the newer offer appears after the deleted one" "# template v3" \
+  "$(<"$SETUP/home/.config/foot/foot.ini.vbnew")"
+printf '\n# template v4\n' >> "$USR/share/vibranium/config/foot/foot.ini"
+run_setup install > "$SETUP/install6.log" 2>&1
+t_eq "an install with an old .vbnew succeeds" "0" "$?"
+t_eq "an old offered .vbnew is replaced by the newest template" \
+  "$(<"$USR/share/vibranium/config/foot/foot.ini")" \
+  "$(<"$SETUP/home/.config/foot/foot.ini.vbnew")"
+printf 'user edited vbnew\n' > "$SETUP/home/.config/foot/foot.ini.vbnew"
+printf '\n# template v5\n' >> "$USR/share/vibranium/config/foot/foot.ini"
+run_setup install > "$SETUP/install7.log" 2>&1
+t_eq "an install with a user-edited .vbnew succeeds" "0" "$?"
+t_eq "a user-edited .vbnew is not overwritten" "user edited vbnew" \
+  "$(<"$SETUP/home/.config/foot/foot.ini.vbnew")"
+rm -f "$SETUP/home/.config/foot/foot.ini.vbnew"
+run_setup install > "$SETUP/install8.log" 2>&1
+t_eq "cleanup of an unrecorded .vbnew succeeds" "0" "$?"
+t_contains "the deferred newer template is offered after cleanup" "# template v5" \
+  "$(<"$SETUP/home/.config/foot/foot.ini.vbnew")"
 run_setup remove > "$SETUP/remove.log" 2>&1
 t_eq "vb-setup remove succeeds" "0" "$?"
 t_file "remove keeps the user-modified file" "$SETUP/home/.config/uwsm/env"
