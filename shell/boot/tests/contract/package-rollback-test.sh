@@ -122,28 +122,111 @@ t_eq "three failed starts select the kept copy" "$T/snap/previous" \
 out=$(launch_env "$LAUNCH" --exec vb-probe hello)
 t_eq "dispatch routes entrypoints to the kept copy after rollback" \
   "snapshot-exec hello" "$out"
-t_contains "rollback state records the failed version" '"failed_version": "0.4.0"' \
+t_contains "rollback state records the failed build" '"failed_build": "0.4.0"' \
+  "$(<"$T/state/package-trial.json")"
+state_before="$(cat "$T/state/package-trial.json")"
+launch_env "$LAUNCH" --exec vb-probe hello >/dev/null
+t_eq "dispatch does not rewrite trial state" "$state_before" \
   "$(<"$T/state/package-trial.json")"
 printf '0.5.0\n' > "$T/current/usr/share/vibranium/version"
 t_eq "a new package version resets the selection to the current root" "$T/current" \
   "$(launch_env "$LAUNCH" --print-root)"
 
+t_section "same-version builds get distinct identities"
+mkdir -p "$T/idpayload/usr/bin" "$T/idpayload/usr/share/vibranium" "$T/iddb" "$T/idroot/confirmed.d"
+printf '#!/bin/sh\necho id\n' > "$T/idpayload/usr/bin/vb-session-launch"
+printf '0.1.0\n' > "$T/idpayload/usr/share/vibranium/version"
+printf 'build-a\n' > "$T/idpayload/usr/share/vibranium/build-id"
+make_db "$T/iddb" vibranium-core 0.1.0 "usr/bin/vb-session-launch
+usr/share/vibranium/version
+usr/share/vibranium/build-id"
+run_id_snapshot() {
+  env -i PATH=/usr/bin:/bin VB_SNAPSHOT_ROOT="$T/idroot" \
+    VB_PACMAN_LOCAL_DB="$T/iddb" \
+    VB_VERSION_FILE="$T/idpayload/usr/share/vibranium/version" \
+    VB_BUILD_ID_FILE="$T/idpayload/usr/share/vibranium/build-id" \
+    VB_SNAPSHOT_SOURCE_ROOT="$T/idpayload" "$SNAPSHOT" "$@"
+}
+run_id_snapshot >/dev/null 2>&1
+t_contains "snapshot metadata records the build identity" '"build_id": "build-a"' \
+  "$(<"$T/idroot/previous/snapshot.json")"
+printf 'build-b\n' > "$T/idpayload/usr/share/vibranium/build-id"
+run_id_snapshot > "$T/idunconfirmed.out" 2>&1
+t_contains "an unconfirmed same-version build keeps the confirmed copy" \
+  '"build_id": "build-a"' "$(<"$T/idroot/previous/snapshot.json")"
+: > "$T/idroot/confirmed.d/build-b"
+run_id_snapshot >/dev/null 2>&1
+t_contains "a confirmed same-version build replaces the kept copy" \
+  '"build_id": "build-b"' "$(<"$T/idroot/previous/snapshot.json")"
+
+t_section "upgrade trial starts when the installed build changes"
+mkdir -p "$T/up-current/usr/share/vibranium" "$T/up-current/usr/bin" \
+  "$T/up-snap/previous/usr/share/vibranium" "$T/up-snap/previous/usr/bin" \
+  "$T/up-state" "$T/up-fakebin" "$T/up-runtime"
+printf '0.1.0\n' > "$T/up-current/usr/share/vibranium/version"
+printf 'build-b\n' > "$T/up-current/usr/share/vibranium/build-id"
+printf '#!/bin/bash\necho current-version\n' > "$T/up-current/usr/bin/vb-probe"
+chmod +x "$T/up-current/usr/bin/vb-probe"
+printf '0.1.0\n' > "$T/up-snap/previous/usr/share/vibranium/version"
+printf 'build-a\n' > "$T/up-snap/previous/usr/share/vibranium/build-id"
+printf '{}' > "$T/up-snap/previous/snapshot.json"
+printf '#!/bin/bash\nexit 1\n' > "$T/up-fakebin/qs"
+chmod +x "$T/up-fakebin/qs"
+printf '{"confirmed_build": "build-a", "confirmed_at": "2026-01-01T00:00:00+00:00", "failures": 0, "select": "", "selected": "/", "selected_build": "build-a", "trial": false}\n' \
+  > "$T/up-state/package-trial.json"
+launch_upgrade() {
+  env -i PATH="$T/up-fakebin:/usr/bin:/bin" HOME="$T" \
+    XDG_RUNTIME_DIR="$T/up-runtime" VIBRANIUM_STATE="$T/up-state" \
+    VB_SESSION_CURRENT_ROOT="$T/up-current" VB_SNAPSHOT_ROOT="$T/up-snap" \
+    VB_TRIAL_WINDOW=0.1 VB_TRIAL_FAILURE_LIMIT=3 "$@"
+}
+for _ in 1 2 3; do
+  set +e
+  launch_upgrade "$LAUNCH" >/dev/null 2>&1
+  set -e
+done
+t_eq "a changed build starts a trial and rolls back after three failures" \
+  "$T/up-snap/previous" "$(launch_upgrade "$LAUNCH" --print-root)"
+t_contains "rollback records the failed new build" '"failed_build": "build-b"' \
+  "$(<"$T/up-state/package-trial.json")"
+printf 'build-c\n' > "$T/up-current/usr/share/vibranium/build-id"
+t_eq "a fixed rebuild with the same version is tried again" "$T/up-current" \
+  "$(launch_upgrade "$LAUNCH" --print-root)"
+
+t_section "readiness alone does not confirm a trial"
+mkdir -p "$T/ready-current/usr/share/vibranium" "$T/ready-state" \
+  "$T/ready-retry" "$T/ready-fakebin" "$T/ready-runtime"
+printf '7.0.0\n' > "$T/ready-current/usr/share/vibranium/version"
+printf 'build-ready\n' > "$T/ready-current/usr/share/vibranium/build-id"
+printf '#!/bin/bash\nsleep 5\n' > "$T/ready-fakebin/qs"
+printf '#!/bin/sh\nexit 0\n' > "$T/ready-fakebin/vb-shell"
+chmod +x "$T/ready-fakebin/qs" "$T/ready-fakebin/vb-shell"
+: > "$T/ready-runtime/shell.sock"
+set +e
+env -i PATH="$T/ready-fakebin:/usr/bin:/bin" HOME="$T" \
+  XDG_RUNTIME_DIR="$T/ready-runtime" VIBRANIUM_STATE="$T/ready-state" \
+  VB_SESSION_CURRENT_ROOT="$T/ready-current" VB_SNAPSHOT_ROOT="$T/ready-retry" \
+  VB_TRIAL_WINDOW=0.2 VB_TRIAL_FAILURE_LIMIT=3 "$LAUNCH" >/dev/null 2>&1
+set -e
+t_contains "an unconfirmed shell counts a failed start even when IPC is up" \
+  '"failures": 1' "$(<"$T/ready-state/package-trial.json")"
+
 t_section "first-paint confirmation and readiness probe"
 mkdir -p "$T/confirm-root/usr/share/vibranium" "$T/confirm-confirmed.d" "$T/confirm-state"
 printf '0.5.0\n' > "$T/confirm-root/usr/share/vibranium/version"
+printf 'build-5\n' > "$T/confirm-root/usr/share/vibranium/build-id"
 printf '{"trial": true, "failures": 2, "selected": "/"}\n' > "$T/confirm-state/package-trial.json"
+mkdir -p "$T/confirm-snap/confirmed.d"
 env -i PATH=/usr/bin:/bin HOME="$T" XDG_STATE_HOME="$T/confirm-state-home" \
   VIBRANIUM_STATE="$T/confirm-state" VB_RUNTIME_ROOT="$T/confirm-root" \
   VB_SNAPSHOT_ROOT="$T/confirm-snap" "$CONFIRM" >/dev/null 2>&1
 t_eq "confirm succeeds" "0" "$?"
 t_contains "confirm clears the trial" '"trial": false' \
   "$(<"$T/confirm-state/package-trial.json")"
-mkdir -p "$T/confirm-snap/confirmed.d"
-env -i PATH=/usr/bin:/bin HOME="$T" XDG_STATE_HOME="$T/confirm-state-home" \
-  VIBRANIUM_STATE="$T/confirm-state" VB_RUNTIME_ROOT="$T/confirm-root" \
-  VB_SNAPSHOT_ROOT="$T/confirm-snap" "$CONFIRM" >/dev/null 2>&1
-t_file "confirm records the confirmed version in the system drop directory" \
-  "$T/confirm-snap/confirmed.d/0.5.0"
+t_contains "confirm records the build identity in state" \
+  '"confirmed_build": "build-5"' "$(<"$T/confirm-state/package-trial.json")"
+t_file "confirm records the build identity in the system drop directory" \
+  "$T/confirm-snap/confirmed.d/build-5"
 
 printf '#!/bin/sh\necho "shell-ready"\nexit 0\n' > "$T/fakebin/vb-shell"
 chmod +x "$T/fakebin/vb-shell"

@@ -11,12 +11,12 @@ for dir in "$VIBRANIUM_RUNTIME" "$VIBRANIUM_STATE" "$VIBRANIUM_CACHE"; do
   fi
 done
 
-# The marker routes this invocation to vb-util-first-run and exits; normal
-# autostart entries and startup hooks are skipped by this script, while
-# first-run setup remains the helper's responsibility.
+# Run the first-run hooks once before the regular startup entries, then
+# continue with autostart and startup hooks regardless of hook results. A
+# failed hook keeps only its own marker for a later retry; it must not
+# disable the session's normal autostart.
 if [[ -f "$VIBRANIUM_STATE/first-run" ]]; then
-  vb-util-first-run
-  exit 0
+  vb-util-first-run || true
 fi
 
 # nullglob is required for the hook arrays to represent an empty match as an

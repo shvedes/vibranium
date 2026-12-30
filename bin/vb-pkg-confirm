@@ -1,6 +1,6 @@
 #!/bin/bash
 # Called by the shell after its played entrance (first paint) in package mode.
-# Clears the per-user trial and records the confirmed version in the
+# Clears the per-user trial and records the confirmed build identity in the
 # system-wide confirmation directory when running from /usr.
 set -euo pipefail
 state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
@@ -9,39 +9,70 @@ state="$state_dir/package-trial.json"
 root="${VB_RUNTIME_ROOT:-/}"
 root="${root%/}"
 [[ -n "$root" ]] || root="/"
+build_file="$root/usr/share/vibranium/build-id"
 version_file="$root/usr/share/vibranium/version"
-version="$(tr -d '[:space:]' < "$version_file" 2>/dev/null || true)"
+build_id="$(tr -d '[:space:]' < "$build_file" 2>/dev/null || true)"
+if [[ -z "$build_id" ]]; then
+  build_id="$(tr -d '[:space:]' < "$version_file" 2>/dev/null || true)"
+fi
+if [[ -z "$build_id" ]]; then
+  build_id="unknown"
+fi
+confirmed_dir="${VB_SNAPSHOT_ROOT:-/var/lib/vibranium}/confirmed.d"
 if command -v python3 >/dev/null 2>&1; then
-  python3 - "$state" <<'PY'
-import json, os, sys
+  python3 - "$state" "$build_id" "$confirmed_dir" "$root" <<'PY'
+import fcntl
+import json
+import os
+import re
+import sys
 from datetime import datetime, timezone
-path = sys.argv[1]
-try:
-    data = json.load(open(path, encoding="utf-8"))
-except Exception:
-    data = {}
-if not isinstance(data, dict):
-    data = {}
-data.update({"trial": False, "failures": 0,
-             "confirmed_at": datetime.now(timezone.utc).isoformat()})
-if data.get("selected") == "/":
-    data["select"] = ""
-tmp = path + f".tmp-{os.getpid()}"
-open(tmp, "w", encoding="utf-8").write(json.dumps(data, indent=2, sort_keys=True) + "\n")
-os.replace(tmp, path)
+path, build_id, confirmed_dir, root = sys.argv[1:5]
+lock_path = os.path.join(os.path.dirname(path), "package-trial.lock")
+os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+with open(lock_path, "a+", encoding="utf-8") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.update({
+        "trial": False,
+        "failures": 0,
+        "confirmed_at": datetime.now(timezone.utc).isoformat(),
+        "confirmed_build": build_id,
+    })
+    if root == "/":
+        data["select"] = ""
+        data["selected"] = "/"
+        data["selected_build"] = build_id
+        data["failed_build"] = ""
+        data["rollback_failed"] = False
+        data.pop("recovery", None)
+    elif data.get("selected") == root:
+        data["selected_build"] = build_id
+        data["rollback_failed"] = False
+        data.pop("recovery", None)
+    tmp = path + f".tmp-{os.getpid()}"
+    open(tmp, "w", encoding="utf-8").write(
+        json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+    if (re.fullmatch(r"[A-Za-z0-9._+-]+", build_id)
+            and os.path.isdir(confirmed_dir) and os.access(confirmed_dir, os.W_OK)):
+        try:
+            open(os.path.join(confirmed_dir, build_id), "a", encoding="utf-8").close()
+        except OSError:
+            pass
 PY
 else
-  needle=""
-  printf '{"trial":false,"failures":0,"confirmed_at":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$state"
-fi
-if [[ -n "$version" ]]; then
-  confirmed_dir="${VB_SNAPSHOT_ROOT:-/var/lib/vibranium}/confirmed.d"
-  if [[ -d "$confirmed_dir" && -w "$confirmed_dir" ]]; then
-    case "$version" in
-      *[!A-Za-z0-9._+-]*) ;;
-      *) : > "$confirmed_dir/$version" 2>/dev/null || true ;;
-    esac
-  fi
+  printf '{"confirmed_at":"%s","confirmed_build":"%s","failures":0,"trial":false}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$build_id" > "$state"
+  case "$build_id" in
+    *[!A-Za-z0-9._+-]*) ;;
+    *) [[ -d "$confirmed_dir" && -w "$confirmed_dir" ]] \
+         && : > "$confirmed_dir/$build_id" 2>/dev/null || true ;;
+  esac
 fi
 printf 'vb-pkg-confirm: package session confirmed\n'

@@ -83,7 +83,6 @@ done
 
 state_root="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
 bin_dir="${VB_PACKAGE_BIN_DIR:-/usr/bin}"
-pacman_db="${VB_PACMAN_DB:-/var/lib/pacman}"
 if $dry_run; then
   printf 'would switch to packages from %s\n' "$packages_dir"
   printf '  backup: %s/switch-backup/<timestamp>\n' "$state_root"
@@ -116,8 +115,9 @@ record_and_backup() {
 }
 
 info "saving full-state switch backup to $backup"
-sudo -n tar -C "$pacman_db" -cf "$backup/pacman.tar" .
-chmod 644 "$backup/pacman.tar" 2>/dev/null || true
+if ! sudo -n pacman -Qq 2>/dev/null | LC_ALL=C sort > "$backup/packages-before.txt"; then
+  die "cannot read the installed package list; nothing was changed"
+fi
 for path in \
   "$HOME/.local/bin/vibranium" \
   "$HOME/.config/uwsm/env" \
@@ -142,7 +142,8 @@ remove_path() {
 remove_path "$HOME/.local/bin/vibranium"
 remove_path "$HOME/.config/systemd/user/vibranium-shell.service.d/generation.conf"
 rmdir "$HOME/.config/systemd/user/vibranium-shell.service.d" 2>/dev/null || true
-for unit in vibranium-shell.service vibranium-audio.service vibranium-audio.path \
+for unit in vibranium.service vibranium-clipboard.service \
+            vibranium-shell.service vibranium-audio.service vibranium-audio.path \
             vibranium-equalizer.service vibranium-update.service vibranium-update.timer \
             fetch-arch-updates.service fetch-arch-updates.timer; do
   remove_path "$HOME/.config/systemd/user/$unit"
@@ -183,11 +184,19 @@ rollback() {
   if [[ -x "$bin_dir/vb-setup" ]]; then
     VB_SETUP_SKIP_SYSTEMD=1 "$bin_dir/vb-setup" remove >/dev/null 2>&1 || true
   fi
-  sudo -n pacman -Rns --noconfirm "${names[@]}" >/dev/null 2>&1 || true
-  # Restore the whole pacman database exactly as it was before the switch.
-  sudo -n rm -rf -- "$pacman_db" 2>/dev/null || true
-  sudo -n mkdir -p -- "$pacman_db" 2>/dev/null || true
-  sudo -n tar -C "$pacman_db" -xf "$backup/pacman.tar" 2>/dev/null || true
+  # Remove only packages added by this switch; keep the pacman database
+  # authoritative and never remove pre-existing packages or their deps.
+  if [[ -f "$backup/packages-before.txt" ]]; then
+    sudo -n pacman -Qq 2>/dev/null | LC_ALL=C sort > "$backup/packages-now.txt" || true
+    added=()
+    while IFS= read -r pkg; do
+      [[ -n "$pkg" ]] || continue
+      grep -Fxq "$pkg" "$backup/packages-before.txt" || added+=("$pkg")
+    done < "$backup/packages-now.txt"
+    if (( ${#added[@]} > 0 )); then
+      sudo -n pacman -R --noconfirm "${added[@]}" >/dev/null 2>&1 || true
+    fi
+  fi
   # Restore every recorded user path (and remove paths created by the switch).
   while IFS= read -r path; do
     [[ -n "$path" ]] || continue
@@ -200,6 +209,15 @@ rollback() {
       cp -a -- "$stored" "$path"
     fi
   done < "$backup/paths.txt"
+  # Bring the previous session back: reload units so the restored checkout
+  # shell can start again instead of leaving the user without a shell.
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user try-reload-or-restart dbus-broker.service >/dev/null 2>&1 || true
+    systemctl --user restart vibranium-shell.service >/dev/null 2>&1 || true
+  elif command -v vb-cmd-reload >/dev/null 2>&1; then
+    vb-cmd-reload --quiet >/dev/null 2>&1 || true
+  fi
   exit "$status"
 }
 

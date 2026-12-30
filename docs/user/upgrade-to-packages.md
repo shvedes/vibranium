@@ -31,7 +31,7 @@ The command:
    `--packages DIR`);
 3. saves a full-state backup under
    `$VIBRANIUM_STATE/switch-backup/<timestamp>/`:
-   * the whole pacman database,
+   * the installed package list (`pacman -Qq`),
    * `vb-setup`'s store, migration markers, and the installer backup store,
    * removed user links, unit files, desktop/D-Bus shadows and configs;
 4. removes the old generation links, user units, generation drop-in, copied
@@ -43,10 +43,12 @@ The command:
    (active `vibranium-shell.service` when a user systemd manager exists, and
    an answering `vb-shell` IPC socket).
 
-If package installation, setup or the readiness probe fails, the switch rolls
-back the pacman database, restores every backed-up user path, removes files
-created by the failed setup, and exits non-zero. The old runtime is usable
-again; inspect the message and the backup directory if you need details.
+If package installation, setup or the readiness probe fails, the switch removes
+only the packages it added (without `-s`, leaving the pacman database intact
+and pre-existing packages untouched), restores every backed-up user path,
+removes files created by the failed setup, reloads user units and restarts the
+previous shell, then exits non-zero. The old runtime is usable again; inspect
+the message and the backup directory if you need details.
 
 Useful options:
 
@@ -60,8 +62,7 @@ vb-switch-to-packages --no-restart   # skip the restart/readiness check
 
 * **Update Vibranium** now uses the local package build path and asks for
   sudo once per update.
-* **Update system** remains a full `pacman -Syu`; partial updates are
-  disabled in package mode.
+* **Update system** remains a full `pacman -Syu`.
 * `vb-version` reports the installed package version.
 * User files live under your home as before; `vb-setup status` reports
   modified or missing managed files, and `vb-setup remove` removes only the

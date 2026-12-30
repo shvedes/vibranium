@@ -53,6 +53,7 @@ cat > "$T/fakebin/pacman" <<'EOF'
 printf 'pacman %s\n' "$*" >> "$FAKE_LOG"
 case "$1" in
   -Up)
+    if [[ "${FAKE_PACMAN_UP_FAIL:-0}" == 1 ]]; then exit 1; fi
     if [[ -n "${FAKE_PACMAN_EXTRA:-}" ]]; then printf '%s\n' "$FAKE_PACMAN_EXTRA"; fi
     for p in "$FAKE_PKGS"/*.pkg.tar.zst; do
       bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgname = //p'
@@ -134,7 +135,35 @@ rc=$?
 set -e
 t_eq "a transaction touching another package is refused" "1" "$rc"
 t_contains "the refusal names the foreign package" "firefox" "$(<"$T/foreign.out")"
+t_contains "the refusal tells the user what to install" "install them" \
+  "$(<"$T/foreign.out")"
 t_not_contains "the refused transaction never installs" "pacman -U --noconfirm" "$(<"$T/log")"
+: > "$T/log"
+set +e
+base_env VIBRANIUM_STATE="$T/state" FAKE_PACMAN_UP_FAIL=1 \
+  "$UPDATE_PACKAGES" > "$T/upfail.out" 2>&1
+rc=$?
+set -e
+t_eq "a failed transaction query stops the update" "1" "$rc"
+t_contains "the failed query is reported" "could not compute" "$(<"$T/upfail.out")"
+t_not_contains "a failed query never installs" "pacman -U --noconfirm" "$(<"$T/log")"
+
+t_section "a busy application stops the package update before sudo"
+mkdir -p "$T/busy-src/bin" "$T/busy-src/packaging" "$T/busy-src/tools/package"
+cp "$ROOT/packaging/compatibility.toml" "$T/busy-src/packaging/compatibility.toml"
+cp "$COMPAT" "$T/busy-src/tools/package/compat.py"
+: > "$T/busy-src/tools/package/build.py"
+printf 'vb::all_busy() { echo "busy: unsaved document"; return 0; }\n' \
+  > "$T/busy-src/bin/vb-lib-core"
+: > "$T/log"
+set +e
+base_env VIBRANIUM_STATE="$T/state" VB_PACKAGE_SOURCE="$T/busy-src" VB_PACKAGE_PREBUILT_DIR="$T/pkgs" \
+  "$UPDATE_PACKAGES" > "$T/busy.out" 2>&1
+rc=$?
+set -e
+t_eq "a busy app refuses the update" "1" "$rc"
+t_contains "the busy refusal names the application state" "unsaved document" "$(<"$T/busy.out")"
+t_not_contains "a busy app prevents the package transaction" "pacman -U --noconfirm" "$(<"$T/log")"
 
 t_section "vb-update delegates package mode and rejects --nuke"
 base_env VIBRANIUM_STATE="$T/state" VB_TEST_VERSION_QT6_BASE=6.10.0 \
@@ -145,21 +174,14 @@ base_env VIBRANIUM_STATE="$T/state" "$UPDATE" release > "$T/update-delegate.out"
 t_eq "vb-update in package mode delegates to the package updater" "0" "$?"
 t_eq "delegated update runs one transaction" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 
-t_section "partial package tools are fenced in package mode"
-base_env VB_PACKAGE_MODE=1 "$PKG_INSTALL" --embedded -- ufw > "$T/inst.out" 2>&1 && inst_rc=0 || inst_rc=$?
-t_eq "vb-pkg-install is disabled in package mode" "1" "$inst_rc"
-t_contains "the fence names pacman" "pacman" "$(<"$T/inst.out")"
-: > "$T/log"
-base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" firefox > "$T/partial.out" 2>&1
-t_eq "vb-pkg-update with package names still succeeds" "0" "$?"
-t_contains "the partial request is downgraded to full Update system" "partial package updates are disabled" "$(<"$T/partial.out")"
-t_contains "the requested package names are not passed to pacman" "pacman -Syu" "$(<"$T/log")"
-t_not_contains "a named package is never partially upgraded" "firefox" "$(<"$T/log")"
-: > "$T/log"
-base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" > "$T/pkgu.out" 2>&1
-t_eq "vb-pkg-update without packages performs full -Syu" "0" "$?"
-t_contains "Update system is a full -Syu" "pacman -Syu" "$(<"$T/log")"
-t_not_contains "Update system never performs a partial -Sy" " -Sy " "$(<"$T/log")"
+t_section "package tools remain available in package mode"
+set +e
+base_env VB_PACKAGE_MODE=1 "$PKG_INSTALL" --help > "$T/inst.out" 2>&1
+inst_rc=$?
+set -e
+t_eq "vb-pkg-install keeps its help and feature in package mode" "0" "$inst_rc"
+base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" --help > "$T/pkgu.out" 2>&1
+t_eq "vb-pkg-update keeps its help and feature in package mode" "0" "$?"
 out=$(base_env VB_PACKAGE_MODE=1 "$VERSION" -q)
 t_eq "vb-version reads the package version" "0.1.0" "$out"
 

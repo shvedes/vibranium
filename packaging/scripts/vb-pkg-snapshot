@@ -24,6 +24,7 @@ PACKAGE_PREFIXES = ("vibranium-core", "vibranium-daemon", "vibranium-shell",
                     "vibranium-apps", "vibranium-themes", "vibranium")
 PACKAGE_NAMES = frozenset(PACKAGE_PREFIXES)
 VERSION_FILE = Path(os.environ.get("VB_VERSION_FILE", "/usr/share/vibranium/version"))
+BUILD_ID_FILE = Path(os.environ.get("VB_BUILD_ID_FILE", "/usr/share/vibranium/build-id"))
 SOURCE_ROOT = Path(os.environ.get("VB_SNAPSHOT_SOURCE_ROOT", "/"))
 
 
@@ -70,7 +71,7 @@ def package_files() -> tuple[list[str], dict[str, str]]:
     return sorted(set(files)), versions
 
 
-def confirmed_versions() -> set[str]:
+def confirmed_builds() -> set[str]:
     root = BASE / "confirmed.d"
     if not root.is_dir():
         return set()
@@ -88,10 +89,18 @@ def runtime_version() -> str:
         return "unknown"
 
 
-def snapshot_version(previous: Path) -> str:
+def runtime_build_id() -> str:
+    try:
+        value = BUILD_ID_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        value = ""
+    return value or runtime_version()
+
+
+def snapshot_build_id(previous: Path) -> str:
     try:
         data = json.loads((previous / "snapshot.json").read_text(encoding="utf-8"))
-        return str(data.get("version", ""))
+        return str(data.get("build_id") or data.get("version") or "")
     except (OSError, ValueError):
         return ""
 
@@ -103,13 +112,14 @@ def main() -> int:
               file=sys.stderr)
         return 0
     version = runtime_version()
+    build_id = runtime_build_id()
     previous = BASE / "previous"
-    confirmed = confirmed_versions()
-    if previous.is_dir() and version not in confirmed:
-        prev_version = snapshot_version(previous)
-        if prev_version and prev_version != version:
-            print(f"vb-pkg-snapshot: {version} is unconfirmed; keeping confirmed "
-                  f"snapshot {prev_version}", file=sys.stderr)
+    confirmed = confirmed_builds()
+    if previous.is_dir() and build_id not in confirmed:
+        prev_build = snapshot_build_id(previous)
+        if prev_build and prev_build != build_id:
+            print(f"vb-pkg-snapshot: {build_id} is unconfirmed; keeping confirmed "
+                  f"snapshot {prev_build}", file=sys.stderr)
             return 0
     BASE.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".previous-", dir=str(BASE)))
@@ -130,7 +140,8 @@ def main() -> int:
         metadata = {
             "schema": 1,
             "version": version,
-            "confirmed": version in confirmed,
+            "build_id": build_id,
+            "confirmed": build_id in confirmed,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "packages": versions,
             "files": copied,

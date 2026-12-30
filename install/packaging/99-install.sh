@@ -9,5 +9,5 @@ while IFS= read -r package; do
 done < /tmp/vibranium.packages
 
 if ((${#packages[@]} > 0)); then
-  sudo pacman -S --noconfirm --needed "${packages[@]}"
+  yay -S --noconfirm --needed "${packages[@]}"
 fi
