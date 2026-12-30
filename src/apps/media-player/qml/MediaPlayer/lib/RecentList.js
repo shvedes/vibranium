@@ -47,13 +47,13 @@ function syncPreviewPaths(model, wanted) {
   let target = 0
   while (target < wanted.length) {
     if (target < model.count
-        && String(model.get(target, "path")) === wanted[target]) {
+        && String(model.get(target).path) === wanted[target]) {
       target++
       continue
     }
     let found = -1
     for (let i = target + 1; i < model.count; i++) {
-      if (String(model.get(i, "path")) === wanted[target]) {
+      if (String(model.get(i).path) === wanted[target]) {
         found = i
         break
       }

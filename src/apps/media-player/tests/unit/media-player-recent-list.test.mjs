@@ -10,14 +10,15 @@ function listModel(rows) {
   const items = rows.map(path => ({ path }))
   return {
     get count() { return items.length },
-    get(i, role) { return items[i][role] },
+    get(i) { return items[i] },
     insert(i, row) { items.splice(i, 0, row) },
     move(from, to, n) {
       const [moved] = items.splice(from, n)
       items.splice(to, 0, moved)
     },
     remove(i) { items.splice(i, 1) },
-    paths() { return items.map(item => item.path) }
+    paths() { return items.map(item => item.path) },
+    rows() { return items }
   }
 }
 
@@ -49,9 +50,13 @@ eq('a matching path is removed', recent.remove(['/a.png', '/b.png', '/a.png'], '
 
 section('model reconciliation preserves surviving rows')
 const model = listModel(['/a.png', '/b.png', '/c.png'])
+const beforeRows = model.rows()
 recent.syncPreviewPaths(model, ['/c.png', '/a.png', '/b.png'])
 eq('reordering moves rows instead of rebuilding them', model.paths(),
   ['/c.png', '/a.png', '/b.png'])
+eq('reordering keeps the same row objects by path',
+  model.rows().map(row => beforeRows.find(old => old.path === row.path) === row).join(','),
+  'true,true,true')
 recent.syncPreviewPaths(model, ['/c.png', '/b.png', '/d.png'])
 eq('only the rows that left are removed and new rows inserted', model.paths(),
   ['/c.png', '/b.png', '/d.png'])
