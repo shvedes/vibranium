@@ -71,7 +71,11 @@ SettingsCard {
     property string choiceLabel: ""
     property string detail: ""
     readonly property bool selected:
-      String(root.prefs.startupMode ?? "last") === choice.mode
+      String(settingsCard.prefs.startupMode ?? "last") === choice.mode
+
+    function activate() {
+      settingsCard.startupModeRequested(choice.mode)
+    }
 
     objectName: "fileManagerStartupChoice_" + choice.mode
     width: parent ? parent.width : 0
@@ -148,7 +152,7 @@ SettingsCard {
     MouseArea {
       anchors.fill: parent
       cursorShape: Qt.ArrowCursor
-      onClicked: root._setStartupMode(choice.mode)
+      onClicked: choice.activate()
     }
   }
 
@@ -228,9 +232,9 @@ SettingsCard {
       anchors.right: parent.right
       anchors.rightMargin: Ui.s
       anchors.verticalCenter: parent.verticalCenter
-      checked: root.prefs[setting.preference] === true
+      checked: settingsCard.prefs[setting.preference] === true
       animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-      onToggled: checked => root.controller.app.setPref(setting.preference, checked)
+      onToggled: checked => settingsCard.setPref(setting.preference, checked)
     }
 
   }

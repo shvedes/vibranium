@@ -2156,6 +2156,50 @@ QtObject {
       } else {
         console.log("KV step" + root._driveIndex + "_grab=no-window")
       }
+    } else if (doWhat === "settingsOpen") {
+      const win = root._activeWindow()
+      if (win && typeof win._openSettings === "function")
+        win._openSettings()
+      console.log("KV step" + root._driveIndex + "_settings_open="
+        + String(!!(win && win.settingsOpen === true)))
+      wait = true
+    } else if (doWhat === "settingsChoose") {
+      const content = root._activeWindow()?.window?.contentItem
+      const mode = String(step.mode ?? "")
+      const item = content ? root._probeFindItem(content,
+        "fileManagerStartupChoice_" + mode) : null
+      if (item && typeof item.activate === "function") item.activate()
+      console.log("KV step" + root._driveIndex + "_settings_choice="
+        + String(!!item))
+      wait = true
+    } else if (doWhat === "settingsToggle") {
+      const content = root._activeWindow()?.window?.contentItem
+      const pref = String(step.preference ?? "")
+      const toggle = content ? root._probeFindItem(content,
+        "fileManagerSettingsToggle_" + pref) : null
+      const wanted = step.checked === true
+      if (toggle && typeof toggle.toggled === "function") toggle.toggled(wanted)
+      console.log("KV step" + root._driveIndex + "_settings_toggle="
+        + String(!!toggle))
+      wait = true
+    } else if (doWhat === "settingsState") {
+      const win = root._activeWindow()
+      const content = win?.window?.contentItem
+      const mode = String(step.mode ?? "")
+      const pref = String(step.preference ?? "")
+      const choice = content ? root._probeFindItem(content,
+        "fileManagerStartupChoice_" + mode) : null
+      const toggle = content ? root._probeFindItem(content,
+        "fileManagerSettingsToggle_" + pref) : null
+      console.log("KV step" + root._driveIndex + "_settings_state="
+        + JSON.stringify({
+          open: win?.settingsOpen === true,
+          startupMode: String(win?.prefs?.startupMode ?? ""),
+          thumbnailImages: win?.prefs?.thumbnailImages === true,
+          choiceSelected: choice?.selected === true,
+          toggleChecked: toggle?.checked === true
+        }))
+      wait = true
     } else if (doWhat === "gitUi") {
       const win = root._activeWindow()
       if (win) {
