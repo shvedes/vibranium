@@ -792,6 +792,9 @@ jobs:
                   print(f"::warning::package provider BLOCK: {r.get('id')}: {r.get('reason','')}")
               raise SystemExit(0)
           print(f"package provider failed: {[r.get('status') for r in rows]}", file=sys.stderr)
+          for r in rows:
+              if r.get("status") not in ("OK", "BLOCK"):
+                  print(f"{r.get('id')}: {r.get('reason', '')}", file=sys.stderr)
           raise SystemExit(1)
           PY
 
