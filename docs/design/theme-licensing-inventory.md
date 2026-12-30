@@ -14,14 +14,14 @@ for the accepted contracts (repository-only, excluded from the MkDocs site).
 
 ## Source of facts
 
-Seven of the 51 shipped themes carry `themes/<name>/CREDITS.md`: `impasto`,
-`kintsugi`, `lapis`, `lollipop`, `mosaic`, `tyrian`, `verdigris`. Each table
+Six of the 50 shipped themes carry `themes/<name>/CREDITS.md`: `impasto`,
+`kintsugi`, `lapis`, `lollipop`, `mosaic`, `verdigris`. Each table
 below transcribes the licence column and attribution/source facts of those
 files verbatim in substance; `CREDITS.md` remains the authoritative notice and
 must be shipped alongside the wallpapers it covers (0008 §2–§3).
 
 The fixture `tools/checks/policy/legacy-suites/static/fixtures/themes-golden.json`
-captures the 51 directory names, every regular file's relative path, byte size
+captures the 50 directory names, every regular file's relative path, byte size
 and MD5, plus the parsed text of `theme.info`, `colors.list` and `neovim.lua`.
 It is regenerated with
 `python3 tools/checks/policy/legacy-suites/static/gen_themes_fixture.py` and
@@ -39,19 +39,6 @@ tree.
 | `lollipop` | `01-lollipop-bg.jpg` … `05-lollipop-bg.jpg` (5) | "None needed / CC0-1.0" (all 5, procedural original art; "No third-party assets, no copyrighted material, no license restrictions, no attribution required") | Generated SVG → JPEG procedural art, no external sources; attribution column: None |
 | `mosaic` | `01-mosaic-bg.jpg` … `05-mosaic-bg.jpg` (5) | CC0 (`01`, `02`), CC BY 4.0 (`03`), CC BY-SA 3.0 fr (`04`), CC BY-SA 4.0 (`05`) | Gleb Simonov, Vassil, Tim Denholm, Rama, Ismoon; Wikimedia Commons; grading command and changes documented; derivatives of CC BY-SA keep the same licence |
 | `verdigris` | `01-verdigris-bg.jpg` … `05-verdigris-bg.jpg` (5) | CC0 (`01`, `03`, `04`, `05`), CC BY-SA 3.0 de (`02`) | Whythealgarve, Alchemist-hp, Poliphilo, Heisenbergsrevengence, Alex Liivet; Wikimedia Commons; grading documented; share-alike applies to CC BY-SA derivatives |
-| `tyrian` | `01-tyrian-bg.jpg` … `05-tyrian-bg.jpg` (5) | **UNRESOLVED:** all 5 rows say CC0 (`01`, `03`, `04`), Public domain (`05`) or "no attribution required" (`02`, procedural original art), while the prose header also mentions "**CC BY-SA 4.0** where noted (attribution in the row; share-alike applies to the image)" | Natural East Lothian, Slashme, AugustLam (Wikimedia Commons), plus one procedural original |
-
-### The `tyrian` ambiguity
-
-0008 §3 explicitly calls out this conflict: "`Resolve the `tyrian` prose
-ambiguity from its credits rows before extraction`". The row-level facts list
-CC0, Public domain and original art only, with no CC BY-SA row; the prose
-mentions CC BY-SA 4.0 with no row identifying which image it would cover. This
-inventory does **not** resolve the conflict by picking either reading. Until a
-maintainer decision amends `themes/tyrian/CREDITS.md`, `tyrian` must not be
-assigned CC BY-SA terms or a different package licence on the strength of this
-prep record.
-
 ## Themes without source-provided notices
 
 The remaining 44 shipped themes have **no `CREDITS.md`** and no per-file

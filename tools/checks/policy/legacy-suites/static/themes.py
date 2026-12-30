@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Port of themes-test.sh: the 51 shipped palettes and the files each carries.
+"""Port of themes-test.sh: the 50 shipped palettes and the files each carries.
 
 Self-contained (stdlib only, no sourcing of lib/harness.sh): the TSV writer
 below replicates tests/shell/lib/harness.sh (status/section/label/detail,
@@ -522,7 +522,7 @@ def lua_ends(text):
 # --------------------------------------------------------------------------
 
 t = Harness("themes",
-            "the 51 shipped palettes: required files, the derived color set, neovim.lua, backgrounds")
+            "the 50 shipped palettes: required files, the derived color set, neovim.lua, backgrounds")
 # NOTE: the.sh require_tools-gates awk/sed/grep/.../iconv (comm+iconv are
 # required but never used there). The port needs none of them in-process;
 # only luac is optional-external, handled exactly as in the.sh below.
@@ -591,8 +591,8 @@ def theme_dirs():
 THEMES = theme_dirs()
 NT = len(THEMES)
 
-t.section("the inventory: 51 real directories, all discoverable")
-t.count("themes/ holds 51 theme directories", "51", str(NT))
+t.section("the inventory: 50 real directories, all discoverable")
+t.count("themes/ holds 50 theme directories", "50", str(NT))
 t.sorted_check("the directory listing is already in sorted order", join_lines(THEMES))
 t.unique("no theme name is a case-insensitive duplicate of another",
          join_lines([th.lower() for th in THEMES]))
@@ -638,14 +638,14 @@ for theme in THEMES:
         THEMED_THEMES += 1
 t.eq("every theme carries colors.list, theme.info and a non-empty backgrounds/",
      "", MISSING_FILES)
-t.count("and 31 of the 51 also carry a hand-authored neovim.lua", "31", str(THEMED_THEMES))
+t.count("and 31 of the 50 also carry a hand-authored neovim.lua", "31", str(THEMED_THEMES))
 t.file("the template that renders the ones that do not",
        os.path.join(THEMED_DIR, "neovim.lua.tpl"))
 t.contains("and vb-theme-set-templates writes it only when absent",
            "should_write=true", read_text(THEME_TEMPLATES))
 t.contains("so a theme that ships its own wins over the generated one",
            "if [[ ! -f $output_path ]]; then", read_text(THEME_TEMPLATES))
-t.note("20 themes carry no neovim.lua (osaka-jade, vibranium, impasto, tyrian, verdigris, lapis, mosaic, kintsugi and 11 community palettes), so they get the prism.nvim palette rendered from default/themed/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image")
+t.note("19 themes carry no neovim.lua (osaka-jade, vibranium, impasto, verdigris, lapis, mosaic, kintsugi and 12 other palettes), so they get the prism.nvim palette rendered from default/themed/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image")
 t.note("the 4 themes that ship a hand-authored hyprland.lua (lumon, nightfox-carbonfox, tokyonight-moon, tokyonight-night) override the generated one the same way; 2 ship no other override, so every theme's applied tree is its own files plus the rendered templates")
 
 # --------------------------------------------------------------------------
@@ -705,7 +705,7 @@ for theme in THEMES:
             _unknown.append(_m.group(1))
     t.empty(f"{theme} declares no unknown field", " ".join(_unknown))
 t.eq("every theme declares a non-empty VARIANT", "", VARIANT_MISSING)
-t.eq("22 of the 51 themes are standalone, with an empty FAMILY", "22", str(FAMILY_EMPTY))
+t.eq("21 of the 50 themes are standalone, with an empty FAMILY", "21", str(FAMILY_EMPTY))
 _standalone = []
 for theme in THEMES:
     _fam = info_or(os.path.join(THEMES_DIR, theme, "theme.info"), "FAMILY", "absent")
@@ -713,8 +713,8 @@ for theme in THEMES:
         _standalone.append(theme)
 t.eq("and the project's own theme is one of them", "vibranium",
      "\n".join(x for x in _standalone if x == "vibranium"))
-t.eq("5 of the 51 themes declare LIGHT=true", "5", str(INFO_LIGHT))
-t.note("the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)$/i) and vb-theme-set-templates resolves it to dark instead (bin/vb-theme-set-templates:39); all 51 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other")
+t.eq("5 of the 50 themes declare LIGHT=true", "5", str(INFO_LIGHT))
+t.note("the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)$/i) and vb-theme-set-templates resolves it to dark instead (bin/vb-theme-set-templates:39); all 50 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other")
 
 # --------------------------------------------------------------------------
 # colors.list
@@ -1147,7 +1147,7 @@ for theme in THEMES:
         t.true(f"{theme}/{base} exists and is readable",
                _fx.is_file(path, THEMES_DIR), f"not a readable file: {path}")
 t.eq("every theme declares at least one background", "0", str(BG_THEME))
-t.count("the 51 themes ship 284 wallpapers", "284", str(BG_TOTAL))
+t.count("the 50 themes ship 279 wallpapers", "279", str(BG_TOTAL))
 t.eq("every background's extension is one ImageExts.ok() accepts", "", BG_BADEXT)
 t.eq("no background is a zero-byte file", "", BG_EMPTY_FILE)
 _wall_exts = set()
@@ -1201,9 +1201,9 @@ def _dup_group_count(items):
 t.eq("every family-variant key is unique, so no theme is shadowed in the picker",
      "0", str(_dup_group_count(DISPLAY_KEYS)))
 _pick_labels = [re.sub(r" {2,}", " ", k.replace("-", " ")) for k in DISPLAY_KEYS]
-t.eq("and every picker label is unique too, so the 51 rows are 51 distinct rows",
+t.eq("and every picker label is unique too, so the 50 rows are 50 distinct rows",
      "0", str(_dup_group_count(_pick_labels)))
-t.eq("50 of the 51 directory names match their declared family and variant",
+t.eq("49 of the 50 directory names match their declared family and variant",
      "catppuccin-frappe", "".join(NAME_MISMATCH))
 t.note("catppuccin-frappe is the one mismatch and is deliberate rather than broken: theme.info spells VARIANT=Frappe with a grave accent, and the directory is the ASCII catppuccin-frappe. Nothing depends on the accent - vb-theme-set takes a folder name directly (bin/vb-theme-set:534) before it ever parses family/variant, and the picker label is built from the same field either way - but the tree's own convention is an ASCII directory name, so the assertion pins the exception by name rather than widening the rule to accept it anywhere")
 t.contains("and the doc states the family may be left empty for a standalone theme",
@@ -1222,7 +1222,7 @@ for theme in THEMES:
         _DIGEST_ORDER.append(_digest)
     DIGEST[_digest].append(theme)
 # for d... printf '%s ' | grep -c.: one output line if any dup group exists.
-t.eq("all 51 themes hash to 51 distinct digests", "0",
+t.eq("all 50 themes hash to 50 distinct digests", "0",
      "1" if any(len(v) > 1 for v in DIGEST.values()) else "0")
 DUPLICATES = ""
 for _d in _DIGEST_ORDER:
@@ -1235,7 +1235,7 @@ def _theme_file_count(theme_dir):
     return len(files_excluding(theme_dir, {".git", ".github"}))
 
 
-t.eq("the digests cover colors.list, theme.info and every wallpaper", "51",
+t.eq("the digests cover colors.list, theme.info and every wallpaper", "50",
      str(sum(1 for th in THEMES
              if any(ch in "123456789"
                     for ch in str(_theme_file_count(os.path.join(THEMES_DIR, th)))))))
@@ -1271,7 +1271,7 @@ t.contains("which lists directories and skips dot entries",
            "showDotAndDotDot: false", read_text(THEME_ROOTS))
 UNREACHABLE = sum(1 for theme in THEMES
                   if not _fx.GOLDEN["themes"][theme]["uninstalled"])
-t.eq("all 51 directories are reachable by both listings", "51", str(UNREACHABLE))
+t.eq("all 50 directories are reachable by both listings", "50", str(UNREACHABLE))
 t.contains("the persisted theme name is the folder name",
            "fs::writeAtomic(paths.themeNameFile, folder)", read_text(DAEMON_THEME))
 t.contains("which is what the picker treats as the active theme",
@@ -1281,7 +1281,7 @@ t.contains("and the picker accepts a folder name only if the listing contains it
 t.contains("so a theme dropped from disk leaves a stale theme.name nothing resolves to",
            "!root._contained(name)",
            grep_first_line(read_text(THEME_PICKER), re.compile(r"!root._contained\(name\)")))
-t.note("the .uninstalled marker is written by vb-theme-remove for an archived community theme and hides it from both the picker and vb-theme-set; no shipped theme carries one, so the 51 directories and the 51 listed names are the same set in both directions. There is no static manifest to go stale - a rename is caught by the directory-name rule above, and a deletion by this marker check")
+t.note("the .uninstalled marker is written by vb-theme-remove for an archived community theme and hides it from both the picker and vb-theme-set; no shipped theme carries one, so the 50 directories and the 50 listed names are the same set in both directions. There is no static manifest to go stale - a rename is caught by the directory-name rule above, and a deletion by this marker check")
 t.note("vb_hidden_themes in ~/.config/vibranium/settings.advanced can hide any of them from the picker at runtime (bin/vb-theme-set:80). That is a user file outside the repo, so it is not asserted here")
 
 sys.exit(t.summary())

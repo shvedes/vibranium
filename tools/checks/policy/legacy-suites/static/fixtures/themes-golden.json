@@ -2405,52 +2405,6 @@
       },
       "uninstalled": false
     },
-    "tyrian": {
-      "backgrounds": [
-        "01-tyrian-bg.jpg",
-        "02-tyrian-bg.jpg",
-        "03-tyrian-bg.jpg",
-        "04-tyrian-bg.jpg",
-        "05-tyrian-bg.jpg"
-      ],
-      "files": {
-        "CREDITS.md": {
-          "md5": "e384dfa9a503d388337d64b5cdd6c974",
-          "size": 1817
-        },
-        "backgrounds/01-tyrian-bg.jpg": {
-          "md5": "19268ce1c8cf63d099fde83f1964d152",
-          "size": 614391
-        },
-        "backgrounds/02-tyrian-bg.jpg": {
-          "md5": "f68e279c4430e444456effd1f7c101dc",
-          "size": 1061317
-        },
-        "backgrounds/03-tyrian-bg.jpg": {
-          "md5": "ddd34e972d44385203a33d85d4f3da69",
-          "size": 479345
-        },
-        "backgrounds/04-tyrian-bg.jpg": {
-          "md5": "2f276c7ecdb3389f128b96bf60a6d9ba",
-          "size": 1156374
-        },
-        "backgrounds/05-tyrian-bg.jpg": {
-          "md5": "9f5f2b9e233f20bb9f634e93c79dddc9",
-          "size": 3043894
-        },
-        "colors.list": {
-          "md5": "4b8e26d6773756c6f6a4dbfec65c6187",
-          "size": 260,
-          "text": "background = \"#140A18\"\nforeground = \"#E7D9E8\"\nblack = \"#0D0711\"\nred = \"#C15A6B\"\npink = \"#C98CA8\"\ngreen = \"#7FA88C\"\nyellow = \"#D9B96A\"\norange = \"#D08A5E\"\nblue = \"#6E8CC4\"\npurple = \"#A07AC8\"\ncyan = \"#6FA8B0\"\nwhite = \"#EFE8F2\"\ngray = \"#5A4E66\"\naccent = \"#D79AC8\"\n"
-        },
-        "theme.info": {
-          "md5": "bfd84689263b518bda07c9bc7658059f",
-          "size": 35,
-          "text": "FAMILY=\nVARIANT=Tyrian\nLIGHT=false\n"
-        }
-      },
-      "uninstalled": false
-    },
     "verdigris": {
       "backgrounds": [
         "01-verdigris-bg.jpg",

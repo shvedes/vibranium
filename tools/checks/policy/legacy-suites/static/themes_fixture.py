@@ -15,7 +15,7 @@ import tempfile
 
 FIXTURE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "fixtures", "themes-golden.json")
-FIXTURE_MD5 = "b2302ea171143ae160fdff6b808b9b66"
+FIXTURE_MD5 = "bee1bcb0b97efa9206bac98d8e065a8f"
 
 GOLDEN = {}
 
