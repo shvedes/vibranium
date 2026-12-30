@@ -57,9 +57,10 @@ Rectangle {
   }
 
   function _scrollWheel(list, event) {
+    if (Model.wheelDelta(event) === 0) return
+    event.accepted = true
     const step = Model.scrollStep(list, event, sidebar.listScrollAnim.running,
-      sidebar.listScrollAnim.target, sidebar._listScrollTo,
-      sidebar._listScrollTarget)
+      sidebar._listScrollTo, sidebar._listScrollTarget)
     if (step === null) return
     sidebar.listScrollAnim.stop()
     sidebar._listScrollTarget = list
@@ -69,7 +70,6 @@ Rectangle {
     sidebar.listScrollAnim.from = step.from
     sidebar.listScrollAnim.to = step.to
     sidebar.listScrollAnim.restart()
-    event.accepted = true
   }
 
   property NumberAnimation listScrollAnim: NumberAnimation {
