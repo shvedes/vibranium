@@ -50,19 +50,23 @@ thread. Other File Manager command families still use JSON in the bridge.
 ## System access
 
 Block devices and filesystems come from UDisks2 on the system bus through
-QtDBus. `deviceservice.cpp` inventories `org.freedesktop.UDisks2` with
-`ObjectManager.GetManagedObjects` and keeps it current with
-`InterfacesAdded`/`InterfacesRemoved` through `udiskswatcher.{h,cpp}`;
-there is no polling loop. `Filesystem.Mount`, `Filesystem.Unmount`,
+QtDBus. The `deviceservice*.cpp` translation units share
+`deviceservice_internal.h`, `deviceservice_types.h` and
+`deviceservice_common.h`; the public `deviceservice.h` contract is unchanged.
+`deviceservice_udisks.cpp` inventories `org.freedesktop.UDisks2` with
+`ObjectManager.GetManagedObjects` and mounts, while
+`deviceservice_types.h` keeps it current with `InterfacesAdded`/
+`InterfacesRemoved` through `udiskswatcher.{h,cpp}`; there is no polling
+loop. `Filesystem.Mount`, `Filesystem.Unmount`,
 `Encrypted.Unlock`, `Encrypted.Lock` and `Drive.PowerOff` are cancellable
-requests. The passphrase is sent only as the `Encrypted.Unlock` argument;
-it is never written to a file. `/proc/self/mountinfo` is parsed directly
-by `mountinfo.h` (kernel octal escapes decoded) and watched with a
-`QSocketNotifier::Exception` notifier, so no `udisksctl`, `lsblk` or
-`findmnt` subprocess runs.
+requests in `deviceservice.cpp`. The passphrase is sent only as the
+`Encrypted.Unlock` argument; it is never written to a file.
+`/proc/self/mountinfo` is parsed directly by `mountinfo.h` (kernel octal
+escapes decoded) and watched with a `QSocketNotifier::Exception` notifier,
+so no `udisksctl`, `lsblk` or `findmnt` subprocess runs.
 
-Drive properties combine `deviceInfo` with on-demand SMART reads through the
-same UDisks2 connection. `deviceInfo` stays on the inventory snapshot;
+Drive properties combine `deviceInfo` with on-demand SMART reads through
+the same UDisks2 connection. `deviceInfo` stays on the inventory snapshot;
 `deviceHealth`, `deviceHealthAttributes` and `deviceHealthRefresh` resolve a
 partition or unlocked LUKS volume to its physical drive through the UDisks
 block relationships, use `Drive.Ata` for ATA and `NVMe.Controller` for NVMe,
@@ -83,9 +87,15 @@ followed by Properties, or the raw device path when no label is available.
 
 GVfs locations mount and unmount through GIO
 (`g_file_mount_enclosing_volume`, `g_mount_unmount_with_operation` and a
-`GVolumeMonitor` mount-added wait). Default opening uses GIO
+`GVolumeMonitor` mount-added wait) in `deviceservice_network.cpp`. Default opening uses GIO
 `g_app_info_launch_default_for_uri` with the activation token launch
 context; the terminal action launches `xdg-terminal-exec` detached.
+Admin `admin:///` mounts, read paths and mutations live in
+`deviceservice_admin*.cpp`; mount-point persistence (fstab/systemd) lives in
+`deviceservice_mountpoint*.cpp`. All device/mount/admin work remains confined
+to the scheduler's Devices lane as declared in `deviceservice.h` and
+`dispatcher.cpp`, while stateless places/locations/diagnostics reads run on
+the Inventory lane.
 Image thumbnails use `vb::image` (linked libvips) and video thumbnails
 use the build-linked ffmpegthumbnailer/libav libraries when present.
 Printing uses linked libcups when built with `HAVE_CUPS`; otherwise the
@@ -118,102 +128,7 @@ using a raw-byte relative path; the QML search request sets `gitSigns` from the
 signs preference so an interactive search does not wait on the probe when signs
 are off, and callers that omit the flag keep the probe.
 The probe also counts changed entries per category for every folder
-(`gitCounts`, a comma-separated six-counter string in the same category order;
-a file counts as one in each category it carries) plus staged and unstaged
-split counts. Deleted tracked files have no directory entry, so their bit
-aggregates onto the containing folder rather than synthesizing a ghost row.
-`_stat` and mutation replies stay unannotated; the watcher refreshes visible
-rows. Beyond the listed folder, `DirectoryWatcher`
-watches each slot's gitdir and loose `refs/heads` directories (for worktrees
-and nested branch refs); an event there marks every slot in that repository
-as a relist, so an external `git add`, reset, branch switch or commit emits a
-`changed` event that reloads the listing and recomputes signs without a manual
-refresh. Each entry also carries `gitStaged` and `gitUnstaged` masks split by index
-and worktree side, plus separate `gitStagedCounts` and `gitUnstagedCounts`
-for the staged-pill counters; folders aggregate both sides per category. The
-listing result carries `inGitRepo` from the probe availability so the window
-hides the Git column and column-menu item outside a repository (or union
-across split panes). The standard entry JSON (`appendEntryBody`,
-`listingEntryToJsonObject`, `listingEntryToJsValue`) carries these fields;
-admin and remote entries default them to zero/empty.
-
-Git write actions (`gitStage`, `gitUnstage`, `gitRestore`, `gitDiscard` and
-their `*All` folder-wide variants) are local-only JSON commands on the Files lane, implemented in `gitservice.cpp` with
-libgit2: stage uses `git_index_add_all` plus `git_index_update_all` with
-escaped literal pathspecs (`\[`, `\]`, `\*`, `\?`, `\\` and leading `\!`),
-including both a folder's literal path and `/*`, and include the old path of
-detected renames only when that path is still absent in the worktree; unstage
-calls `git_reset_default` against HEAD (or clears
-the index on an unborn branch); discard resets the index to HEAD then
-force-checks out the index with `REMOVE_UNTRACKED`, so ignored files survive.
-Paths are validated as children of the request's root folder and converted to
-raw repo-relative paths. Restore checks out the index into the worktree with
-`GIT_CHECKOUT_FORCE | RECREATE_MISSING`, leaving staged content and untracked
-files alone. Discard is guarded in QML by the
-shared danger prompt with staged/unstaged/untracked summary lines; Restore
-uses its own two-sentence danger prompt.
-The context-menu actions read the per-entry status fields directly and are
-not gated by the Show Git signs preference.
-
-The build requires Qt6DBus, GIO, libmediainfo and libvips. CUPS, libgit2 and
-the media thumbnailer are optional compile-time features; a build without
-libgit2 still lists folders and marks repositories from `.git`, but skips
-the repository details.
-
-## D-Bus ownership and lifecycle
-
-The GUI owns `org.freedesktop.FileManager1`. Its service implementation
-lives in `app/filemanagerservice.{h,cpp}` and relays `ShowFolders`,
-`ShowItems` and `ShowItemProperties` into the QML root. Desktop
-activation and the migration start the GUI with `--dbus-activate`. The
-GUI retains the bus name throughout its lifetime and releases it on exit.
-
-A 120-second idle timer allows the application to exit only when no windows
-are open.
-
-## Window management
-
-The application supports multiple windows with the following activation
-semantics:
-
-| Operation | Behaviour |
-| --- | --- |
-| `Activate` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
-| `Open` | Adopts or creates a window according to the first-URI rule. |
-| `Toggle` | Creates a new window, or a tab when `openNewTabInstead` is enabled. |
-| `GracefulClose` | Closes idle windows and refuses the request while any filesystem mutation is running. |
-
-## Persistence and session recovery
-
-| State | Location or owner |
-| --- | --- |
-| Application state | `apps/org.vibranium.FileManager/state.json` |
-| Per-folder view memory | `.directory` in each local folder (`[Dolphin] ViewMode`, KDE Dolphin compatible), only while Remember icon view per folder is on |
-| Saved network locations | `apps/org.vibranium.FileManager/networks.json` |
-| Session state | `session.json` |
-| GTK bookmarks | `Vibranium.Common.Io.GtkBookmarkStore` |
-
-The session records open windows and interrupted operations. Interrupted
-operations are reported as named losses using `operation:<label>`.
-File selection is intentionally excluded from session restoration.
-
-## Host limitations
-
-- **Cross-output drag previews:** `FileDragPreview` is a no-op. In-window
-  drag previews remain functional.
-- **Caps Lock:** state follows the physical keyboard from the first key
-  event. The host provides no client API for toggling XKB Lock.
-
-## Testing
-
-The `--probe-open` and `--probe-drive` options provide application-level
-entry points for testing. The stdio fixtures drive the test-only
-`backend-harness` target; `make backend-harness` builds it. Its
-`--listing-parity` mode replays the listing fixture set through the external
-JSON transport and the typed transport and compares the canonical replies.
-`--statops-parity` does the same for stat, capabilities, usage, mkdir, newFile,
-rename, setExecutable, conflicts, copy, move, trash, trashList, restoreTrash,
-emptyTrash, delete and shred, including progress events. Shred drives the GNU
-coreutils `shred` executable over raw file paths with a fixed argv, one child
-per file, with stderr captured for the failure row and cancellation killing the
-child.
+traversed so the repository status popover can show per-folder summaries
+without walking the tree again. The Metadata lane request is queued behind
+listing work, and stale replies carry their request identity so a newer
+selection discards them.

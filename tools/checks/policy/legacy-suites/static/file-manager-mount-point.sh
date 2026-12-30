@@ -41,7 +41,7 @@ t_true "the privileged helper is removed" test ! -e "$VIBRANIUM_DIR/extras/usr/l
 t_true "the helper polkit policy is removed" test ! -e \
   "$VIBRANIUM_DIR/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.mount-point.policy"
 t_true "the helper migration is removed" test ! -e "$VIBRANIUM_DIR/migrations/1799000000.sh"
-if grep -Eq "QProcess|startDetached|vb-mount-point" "$FM_BACKEND/src/deviceservice.cpp"; then
+if grep -Eq "QProcess|startDetached|vb-mount-point" "$FM_BACKEND"/src/deviceservice.cpp "$FM_BACKEND"/src/deviceservice_*.cpp; then
   t_no "mount-point persistence launches no child process" "found process launch in deviceservice.cpp"
 else
   t_ok "mount-point persistence launches no child process" ""

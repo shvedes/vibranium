@@ -115,7 +115,14 @@ include ../../lib/session/build.mk
 
 TARGET := $(BIN_DIR)/vb-app-file-manager
 SOURCES := src/backend_main.cpp src/cancel.cpp src/dispatcher.cpp src/fsbackend.cpp \
-           src/listing.cpp src/statops.cpp src/deviceservice.cpp src/fileentry.cpp src/gitservice.cpp src/filetree.cpp src/filestat.cpp \
+           src/listing.cpp src/statops.cpp src/deviceservice.cpp \
+           src/deviceservice_udisks.cpp src/deviceservice_health.cpp \
+           src/deviceservice_health_attributes.cpp src/deviceservice_network.cpp \
+           src/deviceservice_admin.cpp src/deviceservice_admin_mutations.cpp \
+           src/deviceservice_admin_entries.cpp src/deviceservice_admin_reads.cpp \
+           src/deviceservice_mountpoint.cpp src/deviceservice_mountpoint_systemd.cpp \
+           src/deviceservice_mountpoint_ops.cpp \
+           src/fileentry.cpp src/gitservice.cpp src/filetree.cpp src/filestat.cpp \
            src/pathkey.cpp src/archiveservice.cpp src/applicationservice.cpp \
            src/templateservice.cpp \
            src/remoteservice.cpp src/thumbnails.cpp src/thumbnaildecoder.cpp \
