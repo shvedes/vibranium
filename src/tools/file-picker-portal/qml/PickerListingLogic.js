@@ -151,22 +151,28 @@ function project(source, o) {
   }
 }
 
-// Diff the ListModel's paths against `next`, honouring the append-only hint
-// when its boundary row matches. Surviving rows keep their delegates.
-function modelDiff(currentPaths, nextPaths, hint) {
-  const out = Array.isArray(nextPaths) ? nextPaths : []
-  const count = currentPaths.length
+// Diff the ListModel against `next`, honouring the append-only hint when
+// its boundary row matches. `currentPathAt(i)` reads the model's path lazily
+// so a 100k-folder sync checks only the boundary instead of materializing
+// every path; `next` rows carry their path directly. Surviving rows keep
+// their delegates.
+function modelDiff(currentCount, currentPathAt, next, hint) {
+  const out = Array.isArray(next) ? next : []
+  const count = Number(currentCount) || 0
+  const pathAt = typeof currentPathAt === "function"
+    ? currentPathAt : function() { return "" }
+  const nextPath = function(i) { return String(out[i]?.path ?? "") }
   let prefix = 0
   const known = Number(hint) || 0
   if (known > 0 && known <= out.length && known <= count
-      && currentPaths[known - 1] === out[known - 1]) {
+      && pathAt(known - 1) === nextPath(known - 1)) {
     prefix = known
   }
   while (prefix < out.length && prefix < count
-    && currentPaths[prefix] === out[prefix]) prefix++
+    && pathAt(prefix) === nextPath(prefix)) prefix++
   let suffix = 0
   while (suffix < out.length - prefix && suffix < count - prefix
-    && currentPaths[count - 1 - suffix] === out[out.length - 1 - suffix]) suffix++
+    && pathAt(count - 1 - suffix) === nextPath(out.length - 1 - suffix)) suffix++
   return {
     prefix: prefix,
     suffix: suffix,

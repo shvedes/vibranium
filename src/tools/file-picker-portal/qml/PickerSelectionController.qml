@@ -60,7 +60,8 @@ QtObject {
     const plan = SelectionLogic.selectionForIndex(root.window.rows, index, modifiers, {
       multiple: root.window.multiple,
       selectedPaths: root.selectedPaths,
-      anchorIndex: root.anchorIndex
+      anchorIndex: root.anchorIndex,
+      anchorPath: root.anchorPath
     }, Qt)
     if (plan === null) return
     root.selectedPath = plan.selectedPath

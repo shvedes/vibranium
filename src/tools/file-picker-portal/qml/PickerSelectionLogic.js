@@ -52,7 +52,7 @@ function moveIndex(rows, selectedPath, delta) {
     }
   }
   // With no current row, Down selects the first entry and Up the last.
-  if (at < 0) at = delta > 0 ? 0 : rows.length - 1
+  if (at < 0) return delta > 0 ? 0 : rows.length - 1
   return Math.max(0, Math.min(rows.length - 1, at + delta))
 }
 
