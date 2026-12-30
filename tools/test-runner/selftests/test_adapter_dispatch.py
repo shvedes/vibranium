@@ -116,6 +116,40 @@ class AdapterDispatchTest(unittest.TestCase):
         self.assertEqual(status, "ERROR")
         self.assertIn("case set", out["reason"])
 
+        # A blocked suite reports only the cases reached before the block.
+        blocked_manifest = {
+            "schema": 1, "adapter": "bash-contract", "target_id": PILOT_ID,
+            "status": "BLOCK", "reason": "missing fixture support",
+            "cases": {"expected": sorted(PILOT_CASES),
+                      "executed": ["bash-parses-1798900000.sh"],
+                      "missing": sorted(PILOT_CASES)[1:], "unexpected": [],
+                      "duplicates": [], "ok": False},
+            "counts": {"PASS": 1, "FAIL": 0, "SKIP": 0, "NOTE": 0,
+                       "BLOCKED": 1},
+        }
+        Path(task.adapter_manifest).write_text(json.dumps(blocked_manifest),
+                                               encoding="utf-8")
+        blocked_info = {"passed": 1, "failed": 0, "skipped": 0, "notes": 0,
+                        "assertions": 1, "reason": "missing fixture support"}
+        status, out = adapter_exec.verify(task, "BLOCK", blocked_info, log_path)
+        self.assertEqual(status, "BLOCK")
+        self.assertEqual(out["reason"], "missing fixture support")
+
+        # BLOCKED rows without a BLOCK manifest status remain an error.
+        bad_block = dict(blocked_manifest)
+        bad_block["status"] = "OK"
+        bad_block["cases"] = {"expected": sorted(PILOT_CASES),
+                              "executed": sorted(PILOT_CASES),
+                              "missing": [], "unexpected": [],
+                              "duplicates": [], "ok": True}
+        bad_block["counts"] = {"PASS": 1, "FAIL": 0, "SKIP": 0, "NOTE": 0,
+                               "BLOCKED": 1}
+        Path(task.adapter_manifest).write_text(json.dumps(bad_block),
+                                               encoding="utf-8")
+        status, out = adapter_exec.verify(task, "OK", blocked_info, log_path)
+        self.assertEqual(status, "ERROR")
+        self.assertIn("BLOCKED rows", out["reason"])
+
         # A missing manifest is a malformed result, never a pass.
         Path(task.adapter_manifest).unlink()
         status, _out = adapter_exec.verify(task, "OK", info, log_path)
