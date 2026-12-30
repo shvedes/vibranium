@@ -1,40 +1,463 @@
-#!/bin/bash
+#!/usr/bin/env python3
+"""Non-interactive Vibranium migration runner (decision 0011).
 
-# Each migration runs once per basename unless explicitly marked skipped.
+Migrations are identified by their basename plus a content hash. Existing
+basename markers remain readable; a changed script under the same name is
+re-run. Each run takes a lock, runs the script in its own process group with a
+timeout, backs up declared/user config paths before side effects, restores
+them on failure, records declared non-file side effects, and leaves a
+non-blocking failure record (and notification when available). It never asks
+the user a question and never blocks login.
+"""
+from __future__ import annotations
 
-source vb-lib-core
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 
-STATE_DIR="$VIBRANIUM_STATE/migrations"
-mkdir -p "$STATE_DIR/skipped"
-# Marker checks and writes are not locked, so callers must serialize runs that
-# share a Vibranium state directory.
+DEFAULT_TIMEOUT = 300
+DEFAULT_QUOTA = 128 * 1024 * 1024
+KNOWN_SIDE_EFFECTS = frozenset({
+    "mime-defaults", "unit-enable", "unit-disable", "portal-selection",
+    "desktop-cache", "qml-cache", "state-files", "path-cleanup",
+    "wants-link", "package-install", "package-remove",
+})
+DEFAULT_BACKUP_PATHS = (
+    "~/.config/mimeapps.list",
+    "~/.config/systemd/user",
+    "~/.config/vibranium",
+)
 
-# Timestamp filenames are expanded in lexical order, matching timestamp order
-# while names share the constant width emitted by the migration creator.
-# Without nullglob, an empty migration set yields one literal *.sh path. With no
-# matching marker, the child fails and the normal skip prompt runs.
-for file in "$VIBRANIUM"/migrations/*.sh; do
-  name="${file##*/}"
-  # Applied and skipped marker basenames equal migration names. A marker with
-  # that basename in either state directory suppresses execution; content is unused.
-  # Identity is the basename rather than script content, so replacing a script
-  # under a recorded name does not invalidate either marker.
-  if [[ ! -f "$STATE_DIR/$name" && ! -f "$STATE_DIR/skipped/$name" ]]; then
-    vb::print "$Y" "Running migration ${G}${name}${RS}"
 
-    # Each migration runs in a child Bash process, so its exit status,
-    # variables, and traps cannot alter the runner or the next migration.
-    if bash "$file"; then
-      # The success marker is created only after a zero exit. A crash between
-      # migration side effects and marker creation causes a retry, so scripts
-      # must be idempotent.
-      : > "$STATE_DIR/$name"
-    else
-      if term::ask_yes_no Y "Migration $file failed. Skip and continue?"; then
-        : > "$STATE_DIR/skipped/$name"
-      else
-        exit 1
-      fi
-    fi
-  fi
-done
+def log(message: str) -> None:
+    print(f"vb-update-migrate: {message}", flush=True)
+
+
+def migration_root() -> Path:
+    value = os.environ.get("VIBRANIUM")
+    if value:
+        return Path(value)
+    package = Path("/usr/share/vibranium")
+    if (package / "migrations").is_dir():
+        return package
+    return Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "vibranium"
+
+
+def state_root() -> Path:
+    value = os.environ.get("VIBRANIUM_STATE")
+    if value:
+        return Path(value)
+    return Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "vibranium"
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def metadata(path: Path) -> tuple[list[str], list[str]]:
+    """Read optional `# vb-side-effects:` / `# vb-backup:` headers."""
+    side_effects: list[str] = []
+    backups: list[str] = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return side_effects, backups
+    for line in lines[:40]:
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        body = stripped[1:].strip()
+        for key, target in (("vb-side-effects:", side_effects),
+                            ("vb-backup:", backups)):
+            if body.lower().startswith(key):
+                values = body[len(key):].strip()
+                target.extend(v.strip() for v in values.split(",") if v.strip())
+    return side_effects, backups
+
+
+def expand_path(value: str) -> Path:
+    return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
+def within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def backup_paths(declared: list[str]) -> list[Path]:
+    values = declared or list(DEFAULT_BACKUP_PATHS)
+    paths: list[Path] = []
+    for value in values:
+        path = expand_path(value)
+        if not path.is_absolute():
+            path = Path.home() / path
+        if any(path == existing for existing in paths):
+            continue
+        paths.append(path)
+    return paths
+
+
+def backup_tree(paths: list[Path], destination: Path, quota: int) -> dict:
+    """Create one atomic tar.gz backup of existing paths; never follows links."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destination.with_name(destination.name + f".tmp-{os.getpid()}")
+    manifest = {"paths": [str(p) for p in paths], "existing": []}
+    total = 0
+
+    def account(size: int) -> None:
+        nonlocal total
+        total += size
+        if total > quota:
+            raise RuntimeError(f"backup exceeds quota ({quota} bytes)")
+
+    with tarfile.open(tmp, "w:gz") as archive:
+        for path in paths:
+            if path.is_symlink() or path.exists():
+                manifest["existing"].append(str(path))
+            if not path.exists() and not path.is_symlink():
+                continue
+            if path.is_dir() and not path.is_symlink():
+                for cur, dirs, names in os.walk(path, topdown=True, followlinks=False):
+                    dirs.sort()
+                    names.sort()
+                    curpath = Path(cur)
+                    account(512)
+                    if curpath != path:
+                        archive.add(curpath, arcname=str(curpath).lstrip("/"),
+                                    recursive=False)
+                    for name in names:
+                        full = curpath / name
+                        try:
+                            info = full.lstat()
+                        except OSError:
+                            continue
+                        if not (full.is_file() or full.is_symlink()):
+                            continue
+                        if full.is_file() and not full.is_symlink():
+                            account(info.st_size)
+                        elif full.is_symlink():
+                            account(len(os.readlink(full)))
+                        archive.add(full, arcname=str(full).lstrip("/"), recursive=False)
+            else:
+                try:
+                    info = path.lstat()
+                except OSError:
+                    continue
+                if path.is_file() and not path.is_symlink():
+                    account(info.st_size)
+                elif path.is_symlink():
+                    account(len(os.readlink(path)))
+                archive.add(path, arcname=str(path).lstrip("/"), recursive=False)
+    os.replace(tmp, destination)
+    return manifest
+
+
+def restore_backup(paths: list[Path], archive_path: Path, manifest: dict) -> None:
+    for path in paths:
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+        elif path.is_dir():
+            shutil.rmtree(path)
+    allowed = [str(p) for p in paths]
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for member in archive.getmembers():
+            name = member.name.lstrip("/")
+            target = Path("/") / name
+            if not any(str(target) == root or str(target).startswith(root.rstrip("/") + "/")
+                       for root in allowed):
+                raise RuntimeError(f"backup member outside declared paths: {member.name}")
+            if member.issym():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(member.linkname, target)
+                continue
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                continue
+            source = archive.extractfile(member)
+            if source is None:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            os.chmod(target, member.mode & 0o777)
+
+
+def notify_failure(migration: str, log_path: Path, reason: str) -> None:
+    """Send a non-blocking notification with Retry/Show log actions.
+
+    The action listener runs in a detached process so the migration runner
+    never waits on the notification daemon or blocks login.
+    """
+    if not shutil.which("notify-send"):
+        return
+    helper = r"""
+import os, subprocess, sys
+migration, log_path, reason, runner = sys.argv[1:5]
+action = ""
+try:
+    proc = subprocess.run(
+        ["notify-send", "-r", "2", "-a", "Vibranium", "-t", "120000",
+         "-A", "retry=Retry", "-A", "log=Show log",
+         "Vibranium migration failed",
+         f"{migration}: {reason}. Choose Retry or run vb-update; log: {log_path}"],
+        capture_output=True, text=True, check=False, timeout=180)
+    lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    action = lines[-1] if lines else ""
+except Exception:
+    sys.exit(0)
+if action == "retry":
+    subprocess.run([runner], env=dict(os.environ))
+elif action == "log":
+    opener = "xdg-open" if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") else ""
+    if opener:
+        subprocess.run([opener, log_path])
+"""
+    env = dict(os.environ)
+    try:
+        subprocess.Popen(
+            [sys.executable, "-c", helper, migration, str(log_path), reason,
+             str(Path(__file__).resolve())],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, env=env, start_new_session=True,
+        )
+    except OSError:
+        pass
+
+
+def run_one(path: Path, name: str, state: Path, timeout: int, quota: int) -> int:
+    content_hash = file_hash(path)
+    side_effects, declared_backups = metadata(path)
+    unknown = sorted(set(side_effects) - KNOWN_SIDE_EFFECTS)
+    if unknown:
+        reason = f"unknown declared side effect(s): {', '.join(unknown)}"
+        log(f"{name}: {reason}")
+        log_dir = state / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / f"{name}.invalid.log"
+        log_path.write_text(reason + "\n", encoding="utf-8")
+        record_failure(state, name, content_hash, side_effects, log_path, reason)
+        return 1
+    all_paths = backup_paths(declared_backups)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%f")
+    backup_file = state / "backups" / f"{name}.{stamp}.tar.gz"
+    manifest_file = backup_file.with_suffix(".json")
+    log_dir = state / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"{name}.{stamp}.log"
+    backup_manifest = None
+    try:
+        backup_manifest = backup_tree(all_paths, backup_file, quota)
+        manifest_file.write_text(json.dumps(backup_manifest, indent=2), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 - backup failure aborts without side effects
+        log(f"{name}: backup failed before running: {exc}")
+        record_failure(state, name, content_hash, side_effects, log_path, str(exc))
+        return 1
+
+    env = dict(os.environ)
+    env.setdefault("VIBRANIUM", str(migration_root()))
+    env.setdefault("VIBRANIUM_STATE", str(state))
+    log(f"running migration {name} (side-effects: {', '.join(side_effects) or 'none'})")
+    started = time.monotonic()
+    status = "ok"
+    reason = ""
+    try:
+        with log_path.open("wb") as out:
+            proc = subprocess.Popen(["bash", str(path)], stdout=out, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, env=env,
+                                    start_new_session=True)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                status = "timeout"
+                reason = f"timed out after {timeout}s"
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    proc.wait(timeout=5)
+                returncode = 124
+        if returncode != 0 and status == "ok":
+            status = "failed"
+            reason = f"exit {returncode}"
+    except OSError as exc:
+        status = "failed"
+        reason = str(exc)
+        returncode = 1
+    duration = int((time.monotonic() - started) * 1000)
+
+    if status != "ok":
+        try:
+            restore_backup(all_paths, backup_file, backup_manifest or {"paths": [], "existing": []})
+            restore_note = "restored declared paths"
+        except Exception as exc:  # noqa: BLE001
+            restore_note = f"restore failed: {exc}"
+        record_failure(state, name, content_hash, side_effects, log_path, reason,
+                       duration_ms=duration, restore=restore_note)
+        notify_failure(name, log_path, reason)
+        log(f"{name}: {status} ({reason}); {restore_note}")
+        return 1
+    # Success: mark only after the migration exits zero. Keep the legacy
+    # basename marker for compatibility and add the content-hash sidecar.
+    marker = state / name
+    marker.write_text("", encoding="utf-8")
+    hashes = state / ".hashes"
+    hashes.mkdir(parents=True, exist_ok=True)
+    (hashes / name).write_text(content_hash + "\n", encoding="utf-8")
+    backup_file.unlink(missing_ok=True)
+    manifest_file.unlink(missing_ok=True)
+    record_history(state, name, content_hash, side_effects, log_path,
+                   duration_ms=duration, status="ok")
+    log(f"{name}: applied")
+    return 0
+
+
+def record_history(state: Path, name: str, content_hash: str, side_effects: list[str],
+                   log_path: Path, *, duration_ms: int, status: str,
+                   error: str = "", restore: str = "") -> None:
+    state.mkdir(parents=True, exist_ok=True)
+    record = {
+        "id": name, "content_hash": content_hash, "side_effects": side_effects,
+        "status": status, "duration_ms": duration_ms, "log": str(log_path),
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    if error:
+        record["error"] = error
+    if restore:
+        record["restore"] = restore
+    with (state / "history.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def record_failure(state: Path, name: str, content_hash: str, side_effects: list[str],
+                   log_path: Path, reason: str, *, duration_ms: int = 0,
+                   restore: str = "") -> None:
+    state.mkdir(parents=True, exist_ok=True)
+    failure = {
+        "id": name, "content_hash": content_hash, "reason": reason,
+        "log": str(log_path), "restore": restore,
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    tmp = state / "migration-failure.json.tmp"
+    tmp.write_text(json.dumps(failure, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, state / "migration-failure.json")
+    record_history(state, name, content_hash, side_effects, log_path,
+                   duration_ms=duration_ms, status="failed", error=reason, restore=restore)
+
+
+def lock_state(state: Path, timeout: float):
+    state.mkdir(parents=True, exist_ok=True)
+    lock_path = state / ".lock"
+    handle = lock_path.open("a+")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                handle.close()
+                raise TimeoutError(f"migration lock busy for {timeout:.0f}s")
+            time.sleep(0.1)
+
+
+def seed(state: Path, root: Path) -> int:
+    count = 0
+    for path in sorted((root / "migrations").glob("*.sh")) if (root / "migrations").is_dir() else []:
+        state.mkdir(parents=True, exist_ok=True)
+        (state / path.name).write_text("", encoding="utf-8")
+        hashes = state / ".hashes"
+        hashes.mkdir(parents=True, exist_ok=True)
+        (hashes / path.name).write_text(file_hash(path) + "\n", encoding="utf-8")
+        count += 1
+    log(f"seeded {count} migration marker(s)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--seed", action="store_true",
+                        help="mark every current migration applied (fresh install)")
+    parser.add_argument("--list", action="store_true", help="list migrations and state")
+    parser.add_argument("--timeout", type=int,
+                        default=int(os.environ.get("VB_MIGRATION_TIMEOUT", DEFAULT_TIMEOUT)))
+    args = parser.parse_args(argv)
+    root = migration_root()
+    state = state_root() / "migrations"
+    if args.seed:
+        return seed(state, root)
+    migrations_dir = root / "migrations"
+    files = sorted(migrations_dir.glob("*.sh")) if migrations_dir.is_dir() else []
+    if args.list:
+        for path in files:
+            marker = state / path.name
+            done = marker.is_file()
+            status = "applied" if done else "pending"
+            if done:
+                sidecar = state / ".hashes" / path.name
+                if sidecar.is_file() and sidecar.read_text(encoding="utf-8").strip() != file_hash(path):
+                    status = "changed"
+            print(f"{path.name}\t{status}")
+        return 0
+    if not files:
+        return 0
+    try:
+        lock = lock_state(state, float(os.environ.get("VB_LOCK_TIMEOUT", "300")))
+    except TimeoutError as exc:
+        log(str(exc))
+        return 2
+    try:
+        quota = int(os.environ.get("VB_MIGRATION_BACKUP_QUOTA", DEFAULT_QUOTA))
+        for path in files:
+            name = path.name
+            if (state / "skipped" / name).is_file():
+                continue
+            marker = state / name
+            if marker.is_file():
+                sidecar = state / ".hashes" / name
+                if not sidecar.is_file():
+                    # Legacy basename marker: stay compatible and consider it
+                    # applied; record the current hash for future changes.
+                    state.joinpath(".hashes").mkdir(parents=True, exist_ok=True)
+                    sidecar.write_text(file_hash(path) + "\n", encoding="utf-8")
+                    continue
+                if sidecar.read_text(encoding="utf-8").strip() == file_hash(path):
+                    continue
+                log(f"{name}: content changed; running migration again")
+            if run_one(path, name, state, args.timeout, quota) != 0:
+                return 1
+        (state / "migration-failure.json").unlink(missing_ok=True)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

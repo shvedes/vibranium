@@ -1,0 +1,6 @@
+# Upstream compatibility declarations checked before local package updates.
+# Versions are minimums; newer package versions satisfy the requirement.
+[compatibility]
+qt6-base = "6.12"
+quickshell = "0.3"
+hyprland = "0.50"

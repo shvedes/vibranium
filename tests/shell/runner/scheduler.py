@@ -248,6 +248,12 @@ class Scheduler:
         wanted = []
         seen = set()
 
+        def add_artifact(aname):
+            atid = f"artifact:{aname}"
+            if atid not in self.tasks:
+                task = Task("artifact", atid, artifact=self.catalog.artifacts[aname])
+                task.estimate, task.weight = 40, self.compiler_jobs
+                self.tasks[atid] = task
         def include(tid):
             if tid in seen or tid not in self.catalog.targets:
                 return
@@ -256,16 +262,7 @@ class Scheduler:
             for dep in t.needs:
                 include(dep)
             wanted.append(tid)
-            for aname in t.artifacts:
-                atid = f"artifact:{aname}"
-                if atid not in self.tasks:
-                    art = self.catalog.artifacts[aname]
-                    task = Task("artifact", atid, artifact=art)
-                    task.estimate = 40
-                    # A build's CPU reservation is the compiler
-                    # parallelism it will actually run with.
-                    task.weight = self.compiler_jobs
-                    self.tasks[atid] = task
+            for aname in t.artifacts: add_artifact(aname)
             if not self.prepare_only:
                 task = Task("target", tid, target=t)
                 task.deps = {f"artifact:{a}" for a in t.artifacts} | set(t.needs)
@@ -273,6 +270,9 @@ class Scheduler:
 
         for tid in self.selected:
             include(tid)
+        if self.prepare_only:
+            for aname in self.catalog.artifacts:
+                add_artifact(aname)
 
     # -- environments --------------------------------------------------
     def _artifact_env(self, names=()):

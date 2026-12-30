@@ -66,21 +66,38 @@ save_manifest() {
   mv "$tmp" "$MANIFEST"
 }
 
-store_pristine() {
-  local src=$1 dest=$2
-  local key
+pristine_path() {
+  local dest=$1 key
   key="$(printf '%s' "$dest" | sha256sum | awk '{print $1}')"
+  printf '%s\n' "$PRISTINE/$key"
+}
+
+store_pristine() {
+  local src=$1 dest=$2 key_path
+  key_path="$(pristine_path "$dest")"
   mkdir -p "$PRISTINE"
-  cp -- "$src" "$PRISTINE/$key"
+  cp -- "$src" "$key_path"
+}
+
+is_theme_rendered() {
+  local dest=$1 target=""
+  [[ -L "$dest" ]] || return 1
+  target="$(readlink -f "$dest" 2>/dev/null || readlink "$dest" 2>/dev/null || true)"
+  case "$target" in
+    *"/vibranium/theme"|*"/vibranium/theme/"*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 install_file() {
   local src=$1 dest=$2
   [[ -f "$src" ]] || return 0
-  local src_hash dest_hash old_hash old_offer
+  is_theme_rendered "$dest" && return 0
+  local src_hash dest_hash old_hash old_offer baseline pristine_file
   src_hash="$(file_hash "$src")"
-  # A symlink at the destination belongs to the user (including a dangling
-  # one); never follow or overwrite it.
+  pristine_file="$(pristine_path "$dest")"
+  baseline=""
+  [[ -f "$pristine_file" ]] && baseline="$(file_hash "$pristine_file")"
   if [[ -L "$dest" ]]; then
     warn "skipping symlinked destination $dest"
     return 0
@@ -89,12 +106,13 @@ install_file() {
     dest_hash="$(file_hash "$dest")"
     old_hash="${KNOWN_HASH[$dest]:-}"
     old_offer="${KNOWN_OFFER[$dest]:-}"
-    if [[ -z $old_hash ]]; then
+    [[ -n "$baseline" ]] || baseline="$old_hash"
+    if [[ -z "$baseline" && -z "$old_hash" ]]; then
       # A pre-existing user file is never adopted or overwritten.
       return 0
     fi
-    if [[ "$dest_hash" == "$old_hash" ]]; then
-      if [[ "$src_hash" != "$old_hash" ]]; then
+    if [[ "$dest_hash" == "$baseline" || ( -n "$old_hash" && "$dest_hash" == "$old_hash" ) ]]; then
+      if [[ "$src_hash" != "$baseline" ]]; then
         install -d "$(dirname -- "$dest")"
         cp -- "$src" "$dest"
         store_pristine "$src" "$dest"
@@ -117,18 +135,20 @@ install_file() {
     # hash is remembered so deleting it does not make the next install
     # recreate it. If an old .vbnew still exactly matches the previously
     # offered template, replace it with the newer one; otherwise leave it
-    # untouched and do not claim the new template was offered.
+    # untouched and do not claim the new template was offered. The offered
+    # content comes from the stored pristine copy.
     if [[ "$src_hash" != "$old_hash" ]]; then
+      store_pristine "$src" "$dest"
       if [[ -L "$dest.vbnew" ]]; then
         :
       elif [[ -e "$dest.vbnew" ]]; then
         if [[ -f "$dest.vbnew" && -n "$old_offer" && "$(file_hash "$dest.vbnew")" == "$old_offer" ]]; then
-          cp -- "$src" "$dest.vbnew"
+          cp -- "$pristine_file" "$dest.vbnew"
           info "updated new template at $dest.vbnew"
           KNOWN_OFFER["$dest"]=$src_hash
         fi
       elif [[ "$old_offer" != "$src_hash" ]]; then
-        cp -- "$src" "$dest.vbnew"
+        cp -- "$pristine_file" "$dest.vbnew"
         info "kept modified $dest (new template at $dest.vbnew)"
         KNOWN_OFFER["$dest"]=$src_hash
       fi
@@ -291,6 +311,23 @@ explicit_mime_default() {
   return 1
 }
 
+seed_migrations() {
+  local runner="$SCRIPT_PREFIX/bin/vb-update-migrate"
+  [[ -x "$runner" ]] || runner="$(command -v vb-update-migrate 2>/dev/null || true)"
+  [[ -n "$runner" && -d "$SHARE/migrations" ]] || return 0
+  local fresh=false
+  if [[ ! -f "$SETUP_STATE/migrations.seeded" ]]; then
+    fresh=true
+    VIBRANIUM="$SHARE" VIBRANIUM_STATE="$STATE_ROOT" "$runner" --seed >/dev/null 2>&1 || true
+    mkdir -p "$SETUP_STATE"
+    : > "$SETUP_STATE/migrations.seeded"
+  fi
+  mkdir -p "$STATE_ROOT"
+  if $fresh; then
+    : > "$STATE_ROOT/first-run"
+  fi
+}
+
 install_mime_defaults() {
   local marker="$SETUP_STATE/first-run-mime"
   [[ -f "$marker" ]] && return 0
@@ -334,6 +371,7 @@ cmd_install() {
   install_dotfiles
   install_desktop
   install_mime_defaults
+  seed_migrations
   save_manifest
   enable_units
   info "installed ${#KNOWN_HASH[@]} managed user file(s) from $SHARE"
@@ -384,7 +422,7 @@ cmd_remove() {
     mapfile -t units < <(preset_units)
     (( ${#units[@]} > 0 )) && systemctl --user disable "${units[@]}" > /dev/null 2>&1 || true
   fi
-  rm -f -- "$MANIFEST" "$SETUP_STATE/first-run-mime"
+  rm -f -- "$MANIFEST" "$SETUP_STATE/first-run-mime" "$SETUP_STATE/migrations.seeded"
   rm -rf -- "$PRISTINE"
   info "removed $removed managed file(s), kept $kept modified file(s)"
 }

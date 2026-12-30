@@ -5,7 +5,7 @@ After=dbus.socket
 [Service]
 Type=dbus
 BusName=org.vibranium.Daemon
-ExecStart=/usr/bin/vibranium --daemon
+ExecStart=/usr/bin/vb-session-launch --exec vibranium --daemon
 Restart=on-failure
 
 [Install]

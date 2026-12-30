@@ -8,7 +8,7 @@ StartLimitBurst=5
 [Service]
 Type=dbus
 BusName=org.vibranium.Clipboard
-ExecStart=/usr/bin/vb-core-clipboard
+ExecStart=/usr/bin/vb-session-launch --exec vb-core-clipboard
 Restart=on-failure
 RestartSec=1s
 

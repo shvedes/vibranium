@@ -1,0 +1,250 @@
+#!/bin/bash
+# Suite: package-migration - hardened migration runner, per-hook first-run
+# markers and vb-setup pristine/.vbnew behaviour.
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/harness.sh"
+
+t_init "package-migration" "migration runner, vb-setup dotfile updates and per-hook first-run markers"
+
+require_tools bash env grep mkdir mktemp python3 rm sleep
+
+ROOT="$VIBRANIUM_DIR"
+MIGRATE="$ROOT/bin/vb-update-migrate"
+SETUP="$ROOT/bin/vb-setup"
+FIRSTRUN="$ROOT/bin/vb-util-first-run"
+T="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-mig.XXXXXX")"
+trap_add 'rm -rf "$T"'
+
+run_migrate() {
+  local root=$1 state=$2 home=$3; shift 3
+  env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/.config" \
+    XDG_STATE_HOME="$home/.local/state" \
+    VIBRANIUM="$root" VIBRANIUM_STATE="$state" "$MIGRATE" "$@"
+}
+
+t_section "migration identity and compatibility markers"
+mkdir -p "$T/root/migrations" "$T/state/migrations" "$T/home/.config"
+printf '#!/bin/bash\necho run >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+chmod +x "$T/root/migrations/100-a.sh"
+: > "$T/state/migrations/100-a.sh"
+run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
+t_eq "a legacy basename marker reads as applied" "0" "$?"
+t_no_file "the legacy run script did not execute" "$T/home/count"
+t_file "the legacy marker records the current content hash" "$T/state/migrations/.hashes/100-a.sh"
+printf '#!/bin/bash\necho run2 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
+t_eq "a changed content hash re-runs the migration" "1" "$(wc -l < "$T/home/count" | tr -d ' ')"
+run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list.txt"
+t_contains "list shows the applied hash state" $'100-a.sh\tapplied' "$(cat "$T/list.txt")"
+printf '#!/bin/bash\necho run3 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list2.txt"
+t_contains "list reports changed content" $'100-a.sh\tchanged' "$(cat "$T/list2.txt")"
+
+t_section "failure restores declared paths and records non-interactive failure"
+mkdir -p "$T/root2/migrations" "$T/state2" "$T/home2/.config/keep"
+printf 'original\n' > "$T/home2/.config/keep/file"
+printf '#!/bin/bash\n# vb-side-effects: state-files\n# vb-backup: ~/.config/keep\nprintf changed > "$HOME/.config/keep/file"\necho ran >> "$HOME/fail-count"\nexit 1\n' \
+  > "$T/root2/migrations/100-fail.sh"
+chmod +x "$T/root2/migrations/100-fail.sh"
+set +e
+run_migrate "$T/root2" "$T/state2" "$T/home2" --timeout 5 > "$T/fail.out" 2>&1
+rc=$?
+set -e
+t_eq "a failing migration exits non-zero" "1" "$rc"
+t_eq "the backed-up file is restored" "original" "$(cat "$T/home2/.config/keep/file")"
+t_eq "the failed migration ran once" "1" "$(wc -l < "$T/home2/fail-count" | tr -d ' ')"
+t_no_file "no success marker is written for a failed migration" "$T/state2/migrations/100-fail.sh"
+t_file "the failure record is written" "$T/state2/migrations/migration-failure.json"
+t_contains "history records failure and declared side effects" '"status": "failed"' \
+  "$(cat "$T/state2/migrations/history.jsonl")"
+t_contains "the failure record names the reason" '"reason": "exit 1"' \
+  "$(cat "$T/state2/migrations/migration-failure.json")"
+
+t_section "timeout kills the process group"
+printf '#!/bin/bash\nsleep 30\n' > "$T/root2/migrations/100-fail.sh"
+start=$SECONDS
+set +e
+run_migrate "$T/root2" "$T/state2" "$T/home2" --timeout 1 > "$T/timeout.out" 2>&1
+rc=$?
+set -e
+elapsed=$((SECONDS - start))
+t_eq "the timed-out migration exits non-zero" "1" "$rc"
+t_true "the runner returns promptly after the timeout" test "$elapsed" -lt 10
+t_contains "the failure records a timeout" 'timed out' "$(cat "$T/state2/migrations/migration-failure.json")"
+
+t_section "backup quota and unknown side effects fail before running"
+mkdir -p "$T/root3/migrations" "$T/state3" "$T/home3/big"
+dd if=/dev/zero of="$T/home3/big/file" bs=1024 count=32 2>/dev/null
+printf '#!/bin/bash\n# vb-backup: ~/big\necho ran >> "$HOME/quota-count"\n' > "$T/root3/migrations/100-big.sh"
+chmod +x "$T/root3/migrations/100-big.sh"
+set +e
+env -i PATH=/usr/bin:/bin HOME="$T/home3" VIBRANIUM="$T/root3" \
+  VIBRANIUM_STATE="$T/state3" VB_MIGRATION_BACKUP_QUOTA=1024 \
+  "$MIGRATE" > "$T/quota.out" 2>&1
+rc=$?
+set -e
+t_eq "a backup over quota fails" "1" "$rc"
+t_no_file "the quota-failed migration did not run" "$T/home3/quota-count"
+t_contains "the quota failure names quota" 'quota' "$(cat "$T/state3/migrations/migration-failure.json")"
+rm -f "$T/root3/migrations/100-big.sh" "$T/state3/migrations/migration-failure.json"
+printf '#!/bin/bash\n# vb-side-effects: root-shell\necho ran >> "$HOME/unknown-count"\n' \
+  > "$T/root3/migrations/100-unknown.sh"
+chmod +x "$T/root3/migrations/100-unknown.sh"
+set +e
+run_migrate "$T/root3" "$T/state3" "$T/home3" > "$T/unknown.out" 2>&1
+rc=$?
+set -e
+t_eq "an unknown declared side effect is rejected" "1" "$rc"
+t_no_file "the rejected migration did not run" "$T/home3/unknown-count"
+t_contains "the rejection is recorded" 'unknown declared side effect' \
+  "$(cat "$T/state3/migrations/migration-failure.json")"
+
+t_section "migration lock"
+mkdir -p "$T/root4/migrations" "$T/state4/migrations"
+printf '#!/bin/bash\nexit 0\n' > "$T/root4/migrations/100-lock.sh"
+chmod +x "$T/root4/migrations/100-lock.sh"
+( flock 9; sleep 2 ) 9>"$T/state4/migrations/.lock" &
+locker=$!
+sleep 0.2
+set +e
+env -i PATH=/usr/bin:/bin HOME="$T/home4" VIBRANIUM="$T/root4" \
+  VIBRANIUM_STATE="$T/state4" VB_LOCK_TIMEOUT=0.2 \
+  "$MIGRATE" > "$T/lock.out" 2>&1
+rc=$?
+set -e
+wait "$locker" || true
+t_eq "a held lock refuses a second runner" "2" "$rc"
+t_no_file "the locked migration did not receive a marker" "$T/state4/migrations/100-lock.sh"
+
+t_section "seed pre-seeds markers and hashes"
+mkdir -p "$T/root5/migrations" "$T/state5"
+printf '#!/bin/bash\necho seed >> "$HOME/seed-count"\n' > "$T/root5/migrations/100-seed.sh"
+chmod +x "$T/root5/migrations/100-seed.sh"
+run_migrate "$T/root5" "$T/state5" "$T/home" --seed >/dev/null 2>&1
+t_file "seed writes the basename marker" "$T/state5/migrations/100-seed.sh"
+t_file "seed writes the content hash sidecar" "$T/state5/migrations/.hashes/100-seed.sh"
+run_migrate "$T/root5" "$T/state5" "$T/home" >/dev/null 2>&1
+t_no_file "a seeded migration does not run" "$T/home/seed-count"
+
+t_section "vb-setup pristine .vbnew and theme-rendered skip"
+FIX="$T/fixture"
+mkdir -p "$FIX/default/uwsm" "$FIX/config/vibranium/hooks/theme" \
+  "$FIX/config/vibranium" "$FIX/applications" "$FIX/migrations" "$T/setup-home" "$T/fakebin"
+printf 'export VIBRANIUM=/usr/share/vibranium\n' > "$FIX/default/uwsm/env"
+printf '# environment v1\n' > "$FIX/config/vibranium/environment"
+printf '# theme hook v1\n' > "$FIX/config/vibranium/hooks/theme/example.sh"
+printf '#!/bin/bash\nexit 0\n' > "$FIX/migrations/100-seed.sh"
+chmod +x "$FIX/migrations/100-seed.sh"
+printf '#!/bin/sh\nexit 0\n' > "$T/fakebin/xdg-mime"
+printf '#!/bin/sh\nexit 0\n' > "$T/fakebin/systemctl"
+chmod +x "$T/fakebin/xdg-mime" "$T/fakebin/systemctl"
+run_setup() {
+  env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$T/setup-home" \
+    XDG_CONFIG_HOME="$T/setup-home/.config" XDG_DATA_HOME="$T/setup-home/.local/share" \
+    XDG_STATE_HOME="$T/setup-home/.local/state" \
+    VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 "$SETUP" "$@"
+}
+run_setup install >/dev/null 2>&1
+t_eq "vb-setup install succeeds" "0" "$?"
+t_file "vb-setup installs dotfiles" "$T/setup-home/.config/vibranium/environment"
+t_file "vb-setup seeds migrations on first install" "$T/setup-home/.local/state/vibranium/migrations/100-seed.sh"
+t_file "vb-setup creates the first-run marker only for a fresh setup" \
+  "$T/setup-home/.local/state/vibranium/first-run"
+printf 'user edit\n' >> "$T/setup-home/.config/vibranium/environment"
+printf '# environment v2\n' > "$FIX/config/vibranium/environment"
+mkdir -p "$T/setup-home/.local/state/vibranium/theme"
+printf 'rendered\n' > "$T/setup-home/.local/state/vibranium/theme/rendered"
+rm -f "$T/setup-home/.config/vibranium/hooks/theme/example.sh"
+ln -sfn "$T/setup-home/.local/state/vibranium/theme/rendered" \
+  "$T/setup-home/.config/vibranium/hooks/theme/example.sh"
+printf '# theme hook v2\n' > "$FIX/config/vibranium/hooks/theme/example.sh"
+rm -f "$T/setup-home/.local/state/vibranium/first-run"
+run_setup install >/dev/null 2>&1
+t_eq "a second install succeeds" "0" "$?"
+t_contains "user edits are preserved" 'user edit' "$(<"$T/setup-home/.config/vibranium/environment")"
+t_file "a changed template is offered as .vbnew" "$T/setup-home/.config/vibranium/environment.vbnew"
+t_contains ".vbnew contains the new pristine template" '# environment v2' \
+  "$(<"$T/setup-home/.config/vibranium/environment.vbnew")"
+t_true "a theme-rendered symlink is ignored" \
+  test -L "$T/setup-home/.config/vibranium/hooks/theme/example.sh"
+t_no_file "no .vbnew is produced for a theme-rendered file" \
+  "$T/setup-home/.config/vibranium/hooks/theme/example.sh.vbnew"
+t_no_file "a non-fresh install does not re-arm first-run" \
+  "$T/setup-home/.local/state/vibranium/first-run"
+run_setup remove >/dev/null 2>&1
+t_eq "vb-setup remove succeeds" "0" "$?"
+t_file "remove keeps the user-modified file" "$T/setup-home/.config/vibranium/environment"
+t_no_file "remove keeps user data and drops .vbnew" "$T/setup-home/.config/vibranium/environment.vbnew"
+
+t_section "first-run hooks split pre-login/in-session with per-hook markers"
+FR="$T/firstrun-root"
+mkdir -p "$FR/install/first-run" "$T/fr-state" "$T/fr-home"
+for name in 11-mimetype.sh 81-copy-desktop-files.sh 99-directories.sh; do
+  printf '#!/bin/bash\necho %s >> "$HOME/fr-count"\n' "$name" > "$FR/install/first-run/$name"
+  chmod +x "$FR/install/first-run/$name"
+done
+printf '#!/bin/bash\necho session >> "$HOME/fr-count"\n' > "$FR/install/first-run/20-session.sh"
+chmod +x "$FR/install/first-run/20-session.sh"
+printf '#!/bin/bash\necho fail >> "$HOME/fr-count"\n[[ ! -f "$HOME/fr-fixed" ]] && exit 1\nexit 0\n' \
+  > "$FR/install/first-run/30-fail.sh"
+chmod +x "$FR/install/first-run/30-fail.sh"
+: > "$T/fr-state/first-run"
+run_fr() {
+  env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$T/fr-home" \
+    XDG_CONFIG_HOME="$T/fr-home/.config" XDG_STATE_HOME="$T/fr-home/.local/state" \
+    VIBRANIUM="$FR" VIBRANIUM_STATE="$T/fr-state" "$FIRSTRUN" "$@"
+}
+run_fr --phase pre-login >/dev/null 2>&1
+t_eq "pre-login phase runs only pre-login hooks" "3" \
+  "$(wc -l < "$T/fr-home/fr-count" | tr -d ' ')"
+t_file "pre-login hooks get per-hook success markers" \
+  "$T/fr-state/first-run.d/11-mimetype.sh.done"
+t_no_file "pre-login phase does not mark in-session hooks" \
+  "$T/fr-state/first-run.d/20-session.sh.done"
+t_file "the legacy marker survives a partial phase" "$T/fr-state/first-run"
+set +e
+run_fr --phase in-session >/dev/null 2>&1
+set -e
+t_file "in-session hooks run and mark success" "$T/fr-state/first-run.d/20-session.sh.done"
+t_file "a failed hook records only its own failed marker" \
+  "$T/fr-state/first-run.d/30-fail.sh.failed"
+t_no_file "a failed hook is not marked done" "$T/fr-state/first-run.d/30-fail.sh.done"
+t_file "the legacy marker remains until every hook succeeds" "$T/fr-state/first-run"
+t_eq "a failed hook did not delete another hook's marker" "1" \
+  "$(grep -c session "$T/fr-home/fr-count")"
+before=$(grep -c '^fail$' "$T/fr-home/fr-count")
+: > "$T/fr-home/fr-fixed"
+run_fr >/dev/null 2>&1
+t_eq "retry runs only the failed hook" "$((before + 1))" \
+  "$(grep -c '^fail$' "$T/fr-home/fr-count")"
+t_eq "successful hooks are not rerun" "1" "$(grep -c session "$T/fr-home/fr-count")"
+t_no_file "the legacy marker clears after all hooks succeed" "$T/fr-state/first-run"
+
+t_section "failure notification offers Retry and Show log without blocking"
+mkdir -p "$T/notifybin" "$T/root6/migrations" "$T/state6" "$T/home6"
+cat > "$T/notifybin/notify-send" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE_NOTIFY_LOG"
+exit 0
+EOF
+chmod +x "$T/notifybin/notify-send"
+printf '#!/bin/bash\nexit 1\n' > "$T/root6/migrations/100-notify.sh"
+chmod +x "$T/root6/migrations/100-notify.sh"
+start=$SECONDS
+set +e
+env -i PATH="$T/notifybin:/usr/bin:/bin" HOME="$T/home6" \
+  FAKE_NOTIFY_LOG="$T/notify.log" VIBRANIUM="$T/root6" \
+  VIBRANIUM_STATE="$T/state6" "$MIGRATE" > "$T/notify.out" 2>&1
+rc=$?
+set -e
+elapsed=$((SECONDS - start))
+t_eq "the failing migration exits non-zero" "1" "$rc"
+t_true "the runner returns without waiting for the notification" test "$elapsed" -lt 5
+for _ in $(seq 1 30); do [[ -s "$T/notify.log" ]] && break; sleep 0.1; done
+t_file "the failure notification is sent" "$T/notify.log"
+t_contains "the notification has a Retry action" "retry=Retry" "$(<"$T/notify.log")"
+t_contains "the notification has a Show log action" "log=Show log" "$(<"$T/notify.log")"
+t_contains "the notification names the migration" "100-notify.sh" "$(<"$T/notify.log")"
+
+t_summary

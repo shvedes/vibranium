@@ -13,8 +13,8 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 | `/usr/bin/vb-*` | Commands/helpers from `bin/` (plus built app binaries and services) |
 | `/usr/lib/vibranium/qml/<Module>` | App and `Vibranium.Common` QML modules |
 | `/usr/lib/vibranium/qml-host/Vibranium/Host` | `Vibranium.Host` plugin (staged with the shell package) |
-| `/usr/libexec/vibranium/` | Root-side ALPM helper `vibranium-refresh-databases` |
-| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, themes (themes optional in smoke staging) |
+| `/usr/libexec/vibranium/` | Root-side helpers `vb-sys`, `vibranium-refresh-databases` and the snapshot script `vb-pkg-snapshot` |
+| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and QML cache key; themes come from the themes package |
 | `/usr/share/vibranium/default/uwsm/env` | Pristine package uwsm environment template |
 | `/usr/lib/systemd/user/` | Package-mode user units |
 | `/usr/lib/systemd/user-preset/00-vibranium.preset` | Default user-unit enablement |
@@ -30,18 +30,28 @@ MIME defaults; it records managed files in
 detection. It saves the manifest on exit so a partial install stays tracked,
 skips symlinked destinations instead of following them, keeps user-deleted
 managed files and `.vbnew` offers deleted (no resurrection on later installs),
-and preserves explicit user `[Default Applications]` entries in `mimeapps.list` rather than `xdg-mime query` fallbacks. Updates never overwrite an existing user
-file: changed templates produce `<file>.vbnew`, and `remove` deletes only
-unmodified managed files and leaves user edits/data. It enables the preset
-user units (and keeps the pilot `at-spi-dbus-bus` mask) when `systemctl --user`
-is available.
+and preserves explicit user `[Default Applications]` entries in `mimeapps.list`
+rather than `xdg-mime query` fallbacks. Updates never overwrite an existing
+user file: changed templates produce `<file>.vbnew` from the stored pristine
+copy, and `remove` deletes only unmodified managed files and leaves user
+edits/data. Theme-rendered symlinks into `$VIBRANIUM_STATE/theme` are ignored.
+It enables the preset user units (and keeps the pilot `at-spi-dbus-bus` mask)
+when `systemctl --user` is available, and seeds migration markers on a fresh
+install. First-run hooks use per-hook markers under
+`$VIBRANIUM_STATE/first-run.d` and split pre-login from in-session actions;
+the legacy `first-run` marker is retired only after every hook reports
+success.
 
-The package `vibranium-shell.service` carries
-`QS_CONFIG_PATH=/usr/share/vibranium/shell` and
-`QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host`, with no
-generation drop-in or `ExecStopPost`. App units execute
-`/usr/bin/vb-app-* --dbus-activate`; the daemon/clipboard/coordinator/update
-units execute the `/usr/bin` commands directly.
+The package `vibranium-shell.service` runs the stable
+`/usr/bin/vb-session-launch` with `QS_CONFIG_PATH=/usr/share/vibranium/shell`
+and `QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host`, with
+no generation drop-in or `ExecStopPost`. The dispatcher selects `/usr` or the
+kept copy under `/var/lib/vibranium/previous`, sets the per-user QML cache
+path keyed by the package content key, and routes systemd units, desktop
+entries and D-Bus activation files through `vb-session-launch --exec NAME`.
+The daemon, clipboard, coordinator, update, equalizer and app units all use
+the dispatcher; third-party units (Alacritty, PipeWire) keep their own
+binaries.
 
 ## Path resolver alignment
 
@@ -78,17 +88,32 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 
 ## Limitations / follow-ups
 
-* Actual PKGBUILDs, file manifests, package install/remove and provider proof
-  remain M11; this milestone supplies the staged layout and package-path
-  contracts.
-* The themes tree is large (~519 MB); staging defaults to excluding it and
-  package split/compression ownership stays with the packaging milestones.
+* Six PKGBUILDs exist under `packaging/` and `tools/package/build.py` builds
+  them from the same runner artifact cache; the package provider runs
+  fresh/upgrade/from-generation/remove/migrate/first-login/rollback scenarios
+  in a disposable container.
+* The themes tree is large (~519 MB) and is packaged as its own
+  `vibranium-themes` package pulled by the meta package and updated by
+  `Update Vibranium`.
 * Hidden desktop shadows are installed as explicit user overrides by
-  `vb-setup`; the ALPM hook refreshes system desktop/MIME/icon databases and
-  leaves a `/run/vibranium/system-updated` sentinel for a future user service,
-  without touching user homes.
-* First-run hook marker hardening, migration runner, privilege helper and
-  rollback implementation remain M12.
-* Package-mode checkout updates are deferred: `vb-update`/`vb-update-fetch`
-  still assume the checkout layout, so the package preset does not enable
-  `vibranium-update.timer` until the package update path lands.
+  `vb-setup`; the ALPM hooks refresh system desktop/MIME/icon databases and
+  write the backup/confirmation sentinel, without touching user homes.
+* `vb-setup` no longer needs root: system changes go through the packaged
+  fixed-subcommand `/usr/libexec/vibranium/vb-sys` invoked with sudo and
+  caller-derived target user; `su-bridge`, `/usr/local/bin` helpers and
+  unsafe foreign-package ALPM hooks are retired. Udev/ALPM/polkit files ship
+  from `/usr/share` and `/usr/lib`, never `/etc`.
+* The migration runner is non-interactive with content-hash identity, lock,
+  process-group timeout, quota-bounded atomic backups, file restore on
+  failure, declared non-file side effects and Retry/Show-log notifications;
+  `migrations/1800000001.sh` is the sacrificial real migration.
+* The ALPM `PreTransaction` hook (`packaging/alpm/vibranium-rollback.hook`)
+  invokes `vb-pkg-snapshot` to stage a crash-safe kept copy; `vb-pkg-confirm`
+  records first-paint confirmation, and `vb-session-launch` performs the
+  three-failure rollback and dispatches every Vibranium entrypoint.
+* `vb-update`/`vb-update-packages` implement the local `makepkg` +
+  `sudo pacman -U` update flow with compatibility preflight, a single
+  Vibranium-only transaction, per-user QML cache invalidation and bounded
+  update checks; `vb-pkg-install`/`vb-pkg-update` are fenced in package mode.
+* `vb-switch-to-packages` performs the guarded checkout-to-package cleanup,
+  install, restart, named readiness probe and full-state rollback.

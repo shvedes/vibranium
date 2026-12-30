@@ -4,4 +4,4 @@ Description=Vibranium Text Editor
 Slice=app.slice
 Type=dbus
 BusName=org.vibranium.TextEditor
-ExecStart=/usr/bin/vb-app-text-editor --dbus-activate
+ExecStart=/usr/bin/vb-session-launch --exec vb-app-text-editor --dbus-activate

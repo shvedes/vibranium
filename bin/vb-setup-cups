@@ -200,7 +200,11 @@ fi
 vb::print "$Y" "Enabling systemd units"
 # The three units form the discovery path: cups serves queues, cups-browsed
 # discovers remote printers, and avahi publishes the mDNS records.
-sudo systemctl -q enable --now cups.service cups-browsed.service avahi-daemon.service
+if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+  sudo /usr/libexec/vibranium/vb-sys service-enable cups.service cups-browsed.service avahi-daemon.service
+else
+  sudo systemctl -q enable --now cups.service cups-browsed.service avahi-daemon.service
+fi
 summary_rules+=("Systemd units: ${G}cups, cups-browsed and avahi-daemon enabled and started${RS}")
 
 echo ""

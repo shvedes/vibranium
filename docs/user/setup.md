@@ -107,6 +107,11 @@ Examples:
 A default restrictive firewall can unintentionally block services that rely on local networking.  
 Vibranium configures the initial firewall state based on your system instead of applying rules that may break existing features.
 
+For Docker-facing firewall rules, Vibranium no longer streams an unpinned
+helper into a root shell. The wizard applies the LocalSend, route and system
+rules it owns and prints a manual step; install a pinned `ufw-docker` helper
+from its upstream documentation when you need that integration.
+
 ### After setup
 
 The wizard shows a summary of applied changes and any additional steps that may require manual attention.  

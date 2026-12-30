@@ -182,6 +182,9 @@ _refuse_busy() {
 		detail=${detail# }
 		_fail "The Media Player is busy: $detail. Finish or cancel the job, then run vb-update again."
 	fi
+	if declare -F vb::all_busy >/dev/null 2>&1 && detail=$(vb::all_busy); then
+		_fail "A Vibranium application is busy: ${detail#busy }. Finish it, then run vb-update again."
+	fi
 }
 
 _reload_target() {
@@ -213,6 +216,9 @@ _reload_target() {
 		detail=${detail#:}
 		detail=${detail# }
 		_fail "The update is installed, but the Media Player is busy: $detail. Finish it, then run vb-update again to reload the shell."
+	fi
+	if declare -F vb::all_busy >/dev/null 2>&1 && detail=$(vb::all_busy); then
+		_fail "The update is installed, but a Vibranium application is busy: ${detail#busy }. Finish it, then run vb-update again to reload the shell."
 	fi
 
 	_pending_write reloading "$target"
@@ -574,6 +580,17 @@ while [[ $# -gt 0 ]]; do
 			;;
 	esac
 done
+
+# Package mode: the installed package set is the runtime owner. Delegate to
+# the local package updater, which checks compatibility and installs only
+# Vibranium packages.
+if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+	if [[ "$nuke" == true ]]; then
+		echo "vb-update: --nuke is not supported in package mode" >&2
+		exit 1
+	fi
+	exec "$(dirname "$0")/vb-update-packages" ${channel_arg:+"$channel_arg"}
+fi
 
 term::show_header
 term::disable_input

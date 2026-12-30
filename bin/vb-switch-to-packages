@@ -1,0 +1,231 @@
+#!/bin/bash
+# One guarded switch from the checkout/generation install to pacman packages.
+# Keeps a full-state rollback backup (pacman DB, vb-setup store, migration
+# markers, backup store, removed user links/units/configs) and rolls back when
+# package installation, setup or the named shell readiness probe fails. The
+# old checkout/generation tree stays in place as fallback through M16.
+set -euo pipefail
+
+die() { printf 'vb-switch-to-packages: %s\n' "$*" >&2; exit 1; }
+info() { printf 'vb-switch-to-packages: %s\n' "$*"; }
+
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  die "do not run as root"
+fi
+
+packages_dir=""
+source_root="${VB_PACKAGE_SOURCE:-${VIBRANIUM:-$HOME/.local/share/vibranium}}"
+backup_root=""
+dry_run=false
+no_restart=false
+assume_yes=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --packages) packages_dir="${2:-}"; shift 2 ;;
+    --packages=*) packages_dir="${1#*=}"; shift ;;
+    --source) source_root="${2:-}"; shift 2 ;;
+    --source=*) source_root="${1#*=}"; shift ;;
+    --dry-run) dry_run=true; shift ;;
+    --no-restart) no_restart=true; shift ;;
+    --yes) assume_yes=true; shift ;;
+    -h|--help)
+      echo "Usage: vb-switch-to-packages [--packages DIR] [--source DIR] [--dry-run] [--no-restart] [--yes]"
+      exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+if [[ -f "$source_root/bin/vb-lib-core" ]]; then
+  # shellcheck source=/dev/null
+  source "$source_root/bin/vb-lib-core"
+elif command -v vb-lib-core >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "$(command -v vb-lib-core)"
+fi
+if declare -F vb::all_busy >/dev/null 2>&1; then
+  if detail=$(vb::all_busy); then
+    die "busy application or daemon: $detail"
+  fi
+fi
+
+work=""
+cleanup() { if [[ -n "$work" ]]; then rm -rf "$work"; fi; }
+trap cleanup EXIT
+if [[ -n "$packages_dir" ]]; then
+  [[ -d "$packages_dir" ]] || die "packages directory missing: $packages_dir"
+elif [[ -n "${VB_PACKAGE_PREBUILT_DIR:-}" ]]; then
+  packages_dir="$VB_PACKAGE_PREBUILT_DIR"
+else
+  [[ -f "$source_root/tools/package/build.py" ]] || die "source tree missing packaging tools: $source_root"
+  work="$(mktemp -d "${TMPDIR:-/tmp}/vb-switch.XXXXXX")"
+  packages_dir="$work/packages"
+  info "building Vibranium packages"
+  python3 "$source_root/tools/package/build.py" --root "$source_root" --out "$packages_dir" --prepare-artifacts \
+    || die "package build failed; nothing was changed"
+fi
+mapfile -t built < <(find "$packages_dir" -maxdepth 1 -type f -name '*.pkg.tar.zst' | LC_ALL=C sort)
+(( ${#built[@]} > 0 )) || die "no built packages found"
+
+names=()
+for pkg in "${built[@]}"; do
+  name="$(bsdtar -xOf "$pkg" .PKGINFO 2>/dev/null | sed -n 's/^pkgname = //p' | head -n1 || true)"
+  [[ -n "$name" ]] || die "cannot read package metadata: $pkg"
+  case "$name" in
+    vibranium|vibranium-*) names+=("$name") ;;
+    *) die "refusing to install non-Vibranium package: $name" ;;
+  esac
+done
+for required in vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes vibranium; do
+  found=false
+  for name in "${names[@]}"; do [[ "$name" == "$required" ]] && found=true; done
+  $found || die "package set is incomplete: missing $required"
+done
+
+state_root="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+bin_dir="${VB_PACKAGE_BIN_DIR:-/usr/bin}"
+pacman_db="${VB_PACMAN_DB:-/var/lib/pacman}"
+if $dry_run; then
+  printf 'would switch to packages from %s\n' "$packages_dir"
+  printf '  backup: %s/switch-backup/<timestamp>\n' "$state_root"
+  printf '  packages: %s\n' "${names[*]}"
+  exit 0
+fi
+if ! $assume_yes; then
+  printf 'Switch this user session to Vibranium packages? [y/N] ' >/dev/tty
+  IFS= read -r answer < /dev/tty || answer=""
+  [[ "$answer" =~ ^[Yy]$ ]] || die "aborted"
+fi
+
+# One sudo authentication for pacman DB backup, package install and rollback.
+sudo -v || die "sudo authentication failed; nothing was changed"
+sudo -n true || die "sudo credentials unavailable"
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+backup="$state_root/switch-backup/$stamp"
+mkdir -p "$backup/files"
+: > "$backup/paths.txt"
+
+# Every path this switch may remove or replace is captured before any change;
+# paths that do not exist are recorded so rollback removes anything created.
+record_and_backup() {
+  local path="$1" stored="$backup/files${path}"
+  printf '%s\n' "$path" >> "$backup/paths.txt"
+  [[ -e "$path" || -L "$path" ]] || return 0
+  mkdir -p "$(dirname -- "$stored")"
+  cp -a -- "$path" "$stored"
+}
+
+info "saving full-state switch backup to $backup"
+sudo -n tar -C "$pacman_db" -cf "$backup/pacman.tar" .
+chmod 644 "$backup/pacman.tar" 2>/dev/null || true
+for path in \
+  "$HOME/.local/bin/vibranium" \
+  "$HOME/.config/uwsm/env" \
+  "$HOME/.config/systemd/user" \
+  "$HOME/.local/share/applications" \
+  "$HOME/.local/share/dbus-1/services" \
+  "$state_root/setup" \
+  "$state_root/migrations" \
+  "$state_root/backup" \
+  "$state_root/package-trial.json"; do
+  record_and_backup "$path"
+done
+readlink "$HOME/.local/lib/vibranium/current" > "$backup/native-current" 2>/dev/null || true
+
+removed=()
+remove_path() {
+  local path="$1"
+  [[ -e "$path" || -L "$path" ]] || return 0
+  removed+=("$path")
+  rm -rf -- "$path"
+}
+remove_path "$HOME/.local/bin/vibranium"
+remove_path "$HOME/.config/systemd/user/vibranium-shell.service.d/generation.conf"
+rmdir "$HOME/.config/systemd/user/vibranium-shell.service.d" 2>/dev/null || true
+for unit in vibranium-shell.service vibranium-audio.service vibranium-audio.path \
+            vibranium-equalizer.service vibranium-update.service vibranium-update.timer \
+            fetch-arch-updates.service fetch-arch-updates.timer; do
+  remove_path "$HOME/.config/systemd/user/$unit"
+done
+for unit in "$HOME/.config/systemd/user"/app-org.vibranium.*.service; do
+  [[ -e "$unit" || -L "$unit" ]] && remove_path "$unit"
+done
+if [[ -L "$HOME/.config/uwsm/env" ]] || grep -qF "$source_root" "$HOME/.config/uwsm/env" 2>/dev/null; then
+  remove_path "$HOME/.config/uwsm/env"
+fi
+for dir in "$HOME/.local/share/applications" "$HOME/.local/share/dbus-1/services"; do
+  [[ -d "$dir" ]] || continue
+  while IFS= read -r -d '' link; do
+    remove_path "$link"
+  done < <(find "$dir" -maxdepth 1 -type l \( -lname "$source_root/*" -o -lname "$HOME/.local/*" \) -print0 2>/dev/null)
+done
+for app in "$HOME/.local/share/applications"/org.vibranium.*.desktop; do
+  [[ -f "$app" ]] && grep -q 'X-Vibranium-Component=' "$app" && remove_path "$app"
+done
+# Old installs copied the packaged hidden shadows and chromium.desktop into
+# the user applications dir. Remove those copies so vb-setup refreshes them
+# from the package share instead of leaving stale shadows.
+for share_root in "$source_root" /usr/share/vibranium; do
+  [[ -d "$share_root/applications" ]] || continue
+  while IFS= read -r -d '' src; do
+    remove_path "$HOME/.local/share/applications/${src##*/}"
+  done < <(find "$share_root/applications" -type f -name '*.desktop' -print0 2>/dev/null)
+done
+for svc in "$HOME/.local/share/dbus-1/services"/org.vibranium.*.service \
+           "$HOME/.local/share/dbus-1/services"/org.freedesktop.FileManager1.service; do
+  [[ -e "$svc" || -L "$svc" ]] && remove_path "$svc"
+done
+printf '%s\n' "${removed[@]:-}" > "$backup/removed-paths.txt"
+
+rollback() {
+  local status="${1:-1}"
+  printf 'vb-switch-to-packages: rolling back switch\n' >&2
+  if [[ -x "$bin_dir/vb-setup" ]]; then
+    VB_SETUP_SKIP_SYSTEMD=1 "$bin_dir/vb-setup" remove >/dev/null 2>&1 || true
+  fi
+  sudo -n pacman -Rns --noconfirm "${names[@]}" >/dev/null 2>&1 || true
+  # Restore the whole pacman database exactly as it was before the switch.
+  sudo -n rm -rf -- "$pacman_db" 2>/dev/null || true
+  sudo -n mkdir -p -- "$pacman_db" 2>/dev/null || true
+  sudo -n tar -C "$pacman_db" -xf "$backup/pacman.tar" 2>/dev/null || true
+  # Restore every recorded user path (and remove paths created by the switch).
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    if [[ -e "$path" || -L "$path" ]]; then
+      rm -rf -- "$path"
+    fi
+    stored="$backup/files$path"
+    if [[ -e "$stored" || -L "$stored" ]]; then
+      mkdir -p "$(dirname -- "$path")"
+      cp -a -- "$stored" "$path"
+    fi
+  done < "$backup/paths.txt"
+  exit "$status"
+}
+
+if ! sudo -n pacman -U --noconfirm "${built[@]}"; then
+  rollback 1
+fi
+if [[ ! -x "$bin_dir/vb-setup" ]]; then
+  rollback 1
+fi
+if ! env VB_SETUP_SHARE="${VB_PACKAGE_SHARE:-/usr/share/vibranium}" \
+     VB_SETUP_SKIP_SYSTEMD="${VB_SETUP_SKIP_SYSTEMD:-}" \
+     "$bin_dir/vb-setup" install; then
+  rollback 1
+fi
+if ! $no_restart; then
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user try-reload-or-restart dbus-broker.service >/dev/null 2>&1 || true
+    systemctl --user restart vibranium-shell.service >/dev/null 2>&1 || true
+  elif command -v vb-cmd-reload >/dev/null 2>&1; then
+    vb-cmd-reload --quiet >/dev/null 2>&1 || true
+  fi
+  if [[ -z "${VB_SWITCH_SKIP_READY:-}" && -x "$bin_dir/vb-session-ready" ]]; then
+    if ! PATH="$bin_dir:/usr/bin:/bin:$PATH" "$bin_dir/vb-session-ready" 30; then
+      rollback 1
+    fi
+  fi
+fi
+info "switch complete; backup kept at $backup"

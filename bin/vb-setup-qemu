@@ -31,12 +31,20 @@ _add_user_to_group() {
   fi
 
   vb::print "$Y" "Adding ${P}${USER}${RS} to the '${P}libvirt${RS}' group"
-  sudo usermod -aG libvirt "$USER"
+    if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+    sudo /usr/libexec/vibranium/vb-sys user-group-add libvirt
+  else
+    sudo usermod -aG libvirt "$USER"
+  fi
   return 0
 }
 
 _enable_systemd_units() {
-  sudo systemctl --quiet enable --now libvirtd.socket
+    if [[ -x /usr/libexec/vibranium/vb-sys ]]; then
+    sudo /usr/libexec/vibranium/vb-sys service-enable libvirtd.socket
+  else
+    sudo systemctl --quiet enable --now libvirtd.socket
+  fi
 }
 
 _configure_virsh_network() {
@@ -133,7 +141,7 @@ if command -v virsh > /dev/null; then
   vb::print "$Y" "The QEMU was set up before, but looks like required service is down"
 
   if term::ask_yes_no Y "Would you like to fix it now?"; then
-    if ! sudo systemctl -q enable --now libvirtd.socket; then
+    if ! { [[ -x /usr/libexec/vibranium/vb-sys ]] && sudo /usr/libexec/vibranium/vb-sys service-enable libvirtd.socket || [[ ! -x /usr/libexec/vibranium/vb-sys ]] && sudo systemctl -q enable --now libvirtd.socket; }; then
       log::error "Failed to enable systemd unit"
       if [[ -z "${term_original_settings:-}" ]]; then
         term::disable_input

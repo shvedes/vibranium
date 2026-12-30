@@ -12,7 +12,7 @@ Environment="QS_CONFIG_PATH=/usr/share/vibranium/shell"
 Environment="QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host"
 Environment="MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:3000"
 UMask=0077
-ExecStart=qs
+ExecStart=/usr/bin/vb-session-launch
 Restart=always
 RestartSec=1s
 StartLimitIntervalSec=120

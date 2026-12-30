@@ -848,7 +848,16 @@ jobs:
           path: ${{ runner.temp }}/ci/build-outputs
           run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run package provider (fresh/upgrade/from-generation/remove)
+      - name: Download dependency image OCI archive
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ci-deps-oci
+          path: ${{ runner.temp }}/ci/image
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load pinned dependency image for scenarios
+        run: docker load --input "${{ runner.temp }}/ci/image/${{ env.IMAGE_ARCHIVE }}"
+      - name: Run package provider (fresh/upgrade/from-generation/remove/migrate/first-login/rollback)
         run: |
           set +e
           python3 ci-base/tools/providers/package/run.py \

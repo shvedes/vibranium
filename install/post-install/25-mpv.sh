@@ -1,4 +1,4 @@
 #!/bin/bash
 
-helpers::log::info "Installing MPV theme"
-git clone https://github.com/noelsimbolon/mpv-config "$HOME/.config/mpv"
+helpers::log::info "Skipping remote mpv config clone (keep your own ~/.config/mpv)"
+exit 0

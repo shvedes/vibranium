@@ -53,16 +53,15 @@ Item {
 
   function nowMs(): real { return bootMono.elapsedMs() - boot.bootOriginMs }
 
-  // A generation that reaches the played entrance is healthy. Confirming it
-  // clears the trial marker, so a later stop no longer counts as a failed boot.
+  // A generation/package that reaches the played entrance is healthy.
   function _confirmGeneration() {
     const root = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
-    if (root === "") {
-      Log.debug("boot: VIBRANIUM_NATIVE_ROOT is not set; generation confirm skipped")
-      return
-    }
-    const argv = [root + "/current/scripts/vb-native", "confirm"]
-    if (!Exec.detached(argv)) Log.debug("boot: could not start the generation confirm")
+    const share = String(Quickshell.env("VIBRANIUM") ?? "").replace(/\/+$/, "")
+    const cfg = String(Quickshell.env("QS_CONFIG_PATH") ?? "").replace(/\/+$/, "")
+    const bin = String(Quickshell.env("VIBRANIUM_PATH") ?? "/usr/bin").replace(/\/+$/, "") || "/usr/bin"
+    const argv = root !== "" ? [root + "/current/scripts/vb-native", "confirm"]
+      : (share !== "" && cfg === share + "/shell") ? [bin + "/vb-pkg-confirm"] : null
+    if (argv !== null && !Exec.detached(argv)) Log.debug("boot: could not start the runtime confirm")
   }
 
   Connections {

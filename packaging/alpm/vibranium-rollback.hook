@@ -1,0 +1,13 @@
+[Trigger]
+Type = Package
+Operation = Upgrade
+Target = vibranium-core
+Target = vibranium-daemon
+Target = vibranium-shell
+Target = vibranium-apps
+Target = vibranium-themes
+
+[Action]
+Description = Saving the confirmed Vibranium runtime before package update...
+When = PreTransaction
+Exec = /usr/libexec/vibranium/vb-pkg-snapshot

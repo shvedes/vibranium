@@ -1,6 +1,27 @@
 #!/bin/bash
 
 source vb-lib-cli
+source vb-lib-core
+
+if [[ "${VB_PACKAGE_HELP:-0}" != 1 ]] && { [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; }; then
+	aur=false
+	partial=false
+	for arg in "$@"; do
+		case "$arg" in
+			--aur|--both) aur=true ;;
+			-h|--help) exec env VB_PACKAGE_HELP=1 "${0}" --help ;;
+			-*) ;;
+			*) partial=true ;;
+		esac
+	done
+	if $partial; then
+		echo "vb-pkg-update: partial package updates are disabled in package mode; running full Update system (pacman -Syu)" >&2
+	fi
+	if [[ "$aur" == true ]] && command -v yay >/dev/null 2>&1; then
+		exec yay -Syu
+	fi
+	exec sudo pacman -Syu
+fi
 
 VERBOSE=${VERBOSE:-false}
 HOOK_DIR="$VIBRANIUM/default/hooks/update"

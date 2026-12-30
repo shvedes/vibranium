@@ -17,9 +17,16 @@ Minimal Arch-based distributions may also work, provided they are close to upstr
 
 ## Installation
 
+The checkout installer is still the entry point for new installs:
+
 ```bash
 curl -sSfL https://raw.githubusercontent.com/shvedes/vibranium/master/install.sh | bash
 ```
+
+If you already have a checkout installation, the package layout can replace
+it in one guarded step once the packages are built locally; see
+[Upgrade to packages](upgrade-to-packages.md). Local package builds use
+`makepkg` and a single `sudo pacman -U` over only Vibranium packages.
 
 The installer will:
 
