@@ -124,29 +124,29 @@ jobs:
           # Components come from the validated module manifests: one build
           # declaration per module, never a hand-maintained directory glob.
           mapfile -t components < <(python3 - <<'PY'
-import subprocess, tomllib
-from pathlib import Path
-files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
-components = set()
-for rel in files:
-    if rel != "module.toml" and not rel.endswith("/module.toml"):
-        continue
-    data = tomllib.loads(Path(rel).read_text(encoding="utf-8"))
-    build = data.get("build")
-    if not build:
-        continue
-    builder = build.get("builder", "make")
-    if builder != "make":
-        raise SystemExit(f"{rel}: unsupported CodeQL build builder {builder!r}")
-    component = build.get("component")
-    if not component:
-        raise SystemExit(f"{rel}: build component missing")
-    components.add(component)
-if not components:
-    raise SystemExit("no manifest build components found")
-for component in sorted(components):
-    print(component)
-PY
+          import subprocess, tomllib
+          from pathlib import Path
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          components = set()
+          for rel in files:
+              if rel != "module.toml" and not rel.endswith("/module.toml"):
+                  continue
+              data = tomllib.loads(Path(rel).read_text(encoding="utf-8"))
+              build = data.get("build")
+              if not build:
+                  continue
+              builder = build.get("builder", "make")
+              if builder != "make":
+                  raise SystemExit(f"{rel}: unsupported CodeQL build builder {builder!r}")
+              component = build.get("component")
+              if not component:
+                  raise SystemExit(f"{rel}: build component missing")
+              components.add(component)
+          if not components:
+              raise SystemExit("no manifest build components found")
+          for component in sorted(components):
+              print(component)
+          PY
           )
           if [ "${#components[@]}" -eq 0 ]; then
             echo "no manifest build components found" >&2
