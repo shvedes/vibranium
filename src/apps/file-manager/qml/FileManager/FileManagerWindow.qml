@@ -1587,7 +1587,7 @@ QtObject {
   }
 
   readonly property bool historyShortcutAvailable: !root.modalActive && !root.pathEditing
-    && root.renamingPath === "" && !searchField.focused && !splitSearchField.focused
+    && root.renamingPath === "" && !content.searchField.focused && !content.splitSearchField.focused
     && !root._dragActive
 
   function _undo() {
@@ -8929,7 +8929,7 @@ QtObject {
       ++root._splitSearchGen
       root._rebuildSplit()
       root._pruneSplitSelection()
-      Qt.callLater(function() { splitSearchField.grabFocus() })
+      Qt.callLater(function() { content.splitSearchField.grabFocus() })
       return
     }
     if (root.trashOpen) {
@@ -8951,7 +8951,7 @@ QtObject {
     ++root._searchGen
     root._rebuild()
     root._pruneSelection()
-    Qt.callLater(function() { searchField.grabFocus() })
+    Qt.callLater(function() { content.searchField.grabFocus() })
   }
 
   function _closeSearch(restoreFocus) {
@@ -13887,7 +13887,7 @@ QtObject {
       : (root.rootBrowseActive ? root.rootDisplayPath : root.dir)
     root.pathEditing = true
     Qt.callLater(function() {
-      const field = root.pathPane === "split" ? splitPathField : pathField
+      const field = root.pathPane === "split" ? content.splitPathField : content.pathField
       field.grabFocus()
       field.input.selectAll()
     })
@@ -14868,7 +14868,7 @@ QtObject {
   // ----------------------------------------------------------------- keyboard
 
   function _queryFieldFocused() {
-    return searchField.focused === true || splitSearchField.focused === true
+    return content.searchField.focused === true || content.splitSearchField.focused === true
   }
 
   function _focusView() {
@@ -15081,8 +15081,8 @@ QtObject {
       root._setView("details")
       return
     }
-    if (pathField.focused || searchField.focused
-        || splitPathField.focused || splitSearchField.focused) return
+    if (content.pathField.focused || content.searchField.focused
+        || content.splitPathField.focused || content.splitSearchField.focused) return
     if (ctrl && event.key === Qt.Key_A) {
       event.accepted = true
       root._selectAll()
@@ -15717,11 +15717,15 @@ QtObject {
       opacity: root.controller?.contentOpacity ?? 1
       focus: true
 
-      function scrollCrumbs() {
-        Qt.callLater(function() {
-          crumbFlick.contentX = Math.max(0, crumbFlick.contentWidth - crumbFlick.width)
-        })
-      }
+      // The header owns the path/search fields and crumb scroller; forward
+      // these narrow handles so the window's focus and keyboard code drives
+      // the live field instances without reaching into the split component.
+      property alias searchField: header.searchField
+      property alias splitSearchField: header.splitSearchField
+      property alias pathField: header.pathField
+      property alias splitPathField: header.splitPathField
+
+      function scrollCrumbs() { header.scrollCrumbs() }
 
       Shortcut {
         sequence: "Ctrl+Z"
@@ -17781,111 +17785,6 @@ QtObject {
         }
       }
 
-      // The breadcrumb strip. Each pane renders it twice: once visibly and
-      // once hidden with the full list, purely to measure what the path needs
-      // at the live font. Collapsing on that width (rather than on a segment
-      // count) is what keeps a path that fits from being shortened.
-      component BreadcrumbStrip: Row {
-        id: strip
-        property var items: []
-        property string pane: "main"
-        property string fullPath: ""
-        height: 24
-        spacing: 2
-        Repeater {
-          model: strip.items
-          delegate: Row {
-            required property int index
-            required property var modelData
-            height: strip.height
-            spacing: 2
-            Icon {
-              visible: index > 0
-              anchors.verticalCenter: parent.verticalCenter
-              size: 11
-              name: "chevron-right"
-              colorKey: "foreground_1"
-            }
-            Crumb {
-              anchors.verticalCenter: parent.verticalCenter
-              label: modelData.label
-              path: modelData.path
-              fullPath: strip.fullPath
-              ellipsis: modelData.ellipsis === true
-              current: index === strip.items.length - 1
-              onActivated: {
-                if (modelData.ellipsis === true || modelData.path === "")
-                  strip.pane === "split" ? root._openPathEditor("split")
-                    : root._openPathEditor()
-                else if (strip.pane === "split")
-                  root._loadSplitDir(modelData.path, true)
-                else
-                  root._navigate(modelData.path, true)
-              }
-              onContextMenu: (point) => root._openPathCopyMenu(modelData.path, point)
-            }
-          }
-        }
-      }
-
-      component Crumb: Rectangle {
-        id: crumb
-        property string label: ""
-        property string path: ""
-        property string fullPath: ""
-        property bool current: false
-        property bool ellipsis: false
-        signal activated()
-        signal contextMenu(point p)
-        // No fixed cap: a crumb only elides when the strip itself runs out
-        // of room, and the strip scrolls when the whole path cannot fit.
-        implicitWidth: crumbLabel.implicitWidth + 14
-        height: 24
-        radius: RoundingPolicy.radius
-        color: "transparent"
-        Text {
-          id: crumbLabel
-          anchors.centerIn: parent
-          width: implicitWidth
-          text: crumb.ellipsis ? "..." : crumb.label
-          color: crumb.current
-            ? (crumbHover.containsMouse ? Ui.solid("accent") : Ui.solid("foreground_0"))
-            : (crumbHover.containsMouse
-              ? Ui.tint("foreground_1", 1.0) : Ui.tint("foreground_1", 0.7))
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontS
-          font.bold: crumb.current
-          elide: Text.ElideRight
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          Behavior on color {
-            enabled: MotionPolicy.enabled
-            ColorAnim {}
-          }
-        }
-        MouseArea {
-          id: crumbHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.ArrowCursor
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-          onClicked: (mouse) => {
-            if (mouse.button === Qt.RightButton)
-              crumb.contextMenu(mapToItem(content, mouse.x, mouse.y))
-            else
-              crumb.activated()
-          }
-        }
-        ToolTip {
-          anchorItem: crumb
-          text: crumb.fullPath
-          open: crumb.ellipsis && crumb.fullPath !== "" && crumbHover.containsMouse
-          suppressed: root.menuOpen
-          side: "bottom"
-          maxWidth: 520
-        }
-      }
-
       component ColumnHeader: Item {
         id: column
         property string label: ""
@@ -18009,512 +17908,17 @@ QtObject {
       }
 
       // ------------------------------------------------------------- header
-      Rectangle {
+      FileManagerHeader {
         id: header
         objectName: "fileManagerHeader"
+
+        window: root
+        content: content
 
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         height: 48
-        color: Ui.solid("background_1")
-
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 1
-          color: Ui.tint("foreground_1", 0.12)
-        }
-        MouseArea {
-          anchors.fill: parent
-          onClicked: root._focusView()
-        }
-
-        Row {
-          id: toolbarLeftRow
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 2
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            iconName: "chevron-left"
-            tip: root.splitFocused ? "Back in split pane" : "Back"
-            usable: root.splitFocused
-              ? root._splitBack.length > 0 : root._back.length > 0
-            onClicked: root._goBack()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            iconName: "chevron-right"
-            tip: root.splitFocused ? "Forward in split pane" : "Forward"
-            usable: root.splitFocused
-              ? root._splitForward.length > 0 : root._forward.length > 0
-            onClicked: root._goForward()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarSeparator {}
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            iconName: "arrow"
-            tip: root.splitFocused ? "Up in split pane" : "Up one folder"
-            usable: root.splitFocused
-              ? root.splitDir !== "" && root._parentLocation(root.splitDir) !== ""
-                && root._parentLocation(root.splitDir) !== root.splitDir
-              : root.dir !== "" && root._parentLocation(root.dir) !== ""
-                && root._parentLocation(root.dir) !== root.dir
-            onClicked: root._goUp()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            iconName: "home"
-            tip: root.splitFocused ? "Home in split pane" : "Home"
-            usable: root.splitFocused
-              ? root.splitDir !== Paths.home : root.dir !== Paths.home
-            middleClickable: true
-            middleUsable: true
-            onClicked: root._goHome()
-            onMiddleClicked: root._openInNewTab(Paths.home, false)
-            onFocusRequested: root._focusView()
-          }
-        }
-
-        Item {
-          id: pathsArea
-
-          // The left cluster owns the space it needs; the path field starts
-          // one gap after it. A fixed offset broke as soon as a separator and
-          // four buttons outgrew it, which is what put the path field under
-          // the Home button's edge.
-          anchors.left: toolbarLeftRow.right
-          anchors.leftMargin: Ui.m
-          anchors.right: controls.left
-          anchors.rightMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          height: 30
-
-        Rectangle {
-          id: pathBar
-          objectName: "fileManagerPathBar"
-
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          // One shared reveal drives both fields: the single field shrinks
-          // while the right field grows from the same live edge, so the
-          // transformation has no one-frame jump between the two layouts.
-          width: Math.max(0, parent.width
-            - root.splitReveal * (parent.width + 8) / 2)
-          radius: RoundingPolicy.radius
-          color: Ui.solid("background_0")
-          // The search field slides in from the right; the bar owns the clip
-          // so no frame of that travel spills into the neighbouring pane.
-          clip: true
-          border.width: 1
-          border.color: root.searchOpen || pathBarHoverAny.hovered
-            || (root.pathEditing && root.pathPane === "main")
-            ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
-          Behavior on border.color {
-            enabled: MotionPolicy.enabled
-            ColorAnim {}
-          }
-          Item {
-            id: pathModeIcon
-            visible: root.pathModeReveal > 0.001
-            anchors.left: parent.left
-            anchors.leftMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            width: 15 * root.pathModeReveal
-            height: 15
-            clip: true
-            Icon {
-              objectName: "fileManagerPathNetworkIcon"
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              size: 15
-              name: root.trashOpen ? "trash" : root._remotePathIcon(root.dir)
-              colorKey: root.trashOpen ? "accent" : "foreground_1"
-              opacity: root.pathModeReveal
-            }
-          }
-          HoverHandler { id: pathBarHoverAny }
-          MouseArea {
-            id: pathBarHover
-            anchors.fill: parent
-            enabled: !(root.pathEditing && root.pathPane === "main") && !root.searchOpen
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onClicked: (mouse) => {
-              if (mouse.button === Qt.RightButton) {
-                root._openPathCopyMenu(root.dir, mapToItem(content, mouse.x, mouse.y))
-                return
-              }
-              root._openPathEditor()
-            }
-          }
-          Flickable {
-            id: crumbFlick
-            visible: !(root.pathEditing && root.pathPane === "main")
-              && !(root.searchOpen && root.searchReveal >= 0.999)
-            opacity: 1 - root.searchReveal
-            transform: Translate { x: -8 * root.searchReveal }
-            anchors.left: parent.left
-            anchors.leftMargin: Ui.s + 17 * root.pathModeReveal
-            anchors.right: pathSearchButton.left
-            anchors.rightMargin: 2
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            contentWidth: crumbRow.implicitWidth
-            contentHeight: height
-            clip: true
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
-            onContentWidthChanged: crumbFlick.contentX = Math.max(0, contentWidth - width)
-            onWidthChanged: {
-              root._pathBarWidth = width
-              crumbFlick.contentX = Math.max(0, contentWidth - width)
-            }
-            Component.onCompleted: root._pathBarWidth = width
-            BreadcrumbStrip {
-              id: crumbRow
-              objectName: "fileManagerCrumbRow"
-              height: crumbFlick.height
-              fullPath: root._pathBarFullPath
-              items: root.breadcrumbs
-            }
-            // Never shown: measures the full path so the field only collapses
-            // when the real width cannot hold it. Disabled so its invisible
-            // crumbs cannot take hover or clicks.
-            BreadcrumbStrip {
-              id: crumbMeasure
-              width: 1
-              height: 1
-              opacity: 0
-              enabled: false
-              items: root._fullBreadcrumbs
-              onImplicitWidthChanged: root._pathBarFullWidth = implicitWidth
-            }
-          }
-          InputField {
-            id: pathField
-            visible: root.pathEditing && root.pathPane === "main"
-            anchors.fill: parent
-            anchors.margins: 1
-            anchors.rightMargin: 30
-            placeholder: "Type a path or network address"
-            leadingIcon: root._isRemoteUri(root.pathDraft) ? "file-network" : "file-folder"
-            fieldColor: Ui.solid("background_0")
-            focusColor: "transparent"
-            showBorder: false
-            pathSegmentKeys: true
-            fontSize: Ui.fontS
-            clearable: false
-            value: root.pathDraft
-            onEdited: (text) => { root.pathDraft = text }
-            onAccepted: root._acceptPath()
-            onEscaped: root._closePathEditor()
-          }
-          InputField {
-            id: searchField
-            objectName: "fileManagerSearchField"
-            // Open makes the field present at once; close keeps it alive
-            // until the shared reveal has faded it out.
-            visible: (root.searchOpen || root.searchReveal > 0.001)
-              && !(root.pathEditing && root.pathPane === "main")
-            opacity: root.searchReveal
-            transform: Translate { x: 10 * (1 - root.searchReveal) }
-            anchors.fill: parent
-            anchors.margins: 1
-            anchors.rightMargin: 30
-            placeholder: (root.queryMode === "filter" ? "Filter in " : "Search in ")
-              + (root.dir === "/" ? "this folder" : FilePickerModel.basename(root.dir))
-            inputRole: root.queryMode === "filter" ? "filter" : "search"
-            fieldColor: Ui.solid("background_0")
-            focusColor: "transparent"
-            showBorder: false
-            fontSize: Ui.fontS
-            clearable: true
-            value: root.searchQuery
-            onEdited: text => root._editQuery(text, false)
-            onAccepted: root._runSearch()
-            // Backspace in an empty search field is the way out of the mode:
-            // closing restores the listing and hands it the keyboard. With
-            // text present the key is the ordinary edit.
-            onBackspaceEmpty: root._closeSearch(true)
-            onEscaped: root._closeSearch(true)
-            forwardNavigation: true
-            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers, false)
-            onCleared: {
-              root.searchQuery = ""
-              root._runSearch()
-            }
-          }
-          // One trailing slot carries the pane's query action. Search is the
-          // resting state; the filter glyph appears only while that pane is
-          // actually filtering, and the slot never changes width, so the field
-          // and breadcrumbs do not move when the mode switches.
-          IconButton {
-            id: pathSearchButton
-            objectName: "fileManagerPathSearchButton"
-            anchors.right: parent.right
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            slotSize: 24
-            iconSize: 13
-            flat: true
-            name: root.searchOpen && root.queryMode === "filter" ? "filter" : "search"
-            tipText: root.searchOpen && root.queryMode === "filter" ? "Close filter"
-              : root.searchOpen ? "Close search" : "Search this folder"
-            onClicked: {
-              root._focusPane("main")
-              root._toggleSearch(root.searchOpen && root.queryMode === "filter"
-                ? "filter" : "search")
-            }
-          }
-        }
-
-        Rectangle {
-          id: splitPathBar
-          objectName: "fileManagerSplitPathBar"
-
-          // Stay alive through the closing animation: the split field has to
-          // collapse with the single field instead of vanishing in one frame.
-          visible: root.splitReveal > 0.001
-          anchors.left: pathBar.right
-          anchors.leftMargin: 8
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          radius: RoundingPolicy.radius
-          color: Ui.solid("background_0")
-          clip: true
-          border.width: 1
-          border.color: root.splitSearchOpen || splitPathBarHoverAny.hovered
-            || (root.pathEditing && root.pathPane === "split")
-            ? Ui.tint("accent", 0.5) : Ui.tint("foreground_1", 0.18)
-          Behavior on border.color {
-            enabled: MotionPolicy.enabled
-            ColorAnim {}
-          }
-          Icon {
-            objectName: "fileManagerSplitPathNetworkIcon"
-            visible: root._isRemoteUri(root.splitDir)
-            anchors.left: parent.left
-            anchors.leftMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            size: 15
-            name: root._remotePathIcon(root.splitDir)
-            colorKey: "foreground_1"
-          }
-          HoverHandler { id: splitPathBarHoverAny }
-          MouseArea {
-            id: splitPathBarHover
-            anchors.fill: parent
-            enabled: !(root.pathEditing && root.pathPane === "split") && !root.splitSearchOpen
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onClicked: (mouse) => {
-              if (mouse.button === Qt.RightButton) {
-                root._openPathCopyMenu(root.splitDir, mapToItem(content, mouse.x, mouse.y))
-                return
-              }
-              root._openPathEditor("split")
-            }
-          }
-          Flickable {
-            id: splitCrumbFlick
-            visible: !(root.pathEditing && root.pathPane === "split")
-              && !(root.splitSearchOpen && root.splitSearchReveal >= 0.999)
-            opacity: 1 - root.splitSearchReveal
-            transform: Translate { x: -8 * root.splitSearchReveal }
-            anchors.left: parent.left
-            anchors.leftMargin: root._isRemoteUri(root.splitDir) ? 25 : Ui.s
-            anchors.right: splitPathSearchButton.left
-            anchors.rightMargin: 2
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            contentWidth: splitCrumbRow.implicitWidth
-            contentHeight: height
-            clip: true
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
-            onContentWidthChanged: splitCrumbFlick.contentX = Math.max(0,
-              contentWidth - width)
-            onWidthChanged: {
-              root._splitPathBarWidth = width
-              splitCrumbFlick.contentX = Math.max(0, contentWidth - width)
-            }
-            Component.onCompleted: root._splitPathBarWidth = width
-            BreadcrumbStrip {
-              id: splitCrumbRow
-              objectName: "fileManagerSplitCrumbRow"
-              height: splitCrumbFlick.height
-              pane: "split"
-              fullPath: root._splitPathBarFullPath
-              items: root.splitBreadcrumbs
-            }
-            // Same measurement pair as the single pane, so a split path that
-            // fits its half of the bar is not collapsed either.
-            BreadcrumbStrip {
-              id: splitCrumbMeasure
-              width: 1
-              height: 1
-              opacity: 0
-              enabled: false
-              pane: "split"
-              items: root._splitFullBreadcrumbs
-              onImplicitWidthChanged: root._splitPathBarFullWidth = implicitWidth
-            }
-          }
-          InputField {
-            id: splitPathField
-            objectName: "fileManagerSplitPathField"
-            visible: root.pathEditing && root.pathPane === "split"
-            anchors.fill: parent
-            anchors.margins: 1
-            anchors.rightMargin: 30
-            placeholder: "Type a path or network address"
-            leadingIcon: root._isRemoteUri(root.pathDraft) ? "file-network" : "file-folder"
-            fieldColor: Ui.solid("background_0")
-            focusColor: "transparent"
-            showBorder: false
-            pathSegmentKeys: true
-            fontSize: Ui.fontS
-            clearable: false
-            value: root.pathDraft
-            onEdited: (text) => { root.pathDraft = text }
-            onAccepted: root._acceptPath()
-            onEscaped: root._closePathEditor()
-          }
-          InputField {
-            id: splitSearchField
-            objectName: "fileManagerSplitSearchField"
-            visible: (root.splitSearchOpen || root.splitSearchReveal > 0.001)
-              && !(root.pathEditing && root.pathPane === "split")
-            opacity: root.splitSearchReveal
-            transform: Translate { x: 10 * (1 - root.splitSearchReveal) }
-            anchors.fill: parent
-            anchors.margins: 1
-            anchors.rightMargin: 30
-            placeholder: (root.splitQueryMode === "filter" ? "Filter in " : "Search in ")
-              + (root.splitDir === "/" ? "this folder" : FilePickerModel.basename(root.splitDir))
-            inputRole: root.splitQueryMode === "filter" ? "filter" : "search"
-            fieldColor: Ui.solid("background_0")
-            focusColor: "transparent"
-            showBorder: false
-            fontSize: Ui.fontS
-            clearable: true
-            value: root.splitSearchQuery
-            onEdited: text => root._editQuery(text, true)
-            onAccepted: root._runSearch("split")
-            onBackspaceEmpty: root._closeSplitSearch(true)
-            onEscaped: root._closeSplitSearch(true)
-            forwardNavigation: true
-            onNavigationRequested: (key, modifiers) => root._searchNavKey(key, modifiers, true)
-            onCleared: {
-              root.splitSearchQuery = ""
-              root._runSearch("split")
-            }
-          }
-          IconButton {
-            id: splitPathSearchButton
-            objectName: "fileManagerSplitPathSearchButton"
-            anchors.right: parent.right
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            slotSize: 24
-            iconSize: 13
-            flat: true
-            name: root.splitSearchOpen && root.splitQueryMode === "filter"
-              ? "filter" : "search"
-            tipText: root.splitSearchOpen && root.splitQueryMode === "filter"
-              ? "Close filter" : root.splitSearchOpen ? "Close search"
-              : "Search this folder"
-            onClicked: {
-              root._focusPane("split")
-              root._toggleSearch(root.splitSearchOpen && root.splitQueryMode === "filter"
-                ? "filter" : "search")
-            }
-          }
-        }
-        }
-
-        Row {
-          id: controls
-
-          anchors.right: parent.right
-          // Every button carries its own trailing gap so a collapsing action
-          // takes that gap with it instead of leaving a Row spacing hole.
-          anchors.rightMargin: Ui.m - 3
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 0
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            objectName: "fileManagerTrashRestoreButton"
-            present: root.trashOpen && root.selectedCount > 0
-            iconName: "rotate-ccw"
-            tip: "Restore selected items"
-            onClicked: root._restoreSelection()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            objectName: "fileManagerTrashEmptyButton"
-            present: root.trashOpen
-            usable: root.trashHasItems
-            iconName: "trash"
-            tip: root.trashHasItems ? "Empty the Trash" : "The Trash is empty"
-            danger: true
-            onClicked: root._confirmEmptyTrash()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarSeparator { groupEmpty: !root.trashOpen }
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            objectName: "fileManagerSplitToggle"
-            iconName: "split-mode"
-            tip: root.splitOpen ? "Close split view" : "Split view"
-            active: root.splitOpen
-            usable: root.splitOpen || !root.trashOpen
-            onClicked: root._toggleSplitView()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            objectName: "fileManagerViewModeButton"
-            iconName: root._viewIcon(root.focusViewMode)
-            tip: root.focusSearchActive ? "Close search to change the view"
-              : "View: " + root._viewLabel(root.focusViewMode)
-            usable: !root.focusSearchActive
-            onClicked: root._cycleView(1)
-            onAlternateClicked: root._cycleView(-1)
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarSeparator {}
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            id: sortButton
-            iconName: "sort"
-            tip: "Sort: " + root._sortKeyLabel(root.focusSortKey)
-            onClicked: root._openSortMenu()
-            onFocusRequested: root._focusView()
-          }
-          FileManagerToolbarSeparator {}
-          FileManagerToolbarButton {
-            menuOpen: root.menuOpen
-            objectName: "fileManagerSettingsButton"
-            iconName: "settings-general"
-            tip: "Settings"
-            active: root.settingsOpen
-            onClicked: root.settingsOpen ? root._closeSettings() : root._openSettings()
-            onFocusRequested: root._focusView()
-          }
-        }
       }
 
       Divider {
