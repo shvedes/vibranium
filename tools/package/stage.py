@@ -21,6 +21,11 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import path_constants  # noqa: E402
+
+PATHS = path_constants.load(ROOT)
 
 FALLBACK_EXECUTABLES = {
     "app/audio-settings": ("vb-app-audio-settings", "vb-audio-coordinator"),
@@ -75,7 +80,7 @@ def executable_for(module_dir: Path) -> str:
     except (OSError, tomllib.TOMLDecodeError):
         data = {}
     for rel in (data.get("build") or {}).get("produces", []):
-        if str(rel).startswith("bin/"):
+        if str(rel).startswith(f"{PATHS['COMMANDS_LEGACY']}/"):
             return Path(rel).name
     return (FALLBACK_EXECUTABLES.get(mod_id) or ("",))[0]
 
@@ -188,7 +193,7 @@ def write_module_templates(module_root: Path, applications_dir: Path,
             mod_id = f"{module.parent.name}/{module.name}"
             raise SystemExit(
                 f"module {mod_id} ships activation files under {share} "
-                "but declares no bin/ executable in build.produces")
+                f"but declares no {PATHS['COMMANDS_LEGACY']}/ executable in build.produces")
         for path in sorted(share.iterdir()):
             if not path.is_file():
                 continue
@@ -209,10 +214,11 @@ def write_module_templates(module_root: Path, applications_dir: Path,
 
 def stage_common_data(share_dir: Path) -> None:
     copy_tree(ROOT / "default", share_dir / "default")
-    shutil.copy2(ROOT / "default/uwsm/env.package", share_dir / "default/uwsm/env")
+    shutil.copy2(ROOT / PATHS["DEFAULT_UWSM"] / "env.package",
+                 share_dir / PATHS["DEFAULT_UWSM"] / "env")
     copy_tree(ROOT / "config", share_dir / "config", ignore=("systemd", "__pycache__"))
     copy_tree(ROOT / "applications", share_dir / "applications")
-    copy_tree(ROOT / "shell/assets/icons", share_dir / "icons")
+    copy_tree(ROOT / PATHS["SHELL_ASSETS"] / "icons", share_dir / "icons")
     copy_tree(ROOT / "migrations", share_dir / "migrations")
     copy_tree(ROOT / "install/helpers", share_dir / "install/helpers")
     shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
@@ -231,7 +237,7 @@ def stage_core(prefix: Path) -> None:
     alpm = usr / "share/libalpm/hooks"
     for d in (bin_dir, libexec, share, systemd, preset, alpm):
         d.mkdir(parents=True, exist_ok=True)
-    copy_tree(ROOT / "bin", bin_dir,
+    copy_tree(ROOT / PATHS["COMMANDS_LEGACY"], bin_dir,
               ignore=("__pycache__", "*.pyc", ".shellcheckrc"))
     copy_tree(ROOT / "packaging/scripts", libexec,
               include=tuple(p.name for p in (ROOT / "packaging/scripts").glob("*")
@@ -288,7 +294,7 @@ def stage_shell(prefix: Path, artifact_root: Path | None) -> None:
     for d in (share / "shell", qml, qml_host, systemd):
         d.mkdir(parents=True, exist_ok=True)
     copy_tree(ROOT / "shell", share / "shell")
-    copy_tree(ROOT / "qml/Vibranium/Common", qml / "Vibranium/Common")
+    copy_tree(ROOT / PATHS["COMMON_QML"], qml / PATHS["COMMON_QML"])
     host = artifact_dir(artifact_root, "lib/host")
     if host is not None:
         plugin_dir = host / "obj/Vibranium/Host"
@@ -300,7 +306,7 @@ def stage_shell(prefix: Path, artifact_root: Path | None) -> None:
     version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
     key = hashlib.sha256(
         (version + "\0" + tree_digest(share / "shell") + "\0"
-         + tree_digest(qml / "Vibranium/Common")).encode("utf-8")
+         + tree_digest(qml / PATHS["COMMON_QML"])).encode("utf-8")
     ).hexdigest()[:32]
     (share / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
 
@@ -347,7 +353,7 @@ def stage_apps(prefix: Path, artifact_root: Path | None) -> None:
 def stage_themes(prefix: Path) -> None:
     share = prefix / "usr/share/vibranium"
     share.mkdir(parents=True, exist_ok=True)
-    copy_tree(ROOT / "themes", share / "themes")
+    copy_tree(ROOT / PATHS["THEMES"], share / PATHS["THEMES"])
 
 
 def stage_meta(prefix: Path) -> None:
@@ -394,7 +400,7 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
                       applications_dir, dbus_dir, portal_dir, systemd_user,
                       preset_dir, alpm_dir):
         directory.mkdir(parents=True, exist_ok=True)
-    copy_tree(ROOT / "bin", bin_dir,
+    copy_tree(ROOT / PATHS["COMMANDS_LEGACY"], bin_dir,
               ignore=("__pycache__", "*.pyc", ".shellcheckrc"))
     copy_tree(ROOT / "packaging/systemd/user", systemd_user,
               include=tuple(p.name for p in (ROOT / "packaging/systemd/user").glob("*")))
@@ -407,7 +413,7 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
                             if p.is_file() and not p.name.startswith(".")))
     stage_common_data(share_dir)
     copy_tree(ROOT / "shell", share_dir / "shell")
-    copy_tree(ROOT / "qml/Vibranium/Common", lib_dir / "qml/Vibranium/Common")
+    copy_tree(ROOT / PATHS["COMMON_QML"], lib_dir / PATHS["COMMON_QML"])
     udev_dir = usr / "lib/udev/rules.d"
     udev_dir.mkdir(parents=True, exist_ok=True)
     for rule in sorted((ROOT / "extras/usr/lib/udev/rules.d").glob("*")):
@@ -416,11 +422,11 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
     version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
     key = hashlib.sha256(
         (version + "\0" + tree_digest(share_dir / "shell") + "\0"
-         + tree_digest(lib_dir / "qml/Vibranium/Common")).encode("utf-8")
+         + tree_digest(lib_dir / PATHS["COMMON_QML"])).encode("utf-8")
     ).hexdigest()[:32]
     (share_dir / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
     if with_themes:
-        copy_tree(ROOT / "themes", share_dir / "themes")
+        copy_tree(ROOT / PATHS["THEMES"], share_dir / PATHS["THEMES"])
     if artifact is not None:
         # Existing callers pass one artifact; map it to the standard key.
         if artifact.name.startswith("text-editor-") or artifact.name == "text-editor":
