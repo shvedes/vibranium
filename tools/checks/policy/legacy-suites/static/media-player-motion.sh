@@ -64,6 +64,11 @@ META_SRC="$(<"$META")"
 INFO_SERVICE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoService.qml")"
 EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerExporter.qml")"
 THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"; THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+STRIP="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerStrip.qml"; STRIP_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/StripMath.js"; FILE_PATH_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/FilePath.js"
+t_file "the filmstrip component source exists" "$STRIP"
+t_file "the filmstrip geometry library exists" "$STRIP_LIB"
+t_file "the shared path decoder exists" "$FILE_PATH_LIB"
+STRIP_SRC="$(<"$STRIP")"; STRIP_LIB_SRC="$(<"$STRIP_LIB")"; STRIP_SPLIT_SRC="$SRC$STRIP_SRC$STRIP_LIB_SRC$(<"$FILE_PATH_LIB")"
 RECENT_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/RecentList.js"; RECENT_LIB_SRC="$(<"$RECENT_LIB")"
 RECENT_MEDIA_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentMediaCard.qml"; RECENT_FOLDER_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentFolderCard.qml"
 WELCOME_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcomePreviewCard.qml"
@@ -77,8 +82,7 @@ TOOLTIP_SRC="$(<"$TOOLTIP")"
 COMMON_QLDIR_SRC="$(<"$COMMON_QLDIR")"
 
 t_section "the holder exposes one gate read from the global switch"
-t_contains "the holder declares animOn from MotionPolicy" \
-  "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
+t_contains "the holder declares animOn from MotionPolicy" "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
 
 t_section "every owned Behavior carries the policy gate and shared tokens"
 UNGUARDED="$(awk '
@@ -91,19 +95,13 @@ UNGUARDED="$(awk '
   waiting && /^ +}/ { print waiting; waiting = "" }
 ' "$WINDOW")"
 t_eq "every viewer Behavior is gated by motion policy" "" "$UNGUARDED"
-t_contains "a file switch fades the incoming picture" \
-  "property NumberAnimation photoFade: NumberAnimation" "$SRC"
-t_contains "still photos use the non-blocking decoder" \
-  "id: staticImage" "$SRC"
-t_contains "only GIF takes the animated loader" \
-  'readonly property bool isAnimated: /\.gif$/i.test(root.currentFileName)' "$SRC"
-t_contains "the switch latch is rechecked after the source assignment" \
-  "root._noteSwitchLanded()" "$SRC"
+t_contains "a file switch fades the incoming picture" "property NumberAnimation photoFade: NumberAnimation" "$SRC"
+t_contains "still photos use the non-blocking decoder" "id: staticImage" "$SRC"
+t_contains "only GIF takes the animated loader" 'readonly property bool isAnimated: /\.gif$/i.test(root.currentFileName)' "$SRC"
+t_contains "the switch latch is rechecked after the source assignment" "root._noteSwitchLanded()" "$SRC"
 PHOTO_FADE_BLOCK="$(awk '/property NumberAnimation photoFade/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$WINDOW")"
-t_contains "the switch fade uses the shared motion duration" \
-  "duration: MotionPolicy.duration(Ui.normalMs)" "$PHOTO_FADE_BLOCK"
-t_contains "the switch fade shares the out curve" \
-  "easing.type: Easing.OutCubic" "$PHOTO_FADE_BLOCK"
+t_contains "the switch fade uses the shared motion duration" "duration: MotionPolicy.duration(Ui.normalMs)" "$PHOTO_FADE_BLOCK"
+t_contains "the switch fade shares the out curve" "easing.type: Easing.OutCubic" "$PHOTO_FADE_BLOCK"
 t_contains "the rotation tween uses the 500ms OutExpo motion preset" \
   "NumberAnimation { duration: MotionPolicy.scaled(500); easing.type: Easing.OutExpo }" "$SRC"
 
@@ -111,8 +109,7 @@ t_section "the toolbar splits navigation from session controls"
 t_not_contains "the useless window title is gone" 'text: "IMAGE VIEWER"' "$SRC"
 t_not_contains "the brand copy is gone" "IMAGE VIEWER" "$SRC"
 t_contains "the window title is the app, not the file" 'title: "Media Player"' "$SRC"
-t_contains "a fill spacer separates the two clusters" \
-  "Item { Layout.fillWidth: true }" "$SRC"
+t_contains "a fill spacer separates the two clusters" "Item { Layout.fillWidth: true }" "$SRC"
 NAV_LINE="$(grep -n 'tip:.*"Previous file (Left)"' "$WINDOW" | head -1 | cut -d: -f1)"
 SPACER_LINE="$(grep -n 'Item { Layout.fillWidth: true }' "$WINDOW" | head -1 | cut -d: -f1)"
 EDIT_LINE="$(grep -n 'id: imageEditBtn' "$WINDOW" | head -1 | cut -d: -f1)"
@@ -122,8 +119,7 @@ t_eq "the session controls sit after it" "true" \
   "$([ -n "$SPACER_LINE" ] && [ -n "$EDIT_LINE" ] && [ "$SPACER_LINE" -lt "$EDIT_LINE" ] && echo true || echo false)"
 t_contains "divider leading space animates with toolbar presence" \
   "Layout.leftMargin: (divider.parent === toolbarRow ? 9 : 4) * divider.presence" "$SRC"
-t_contains "divider trailing space animates with toolbar presence" \
-  "Layout.rightMargin: 4 * divider.presence" "$SRC"
+t_contains "divider trailing space animates with toolbar presence" "Layout.rightMargin: 4 * divider.presence" "$SRC"
 EDIT_DIVIDER_LINE="$(grep -n 'id: imageEditBtn' "$WINDOW" | head -1 | cut -d: -f1)"
 AUTOHIDE_LINE="$(grep -n 'tip: root.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$WINDOW" | head -1 | cut -d: -f1)"
 EDIT_END_LINE="$(awk -v start="$EDIT_DIVIDER_LINE" 'NR > start && /ToolDivider \{\}/ { print NR; exit }' "$WINDOW")"
@@ -139,43 +135,28 @@ t_not_contains "the Fit to window button is gone" 'tip: "Fit to window"' "$SRC"
 t_contains "reset view uses the refresh glyph" 'names: ["update"]' "$SRC"
 t_contains "rotation uses the Lucide rotate pair" 'names: ["rotate-ccw"]' "$SRC"
 t_contains "the second rotation uses Lucide rotate-cw" 'names: ["rotate-cw"]' "$SRC"
-t_contains "the edit affordance stays a pencil/brush icon" \
-  'name: "pencil"' "$SRC"
-t_contains "the auto-hide state shows a closed eye" \
-  'name: root.autoHideChrome ? "eye-closed" : "eye"' "$SRC"
-t_contains "the auto-hide glyph takes the accent while active" \
-  'colorKey: parent.active ? "accent" : "foreground_0"' "$SRC"
-t_contains "fullscreen follows the live compositor state" \
-  'names: root.fullscreen ? ["minimize"] : ["maximize"]' "$SRC"
+t_contains "the edit affordance stays a pencil/brush icon" 'name: "pencil"' "$SRC"
+t_contains "the auto-hide state shows a closed eye" 'name: root.autoHideChrome ? "eye-closed" : "eye"' "$SRC"
+t_contains "the auto-hide glyph takes the accent while active" 'colorKey: parent.active ? "accent" : "foreground_0"' "$SRC"
+t_contains "fullscreen follows the live compositor state" 'names: root.fullscreen ? ["minimize"] : ["maximize"]' "$SRC"
 t_contains "the topbar rotation pair waits for a decoded, idle image" \
   "enabled: root.imageLoaded && !root.editMode && !root.exportBusy" "$SRC"
 t_contains "the topbar info toggle names both states and its key" \
   'tip: root.infoOpen ? "Hide file info (I)" : "File info (I)"' "$SRC"
-t_contains "the info toggle is active while the rail is open" \
-  "active: root.infoOpen" "$SRC"
-t_contains "the toggle lives beside Edit in the top bar" \
-  'tip: root.infoOpen ? "Hide file info (I)"' "$SRC"
+t_contains "the info toggle is active while the rail is open" "active: root.infoOpen" "$SRC"
+t_contains "the toggle lives beside Edit in the top bar" 'tip: root.infoOpen ? "Hide file info (I)"' "$SRC"
 t_contains "toolbar controls are a reasonable 18px" "size: 18" "$SRC"
 
 t_section "auto-hide and edge hover drive both bars"
-t_contains "the holder declares the auto-hide preference" \
-  "property bool autoHideChrome: editPrefs.autoHide === true" "$SRC"
-t_contains "pinning is off in fullscreen" \
-  "readonly property bool chromePinned: !root.autoHideChrome && !root.fullscreen" "$SRC"
-t_contains "the toolbar reveals on the top edge" \
-  "&& (root.chromePinned || root.hoverNearTop || root.hoverNearStrip" "$SRC"
-t_contains "the strip band is gated to the picture" \
-  "root.hoverNearStrip = overPicture" "$SRC"
-t_contains "the strip excludes both side rails" \
-  "const overPicture = point.position.x > root.infoDockWidth" "$SRC"
-t_contains "the top bar band is only the toolbar height" \
-  "<= (overEditDock ? root.editTopReveal : root.topBarH)" "$SRC"
-t_contains "the edit dock has a shallower reveal band" \
-  "readonly property int editTopReveal: 28" "$SRC"
-t_contains "the shallow band starts at the dock's edge" \
-  "const overEditDock = point.position.x >= dockLeft" "$SRC"
-t_not_contains "the edit dock is no longer cut out by x alone" \
-  "root.hoverNearTop = point.position.x < dockLeft" "$SRC"
+t_contains "the holder declares the auto-hide preference" "property bool autoHideChrome: editPrefs.autoHide === true" "$SRC"
+t_contains "pinning is off in fullscreen" "readonly property bool chromePinned: !root.autoHideChrome && !root.fullscreen" "$SRC"
+t_contains "the toolbar reveals on the top edge" "&& (root.chromePinned || root.hoverNearTop || root.hoverNearStrip" "$SRC"
+t_contains "the strip band is gated to the picture" "root.hoverNearStrip = overPicture" "$SRC"
+t_contains "the strip excludes both side rails" "const overPicture = point.position.x > root.infoDockWidth" "$SRC"
+t_contains "the top bar band is only the toolbar height" "<= (overEditDock ? root.editTopReveal : root.topBarH)" "$SRC"
+t_contains "the edit dock has a shallower reveal band" "readonly property int editTopReveal: 28" "$SRC"
+t_contains "the shallow band starts at the dock's edge" "const overEditDock = point.position.x >= dockLeft" "$SRC"
+t_not_contains "the edit dock is no longer cut out by x alone" "root.hoverNearTop = point.position.x < dockLeft" "$SRC"
 t_contains "the strip needs a picture reveal or a pinned chrome" \
   "&& (root.chromePinned || root.stripHovered || root.hoverNearStrip)" "$SRC"
 t_contains "an open popover also holds the bar" \
@@ -1441,29 +1422,37 @@ t_contains "the strip button is disabled without siblings or a loaded image" \
   "enabled: root.hasFile && root.stripAvailable && !root.cropActive" "$SRC"
 t_contains "crop prevents switching thumbnails" \
   "selectionLocked: root.cropActive || root.exportBusy || root.hasEdits()" "$SRC"
-STRIP_SLOT="$(sed -n '/id: stripSlot/,/id: strip$/p' "$WINDOW")"
+STRIP_SLOT="$(sed -n '/id: slot/,/id: body$/p' "$STRIP")"
 t_contains "the strip clears the live Info dock" \
-  "anchors.leftMargin: root.infoDockWidth" "$STRIP_SLOT"
+  "anchors.leftMargin: root.leftInset" "$STRIP_SLOT"
 t_contains "the strip clears the live editing dock" \
-  "anchors.rightMargin: root.rightDockWidth" "$STRIP_SLOT"
+  "anchors.rightMargin: root.rightInset" "$STRIP_SLOT"
+t_contains "the window supplies the live dock widths" \
+  "anchors.leftMargin: root.infoDockWidth" "$SRC"
+t_contains "the window supplies the right dock width" \
+  "anchors.rightMargin: root.rightDockWidth" "$SRC"
 t_contains "the rightmost scroll position follows the changing viewport" \
-  "contentX >= previousScrollEnd - 0.5" "$SRC"
+  "contentX >= previousScrollEnd - 0.5" "$STRIP_SRC"
 t_contains "the current frame centres in the usable strip width" \
-  "- stripView.width / 2" "$SRC"
+  "- viewportW / 2" "$STRIP_LIB_SRC"
 t_contains "it lists the open folder while the slot lives" \
-  "model: root._stripMounted ? root.folderModel : []" "$SRC"
+  "model: root.mounted ? root.model : []" "$STRIP_SRC"
+t_contains "the holder hands its folder model to the strip" \
+  "model: root.folderModel" "$SRC"
 t_contains "the main model starts on an inert folder" \
   'folder: "file:///dev"' "$SRC"
-t_contains "it scrolls horizontally" "orientation: ListView.Horizontal" "$SRC"
-t_contains "a thumbnail opens its row" "onClicked: root.selectIndex(thumbCell.index)" "$SRC"
+t_contains "it scrolls horizontally" "orientation: ListView.Horizontal" "$STRIP_SRC"
+t_contains "a thumbnail opens its row" "onClicked: root.selected(thumbCell.index)" "$STRIP_SRC"
+t_contains "the holder routes the selection back to its index" \
+  "onSelected: function(index) { root.selectIndex(index) }" "$SRC"
 t_contains "thumbnails decode at the wider cell's bounded size" \
-  "sourceSize.width: 220" "$SRC"
+  "sourceSize.width: 220" "$STRIP_SRC"
 t_contains "visible strip previews take priority over buffered neighbors" \
-  "decodePriority: thumbCell.previewVisible ? 0 : 2" "$SRC"
+  "decodePriority: thumbCell.previewVisible ? 0 : 2" "$STRIP_SRC"
 t_contains "visible strip previews survive a file switch" \
-  'requestedSource: Meta.isMedia(thumbCell.fileName) ? "" : thumbCell.fileUrl' "$SRC"
+  'requestedSource: Meta.isMedia(thumbCell.fileName) ? "" : thumbCell.fileUrl' "$STRIP_SRC"
 t_not_contains "no hidden preloader queues ahead of the visible row" \
-  "function _stripPreloadIndices()" "$SRC"
+  "function _stripPreloadIndices()" "$STRIP_SPLIT_SRC"
 t_contains "a recycled strip cell starts its fade again" \
   'thumbnail._decodeSource = ""' "$THUMB_IMAGE_SRC"
 t_contains "the current frame is scrolled into view" \
@@ -1472,51 +1461,57 @@ t_contains "a reveal snaps to the current frame" \
   "function _stripSnapToCurrent()" "$SRC"
 t_contains "the opening uses the snap instead of a glide" \
   "root._stripSnapToCurrent()" "$SRC"
-t_contains "the strip has one animated scroll clock" "id: stripScrollAnim" "$SRC"
+t_contains "the strip has one animated scroll clock" "id: scrollAnim" "$STRIP_SRC"
 t_contains "wheel moves glide instead of jumping" \
-  "root._stripScrollTo(stripView.contentX - delta)" "$SRC"
-t_not_contains "the reveal has no separate delay clock" "stripRevealDelay" "$SRC"
+  "StripMath.wheelTarget(view.contentX, delta," "$STRIP_SRC"
+t_not_contains "the reveal has no separate delay clock" "stripRevealDelay" "$STRIP_SPLIT_SRC"
 t_contains "opening reveals the body in the same tick" \
   "onStripShownChanged: if (root.stripShown)" "$SRC"
 t_contains "it slides out from behind the bar" \
-  "y: root.stripShown ? 0 : -height" "$SRC"
+  "y: root.shown ? 0 : -height" "$STRIP_SRC"
 t_contains "the slot outlives the close for one slide" \
-  "readonly property bool _stripMounted: root.stripShown || strip.y > -strip.height" "$SRC"
+  "readonly property bool _stripMounted: root.stripItem.mounted" "$SRC"
+t_contains "the strip publishes its mounted state from the sliding body" \
+  "readonly property bool mounted: root.shown || body.y > -body.height" "$STRIP_SRC"
 t_contains "closing slides the body back up" \
-  "y: root.stripShown ? 0 : -height" "$SRC"
+  "y: root.shown ? 0 : -height" "$STRIP_SRC"
 t_contains "the slot unmounts after the exit slide" \
-  "strip.y > -strip.height" "$SRC"
+  "body.y > -body.height" "$STRIP_SRC"
 t_contains "the strip is tall enough for a readable label" \
   "readonly property int stripH: 104" "$SRC"
 t_contains "the strip cells are wider" "readonly property int stripCellW: 108" "$SRC"
 t_contains "the strip filenames keep a readable size" \
-  "font.pixelSize: Math.max(10, Ui.fontS)" "$SRC"
+  "font.pixelSize: Math.max(10, Ui.fontS)" "$STRIP_SRC"
 t_contains "the current strip row is named in accent bold" \
-  "font.weight: thumbCell.current ? Font.DemiBold : Font.Normal" "$SRC"
+  "font.weight: thumbCell.current ? Font.DemiBold : Font.Normal" "$STRIP_SRC"
 t_not_contains "the current strip row is not a boxed card" \
-  'color: thumbCell.current ? Ui.tint("accent", 0.16)' "$SRC"
+  'color: thumbCell.current ? Ui.tint("accent", 0.16)' "$STRIP_SRC"
 t_not_contains "strip hover no longer eases" \
-  'Ui.tint("accent", 0.16)' "$SRC"
+  'Ui.tint("accent", 0.16)' "$STRIP_SRC"
 t_contains "the strip is clamped inside its own row" \
-  "function _stripClamp()" "$SRC"
+  "function clamp()" "$STRIP_SRC"
 t_contains "a stray vertical offset is cleared" \
-  "if (badY) stripView.contentY = 0" "$SRC"
+  "if (state.badY) view.contentY = 0" "$STRIP_SRC"
 t_contains "visible row decodes are the strip's first jobs" \
-  "queued ahead of its visible cells" "$SRC"
+  "queued ahead of its visible cells" "$STRIP_SRC"
 t_contains "the row still warms its neighbours" \
-  "cacheBuffer: 480" "$SRC"
-t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" "$(cat "$WINDOW" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" | grep -c 'ThumbnailImage {')"
+  "cacheBuffer: 480" "$STRIP_SRC"
+t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" "$(cat "$WINDOW" "$STRIP" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" | grep -c 'MediaPlayerThumbnailImage {')"
 t_eq "the shared thumbnail type enables the pixmap cache" "1" "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
 t_contains "the split thumbnail cards read the window's queue" "queue: root.thumbnails" "$SRC"
 SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^            }/ { exit }' "$WINDOW")"
 t_contains "the bounded outgoing slide stays out of the pixmap cache" \
   "cache: false" "$SLIDE_PICTURE"
 t_contains "the strip casts its own edge shadow" \
-  'color: "#5c000000"' "$SRC"
+  'color: "#5c000000"' "$STRIP_SRC"
 t_contains "the shade rides the sliding body" \
-  "y: stripSlot.y + strip.y + strip.height - 1" "$SRC"
+  "y: slot.y + body.y + body.height - 1" "$STRIP_SRC"
 t_contains "hovering the strip keeps the chrome awake" \
-  "onHoveredChanged: root.stripHovered = hovered" "$SRC"
+  "onHoverChanged: function(hovered) { root.stripHovered = hovered }" "$SRC"
+t_contains "the strip reports hover from its own surface" \
+  "onHoveredChanged: root.hoverChanged(hovered)" "$STRIP_SRC"
+t_contains "the strip cards read the window's thumbnail queue" \
+  "queue: root.thumbnails" "$STRIP_SRC"
 t_contains "Escape dismisses the slideshow popover first" \
   "if (root.slideOpen) {" "$SRC"
 t_contains "the toolbar carries the strip button" \
@@ -1524,11 +1519,11 @@ t_contains "the toolbar carries the strip button" \
 t_contains "a disabled strip says why" \
   '"No other images in this folder"' "$SRC"
 t_contains "the strip's wheel browses instead of zooming" \
-  "root._stripScrollTo(stripView.contentX - delta)" "$SRC"
+  "root.scrollTo(StripMath.wheelTarget(view.contentX, delta," "$STRIP_SRC"
 t_contains "the strip visibly dims when an edit blocks selection" \
-  "opacity: selectionLocked ? Ui.disabledOpacity : 1" "$SRC"
+  "opacity: root.selectionLocked ? Ui.disabledOpacity : 1" "$STRIP_SRC"
 t_contains "the selection lock applies to the thumbnail click handler" \
-  "enabled: !stripSlot.selectionLocked" "$SRC"
+  "enabled: !root.selectionLocked" "$STRIP_SRC"
 
 t_section "the status bar is a read-only strip of facts"
 t_not_contains "no control lives on the status bar" "IconBtn {" "$STATUS_BLOCK"
