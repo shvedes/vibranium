@@ -10,7 +10,7 @@ Type=simple
 # drop-in or exit post-hook is used.
 Environment="QS_CONFIG_PATH=/usr/share/vibranium/shell"
 Environment="QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host"
-Environment="MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms=3000"
+Environment="MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:3000"
 UMask=0077
 ExecStart=qs
 Restart=always

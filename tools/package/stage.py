@@ -115,7 +115,9 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
             exe = executable_for(module / "module.toml",
                                  FALLBACK_EXECUTABLES.get(mod_id, ""))
             if not exe:
-                continue
+                raise SystemExit(
+                    f"module {mod_id} ships activation files under {share} "
+                    "but declares no bin/ executable in build.produces")
             for path in sorted(share.iterdir()):
                 if not path.is_file():
                     continue

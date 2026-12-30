@@ -33,6 +33,7 @@ PRISTINE="$SETUP_STATE/pristine"
 
 declare -A KNOWN_HASH=()
 declare -A KNOWN_SRC=()
+declare -A KNOWN_OFFER=()
 
 die() { printf 'vb-setup: %s\n' "$*" >&2; exit 1; }
 info() { printf 'vb-setup: %s\n' "$*"; }
@@ -44,11 +45,12 @@ file_hash() {
 
 load_manifest() {
   [[ -f "$MANIFEST" ]] || return 0
-  local kind path hash src
-  while IFS=$'\t' read -r kind path hash src; do
+  local kind path hash src offer
+  while IFS=$'\t' read -r kind path hash src offer; do
     [[ -n ${path:-} ]] || continue
     KNOWN_HASH["$path"]=$hash
     KNOWN_SRC["$path"]=$src
+    KNOWN_OFFER["$path"]=${offer:-}
   done < "$MANIFEST"
 }
 
@@ -59,7 +61,7 @@ save_manifest() {
   local path
   while IFS= read -r path; do
     [[ -n $path ]] || continue
-    printf 'file\t%s\t%s\t%s\n' "$path" "${KNOWN_HASH[$path]}" "${KNOWN_SRC[$path]:-}" >> "$tmp"
+    printf 'file\t%s\t%s\t%s\t%s\n' "$path" "${KNOWN_HASH[$path]}" "${KNOWN_SRC[$path]:-}" "${KNOWN_OFFER[$path]:-}" >> "$tmp"
   done < <(printf '%s\n' "${!KNOWN_HASH[@]}" | LC_ALL=C sort)
   mv "$tmp" "$MANIFEST"
 }
@@ -75,11 +77,18 @@ store_pristine() {
 install_file() {
   local src=$1 dest=$2
   [[ -f "$src" ]] || return 0
-  local src_hash dest_hash old_hash
+  local src_hash dest_hash old_hash old_offer
   src_hash="$(file_hash "$src")"
+  # A symlink at the destination belongs to the user (including a dangling
+  # one); never follow or overwrite it.
+  if [[ -L "$dest" ]]; then
+    warn "skipping symlinked destination $dest"
+    return 0
+  fi
   if [[ -e "$dest" ]]; then
     dest_hash="$(file_hash "$dest")"
     old_hash="${KNOWN_HASH[$dest]:-}"
+    old_offer="${KNOWN_OFFER[$dest]:-}"
     if [[ -z $old_hash ]]; then
       # A pre-existing user file is never adopted or overwritten.
       return 0
@@ -92,14 +101,32 @@ install_file() {
       fi
       KNOWN_HASH["$dest"]=$src_hash
       KNOWN_SRC["$dest"]=$src
+      KNOWN_OFFER["$dest"]=""
+      return 0
+    fi
+    if [[ "$dest_hash" == "$src_hash" ]]; then
+      # The user adopted the offered template themselves; record it cleanly.
+      store_pristine "$src" "$dest"
+      KNOWN_HASH["$dest"]=$src_hash
+      KNOWN_SRC["$dest"]=$src
+      KNOWN_OFFER["$dest"]=""
       return 0
     fi
     # User modified the file. Leave it alone and offer a .vbnew when the
-    # packaged template changed.
-    if [[ "$src_hash" != "$old_hash" && ! -e "$dest.vbnew" ]]; then
-      cp -- "$src" "$dest.vbnew"
-      info "kept modified $dest (new template at $dest.vbnew)"
+    # packaged template changed. A .vbnew already offered for this template
+    # hash is remembered so deleting it does not make the next install
+    # recreate it.
+    if [[ "$src_hash" != "$old_hash" && "$old_offer" != "$src_hash" ]]; then
+      if [[ ! -e "$dest.vbnew" && ! -L "$dest.vbnew" ]]; then
+        cp -- "$src" "$dest.vbnew"
+        info "kept modified $dest (new template at $dest.vbnew)"
+      fi
+      KNOWN_OFFER["$dest"]=$src_hash
     fi
+    return 0
+  fi
+  if [[ -n ${KNOWN_HASH[$dest]:-} ]]; then
+    # A managed file the user deleted stays deleted on later installs.
     return 0
   fi
   install -d "$(dirname -- "$dest")"
@@ -107,6 +134,7 @@ install_file() {
   store_pristine "$src" "$dest"
   KNOWN_HASH["$dest"]=$src_hash
   KNOWN_SRC["$dest"]=$src
+  KNOWN_OFFER["$dest"]=""
 }
 
 install_tree() {
@@ -213,8 +241,11 @@ mime_defaults() {
       [[ -n ${defaults[$mime]:-} ]] || defaults["$mime"]=org.vibranium.MediaPlayer.desktop
     done
   fi
-  local mime
+  local mime existing
   for mime in "${!defaults[@]}"; do
+    # Preserve an association the user (or an existing install) already has.
+    existing="$(xdg-mime query default "$mime" 2>/dev/null || true)"
+    [[ -n "$existing" ]] && continue
     xdg-mime default "${defaults[$mime]}" "$mime"
   done
 }
@@ -255,6 +286,9 @@ enable_units() {
 
 cmd_install() {
   load_manifest
+  # Persist progress even if an install step fails halfway; otherwise a
+  # partial run leaves copied files untracked as if they were user-owned.
+  trap save_manifest EXIT
   install_uwsm_env
   install_dotfiles
   install_desktop
