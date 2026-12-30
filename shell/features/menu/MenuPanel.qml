@@ -3481,8 +3481,8 @@ Rectangle {
         // A publish owed by a keystroke that landed inside the closing fade
         // has no panel to install into. Drop it so the next open starts with
         // no latch and its first edit publishes normally.
-        panel._fieldPublishPending = false
-        panel._fieldPublishText = ""
+        keyRoute._fieldPublishPending = false
+        keyRoute._fieldPublishText = ""
         panel._viewFadeAction = null
         viewFadeOut.stop()
         viewFadeIn.stop()

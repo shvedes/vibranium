@@ -150,7 +150,7 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `shell-feature/launcher` | shell-feature | @shvedes | `shell/features/launcher` | 9 | — | — | shell-feature/launcher module |
 | `shell-feature/lock` | shell-feature | @shvedes | `shell/features/lock` | 0 | — | — | shell-feature/lock module |
 | `shell-feature/lyrics` | shell-feature | @shvedes | `shell/features/lyrics` | 3 | — | — | shell-feature/lyrics module |
-| `shell-feature/menu` | shell-feature | @shvedes | `shell/features/menu` | 11 | — | — | shell-feature/menu module |
+| `shell-feature/menu` | shell-feature | @shvedes | `shell/features/menu` | 12 | — | — | shell-feature/menu module |
 | `shell-feature/notifications` | shell-feature | @shvedes | `shell/features/notifications` | 2 | — | — | shell-feature/notifications module |
 | `shell-feature/osd` | shell-feature | @shvedes | `shell/features/osd` | 1 | — | — | shell-feature/osd module |
 | `shell-feature/pass` | shell-feature | @shvedes | `shell/features/pass` | 1 | — | — | shell-feature/pass module |

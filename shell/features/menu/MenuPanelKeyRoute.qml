@@ -61,9 +61,9 @@ Item {
   // True when this call changed the applied query, so a caller that needs the
   // new row set (Enter) can re-drive itself once the install has landed.
   function _flushFieldPublish() {
-    panel._fieldPublishPending = false
-    const text = panel._fieldPublishText
-    if (panel._fieldPublishScoped) {
+    root._fieldPublishPending = false
+    const text = root._fieldPublishText
+    if (root._fieldPublishScoped) {
       if (text === "") {
         if (!Menu.scopedActive && Menu.scopedQuery === "") return false
         Menu.clearScoped()
@@ -81,13 +81,13 @@ Item {
   }
 
   function flushFieldPublish() {
-    if (!panel._fieldPublishPending) return false
-    return panel._flushFieldPublish()
+    if (!root._fieldPublishPending) return false
+    return root._flushFieldPublish()
   }
 
   function onFieldEdited(text) {
-    panel._fieldPublishText = text
-    panel._fieldPublishScoped = Menu.scopedActive
+    root._fieldPublishText = text
+    root._fieldPublishScoped = Menu.scopedActive
     const query = Menu.scopedActive ? Menu.scopedQuery : Menu.query
     // Only the first character of a mode and its erase are edges. Re-ranking
     // a live query lands on the next turn like before, but at most one apply
@@ -98,13 +98,13 @@ Item {
       // reveal, not a curtain held until the height has landed.
       // The fade's action reads the latch, so a key typed during the fade
       // replaces the text without stacking another publish.
-      panel._fieldPublishPending = true
-      panel.fadeModeChange(() => panel._flushFieldPublish())
+      root._fieldPublishPending = true
+      panel.fadeModeChange(() => root._flushFieldPublish())
       return
     }
-    if (panel._fieldPublishPending) return
-    panel._fieldPublishPending = true
-    Qt.callLater(() => panel._flushFieldPublish())
+    if (root._fieldPublishPending) return
+    root._fieldPublishPending = true
+    Qt.callLater(() => root._flushFieldPublish())
   }
 
   function moveGridCell(step) { grid.moveCell(step) }
@@ -148,17 +148,17 @@ Item {
 
     interval: 50
     repeat: true
-    onTriggered: if (panel._stepDirection !== 0) panel.stepCurrent(panel._stepDirection)
+    onTriggered: if (root._stepDirection !== 0) panel.stepCurrent(root._stepDirection)
   }
 
   function beginStepHold(direction) {
-    panel._stepDirection = direction
+    root._stepDirection = direction
     stepHoldDelay.restart()
     stepHoldRepeat.stop()
   }
 
   function endStepHold() {
-    panel._stepDirection = 0
+    root._stepDirection = 0
     stepHoldDelay.stop()
     stepHoldRepeat.stop()
   }
@@ -311,7 +311,7 @@ Item {
     if (r === null) return
     // Any other key ends a held +/- before it is dispatched: a hold must not
     // keep stepping behind navigation or a commit.
-    if (r.name !== "step" && panel._stepDirection !== 0) panel.endStepHold()
+    if (r.name !== "step" && root._stepDirection !== 0) panel.endStepHold()
     const arg = r.arg
     switch (r.name) {
       case "info":
