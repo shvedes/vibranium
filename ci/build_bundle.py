@@ -148,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     # empty when no structured adapters emit case lists yet.
     case_manifest = {
         "schema": 1,
+        "interface_version": 1,
         "cases": {},
         "build_manifest_digest": sha256_file(bundle / "build-manifest.json"),
     }

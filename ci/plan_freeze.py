@@ -21,6 +21,10 @@ from pathlib import Path
 from typing import Any
 
 PLAN_SCHEMA = 1
+# Version of the data interface between untrusted PR artifacts (static plan,
+# case manifest) and this trusted base-ref gate entrypoint. Missing or
+# mismatched versions fail closed.
+CI_INTERFACE_VERSION = 1
 
 
 def canonical_digest(obj: Any) -> str:
@@ -55,6 +59,9 @@ def freeze_plan(static_plan: dict, case_manifest: dict | None = None,
     errors: list[str] = []
     if not isinstance(static_plan, dict) or static_plan.get("schema") != PLAN_SCHEMA:
         return {}, ["static plan has unsupported schema"]
+    if static_plan.get("interface_version") != CI_INTERFACE_VERSION:
+        return {}, [f"static plan has missing/mismatched interface_version "
+                    f"(expected {CI_INTERFACE_VERSION})"]
     targets = static_plan.get("targets")
     if not isinstance(targets, list) or not targets:
         return {}, ["static plan has no targets (empty plan cannot be a gate)"]
@@ -76,6 +83,9 @@ def freeze_plan(static_plan: dict, case_manifest: dict | None = None,
     if case_manifest is not None:
         if not isinstance(case_manifest, dict) or case_manifest.get("schema") != 1:
             errors.append("case manifest has unsupported schema")
+        elif case_manifest.get("interface_version") != CI_INTERFACE_VERSION:
+            errors.append("case manifest has missing/mismatched interface_version "
+                          f"(expected {CI_INTERFACE_VERSION})")
         else:
             cases = case_manifest.get("cases")
             if cases is not None:
@@ -100,6 +110,7 @@ def freeze_plan(static_plan: dict, case_manifest: dict | None = None,
     clean_targets.sort(key=lambda x: x["id"])
     frozen: dict[str, Any] = {
         "schema": PLAN_SCHEMA,
+        "interface_version": CI_INTERFACE_VERSION,
         "targets": clean_targets,
         "provenance": dict(provenance or {}),
     }

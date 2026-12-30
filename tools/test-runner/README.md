@@ -28,8 +28,13 @@ python3 tools/test-runner/manifest.py --root . --catalog <catalog.toml>
 python3 tools/test-runner/manifest.py --root . --check-catalog <catalog.toml>
 python3 tools/test-runner/manifest.py --root . --codeowners <CODEOWNERS>
 python3 tools/test-runner/manifest.py --root . --check-codeowners <CODEOWNERS>
+python3 tools/test-runner/manifest.py --root . --agents AGENTS.md
+python3 tools/test-runner/manifest.py --root . --check-agents AGENTS.md
 python3 -m unittest discover -s tools/test-runner/selftests -v
 ```
+
+The schema contract and the accepted Phase 0 schema delta are published in
+`docs/decisions/0003-manifest-schema-delta.md`.
 
 Runner integration added in `tests/shell/runner/`:
 

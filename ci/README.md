@@ -1,9 +1,13 @@
 # CI architecture (proposal-v5 §5)
 
-`.github/workflows/test.yml` is the single trusted orchestrator. Repository
-code never runs on the runner host: policy checks, builds, shards and
-`ci/summary.py` execute inside the pinned, offline, unprivileged Arch
-container from `ci/Dockerfile` or inside a disposable QEMU VM.
+`.github/workflows/test.yml` is the single trusted orchestrator. Policy
+checks, builds, and shards execute inside the pinned, offline, unprivileged
+Arch container from `ci/Dockerfile` or inside a disposable QEMU VM. Host-side
+gate entrypoints (`ci/plan_freeze.py`, `ci/select_artifacts.py`,
+`ci/summary.py`, the runner aggregate, and the package/session providers) run
+on `pull_request` from a separate checkout pinned to the PR base SHA, with PR
+artifacts crossing a versioned data interface and failing closed on missing
+or mismatched inputs.
 
 ## Build-once image and artifacts
 
@@ -26,6 +30,9 @@ container from `ci/Dockerfile` or inside a disposable QEMU VM.
   generated runner view is `tests/shell/catalog.toml`) with the build case
   manifest and records trusted event provenance (`gate_kind`, `base_sha`,
   `head_sha`, `merge_group_sha`, `source_sha`, image/bundle/package digests).
+  The static plan and case manifest are generated inside the container and
+  must declare the current `interface_version`; missing or mismatched
+  versions fail closed.
 * Shards consume the frozen plan with `--shard I/N`;
   `tests/shell/runner/aggregate.py` / `python3 -m tests.shell.runner --aggregate`
   is the sole authority for the exact-once aggregate verdict.
@@ -57,10 +64,11 @@ container from `ci/Dockerfile` or inside a disposable QEMU VM.
 
 `ci/test_history.py` maintains schema v1 raw per-target timing/flakiness
 records (90-day retention), rolling 12-month p50/p95 aggregates and
-consecutive full-gate pass streaks for N=5 quarantine recovery. Only
-trusted `master`/`nightly` workflows may call `update --trusted`;
-PRs read the branch read-only for scheduling hints. History is never
-embedded in manifests. `tests/shell/quarantine.toml` is the separate,
+consecutive full-gate pass streaks for N=5 quarantine recovery. `update`
+requires `--trusted`, a trusted gate kind, and `--github-ref
+refs/heads/master`; the workflow also gates the job and the push on
+`refs/heads/master`. PRs read the branch read-only for scheduling hints.
+History is never embedded in manifests. `tests/shell/quarantine.toml` is the separate,
 environment-scoped (platform/adapter/image) quarantine registry; active
 quarantined results are visible non-blocking `QUARANTINED_FAIL`/
 `QUARANTINED_PASS`, and expiry fails the runner before execution.
@@ -68,13 +76,23 @@ quarantined results are visible non-blocking `QUARANTINED_FAIL`/
 ## Security boundaries
 
 * `pull_request` only (never `pull_request_target`); `contents: read` for
-  all jobs except the trusted master/nightly history update.
+  all jobs except the history update job, which is restricted to
+  `refs/heads/master`.
+* On `pull_request`, host-side gate entrypoints execute from a separate
+  checkout pinned to the PR base SHA (`persist-credentials: false`); PR
+  artifacts/plans are passed as data across the versioned interface and
+  missing/mismatched inputs fail closed.
 * No host-side PR binaries, no secrets/tokens inside containers,
   unprivileged UID/GID with `--network none`, `--cap-drop ALL`,
   `no-new-privileges:true`, read-only checkout.
 * Repository-controlled stdout is fenced with `::stop-commands::` and a
   host-generated token; artifact uploads scrub symlinks; artifact
   downloads are pinned to the same `github.run_id` and verified by digest.
+* Residual PR-controlled surfaces: the workflow file itself and
+  `ci/Dockerfile` (built on cache miss) still execute on the runner host
+  until full relocation to the container/VM. Changes to `.github/workflows/`
+  or `ci/` require a recorded maintainer self-review/audit; CI ownership in
+  `.github/CODEOWNERS` is mandatory, not advisory.
 
 ## Selftests
 
