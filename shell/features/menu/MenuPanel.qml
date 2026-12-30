@@ -56,8 +56,11 @@ import Vibranium.Common.Ui 1.0
 // MenuPanelRowInstall (row-set delivery and install), MenuPanelFrameTrace
 // (diagnostic frame samplers), MenuPanelKeyRoute (key dispatch, +/- hold
 // cadence and deferred query publishing), MenuPanelHeightFlow (page
-// transitions, fit latches and the card height tween) and MenuPanelViewTree
-// (list/grid views, page slide and empty-state chrome). The root keeps the
+// transitions, fit latches and the card height tween), MenuPanelViewTree
+// (list/grid views, page slide and empty-state chrome),
+// MenuPanelResultFade (result handoff, mode fade and reveal timelines),
+// MenuPanelActivation (result landing, activation and commit/escape chains)
+// and MenuPanelProbe (on-demand `menu probe` sampler). The root keeps the
 // grid geometry, sizing rules, filter field and selection/seat policy.
 Rectangle {
   id: panel
@@ -311,6 +314,39 @@ Rectangle {
     list: panel.list
     grid: panel.grid
     focusCtrl: focusCtrl
+    searchField: panel.searchField
+  }
+
+  // Result handoff and mode-fade timelines live in MenuPanelResultFade;
+  // the panel aliases its progress properties and forwards its functions.
+  MenuPanelResultFade {
+    id: resultFade
+
+    panel: panel
+  }
+
+  // Result landing, activation and commit/escape chains live in
+  // MenuPanelActivation; every state read and write is routed through panel.
+  MenuPanelActivation {
+    id: activation
+
+    panel: panel
+    list: panel.list
+    grid: panel.grid
+    focusCtrl: focusCtrl
+    searchField: panel.searchField
+  }
+
+  // `menu probe` ground truth lives in MenuPanelProbe; called on demand only.
+  MenuPanelProbe {
+    id: panelProbe
+
+    panel: panel
+    list: panel.list
+    grid: panel.grid
+    listBox: panel.listBox
+    filterBar: filterBar
+    pageHost: panel.pageHost
     searchField: panel.searchField
   }
 
@@ -3140,781 +3176,67 @@ Rectangle {
         // no latch and its first edit publishes normally.
         keyRoute._fieldPublishPending = false
         keyRoute._fieldPublishText = ""
-        panel._viewFadeAction = null
-        viewFadeOut.stop()
-        viewFadeIn.stop()
-        panel.viewFade = 1
+        panel.resetViewFade()
       }
     }
   }
 
-  // A result selection is a two-phase handoff. ONE value drives it: 0 is
-  // the search results in focus, 0.5 is the page-switch edge, 1 is the
-  // target page revealed. Four presentations read this value; none of them
-  // owns a clock of its own. The two phases keep the first edge for the page
-  // switch (commitResultFade runs in the first animation's onFinished), but
-  // every derived presentation is computed: a function of the one live value.
-  //
-  // Start just above zero so the guards that read `handoffActive` are true
-  // on the very first frame, before the animation has advanced.
-  property real handoff: 0
-  readonly property bool handoffActive: panel.handoff > 0
-  // A filtered result reveals a restored page with a fit; that fit's target
-  // is the committed resting size, not the filter's old one-row latch.
-  property bool _handoffReveal: false
-  // Phase progress in [0,1]; both are pure normalisations of the one value.
-  readonly property real handoffOutK: Math.min(panel.handoff * 2, 1)
-  readonly property real handoffInK: Math.max(0, (panel.handoff - 0.5) * 2)
-  // The old phase-one Linear 1->0 and phase-two OutCubic 0.3->1 shapes,
-  // expressed as functions of handoff. There is no pageHost tween left.
-  readonly property real handoffPageOpacity: panel.handoff <= 0.5
-    ? 1 - panel.handoffOutK
-    : 0.3 + 0.7 * (1 - Math.pow(1 - panel.handoffInK, 3))
-  // Query text is the eased complement: the old 1->0 OutCubic textFadeAnim.
-  readonly property real handoffTextOpacity: Math.pow(1 - panel.handoffOutK, 3)
-  // Non-handoff page motion (submenu slide, open seat) keeps its own value;
-  // the handoff presentation overlays it without either writing the other.
-  property real _pageSlideOpacity: 1
+  // Two-phase result handoff, mode fade and group-result reveal live in
+  // MenuPanelResultFade: it owns the one handoff progress value, the view-fade
+  // value and their four animations. The panel aliases every property and
+  // forwards the function names, so the filter bar, view tree, height flow,
+  // frame trace, row install and keyboard routing keep one state store.
+  property alias handoff: resultFade.handoff
+  readonly property alias handoffActive: resultFade.handoffActive
+  property alias _handoffReveal: resultFade._handoffReveal
+  readonly property alias handoffOutK: resultFade.handoffOutK
+  readonly property alias handoffInK: resultFade.handoffInK
+  readonly property alias handoffPageOpacity: resultFade.handoffPageOpacity
+  readonly property alias handoffTextOpacity: resultFade.handoffTextOpacity
+  property alias _pageSlideOpacity: resultFade._pageSlideOpacity
+  property alias _resultPending: resultFade._resultPending
+  property alias viewFade: resultFade.viewFade
+  property alias _viewFadeAction: resultFade._viewFadeAction
+  property alias _resultReveal: resultFade._resultReveal
+  property alias _resultRevealProgress: resultFade._resultRevealProgress
+  readonly property alias _resultRevealReady: resultFade._resultRevealReady
+  readonly property NumberAnimation handoffOutAnim: resultFade.handoffOutAnim
+  readonly property NumberAnimation handoffInAnim: resultFade.handoffInAnim
 
-  property var _resultPending: null
-
-  function beginResultFade(it) {
-    if (panel.handoffActive) panel.finishResultFade()
-    if (!MotionPolicy.enabled) return
-    panel._resultPending = it
-    // Cycle breaker: the deferred text clear, focus reassert and slide guard
-    // all read this value on the start edge; a pure edge cannot start its own
-    // clock, so the first frame is written here before they run.
-    panel.handoff = 0.0001
-    focusCtrl.grabList()
-    handoffOutAnim.restart()
-  }
-
-  // Phase two: the query still names this hit, so commit the landing while
-  // pageHost is hidden and let the new rows fade in.
-  function commitResultFade() {
-    const it = panel._resultPending
-    panel._resultPending = null
-    if (!panel.handoffActive) return
-    // The first edge is here: the page switches only when phase one finishes.
-    // The non-handoff fallback is already the revealed value, so the frame
-    // where handoff reaches 1 cannot fall back to a hidden page.
-    panel._pageSlideOpacity = 1
-    if (!Menu.open || (Menu.query === "" && !(it && it.scopedResult))) {
-      panel.finishResultFade()
-      return
-    }
-    panel.applyResult(it)
-  }
-
-  function finishResultFade() {
-    if (panel.handoff <= 0) return
-    handoffOutAnim.stop()
-    handoffInAnim.stop()
-    panel._resultPending = null
-    // The revealed end state is handoff 1. On this edge the driver returns
-    // to its idle origin so ordinary submenu slides own pageHost again;
-    // handing the fallback the revealed value keeps that swap seamless.
-    panel.handoff = 0
-    panel._pageSlideOpacity = 1
-    // The group branch releases the index-follow hold on its expansion
-    // edge; clearing it here would let the row-set echo follow the still
-    // collapsed group to the viewport top.
-    // A close or a superseded selection is retired here too: leaving a
-    // partial value behind would hold the handoff guards shut forever.
-  }
-
-  NumberAnimation {
-    id: handoffOutAnim
-    target: panel
-    property: "handoff"
-    from: 0.0001
-    to: 0.5
-    // Linear over a full clock: OutCubic spent most of its duration already
-    // at zero, which read as a few still frames before the page switched.
-    duration: Ui.fastMs
-    easing.type: Easing.Linear
-    onFinished: panel.commitResultFade()
-  }
-
-  NumberAnimation {
-    id: handoffInAnim
-    target: panel
-    property: "handoff"
-    from: 0.5
-    to: 1
-    duration: Ui.fastMs
-    easing.type: Easing.Linear
-    onFinished: panel.finishResultFade()
-  }
-
-  // Entering or leaving search/filter mode is the same kind of handoff as a
-  // result landing, with the row-set swap at the hidden midpoint instead of a
-  // page jump. ONE value drives it; the page view, the query text, the ghost
-  // and the field's accent border are functions of that value, so none of
-  // them can fade on a clock of its own or land a frame apart.
-  property real viewFade: 1
-  property var _viewFadeAction: null
-
-  function _startModeFadeIn() {
-    viewFadeIn.restart()
-  }
-
-  function fadeModeChange(action) {
-    if (!MotionPolicy.enabled) {
-      action()
-      return
-    }
-    // A mode edge already in flight owns the clock. Replacing its action
-    // without restarting keeps fast typing from holding the view hidden.
-    if (panel._viewFadeAction !== null) {
-      panel._viewFadeAction = action
-      return
-    }
-    panel._viewFadeAction = action
-    viewFadeOut.from = panel.viewFade
-    viewFadeOut.restart()
-  }
-
-  // The curve is the result handoff's: a full shared clock down to zero,
-  // then a reveal that starts at 0.3 so the first frame is never an empty
-  // card. A mode swap and a result landing read as the same motion.
-  NumberAnimation {
-    id: viewFadeOut
-    target: panel
-    property: "viewFade"
-    to: 0
-    duration: Math.max(1, Math.floor(Ui.fastMs / 2))
-    easing.type: Easing.Linear
-    onFinished: {
-      const action = panel._viewFadeAction
-      panel._viewFadeAction = null
-      if (action) action()
-      panel._startModeFadeIn()
-    }
-  }
-
-  NumberAnimation {
-    id: viewFadeIn
-    target: panel
-    property: "viewFade"
-    from: 0.3
-    to: 1
-    duration: Math.max(1, Math.ceil(Ui.fastMs / 2))
-    easing.type: Easing.OutCubic
-  }
-
-  function consumePendingResult() {
-    const it = panel.pendingResult
-    panel.pendingResult = null
-    if (!it || !Menu.open || it.pageId === undefined) return
-    if (!Menu.hasPage(it.pageId)) return
-    panel.beginResultFade(it)
-    if (panel.handoffActive) return
-    panel.applyResult(it)
-  }
-
-  // Shared by global and scoped group results. Hold the outgoing size
-  // through the swap, then blend toward the revealed row. Once the blend
-  // completes, the row alone drives both unfold and fold down to rest.
-  property var _resultReveal: null
-  property real _resultRevealProgress: 0
-  readonly property bool _resultRevealReady: {
-    const reveal = panel._resultReveal
-    return !reveal || (!!reveal.row && panel._resultRevealProgress >= 1
-      && Math.abs(reveal.row.height - reveal.row.settledHeight) < 0.5)
-  }
-
-  NumberAnimation {
-    id: resultRevealAnim
-    target: panel
-    property: "_resultRevealProgress"
-    from: 0
-    to: 1
-    duration: Ui.resizeMs
-    easing.type: Easing.OutCubic
-  }
-
-  function _clearResultReveal() {
-    if (!panel._resultReveal) return
-    resultRevealAnim.stop()
-    panel._resultReveal = null
-  }
-
+  function resetViewFade() { return resultFade.resetViewFade() }
+  function beginResultFade(it) { return resultFade.beginResultFade(it) }
+  function commitResultFade() { return resultFade.commitResultFade() }
+  function finishResultFade() { return resultFade.finishResultFade() }
+  function _startModeFadeIn() { return resultFade._startModeFadeIn() }
+  function fadeModeChange(action) { return resultFade.fadeModeChange(action) }
+  function consumePendingResult() { return resultFade.consumePendingResult() }
+  function _clearResultReveal() { return resultFade._clearResultReveal() }
   function _attachResultReveal(reveal, row) {
-    const restH = panel._modelListH()
-    panel._committedListH = restH
-    panel._latchedListH = -1
-    panel._restoreSlotStartH = -1
-    panel._fitFromH = -1
-    panel._fitPending = false
-    panel._fitGen++
-    panel._resultReveal = { fromH: reveal.fromH, restH: restH, row: row }
-    if (panel._transitionActive) panel._finishPageTransition(panel._transitionGen)
-    if (MotionPolicy.enabled) resultRevealAnim.restart()
-    else panel._resultRevealProgress = 1
+    return resultFade._attachResultReveal(reveal, row)
   }
 
-  function applyResult(it) {
-    const fromH = panel.renderedListH
-    if (it.scopedResult) {
-      // A filtered nested entry stays on this page. Entry left the filter
-      // armed so its rows could fade out; clearing it here restores the full
-      // rows under the masked page, then the group branch below walks the
-      // chain to the entry's real nesting. No stack reset, no page jump.
-      panel._scopedClearByAction = true
-      // The filtered card latched the trimmed one-row height. Dropping that
-      // latch makes the region read the size actually on screen while the
-      // restored rows measure, instead of snapping back to the trimmed size
-      // for a frame when the fit lands.
-      panel._latchedListH = -1
-      panel._handoffReveal = true
-      // The restored row set echoes a currentIndex change that is not a
-      // gesture; its generic follow would precede the group's own reveal.
-      if (list) list.suppressIndexFollow = true
-      Menu.clearScoped()
-    } else if (!Menu.jumpTo(it.pageId, it.row)) {
-      return
-    } else {
-      panel._searchClearByResult = true
-      Menu.clearQuery()
-    }
-    const reveal = it.type === "group" && !panel.gridMode ? { fromH: fromH } : null
-    if (reveal) {
-      panel._resultRevealProgress = 0
-      panel._resultReveal = reveal
-      heightAnim.stop()
-      panel._heightAnimating = false
-      panel._heightTargetH = -1
-      panel._animatedListH = -1
-      panel._releaseSlotRegion()
-    }
-    if (panel.handoffActive) {
-      // The same value continues from the switch edge to 1; the page's
-      // 0.3-to-1 reveal is a derivation of it, not a second animation.
-      handoffInAnim.restart()
-    }
-    // Emptying the field here starts the placeholder's own Ui.fastMs fade
-    // on the same edge as the page reveal; the text control stays
-    // transparent until that reveal lands.
-    searchField.text = ""
-    if (list) {
-      if (typeof list.unpinHighlight === "function") list.unpinHighlight()
-      list.clearKeepCursor()
-    }
-    // Submenu results teleport into their menu; action results run
-    // right away - search results are commands, not parking spots.
-    if (it.type === "submenu" && it.page) {
-      // The teleport never displays the parent: the push below supersedes
-      // its landing before anything installs, so seed the parent's memory
-      // here - the link, uid-anchored with no offset, the way checkpoint
-      // saves a filtered landing - and retire its restore. Left alone the
-      // parent keeps no memory (checkpoint early-returns on the pending
-      // landing jumpTo just armed) and a stale restore-pending, so Back
-      // falls back to the raw stack slot instead of the entered link.
-      const linkAt = Menu.visibleIndexOfUid(it.pageId, it.uid)
-      if (linkAt >= 0) Menu.saveFrame(linkAt, undefined, String(it.uid))
-      const vs = Object.assign({}, Menu.viewState)
-      delete vs[it.page]
-      Menu.viewState = vs
-      Menu.endRestore(it.pageId)
-      panel.pushPage(it.page)
-      return
-    }
-    if (it.type === "action") {
-      // A staged confirmation is the row's dropdown, and the row is where it
-      // renders: a hit that carries one lands on its page and arms it there
-      // through the row's own activation - the path a browsed row takes -
-      // instead of dispatching the action blind and closing the menu.
-      if (Menu.confirmFor(it)) {
-        const targetUid = it.uid !== undefined && it.uid !== null ? String(it.uid) : ""
-        panel.whenSettled((row) => {
-          if (row.itm && String(row.itm.uid) === targetUid) row.activate()
-        }, (row) => row.confirm !== null && row.itm !== null
-          && String(row.itm.uid) === targetUid)
-        return
-      }
-      panel.activateItem(it)
-      return
-    }
-    if (it.type === "group") {
-      // The hit names the row that opens the dropdown; the query can also name
-      // one of its children. Seat that child so redirecting lands on the
-      // matching entry instead of leaving the arrow walk to the user.
-      // groupSearchResults resolves the child once for both display and
-      // landing; a hit that names none opens the group on its first child.
-      // A hit on a group's own label carries the group uid directly and no
-      // child chain. It still has to land on that row and open it: without a
-      // target uid the seating below is skipped and the page opens with an
-      // unselected, unexpanded group.
-      const targetUid = it.groupUid !== undefined && it.groupUid !== null
-        && String(it.groupUid) !== ""
-        ? String(it.groupUid)
-        : (it.uid !== undefined && it.uid !== null ? String(it.uid) : "")
-      if (targetUid !== "" && list) Qt.callLater(function() {
-        const idx = Menu.visibleIndexOfUid(it.pageId, targetUid)
-        Menu.trace("result.seatPage", { idx: idx, uid: targetUid })
-        if (idx < 0) return
-        // A scoped flat result restores the page rows under the handoff; the
-        // generic land-follow would seat the collapsed row at the viewport
-        // top before its slot grows. The expansion below owns that reveal.
-        if (it.scopedResult) list.landIndex(idx)
-        else list.seat(idx, "land")
-      })
-      Menu.trace("result.group", {
-        label: String(it.label ?? ""), type: String(it.type ?? ""),
-        uid: String(it.uid ?? ""), groupUid: String(it.groupUid ?? ""),
-        childUids: Array.isArray(it.childUids) ? it.childUids.join("|") : "",
-        childUid: String(it.childUid ?? "")
-      })
-      const chain = Array.isArray(it.childUids) && it.childUids.length > 0
-        ? it.childUids.slice()
-        : ((it.childUid !== undefined && it.childUid !== null)
-          ? [ String(it.childUid) ] : [])
-      panel.seatUidChain(it, targetUid, chain, reveal)
-      return
-    }
-    // Input rows land focused like every other entry: the query selects the
-    // row, not its editor or dropdown. Both were opened on arrival before,
-    // which took focus off the row the hit named. A second Enter operates it.
-  }
-
-  // The group-chain seating above, shared with model selection: walk the
-  // verified uid chain through live group delegates, each level waiting for
-  // its own group row to arrive. Kept here because the panel owns the live
-  // row tree; the caller only supplies the target and the chain.
+  // Result landing and keyboard commit/escape chains live in
+  // MenuPanelActivation; all shared state remains owned by this panel and is
+  // routed through `panel`, so the key route, filter bar, row install, Menu
+  // singleton and probes keep their contracts.
+  function applyResult(it) { return activation.applyResult(it) }
   function seatUidChain(it, targetUid, chain, reveal) {
-    // The restore after clearing the query can pull the cursor back to the
-    // frame's old index. Re-seat the target row on the settled edge, then
-    // walk the nested chain by uid. Each level waits for its own group row
-    // to arrive and settle instead of retrying a fixed number of turns - a
-    // slow install simply holds the waiter until the row is really there.
-    function groupUidMatches(row, uid) {
-      return !!row && row.isGroup === true && !!row.itm
-        && String(row.itm.uid) === uid
-    }
-
-    // Seat each level by uid, opening the nested group on the way down.
-    // Gated children drop out of the live dropdown, so resolve against
-    // what each level actually lists. `rows` holds the group rows already
-    // walked; a nested group is read from its parent's loader after the
-    // expansion has published its children.
-    const seatRows = []
-    function seatLevel(n, rows) {
-      const r2 = rows[n]
-      const expected = n === 0 ? targetUid : chain[n - 1]
-      Menu.trace("result.seat", {
-        n: n, want: chain[n], expected: expected,
-        row: r2 && r2.itm ? String(r2.itm.uid) : "",
-        isGroup: !!(r2 && r2.isGroup)
-      })
-      if (!groupUidMatches(r2, expected)) return
-      const kids = r2.groupChildren
-      let found = -1
-      for (let i = 0; i < kids.length; i++) {
-        if (kids[i] && String(kids[i].uid) === chain[n]) { found = i; break }
-      }
-      if (found < 0) return
-      r2.childIndex = found
-      if (n + 1 >= chain.length) return
-      const childRow = r2._focusedChildRow ? r2._focusedChildRow() : null
-      if (!childRow || !childRow.isGroup) return
-      childRow.setExpanded(true)
-      // A nested group row is hosted inside its parent's loader, never in
-      // the page list, so panel.currentRow cannot name it. Walk the live
-      // delegate we just expanded instead of waiting for a page row that
-      // never arrives.
-      rows[n + 1] = childRow
-      seatLevel(n + 1, rows)
-    }
-    // The filter's fit can stay pending while the result's group is open,
-    // which would hold a settled waiter shut forever. The restored page
-    // rows are installed in this turn; resolve the target by index on the
-    // next one instead of waiting on a gate the new opening invalidates.
-    Qt.callLater(function() {
-      if (reveal && panel._resultReveal !== reveal) return
-      // The action-clear retired the filter's fit, but the page's resting
-      // size is only known once the restored rows are installed. Commit it
-      // before expanding: a claim latched against the one-row trim would
-      // size the card to the dropdown instead of to the page.
-      if (!reveal) panel._recommitRestingH()
-      const idx = Menu.visibleIndexOfUid(it.pageId, targetUid)
-      if (idx >= 0 && list) {
-        if (list.currentIndex !== idx) list.seat(idx, "land")
-        list.forceLayout()
-      }
-      // A landing owns the whole page: a group left open by the row the
-      // user was on before the query has no reason to stay unfolded once
-      // the result puts the cursor on a different group.
-      panel._collapseOtherOpenRows(targetUid)
-      const row = idx >= 0 && list ? list.itemAtIndex(idx) : null
-      if (!groupUidMatches(row, targetUid)) {
-        if (reveal) {
-          panel._clearResultReveal()
-          panel._handoffReveal = false
-          list.suppressIndexFollow = false
-          panel.queueFit(reveal.fromH)
-        }
-        return
-      }
-      if (reveal) panel._attachResultReveal(reveal, row)
-      const activeReveal = panel._resultReveal
-      seatRows[0] = row
-      if (list) list.suppressIndexFollow = false
-      row.setExpanded(true)
-      // The child delegates load in the group's own Loader. One turn after
-      // the expansion is enough for the focused child to exist; waiting on
-      // the fit here would inherit the filter's still-pending measurement.
-      Qt.callLater(function() {
-        if (reveal && panel._resultReveal !== activeReveal) return
-        seatRows[0] = row
-        seatLevel(0, seatRows)
-        // A programmatic landing has no gesture to arm the reveal claim.
-        // Do it on the settled edge: latching while the projection's fit is
-        // still being replaced reads its one-row base and grows the card to
-        // the dropdown instead of keeping the restored page's size.
-        if (list && idx >= 0) {
-          panel.whenSettled(function(row) {
-            if (!groupUidMatches(row, targetUid)) return
-            if (reveal && panel._resultReveal !== activeReveal) return
-            if (reveal) panel._handoffReveal = false
-            else panel._recommitRestingH()
-            list.autoRevealIndex = idx
-            panel._latchClaim()
-          })
-        }
-      })
-    })
+    return activation.seatUidChain(it, targetUid, chain, reveal)
   }
-
-  function activateCurrent(shift) {
-    // A field edit may still be waiting for its deferred publish, and a
-    // debounced scoped query may be pending too: apply both now and re-drive
-    // activation once the install they queue has landed, so Enter never picks
-    // from a row set the field has already left behind.
-    const flushedField = panel.flushFieldPublish()
-    const flushedScoped = Menu.flushScoped()
-    if (flushedField || flushedScoped) {
-      Qt.callLater(() => panel.activateCurrent(shift))
-      return
-    }
-    // Grid cells: activation dispatches on row type - actions run their
-    // command, submenu cells push their target page (category links);
-    // nothing else can appear on a well-formed grid page. Holds while
-    // filtering too: an emoji query filters within its own grid, and the
-    // field's onAccepted routes here - reading the list view then would
-    // use an unbound index and swallow Enter.
-    if (panel.gridMode) {
-      const idx = grid.currentIndex
-      if (idx < 0 || idx >= panel.rowsModel.length) {
-        viewSettle(Math.max(0, grid.currentIndex))
-        return
-      }
-      const itm = panel.rowsModel[idx]
-      if (!itm || itm.selectable === false) {
-        viewSettle(Math.max(0, grid.currentIndex))
-        return
-      }
-      if (itm.type === "submenu" && itm.page !== "") {
-        panel.pushPage(itm.page)
-        return
-      }
-      panel.activateItem(itm)
-      return
-    }
-    const row = list.currentItem
-    if (!row) {
-      // Transient delegate rebuild (model swap): re-seat the cursor so
-      // the very next press lands instead of silently vanishing.
-      list.settle(Math.max(0, list.currentIndex))
-      return
-    }
-    const hit = panel.rowsModel[list.currentIndex]
-    // A scoped filter keeps panel.searching false, but its nested hits are
-    // still flat result copies. They need the same landing path as global
-    // results: clearing the filter here restores the full page so the
-    // owning group can be opened and the matched child seated. Without it
-    // the copy is activated as a plain group and toggles state nobody sees.
-    if (panel.searching || (hit && hit.scopedResult === true)) {
-      // Route from the merged copy itself - order-proof against any
-      // results/rowsModel misalignment. Consume OUTSIDE the input event:
-      // jump/push/grabList switch focus mid-delivery otherwise, and the
-      // same Enter re-fires on whatever row ends up under the cursor.
-      panel.pendingResult = hit
-      Qt.callLater(panel.consumePendingResult)
-      return
-    }
-    // Generic confirm (recording stop etc.) lives in same slot as dropdown
-    if (row && row.confirmOpen) {
-      row.activate()
-      return
-    }
-    if (row.dropdownOpen) {
-      row.pickCurrent()
-      return
-    }
-    row.activate()
-  }
-
-  // Run one action item outside the Entry pipeline: page-command bundles
-  // share plain-action semantics. Pages owned by a service may provide an
-  // insert callback for usage/state - it runs alongside the shell command
-  // so clipboard/paste still happens via the page's vb-emoji-insert.
-  function activateItem(itm) {
-    if (!itm || itm.type !== "action") return
-    // The semantic dispatch lives in the singleton so a grid cell and a
-    // public model action cannot disagree about insert/call/command order.
-    // The panel keeps only the view-specific page id.
-    Menu.rowRunAction(itm, {
-      pageId: panel.currentPageId, view: "grid", origin: "ui"
-    })
-  }
-
-  function toggleInfoCurrent() {
-    const row = list.currentItem
-    if (row) row.toggleInfo()
-  }
-
-  function escapeChain() {
-    // A staged flow owns Escape ahead of the field and the filter: step back
-    // one stage, keeping the values already typed in earlier stages.
-    const frow = panel.focusedRow()
-    if (frow && frow.isFlow && frow.flowIndex > 0
-      && typeof frow.backFlow === "function" && frow.backFlow()) return
-    // Armed but no character typed: the view never changed, so there is no
-    // trim to clear and no seat to hand back. Leave the filter mode itself.
-    if (Menu.scopedActive && !panel.scopedSearching) {
-      panel.onFieldEdited("")
-      focusCtrl.grabList()
-      return
-    }
-    // "/" trigger armed: Esc while typing only de-focuses the box - the
-    // query text and the trim both stay, so arrow-key browsing keeps the
-    // filtered page. A second Esc (list mode) drops the trim and restores
-    // the full page; it never falls through to the cross-page search.
-    // Empty input is the exception: there is nothing to keep filtered,
-    // so one Esc both de-focuses AND leaves Filter mode instead of
-    // parking in list-focus with an empty trim still armed.
-    if (panel.scopedSearching) {
-      if (panel.mode === "filter" && searchField.text !== "") {
-        focusCtrl.grabList()
-        return
-      }
-      panel.onFieldEdited("")
-      searchField.text = ""
-      focusCtrl.grabList()
-      return
-    }
-    if (panel.searching) {
-      panel.onFieldEdited("")
-      if (searchField.text !== "") searchField.text = ""
-      focusCtrl.grabList()
-      return
-    }
-    // Leaving the filter never closes the menu - Esc hands control back
-    // to the rows so browsing can continue.
-    if (panel.mode === "filter") {
-      focusCtrl.grabList()
-      return
-    }
-    const row = panel.currentRow()
-    // Esc peels from the innermost slot outward. Each nested group owns its
-    // focused child, so walk that chain to its end before touching an outer
-    // row's slot: a group at any depth keeps its own expansion for the next
-    // keystroke.
-    let deep = row
-    const chain = [row ? String(row.itm?.id ?? "") : ""]
-    for (let depth = 0; depth < 4 && deep && deep.isGroup
-      && typeof deep._focusedChildRow === "function"; depth++) {
-      const kid = deep._focusedChildRow()
-      if (!kid) break
-      // Only an open layer is something Esc can peel. Descending into a
-      // focused leaf that has no slot would leave `deep` on a row with
-      // nothing to close and fall through to the toplevel row's collapse.
-      if (!kid.expanded && !Menu.infoOpen(kid.itm)) break
-      deep = kid
-      chain.push(String(kid.itm?.id ?? ""))
-    }
-    Menu.trace("panel.escape", {
-      chain: chain.join(" > "),
-      deep: deep ? String(deep.itm?.id ?? "") : "",
-      deepOpen: !!(deep && (deep.expanded || Menu.infoOpen(deep.itm))),
-      topOpen: !!(row && row.expanded)
-    })
-    if (deep && deep !== row) {
-      if (deep.isFlow) {
-        // The editor may have already stepped the flow back on this same
-        // Escape. Do not fold the row it just reopened.
-        if (deep.flowBackConsumed) {
-          deep.flowBackConsumed = false
-          return
-        }
-        if (deep.flowIndex > 0 && typeof deep.backFlow === "function"
-          && deep.backFlow()) return
-      }
-      if (Menu.infoOpen(deep.itm)) {
-        Menu.setInfo(deep.itm, false)
-        return
-      }
-      if (deep.expanded) {
-        deep.collapse()
-        return
-      }
-    }
-    // An open ctrl+i description is the outermost layer on this row -
-    // Esc peels it first, before touching expansions or the stack.
-    if (row && Menu.infoOpen(row.itm)) {
-      Menu.setInfo(row.itm, false)
-      return
-    }
-    // A staged flow's text stage handles Esc in its own field; the select
-    // stage has no field to swallow the key, so without this step Esc folds
-    // the whole wizard instead of returning to the previous stage (e.g.
-    // from "generate / enter" back to the filename input).
-
-    if (row && row.expanded) {
-      row.collapse()
-      return
-    }
-    if (Menu.stack.length > 1) {
-      Menu.pop()
-      focusCtrl.grabList()
-      return
-    }
-    Menu.close()
-  }
-
-  // Backspace with empty input leaves Filter mode the way Esc with empty
-  // input does - but it never pops the stack or closes the menu. Fires only
-  // from the field (InputField.backspaceEmpty), so the field is empty here
-  // by construction; the scoped trim is still armed (empty query shows the
-  // full page), which is exactly what has to go.
-  function backspaceEmptyChain() {
-    if (Menu.scopedActive && !panel.scopedSearching) {
-      panel.onFieldEdited("")
-      focusCtrl.grabList()
-      return
-    }
-    if (panel.scopedSearching) {
-      panel.onFieldEdited("")
-      if (searchField.text !== "") searchField.text = ""
-      focusCtrl.grabList()
-      return
-    }
-    if (panel.searching) {
-      panel.onFieldEdited("")
-      if (searchField.text !== "") searchField.text = ""
-      focusCtrl.grabList()
-      return
-    }
-    if (panel.mode === "filter") {
-      focusCtrl.grabList()
-      return
-    }
-  }
-
-  // End jumps. Both branches ask the same edge scan, so Home and End cannot
-  // land on different rows.
-  //
-  // The grid branch is GridList's own. The list branch is not List.jumpEnd's:
-  // that one re-seats through the center-lock follow, which puts a jumped-to
-  // row in the middle of the viewport, while the reveal keyboard steps get
-  // here want Home top-visible and End bottom-visible instead of stranding
-  // the cursor past the edge. The edge scan is shared (MenuLib), the landing
-  // is this panel's.
-  function jumpEnd(last) {
-    if (panel.rowsModel.length === 0) return
-    if (panel.gridMode) {
-      grid.jumpEnd(last)
-      return
-    }
-    const target = MenuLib.selectableEdge(panel.rowsModel, panel.isSelectableIndex, last)
-    if (target >= 0) {
-      list.seat(target, "step")
-      list.reveal(target)
-    }
-  }
-
-  function isSelectableIndex(index) {
-    const m = panel.rowsModel
-    if (index < 0 || index >= m.length) return false
-    return m[index].selectable === true && !Menu.isDisabled(m[index])
-      && !Menu.isUnavailable(m[index])
-  }
-
-  // Nearest row that can take the cursor: forward first, then back, like the
-  // ends scan. A remembered or requested seat can name a store-gated row whose
-  // condition stopped holding while the cursor was elsewhere.
-  function seatableNear(index) {
-    const n = panel.rowsModel.length
-    if (n === 0) return -1
-    const start = Range.clamp(Math.round(index), 0, n - 1)
-    for (let i = start; i < n; i++) {
-      if (panel.isSelectableIndex(i)) return i
-    }
-    for (let i = start - 1; i >= 0; i--) {
-      if (panel.isSelectableIndex(i)) return i
-    }
-    return -1
-  }
-
-  // A store write or guard verdict can strand the cursor on a row that just
-  // went muted. The row stays installed (it only turns muted), so no install
-  // moves the cursor: step to the next row that can take it, forward first,
-  // else back.
-  function seatPastUnavailable() {
-    const idx = panel.gridMode ? grid.currentIndex : list.currentIndex
-    if (idx < 0 || idx >= panel.rowsModel.length) return
-    if (panel.isSelectableIndex(idx)) return
-    const rows = panel.rowsModel
-    let target = -1
-    for (let i = idx + 1; i < rows.length && target < 0; i++) {
-      if (panel.isSelectableIndex(i)) target = i
-    }
-    for (let i = idx - 1; i >= 0 && target < 0; i--) {
-      if (panel.isSelectableIndex(i)) target = i
-    }
-    if (target < 0) return
-    if (panel.gridMode) grid.settle(target, false)
-    else list.seat(target, "step")
-  }
-
-  function focusIndex(index) {
-    if (!panel.isSelectableIndex(index)) return false
-    if (panel.gridMode) grid.currentIndex = index
-    else list.seat(index, "click")
-    return true
-  }
-
-  // Apply a model-side selection to the active primary panel. This seats the
-  // row and its verified ancestor chain; it never commits a value. The
-  // singleton owns the guard verdict and the expansion, the panel owns the
-  // view mechanics (list/grid seat, group chain, settle).
+  function activateCurrent(shift) { return activation.activateCurrent(shift) }
+  function activateItem(itm) { return activation.activateItem(itm) }
+  function toggleInfoCurrent() { return activation.toggleInfoCurrent() }
+  function escapeChain() { return activation.escapeChain() }
+  function backspaceEmptyChain() { return activation.backspaceEmptyChain() }
+  function jumpEnd(last) { return activation.jumpEnd(last) }
+  function isSelectableIndex(index) { return activation.isSelectableIndex(index) }
+  function seatableNear(index) { return activation.seatableNear(index) }
+  function seatPastUnavailable() { return activation.seatPastUnavailable() }
+  function focusIndex(index) { return activation.focusIndex(index) }
   function applyModelSelection(item, page, ancestors) {
-    if (!Menu.open || !item) return false
-    const chain = (ancestors || []).map(a => String(a.uid)).filter(u => u !== "")
-    const pageId = page && page.id ? String(page.id) : Menu.pageId
-    if (panel.gridMode) {
-      const idx = panel.indexOfUid(item.uid)
-      if (idx < 0) return false
-      return panel.focusIndex(idx)
-    }
-    if (chain.length > 0 && Array.isArray(item.children) === false) {
-      // A nested child: use the same uid-chain walk a search result uses.
-      const proxy = {
-        pageId: pageId, uid: String(chain[0]),
-        groupUid: String(chain[0]),
-        childUid: String(item.uid),
-        childUids: chain.slice(1).concat([String(item.uid)]),
-        label: String(item.label ?? "")
-      }
-      panel.seatUidChain(proxy, String(chain[0]), proxy.childUids)
-      return true
-    }
-    const idx = Menu.visibleIndexOfUid(pageId, item.uid)
-    if (idx < 0) return false
-    return panel.focusIndex(idx)
+    return activation.applyModelSelection(item, page, ancestors)
   }
+
 
   // --- keyboard routing ---
 
@@ -3997,272 +3319,10 @@ Rectangle {
     return list.currentIndex
   }
 
-  // Ground truth for `menu probe`. A function, not a binding: the IPC
-  // call is the only reader, so nothing should re-evaluate this on every
-  // cursor move or geometry tick.
-  function probeSnapshot() {
-    const row = list.currentItem
-    const gv = row && row.isGroup ? row._groupView : null
-    const cr = row && row._focusedChildRow ? row._focusedChildRow() : null
-    const ir = cr && cr._focusedChildRow ? cr._focusedChildRow() : null
-    const dr = ir && ir._focusedChildRow ? ir._focusedChildRow() : null
-    const igv = cr && cr._groupView ? cr._groupView : null
-    const next = list && list.currentIndex >= 0
-      ? list.itemAtIndex(list.currentIndex + 1) : null
-    // The ghost is shell-painted inside InputField and already carries an
-    // objectName, so the probe need not add a property to the shared field.
-    let ghostOpacity = -1
-    const fieldKids = searchField.children
-    for (let i = 0; i < fieldKids.length; ++i) {
-      if (fieldKids[i].objectName === "ghost") {
-        ghostOpacity = Math.round(fieldKids[i].opacity * 1000) / 1000
-        break
-      }
-    }
-    const opts = cr && cr.optionList ? cr.optionList : []
-    const optVal = cr && cr.st && cr.st.value !== undefined
-      ? String(cr.st.value) : ""
-    return JSON.stringify({
-      nextRowY: next ? Math.round(next.y * 10) / 10 : -1,
-      rowBottom: row ? Math.round((row.y + row.height) * 10) / 10 : -1,
-      autoRevealIndex: list.autoRevealIndex,
-      contentY: list.contentY,
-      page: panel.currentPageId,
-      searching: panel.searching,
-      query: Menu.query,
-      mode: panel.mode,
-      layout: panel.gridMode ? "grid" : "list",
-      index: panel.gridMode ? grid.currentIndex : list.currentIndex,
-      count: panel.gridMode ? grid.count : list.count,
-      hlY: !panel.gridMode && list.highlightItem ? Math.round(list.highlightItem.y) : -1,
-      hlH: !panel.gridMode && list.highlightItem ? Math.round(list.highlightItem.height) : -1,
-      hlW: !panel.gridMode && list.highlightItem ? Math.round(list.highlightItem.width) : -1,
-      hlVisible: !panel.gridMode && list.highlightItem ? list.highlightItem.visible : false,
-      // Motion-gate ground truth for headless wrap diagnosis: which term
-      // of highlightMotion is false, and what the highlight would do.
-      hlMoveMs: panel.gridMode ? grid.highlightMoveDuration : list.highlightMoveDuration,
-      hlMotion: panel.gridMode ? grid.highlightMotion : list.highlightMotion,
-      swapping: panel._swapping,
-      animsOn: MotionPolicy.enabled,
-      // Row-sync ground truth: the flag the add/remove transitions read,
-      // and why the plan answered the way it did. A blocker naming
-      // "wide-projection" means the row set changed and the install was
-      // still wholesale; "ranked-projection" means a search re-rank
-      // installed incrementally with the row motion held off.
-      syncAnimated: panel.syncAnimated,
-      syncIntent: panel._lastSyncPlan ? panel._lastSyncPlan.intent : "",
-      syncBlocker: panel._lastSyncPlan ? panel._lastSyncPlan.blocker : "",
-      gridCols: panel.gridCols,
-      gridCell: panel.gridSide,
-      searchFocused: searchField.focused,
-      // Result-handoff ground truth: the one progress value and the four
-      // presentations derived from it, sampled together for frame-level
-      // assertions that they cannot drift into separate tweens.
-      handoff: Math.round(panel.handoff * 1000) / 1000,
-      handoffActive: panel.handoffActive,
-      pageOpacity: Math.round(pageHost.opacity * 1000) / 1000,
-      textOpacity: Math.round(searchField.input.opacity * 1000) / 1000,
-      fieldHandoff: Math.round(searchField.handoff * 1000) / 1000,
-      fieldBorder: String(searchField.border.color),
-      ghostOpacity: ghostOpacity,
-      rowType: row ? row.ptype : "",
-      rowLabel: row && row.itm ? String(row.itm.label ?? "") : "",
-      expanded: row ? row.expanded === true : false,
-      dropdownOpen: row ? row.dropdownOpen === true : false,
-      editorOpen: row ? row.editorOpen === true : false,
-      infoOpen: row ? row.infoOpen === true : false,
-      optionIndex: row ? row.optionIndex : -1,
-      subText: row ? row.subText : "",
-      value: row && row.st ? String(row.st.value ?? "") : "",
-      displayValue: row ? String(row.numericDisplay ?? "") : "",
-      toggleOn: row ? !!row.toggleOn : false,
-      stChecked: row && row.st ? !!row.st.checked : false,
-      timerActive: row ? Menu.confirmFor(row.itm) !== null : false,
-      timerFormatted: row ? String(row.numericDisplay ?? "") : "",
-      labelWidth: row ? row.labelWidth : 0,
-      // The cursor row's elision verdict: its label column against what its
-      // label and sub line need. True means the card is too narrow for this
-      // row's text, which is what a wrong width pass looks like from here.
-      textElided: row ? row.textElided : false,
-      labelNeeded: row ? row.labelNeeded : 0,
-      // 1 unless the card is mid-width, in which case it is how much of the
-      // row's copy fits right now (the reveal the glide rides).
-      textReveal: row ? row.textReveal : 1,
-      descSlotH: row ? row.descSlotH : 0,
-      width: panel.width,
-      // The measurement the width rule is handed: the widest row on this
-      // page, shaped from real font metrics. `width` above is this clamped
-      // to the viewport, so the two differ exactly by that clamp.
-      contentW: panel.contentW,
-      widthSettling: panel.widthSettling,
-      slotsOpen: panel.expansionNeedH > 0,
-      // What the open slot did to the card: -1 means the list scrolls the
-      // dropdown into view and the card stands still, a height means the card
-      // grew to carry it.
-      revealNeedH: list.revealNeedH,
-      grownListH: panel.growForSlot(panel.listRegionH),
-      // Scroll-breakdown ground truth: where the view stands, what it
-      // thinks the content is, and what bound the last seat was held to.
-      // `blank` > 0 is trailing empty space under the last row - the
-      // signature of a seat that landed past the real content.
-      contentH: list.contentHeight,
-      tableTotal: list.tableTotal(),
-      tableMaxY: list.tableMaxY(),
-      blank: list.contentY + list.height - list.contentHeight,
-      growthH: list.growthH,
-      rowTop: list.rowTop(list.autoRevealIndex),
-      claimH: panel._claimListH,
-      slotRegionH: panel._slotRegionH,
-      committedH: panel._committedListH,
-      rowsMoving: panel._rowsMoving,
-      fitPending: panel._fitPending,
-      transition: panel._transitionActive,
-      geom: {
-        padTop: filterBar.y,
-        filterY: filterBar.y,
-        filterH: filterBar.height,
-        listY: listBox.y,
-        filterToListGap: listBox.y - (filterBar.y + filterBar.height),
-        listH: listBox.height,
-        cardH: panel.height,
-        gridY: panel.gridMode ? grid.contentY : -1
-      },
-      // Which constraint set the resting size, and what the ten-row cap
-      // would have asked for on its own. `rowPolicyBound` true alongside a
-      // non-zero `pageMaxHeight` means a page ceiling pre-empted the row
-      // policy - the failure mode that had three undeclared constants behind
-      // it, and the reason this is on the probe rather than in a comment
-      // only.
-      tenRowH: panel._tenRowH,
-      rowPolicyBound: panel.rowPolicyBound,
-      pageMaxHeight: panel.pageMaxHeight,
-      // Nested group child motion, for live glide/settle diagnosis.
-      rowH: row ? Math.round(row.height * 10) / 10 : 0,
-      rowSettledH: row ? Math.round(row.settledHeight * 10) / 10 : 0,
-      rowExpandSlotH: row ? Math.round(row.expandSlotH * 10) / 10 : 0,
-      rowDescSlotH: row ? Math.round(row.descSlotH * 10) / 10 : 0,
-      grpImplicitH: gv ? Math.round(gv.implicitHeight * 10) / 10 : 0,
-      grpHeight: gv ? Math.round(gv.height * 10) / 10 : 0,
-      grpColH: gv && gv.groupCol ? Math.round(gv.groupCol.height * 10) / 10 : 0,
-      // In-dropdown scrolloff ground truth. `capped` is the decision to stop
-      // growing the row and scroll behind the clipped box; `scrollY` is the
-      // column's live translation. A long group must show capped true, a
-      // scrollY that changes with the cursor, and a bar that stays in view.
-      slotCeilingH: list.slotCeilingH,
-      grpCeilingH: gv ? Math.round(gv.ceilingH * 10) / 10 : -1,
-      grpNaturalH: gv ? Math.round(gv.naturalH * 10) / 10 : -1,
-      grpViewportH: gv ? Math.round(gv.viewportH * 10) / 10 : -1,
-      grpCapped: gv ? gv.capped : false,
-      grpScrollY: gv ? Math.round(gv.scrollY() * 10) / 10 : -1,
-      grpFadeTop: gv ? gv.moreAbove : false,
-      grpFadeBottom: gv ? gv.moreBelow : false,
-      grpFadeTopOpacity: gv && gv.fadeTop ? Math.round(gv.fadeTop.opacity * 100) / 100 : -1,
-      grpFadeBottomOpacity: gv && gv.fadeBottom
-        ? Math.round(gv.fadeBottom.opacity * 100) / 100 : -1,
-      // Same ground truth one level down, for a nested group dropdown.
-      innerGroupScrollY: igv ? Math.round(igv.scrollY() * 10) / 10 : -1,
-      innerGroupViewportH: igv ? Math.round(igv.viewportH * 10) / 10 : -1,
-      innerGroupNaturalH: igv ? Math.round(igv.naturalH * 10) / 10 : -1,
-      innerGroupCapped: igv ? igv.capped : false,
-      innerGroupChildIndex: igv && cr ? cr.childIndex : -1,
-      grpChildCount: gv && gv.childrenRepeater ? gv.childrenRepeater.count : 0,
-      childIndex: gv ? row.childIndex : -1,
-      childLabel: cr && cr.itm ? String(cr.itm.label ?? "") : "",
-      childLabelW: cr ? Math.round(cr.labelWidth * 10) / 10 : -1,
-      childLabelNeeded: cr ? Math.round(cr.labelNeeded * 10) / 10 : -1,
-      childElided: cr ? cr.textElided : false,
-      childValueW: cr && cr.debugValueText ? Math.round(cr.debugValueText.width * 10) / 10 : -1,
-      childValueTextW: cr && cr.debugValueText
-        ? Math.round(cr.debugValueText.implicitWidth * 10) / 10 : -1,
-      childValueX: cr && cr.debugValueText ? Math.round(cr.debugValueText.x * 10) / 10 : -1,
-      childUnit: cr && cr.itm ? String(cr.itm.unit ?? "") : "",
-      childSlotMs: cr ? cr.slotMotionMs : 0,
-      guardDisabledKeys: Object.keys(Menu.guardDisabled).join("|"),
-      childUid: cr && cr.itm ? String(cr.itm.uid ?? "") : "",
-      childGuardDisabled: cr && cr.itm ? Menu.guardDisabled[String(cr.itm.uid ?? "")] : null,
-      childModelSelectable: cr && cr.itm ? cr.itm.selectable : null,
-      childDisabled: cr && cr.itm ? Menu.isDisabled(cr.itm) : false,
-      childUnavailable: cr && cr.itm ? Menu.isUnavailable(cr.itm) : false,
-      childSelectable: cr ? cr.selectable === true : false,
-      childEnabled: cr ? cr.enabled === true : false,
-      childActive: cr && cr.itm ? String(cr.itm.active ?? "") : "",
-      childType: cr ? cr.ptype : "",
-      childOptionCount: cr ? cr.optionCount : -1,
-      childOptionIndex: cr ? cr.optionIndex : -1,
-      childChosenIndex: cr ? cr.chosenIndex : -1,
-      childOptions: JSON.stringify(opts.map(function(o, i) {
-        return { i: i, label: String((o && o.label) ?? ""),
-          value: String((o && o.value) ?? ""),
-          chosen: String((o && o.value) ?? "") === optVal }
-      })),
-      childExpanded: cr ? cr.expanded === true : false,
-      childIsGroup: cr ? cr.isGroup === true : false,
-      childDropdownOpen: cr ? cr.dropdownOpen === true : false,
-      childIndexInner: cr ? cr.childIndex : -1,
-      childGroupKids: cr && cr.groupChildren ? cr.groupChildren.length : 0,
-      deepIdx: dr ? dr.childIndex : -1,
-      deepLabel: dr && dr.itm ? String(dr.itm.label ?? "") : "",
-      deepExpanded: dr ? dr.expanded === true : false,
-      innerIdx: ir ? ir.childIndex : -1,
-      innerLabel: ir && ir.itm ? String(ir.itm.label ?? "") : "",
-      innerExpanded: ir ? ir.expanded === true : false,
-      innerExpandH: ir ? Math.round(ir.expandSlotH * 10) / 10 : -1,
-      innerSlotY: ir ? Math.round(ir.debugSlotY * 10) / 10 : -1,
-      innerSlotH: ir ? Math.round(ir.debugSlotH * 10) / 10 : -1,
-      innerMainBottom: ir && ir.debugMainLine
-        ? Math.round((ir.debugMainLine.y + ir.debugMainLine.height) * 10) / 10 : -1,
-      innerNestedBarH: ir ? Math.round(ir.nestedBarH * 10) / 10 : -1,
-      innerFocusBarY: igv && igv.focusBar ? Math.round(igv.focusBar.y * 10) / 10 : -1,
-      innerFocusBarH: igv && igv.focusBar ? Math.round(igv.focusBar.height * 10) / 10 : -1,
-      innerGroupH: igv ? Math.round(igv.height * 10) / 10 : -1,
-      innerGroupImplicit: igv ? Math.round(igv.implicitHeight * 10) / 10 : -1,
-      innerColH: igv && igv.groupCol ? Math.round(igv.groupCol.height * 10) / 10 : -1,
-      innerRowY: ir ? Math.round(ir.y * 10) / 10 : -1,
-      innerEditorH: ir ? Math.round(ir.debugEditorH * 10) / 10 : -1,
-      innerSlotMs: ir ? ir.slotMotionMs : 0,
-      innerBarH: igv ? Math.round(igv.focusBarH * 10) / 10 : -1,
-      innerBox: igv ? Math.round(igv.boxNeed * 10) / 10 : -1,
-      childDescH: cr ? Math.round(cr.descSlotH * 10) / 10 : 0,
-      childExpandH: cr ? Math.round(cr.expandSlotH * 10) / 10 : 0,
-      childFlowIdx: cr && cr.isFlow ? cr.flowIndex : -1,
-      childBuilds: cr ? cr.debugExpBuilds : -1,
-      childGhostLabels: cr ? cr.debugGhostLabels : "",
-      pushProg: gv ? Math.round(gv.pushProgress * 1000) / 1000 : -1,
-      boxTarget: gv ? Math.round(gv.boxTarget * 10) / 10 : -1,
-      curY: list.currentItem ? Math.round(list.currentItem.y * 10) / 10 : -1,
-      curH: list.currentItem ? Math.round(list.currentItem.height * 10) / 10 : -1,
-      childMainBottom: cr && cr.debugMainLine
-        ? Math.round((cr.debugMainLine.y + cr.debugMainLine.height) * 10) / 10 : -1,
-      childSlotY: cr ? Math.round(cr.debugSlotY * 10) / 10 : -1,
-      childSlotH: cr ? Math.round(cr.debugSlotH * 10) / 10 : -1,
-      childEditorH: cr ? Math.round(cr.debugEditorH * 10) / 10 : -1,
-      grpBarY: gv && gv.focusBar ? Math.round(gv.focusBar.y * 10) / 10 : -1,
-      grpBarH: gv && gv.focusBar ? Math.round(gv.focusBar.height * 10) / 10 : -1,
-      grpBarOpacity: gv && gv.focusBar
-        ? Math.round(gv.focusBar.opacity * 100) / 100 : -1,
-      grpBarVisible: gv && gv.focusBar ? gv.focusBar.visible : false,
-      grpColY: gv && gv.groupCol ? Math.round(gv.groupCol.y * 10) / 10 : -1,
-      focusRestH: gv ? Math.round(gv.focusRestH * 10) / 10 : 0,
-      focusBarH: gv ? Math.round(gv.focusBarH * 10) / 10 : 0,
-      liveExtra: gv ? Math.round(gv.liveExtra * 10) / 10 : 0,
-      topHalf: gv ? gv.topHalf : false,
-      pushUp: gv ? Math.round(gv.pushUp * 10) / 10 : 0,
-      roomAbove: gv ? Math.round(gv.roomAbove * 10) / 10 : 0,
-      roomBelow: gv ? Math.round(gv.roomBelow * 10) / 10 : 0,
-      overflow: gv ? Math.round(gv.overflow * 10) / 10 : 0,
-      boxNeed: gv ? Math.round(gv.boxNeed * 10) / 10 : 0,
-      animRunning: list.debugAnimRunning,
-      sweepMs: list.debugSweepMs,
-      pursuitIdx: list.debugPursuitIdx,
-      followIdx: list.debugFollowIdx,
-      seatsInstant: list.debugSeatsInstant,
-      hlResizeMs: list.highlightResizeDuration,
-      // Spawn verdict for the last summon: whether the card was born at its
-      // own size or opened wearing the previous menu's box. `carried` true is
-      // the regression this whole record exists to catch.
-      spawn: panel.probeSpawn()
-    })
-  }
+  // Ground truth for `menu probe` lives in MenuPanelProbe: it samples live
+  // panel state and delegate geometry on demand only.
+  function probeSnapshot() { return panelProbe.probeSnapshot() }
+
 
   // Deep trace and frame-sync diagnostics live in MenuPanelFrameTrace; the
   // panel owns the trace ring and arm flags, the sampler owns the clocks.

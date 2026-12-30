@@ -20,3 +20,6 @@ MenuPanelKeyRoute 1.0 MenuPanelKeyRoute.qml
 MenuPanelHeightFlow 1.0 MenuPanelHeightFlow.qml
 MenuPanelViewTree 1.0 MenuPanelViewTree.qml
 MenuDebugIpc 1.0 MenuDebugIpc.qml
+MenuPanelResultFade 1.0 MenuPanelResultFade.qml
+MenuPanelActivation 1.0 MenuPanelActivation.qml
+MenuPanelProbe 1.0 MenuPanelProbe.qml
