@@ -471,6 +471,24 @@ adapter = "node-vm"
 owner = "default"
 
 [[target]]
+id = "app/file-manager/unit/file-manager-operations"
+file = "src/apps/file-manager/tests/unit/file-manager-operations.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
 id = "app/file-manager/unit/notification-timeout"
 file = "src/apps/file-manager/tests/unit/notification-timeout.test.mjs"
 category = "js-unit"
