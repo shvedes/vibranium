@@ -66,13 +66,35 @@ def metadata(component_dir):
     return out
 
 
+def _command_line(argv, first_line=False):
+    try:
+        res = _run(argv)
+    except OSError:
+        return "<unavailable>"
+    if res.returncode != 0:
+        return "<unavailable>"
+    text = res.stdout.strip()
+    if first_line:
+        return text.splitlines()[0] if text else "<empty>"
+    return text
+
+
 def _cmake_fingerprint(component_dir, cmake_targets):
-    """Stable identity for a CMake component: CMakeLists, its sources and
-    the shared src/lib sources it compiles (the pilot links them directly)."""
+    """Stable identity for a CMake component: the component sources, the
+    shared src/lib sources it compiles, the shared QML and icon trees it
+    copies into the artifact, and the compiler/Qt/CMake versions. Mirrors
+    the Make fingerprint's relevant inputs so shared-file or toolchain
+    changes cannot reuse an old CMake artifact."""
     root = os.path.abspath(component_dir)
     repo = os.path.dirname(os.path.dirname(os.path.dirname(root)))
-    paths = []
-    for base in (root, os.path.join(repo, "src", "lib")):
+    trees = (
+        (root, ""),
+        (os.path.join(repo, "src", "lib"), "src/lib"),
+        (os.path.join(repo, "qml", "Vibranium", "Common"), "qml/Vibranium/Common"),
+        (os.path.join(repo, "shell", "assets", "icons"), "shell/assets/icons"),
+    )
+    entries = {}
+    for base, prefix in trees:
         if not os.path.isdir(base):
             continue
         for cur, dirs, names in os.walk(base):
@@ -81,21 +103,36 @@ def _cmake_fingerprint(component_dir, cmake_targets):
             for name in sorted(names):
                 if name.endswith((".o", ".a", ".so", ".pyc")):
                     continue
-                paths.append(os.path.join(cur, name))
+                path = os.path.join(cur, name)
+                rel = os.path.relpath(path, base)
+                label = "component/" + rel if not prefix else prefix + "/" + rel
+                entries[label] = path
     h = hashlib.sha256()
-    for path in sorted(paths):
-        rel = os.path.relpath(path, repo)
-        h.update(rel.encode("utf-8"))
+    for label in sorted(entries):
+        h.update(label.encode("utf-8"))
         h.update(b"\0")
         try:
-            with open(path, "rb") as fh:
+            with open(entries[label], "rb") as fh:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     h.update(chunk)
         except OSError:
             h.update(b"<unreadable>")
         h.update(b"\0")
+    cxx = os.environ.get("CXX") or "c++"
+    h.update(("cxx=" + cxx
+              + "\0machine=" + _command_line([cxx, "-dumpmachine"])
+              + "\0version=" + _command_line([cxx, "--version"], first_line=True)
+              + "\0cmake=" + _command_line(["cmake", "--version"], first_line=True)
+              + "\0").encode("utf-8"))
+    pkg_config = os.environ.get("PKG_CONFIG") or "pkg-config"
+    for package in ("Qt6Core", "Qt6Gui", "Qt6Qml", "Qt6Quick", "Qt6DBus",
+                    "Qt6Network", "Qt6Concurrent", "gio-2.0", "gio-unix-2.0",
+                    "libsystemd", "libpulse"):
+        h.update(("pkg:" + package + "="
+                  + _command_line([pkg_config, "--modversion", package])
+                  + "\0").encode("utf-8"))
     h.update(("cmake-targets=" + ",".join(cmake_targets)).encode("utf-8"))
-    return h.hexdigest(), "\n".join(sorted(paths))
+    return h.hexdigest(), "\n".join(sorted(entries))
 
 
 def metadata_cmake(produces):

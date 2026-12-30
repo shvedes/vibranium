@@ -364,7 +364,10 @@ being assumed compatible.
   cache and resolve in ~0.05–0.27 s warm (File Manager cold build ~31 s).
   Suites receive binaries only through the run's artifact plan
   (`VIBRANIUM_*_BACKEND` env), never from a developer build dir;
-  `lib/nativebuild.sh` is a thin copy adapter onto the same manager.
+  `lib/nativebuild.sh` is a thin copy adapter onto the same manager. The
+  Text Editor standalone suite also asks the same manager for the retained
+  Make build while that Makefile exists, so the pilot's two `main.cpp`
+  registration paths stay covered without any suite compiling directly.
   `--cache-mode cold|off` disables reuse; a cache hit is reported as a
   hit, never as a fresh compile.
 - **Probes are condition-driven.** Fixed `sleep`s and one-turn samples were

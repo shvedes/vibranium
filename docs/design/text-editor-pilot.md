@@ -129,3 +129,11 @@ The pre-registered criteria applied:
   `tools/test-runner/manifest.py` — generic CMake builder support and catalog
   generation.
 * `tools/mutation/text_editor.py` — named mutation budget/tooling.
+
+## Retained Make build during the pilot
+
+The per-component Makefile stays until packaging proves the CMake package
+build. While both exist, the standalone Text Editor suite prepares and runs
+against both the declared CMake artifact and the retained Make build (the
+latter through the same artifact manager, with `--builder make` semantics),
+so the two `main.cpp` registration paths stay covered and cannot drift.
