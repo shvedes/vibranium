@@ -15,6 +15,7 @@ if [[ -x $QMLLINT_BIN ]]; then
     FileManagerNetworkDialog.qml
     FileManagerPaneTabBar.qml
     FileManagerPreviewPane.qml
+    FileManagerPromptCard.qml
     FileManagerRootWarningBanner.qml
     FileManagerSettingsDialog.qml
     FileManagerStatusBar.qml
