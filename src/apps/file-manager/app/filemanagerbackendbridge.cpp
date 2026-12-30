@@ -130,7 +130,9 @@ QJSValue listingEntryToJsValue(QQmlEngine *engine, const ListingEntry &entry)
     QJSValue object = engine->newObject();
     object.setProperty(QStringLiteral("name"), QJSValue(facts.name));
     object.setProperty(QStringLiteral("path"), QJSValue(facts.path));
-    if (entry.standard) {
+    // Only local entries have raw path bytes. Remote entries keep their URI
+    // path as identity instead of an empty path key shadowing it.
+    if (entry.standard && !facts.pathBytes.isEmpty()) {
         object.setProperty(QStringLiteral("pathKey"),
                            QJSValue(QString::fromLatin1(pathKeyOf(facts.pathBytes))));
     }

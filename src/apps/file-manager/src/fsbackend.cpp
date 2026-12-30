@@ -1384,8 +1384,11 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
             return failure;
         if (RemoteService::isRemoteUri(displayPathText(root))
             || DeviceService::isAdminPath(displayPathText(root))) {
-            return Reply::ok(QJsonObject{{QStringLiteral("available"), false},
-                                         {QStringLiteral("entries"), QJsonObject{}}});
+            return Reply::ok(QJsonObject{
+                {QStringLiteral("available"), false},
+                {QStringLiteral("entries"), QJsonObject{}},
+                {QStringLiteral("summary"), QJsonObject{}},
+            });
         }
         GitSignProbe probe;
         probeGitSigns(root, cancel, kGitSignsDeadlineMs, &probe);
@@ -1429,9 +1432,12 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
                 if (status == GitSignNone && staged == GitSignNone
                     && unstaged == GitSignNone)
                     continue;
-                const QByteArray absolute = probe.workdir == "/"
-                    ? QByteArrayLiteral("/") + key
-                    : probe.workdir + '/' + key;
+                // Address the entry through the folder the user opened, not
+                // the resolved workdir: a repository reached through a symlink
+                // keeps its visible path identity.
+                const QByteArray absolute = root == "/"
+                    ? QByteArrayLiteral("/") + relative
+                    : root + '/' + relative;
                 QJsonObject item;
                 item.insert(QStringLiteral("path"), displayPathText(absolute));
                 item.insert(QStringLiteral("name"), displayNameText(nameRawPath(absolute)));
@@ -1447,8 +1453,16 @@ Reply FsBackend::handle(const QJsonObject &request, const CancelToken &cancel,
                 entries.insert(QString::fromLatin1(pathKeyOf(absolute)), item);
             }
         }
+        QJsonObject summary{
+            {QStringLiteral("staged"), double(probe.summary.staged)},
+            {QStringLiteral("unstaged"), double(probe.summary.unstaged)},
+            {QStringLiteral("untracked"), double(probe.summary.untracked)},
+            {QStringLiteral("conflicts"), double(probe.summary.conflicts)},
+            {QStringLiteral("restorable"), double(probe.summary.restorable)},
+        };
         return Reply::ok(QJsonObject{{QStringLiteral("available"), probe.available},
-                                     {QStringLiteral("entries"), entries}});
+                                     {QStringLiteral("entries"), entries},
+                                     {QStringLiteral("summary"), summary}});
     }
     if (command == QLatin1String("gitStage")
         || command == QLatin1String("gitUnstage")
@@ -2471,7 +2485,12 @@ Reply FsBackend::_search(const QJsonObject &request, const CancelToken &cancel,
     if (!directory.isOpen())
         return Reply::fail(QStringLiteral("unreadable"),
                            QStringLiteral("Could not read the search root"));
-    if (!cancel.cancelled())
+    // Search walks are interactive and stream first hits; a dirty repository
+    // must not delay them when Git signs are disabled. Existing callers that
+    // omit the flag keep the historical probe behavior.
+    const bool probeSigns = !request.contains(QStringLiteral("gitSigns"))
+        || request.value(QStringLiteral("gitSigns")).toBool();
+    if (probeSigns && !cancel.cancelled())
         probeGitSigns(root, cancel, kGitSignsDeadlineMs, &search.gitSigns);
     searchDirectory(directory, root, QByteArray(), QString(), 0, query, showHidden,
                     limit, search, cancel);
