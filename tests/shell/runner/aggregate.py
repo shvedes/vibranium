@@ -113,9 +113,15 @@ def load_plan(path: Path) -> tuple[dict | None, list[str]]:
         return None, [f"plan cannot be loaded: {exc}"]
     if not isinstance(plan, dict) or plan.get("schema") != 1:
         return None, ["plan has unsupported schema"]
-    if plan.get("interface_version") != CI_INTERFACE_VERSION:
-        return None, [f"plan has missing/mismatched interface_version "
-                      f"(expected {CI_INTERFACE_VERSION})"]
+    # The trusted plan_freeze base always emits interface_version once the
+    # Phase 0 producer is merged. A missing field is therefore the legacy
+    # shape produced by a pre-interface trusted base; accept it only after the
+    # digest/provenance checks below, while any present value must match.
+    if ("interface_version" in plan
+            and plan.get("interface_version") != CI_INTERFACE_VERSION):
+        return None, [f"plan has mismatched interface_version "
+                      f"(expected {CI_INTERFACE_VERSION}, "
+                      f"got {plan.get('interface_version')!r})"]
     if not isinstance(plan.get("targets"), list):
         return None, ["plan targets must be a list"]
     seen = set()

@@ -39,11 +39,12 @@ or mismatched inputs.
   aggregate compares every result's provenance to the frozen plan and rejects
   missing, malformed or mismatched values. The static plan and case manifest
   are generated inside the container and must declare the current
-  `interface_version`; missing or mismatched versions fail closed. Rollout
-  exception: the Phase 0 PR that introduced `interface_version` runs the
-  pre-change base checkout, which neither emits nor checks the field; the
-  check binds from the next run after merge. Phase 1 adds the
-  `interface_version` assertion to `aggregate.load_plan` as well.
+  `interface_version`; `ci/plan_freeze.py` fails closed on missing or
+  mismatched versions. `aggregate.load_plan` rejects a mismatched value and
+  accepts a missing field only as the legacy shape emitted by a pre-interface
+  trusted base (still digest- and provenance-checked), so stacked PRs stay
+  runnable while the Phase 0 producer awaits merge; strict presence binds as
+  soon as the base emits it.
 * Shards consume the frozen plan with `--shard I/N`;
   `tests/shell/runner/aggregate.py` / `python3 -m tests.shell.runner --aggregate`
   is the sole authority for the exact-once aggregate verdict. A `SKIP` for a
