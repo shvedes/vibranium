@@ -8,6 +8,7 @@ import "../Vibranium/Common/Ui/NowPlaying.js" as NP
 import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
 import "YtMusicPlayback.js" as Playback
 import "YtMusicBrowse.js" as Browse
+import "YtMusicPageLayout.js" as Layout
 import "YtMusicHidden.js" as Hidden
 
 // The YT Music controller: the single owner between the resident
@@ -180,63 +181,6 @@ Item {
   readonly property bool canDislike: true
   readonly property bool hasPlays: true
   readonly property bool canEditPlaylist: root.accountWrites
-  // Recent searches (frontend-owned, persisted via the backend
-  // recentSearches setting): newest first, deduped by query+type,
-  // capped. Entries normalize to {q, t} (query + search type);
-  // legacy plain strings read as type "all".
-  readonly property var recentSearches: {
-    const v = root.settings.recentSearches
-    if (!Array.isArray(v)) return []
-    const out = []
-    for (let i = 0; i < v.length; i++) {
-      const entry = root._recentEntry(v[i])
-      if (entry !== null) out.push(entry)
-    }
-    return out
-  }
-  // The recents page projects these as typed sections in chip
-  // order (songs list, collection tiles,...), like All results.
-  readonly property var recentSections: Browse.recentSections(
-    root.recentSearches, root.searchTypeList)
-
-  function _recentEntry(value) {
-    return Browse.recentEntry(value, root._normalizeSearchType)
-  }
-
-  function _recordRecentSearch(query, type) {
-    const next = Browse.recordRecent(root.recentSearches, query,
-      type !== null && type !== undefined ? type : root.searchType,
-      root._normalizeSearchType)
-    if (next !== null) root.setSetting("recentSearches", next)
-  }
-
-  function removeRecentSearch(entry) {
-    const next = Browse.removeRecent(root.recentSearches,
-      entry !== null && entry !== undefined && typeof entry === "object"
-        ? entry : String(entry ?? ""), root._normalizeSearchType)
-    if (next !== null) root.setSetting("recentSearches", next)
-  }
-
-  // "All" clears everything; any other type clears only its own.
-  function clearRecentSearches(type) {
-    root.setSetting("recentSearches", Browse.clearRecent(root.recentSearches, type))
-  }
-
-  // Recents as the page shows them for a chip: every type grouped
-  // for "all", only that type's section otherwise (live binding).
-  function recentSectionsFor(type) {
-    return Browse.recentSectionsFor(root.recentSections, type)
-  }
-
-  function submitRecentSearch(entry) {
-    const norm = root._recentEntry(
-      entry !== null && entry !== undefined && typeof entry === "object"
-        ? entry : String(entry ?? ""))
-    if (norm === null) return
-    root.setSearchType(norm.t)
-    root.editSearchQuery(norm.q)
-    root.runSearch(true)
-  }
   readonly property string playbackUnavailableText: root.canPlay ? ""
     : Playback.playbackUnavailableText(root.capabilities)
   readonly property bool backendReady: root.backend !== null && root.backend.ready === true
@@ -1636,1201 +1580,12 @@ Item {
     return Browse.trimSections(sections, limit)
   }
 
-  // Home (paginated: the backend returns home in pages of
-  // shelves; `homeContinuation` scopes to kind+params, so appends
-  // must send it back with the same homeMoodParams they came from)
-  property var homeSections: []
-  property string homeTitle: ""
-  property bool homeLoading: false
-  property bool homeLoaded: false
-  property string homeContinuation: ""
-  // A page beyond the first is in flight (the first-page skeleton
-  // belongs to homeLoading alone) / the last page failed and the
-  // footer offers a retry (never a page-level error for appends).
-  property bool homeAppending: false
-  property bool homePageFailed: false
-  // Render model for HomePage, kept in sync incrementally: a
-  // pure append to homeSections appends to the model, so existing
-  // section delegates keep their identity and the scroll position
-  // is untouched; any wholesale replacement resets the model.
-  property ListModel homeSectionModel: ListModel {}
-  property var _homeSectionsRendered: []
-
-  function _syncHomeSectionModel() {
-    const secs = Array.isArray(root.homeSections) ? root.homeSections : []
-    const prev = root._homeSectionsRendered
-    let appendOnly = secs.length >= prev.length
-    for (let i = 0; appendOnly && i < prev.length; i++)
-      appendOnly = secs[i] === prev[i]
-    if (!appendOnly) root.homeSectionModel.clear()
-    for (let i = appendOnly ? prev.length : 0; i < secs.length; i++)
-      root.homeSectionModel.append({ section: secs[i] })
-    root._homeSectionsRendered = secs.slice()
-  }
-
-  onHomeSectionsChanged: root._syncHomeSectionModel()
-
-  // Mood chips of the current home reply (info.chips); tapping one
-  // re-browses home with its params (deselectParams to leave it).
-  property var homeInfo: ({})
-  property string homeMoodParams: ""
-
-  function tapHomeChip(chip) {
-    if (chip === null || chip === undefined) return
-    const wasSelected = chip.selected === true
-    root.homeMoodParams = wasSelected
-      ? String(chip.deselectParams ?? "") : String(chip.params ?? "")
-    // The selection flips locally now; the sections themselves
-    // fade out in HomePage (like tab switches) and clear at fade
-    // zero if this load is still in flight — see
-    // _clearHomeSectionsForSwitch.
-    const chips = Array.isArray(root.homeInfo.chips) ? root.homeInfo.chips : []
-    // Identity never matches: an array model's modelData is a
-    // copy of the element, not the element itself — match the
-    // chip by its params+title instead, or every chip would
-    // deselect and the Home pill would light during the load.
-    const sameChip = function(c) {
-      return String(c.params ?? "") === String(chip.params ?? "")
-        && String(c.title ?? "") === String(chip.title ?? "")
-    }
-    root.homeInfo = Object.assign({}, root.homeInfo, {
-      chips: chips.map(function(c) {
-        return Object.assign({}, c,
-          { selected: !wasSelected && sameChip(c) })
-      }) })
-    root.homeContinuation = ""
-    root.loadHome()
-  }
-
-  // HomePage's fade-out landing edge: drop the outgoing sections
-  // for the skeleton. Only called while a switch load is still
-  // in flight, so a reply that already replaced them stands.
-  function _clearHomeSectionsForSwitch() {
-    root.homeSections = []
-  }
-
-  function loadHome() {
-    const token = root._gate("home")
-    root.homeLoading = true
-    root.homeAppending = false
-    root.homePageFailed = false
-    root.homeContinuation = ""
-    const args = root._browseArgs("home", "", "", "")
-    if (root.homeMoodParams !== "") args.params = root.homeMoodParams
-    root._call("browse", args,
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.homeLoading = false
-        root.homeLoaded = true
-        root.homeTitle = String(result.title ?? "")
-        root.homeInfo = result.info !== null && result.info !== undefined
-          && typeof result.info === "object" ? result.info : ({})
-        root.homeSections = root._sections(result)
-        root.homeContinuation = String(result.continuation ?? "")
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.homeLoading = false
-        root._fail(error)
-      })
-  }
-
-  // Next home page, appended (never replacing): same RequestGate
-  // scope as loadHome, so a chip change or reload retires an
-  // in-flight page. One append in flight at a time; a failure
-  // keeps the continuation for the footer's retry.
-  function loadMoreHome() {
-    if (root.homeLoading || root.homeAppending
-        || root.homeContinuation === "") return
-    const token = root._gate("home")
-    const continuation = root.homeContinuation
-    root.homeAppending = true
-    root.homePageFailed = false
-    const args = root._browseArgs("home", "", "", continuation)
-    if (root.homeMoodParams !== "") args.params = root.homeMoodParams
-    root._call("browse", args,
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.homeAppending = false
-        root.homeSections = root.homeSections.concat(root._sections(result))
-        root.homeContinuation = String(result.continuation ?? "")
-      },
-      function(error) {
-        void error
-        if (!root._gateOk(token)) return
-        root.homeAppending = false
-        root.homePageFailed = true
-      })
-  }
-
-  // Search (paginated through the reply continuation)
-  property string searchQuery: ""
-  // One of all|songs|videos|artists|albums|playlists ("songs" is
-  // the default); sent as browse arg `searchType` on every search.
-  // Switching types re-runs through the same RequestGate scope, so
-  // a stale reply can never land on the new type.
-  property string searchType: "songs"
-  property var searchItems: []
-  // All-mode keeps the backend section structure (titles, more
-  // targets, per-section item kinds) for the sectioned results
-  // view; other modes leave it empty and use searchItems.
-  property var searchSections: []
-  property string searchContinuation: ""
-  property bool searchLoading: false
-  // Append (load-more) is NOT the initial loading flag: flipping
-  // searchLoading swapped the whole results view to its skeleton
-  // mid-scroll. Initial loads show the skeleton; appends keep the
-  // loaded results on screen and only the footer button reacts.
-  property bool searchAppending: false
-  property bool searchDone: false
-  property var _searchToken: null
-  property string _activeSearch: ""
-  property string _activeSearchType: "songs"
-
-  function editSearchQuery(text) {
-    root.searchQuery = String(text ?? "")
-  }
-
-  function _looksLikeMusicUri(query) {
-    return Browse.looksLikeMusicUri(query)
-  }
-
-  function openUri(uri) {
-    const token = root._gate("uri")
-    root._call("resolveUri", { uri: uri }, function(target) {
-      if (!root._gateOk(token)) return
-      if (target.kind === "home") root.setPage("home")
-      else if (target.kind === "track") root.openPage(target)
-      else root.openItem(target)
-    }, function(error) {
-      if (root._gateOk(token)) root._fail(error)
-    })
-  }
-
-  // Enter in the field: the typed query is the final one.
-  function submitSearch() {
-    root.runSearch(true)
-  }
-
-  // Opening a result while on the search page commits the query
-  // those results belong to (the last preview that landed), even
-  // when the user never pressed Enter or picked a suggestion.
-  function _recordActiveSearch() {
-    if (root.page !== "search") return
-    const q = String(root._activeSearch ?? "").trim()
-    if (q === "") return
-    const t = root._normalizeSearchType(root._activeSearchType)
-    const front = root.recentSearches[0]
-    if (front !== undefined && front.q === q && front.t === t) return
-    root._recordRecentSearch(q, t)
-  }
-
-  function setSearchType(type) {
-    const next = root._normalizeSearchType(type)
-    if (next === root.searchType) return
-    root.searchType = next
-    // Instant mode switch: drop the previous type's results now so
-    // the new mode's skeleton fills the view while loading,
-    // instead of rendering stale items in the new layout.
-    root.searchItems = []
-    root.searchSections = []
-    root.searchContinuation = ""
-    root.searchDone = false
-    root.runSearch()
-  }
-
-  // Only committed searches enter the recents: typing previews
-  // through the debounce keep commitRecent falsy, while Enter,
-  // a picked suggestion/recent and opening a result (see
-  // _recordActiveSearch) pass/record true. Intermediate queries
-  // typed past mid-word never land in the history.
-  function runSearch(commitRecent) {
-    const query = root.searchQuery.trim()
-    const uri = root._looksLikeMusicUri(query)
-    const token = root._gate("search")
-    root._searchToken = token
-    if (query === "" || uri) {
-      RequestGate.invalidate(token)
-      root._call("cancelRead", { replaceKey: "search" }, null, function() { })
-      root.searchItems = []
-      root.searchSections = []
-      root.searchContinuation = ""
-      root.searchLoading = false
-      root.searchAppending = false
-      root.searchDone = false
-      root._activeSearch = ""
-      root._activeSearchType = root._normalizeSearchType(root.searchType)
-      if (uri && commitRecent === true) root.openUri(query)
-      return
-    }
-    root._activeSearch = query
-    root._activeSearchType = root._normalizeSearchType(root.searchType)
-    root.searchAppending = false
-    root.searchLoading = true
-    root._call("browse", root._browseArgs("search", "", query, "", root._activeSearchType),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.searchLoading = false
-        root.searchDone = true
-        root.searchItems = root._trimFront(root._flatten(root._sections(result)),
-          root.searchResidentLimit)
-        root.searchSections = root._activeSearchType === "all"
-          ? root._trimSections(root._sections(result), root.searchResidentLimit)
-          : []
-        if (commitRecent === true)
-          root._recordRecentSearch(query, root._activeSearchType)
-        root.searchContinuation = String(result.continuation ?? "")
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.searchLoading = false
-        root.searchDone = true
-        root._fail(error)
-      })
-  }
-
-  function loadMoreSearch() {
-    if (root.searchLoading || root.searchAppending || !root.searchDone
-        || root.searchContinuation === ""
-        || root._searchToken === null || !root._gateOk(root._searchToken))
-      return
-    const token = root._searchToken
-    root.searchAppending = true
-    root._call("browse",
-      root._browseArgs("search", "", root._activeSearch, root.searchContinuation,
-        root._activeSearchType),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.searchAppending = false
-        root.searchItems = root._trimFront(root._dedupeAppend(root.searchItems,
-          root._flatten(root._sections(result))), root.searchResidentLimit)
-        if (root._activeSearchType === "all")
-          root.searchSections = root._trimSections(
-            root.searchSections.concat(root._sections(result)),
-            root.searchResidentLimit)
-        root.searchContinuation = String(result.continuation ?? "")
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.searchAppending = false
-        root._fail(error)
-      })
-  }
-
-  // Detail (artist / album / playlist)
-  property var detailItem: null
-  property var detail: null
-  // Initial-load flag only: the page skeleton keys off it. Append
-  // (load-more) uses detailAppending so paging never swaps the
-  // loaded page out for its skeleton mid-scroll.
-  property bool detailLoading: false
-  property bool detailAppending: false
-  // Share one budget across detail and generic browse pages. A small
-  // recently visited page can reopen immediately during revalidation;
-  // the backend disk cache handles older and oversized pages.
-  property var _browsePageCache: BoundedCache.create(12, 1200)
-  property int _browseRepliesSinceTrim: 0
-
-  Timer {
-    id: browseReclaimTimer
-    interval: 2500
-    onTriggered: {
-      if (root.detailLoading || root.detailAppending
-          || root.genericPageLoading || root.genericAppending) return
-      root._browseRepliesSinceTrim = 0
-      root.backend?.reclaimMemory()
-    }
-  }
-
-  function _browseReplyReceived() {
-    if (++root._browseRepliesSinceTrim >= 4) browseReclaimTimer.restart()
-  }
-
-  function _detailKey(item) {
-    return "detail|" + String(item !== null && item !== undefined
-        ? (item.kind ?? "playlist") : "playlist") + "|"
-      + String(item !== null && item !== undefined ? (item.id ?? "") : "")
-  }
-
   function _genericKey(item) {
     return "page|" + String(item !== null && item !== undefined
         ? (item.kind ?? "page") : "page") + "|"
       + String(item !== null && item !== undefined ? (item.id ?? "") : "") + "|"
       + String(item !== null && item !== undefined ? (item.params ?? "") : "")
   }
-
-  function _cachePage(key, page) {
-    if (page === null || page === undefined) return
-    let weight = 1
-    for (const section of page.sections ?? [])
-      weight += 1 + (section.items?.length ?? 0)
-    BoundedCache.put(root._browsePageCache, key, page, weight)
-  }
-
-  function _cacheForgetAll() {
-    BoundedCache.clear(root._browsePageCache)
-  }
-  property string _detailReturnPage: "home"
-  // Detail-to-detail navigation stack (Artist -> Album ->...):
-  // Back pops the previous detail instead of jumping straight to
-  // the tab the FIRST detail was opened from.
-  property var _detailStack: []
-  // The artist whose page frames the current detail stack, when
-  // any: the open artist page itself, or an album reached through
-  // one (the stack's nearest artist entry). Lists suppress their
-  // stacked artist line for this artist (it would only repeat the
-  // page framing).
-  readonly property string contextArtistId: {
-    if (root.page !== "detail" || root.detailItem === null
-        || root.detailItem === undefined) return ""
-    if (String(root.detailItem.kind ?? "") === "artist")
-      return String(root.detailItem.id ?? "")
-    if (String(root.detailItem.kind ?? "") === "album") {
-      for (let i = root._detailStack.length - 1; i >= 0; i--) {
-        if (String(root._detailStack[i].kind ?? "") === "artist")
-          return String(root._detailStack[i].id ?? "")
-      }
-    }
-    return ""
-  }
-  // Disc layouts per album (albumDiscs): browseId -> per-disc track
-  // counts ([13, 13]); [] when the backend found no confident layout.
-  // YouTube Music itself has no disc numbers (backend album_discs.h).
-  property var _albumDiscLayouts: BoundedCache.create(64)
-  property var _albumDiscRequests: new Set()
-  property var _currentAlbumDiscs: null
-  readonly property var detailDiscLayout: {
-    if (root.detail === null || root.detailItem === null
-        || String(root.detailItem.kind ?? "") !== "album") return []
-    return root._currentAlbumDiscs?.browseId === root.detailItem.id
-      ? root._currentAlbumDiscs.discs : []
-  }
-  // The open detail with disc facts applied: album tracks carry
-  // discNumber and a per-disc trackNumber, so rows, playback and
-  // download tags all see the same numbering. The New Episodes
-  // playlist also hides locally played episodes here, like the
-  // library segment.
-  readonly property bool detailIsNewEpisodes: root.isNewEpisodesSource(root.detailItem)
-  readonly property var detailView: {
-    const view = root._withDiscs(root.detail, root.detailDiscLayout)
-    if (!root.detailIsNewEpisodes || view === null || view === undefined
-        || !Array.isArray(view.sections)) return view
-    return root._withoutPlayedEpisodesPage(view)
-  }
-  onDetailChanged: root._requestAlbumDiscs()
-
-  function _withDiscs(detail, layout) {
-    if (detail === null || detail === undefined || !Array.isArray(layout) || layout.length < 2
-        || !Array.isArray(detail.sections)) return detail
-    const total = layout.reduce((sum, n) => sum + Number(n), 0)
-    let count = 0
-    for (const section of detail.sections)
-      for (const item of (section.items ?? []))
-        if (String(item.kind ?? "track") === "track") count++
-    if (count !== total) return detail
-    let running = 0
-    const sections = detail.sections.map(function(section) {
-      const items = (section.items ?? []).map(function(item) {
-        if (String(item.kind ?? "track") !== "track") return item
-        running++
-        // YouTube's continuous album index when present (stable even
-        // if rows are hidden), else the loaded position.
-        const global = Number(item.trackNumber) > 0 ? Number(item.trackNumber) : running
-        let disc = 0
-        let before = 0
-        while (disc < layout.length && global > before + Number(layout[disc])) {
-          before += Number(layout[disc])
-          disc++
-        }
-        if (disc >= layout.length) return item
-        return Object.assign({}, item, { discNumber: disc + 1, trackNumber: global - before })
-      })
-      return Object.assign({}, section, { items: items })
-    })
-    return Object.assign({}, detail, { sections: sections })
-  }
-
-  function _requestAlbumDiscs() {
-    if (root.detail === null || root.detailItem === null
-        || String(root.detailItem.kind ?? "") !== "album") return
-    const browseId = String(root.detailItem.id ?? "")
-    const title = String(root.detail.title ?? "")
-    const artist = String(root.detail.info?.artist ?? "")
-    if (!browseId.startsWith("MPRE") || title === "" || artist === ""
-        || String(root.detail.continuation ?? "") !== "") return
-    let trackCount = 0
-    for (const section of root.detail.sections ?? []) {
-      for (const item of section.items ?? []) {
-        if (String(item.kind ?? "track") === "track") trackCount++
-      }
-    }
-    if (trackCount < 2) return
-    const key = browseId + "|" + trackCount
-    const hit = BoundedCache.get(root._albumDiscLayouts, key)
-    if (hit !== undefined) {
-      root._currentAlbumDiscs = hit
-      return
-    }
-    if (root._albumDiscRequests.has(key)) return
-    root._albumDiscRequests.add(key)
-    root._call("albumDiscs", { browseId: browseId, title: title, artist: artist,
-                               trackCount: trackCount },
-      function(result) {
-        root._albumDiscRequests.delete(key)
-        // A transient failure leaves the album eligible for a later lookup.
-        if (result.transient === true) return
-        const layout = { browseId: browseId,
-          discs: Array.isArray(result.discs) ? result.discs : [] }
-        BoundedCache.put(root._albumDiscLayouts, key, layout)
-        if (String(root.detailItem?.id ?? "") === browseId)
-          root._currentAlbumDiscs = layout
-      }, function() {
-        root._albumDiscRequests.delete(key)
-      })
-  }
-
-  readonly property var detailTracks: root._flattenKind(
-    root.detailView !== null ? (root.detailView.sections ?? []) : [], "track")
-  // Sections in backend order, titles intact: the detail page
-  // renders each section where the backend put it (heading when
-  // titled, its own tracks as rows, its own cards as a flow).
-  readonly property var detailSections: root.detailView !== null
-    && Array.isArray(root.detailView.sections) ? root.detailView.sections : []
-  readonly property string detailTitle: root.detail !== null && String(root.detail.title ?? "") !== ""
-    ? String(root.detail.title)
-    : (root.detailItem !== null ? String(root.detailItem.title ?? "") : "")
-  readonly property string detailContinuation: root.detail !== null
-    ? String(root.detail.continuation ?? "") : ""
-
-  function _pushDetailStack(item) {
-    const cur = root.page === "detail" ? root.detailItem
-      : root.page === "podcast" ? root.podcastItem
-      : root.page === "episode" ? root.episodeItem : null
-    if (cur !== null && cur !== undefined
-        && String(cur.id ?? "") !== String(item.id ?? "")) {
-      const entry = root._sessionEntry(cur)
-      if (entry !== null) {
-        // The live back stack also supplies the detail header before
-        // the refreshed page arrives.
-        entry.artworkUrl = String(cur.artworkUrl ?? "")
-        entry.subtitle = String(cur.subtitle ?? "")
-        root._detailStack = root._detailStack.concat([entry])
-      }
-    } else if (cur === null || cur === undefined) {
-      root._detailReturnPage = root.page
-      root._detailStack = []
-    }
-  }
-
-  // Resolve an unlinked byline name (search rows link only the
-  // primary artist; featuring credits arrive as plain text) to
-  // its artist page by an artists search, exact-name first.
-  function openArtistByName(name) {
-    const query = String(name ?? "").trim()
-    if (query === "") return
-    const token = root._gate("artistLookup")
-    root._call("browse",
-      root._browseArgs("search", "", query, "", "artists"),
-      function(result) {
-        if (!root._gateOk(token)) return
-        const items = root._flatten(root._sections(result))
-        const found = items.find(function(it) {
-          return String(it?.kind ?? "") === "artist"
-            && String(it?.title ?? it?.artist ?? "")
-              .trim().toLowerCase() === query.toLowerCase()
-        }) ?? items.find(function(it) {
-          return String(it?.kind ?? "") === "artist"
-        })
-        if (found !== null && found !== undefined) root.openItem(found)
-        else root.notify("Artist not found")
-      }, function(error) {
-        if (!root._gateOk(token)) return
-        if (error.code !== "superseded") root._fail(error)
-      })
-  }
-
-  function openItem(item) {
-    if (item === null || item === undefined) return
-    root._recordActiveSearch()
-    // Id shape wins over the declared kind: an MPSP id carried as
-    // an "artist" credit (episode tracks credit the show that
-    // way) is a podcast page, an MPED id an episode page — never
-    // the generic detail page those ids render empty on.
-    const idStr = String(item.id ?? "")
-    if (idStr.startsWith("MPSP") && String(item.kind ?? "") !== "podcast") {
-      root.openItem(Object.assign({}, item, { kind: "podcast" }))
-      return
-    }
-    if (idStr.startsWith("MPED") && String(item.kind ?? "") !== "episode") {
-      root.openItem(Object.assign({}, item, { kind: "episode" }))
-      return
-    }
-    const kind = String(item.kind ?? "track")
-    if (kind === "page") {
-      root.openPage(item)
-      return
-    }
-    if (kind === "track") {
-      root.playTracks([item], 0)
-      return
-    }
-    if (kind === "radio") {
-      root.startRadio(item)
-      return
-    }
-    if (kind === "playlist" && String(item.id ?? "").startsWith("RD")) {
-      root.startRadio(item)
-      return
-    }
-    if (kind === "podcast") {
-      root._pushDetailStack(item)
-      root.podcastItem = item
-      root.setPage("podcast")
-      root.loadPodcast(item)
-      return
-    }
-    if (kind === "episode") {
-      root._pushDetailStack(item)
-      root.episodeItem = item
-      root.setPage("episode")
-      root.loadEpisode(item)
-      return
-    }
-    root._pushDetailStack(item)
-    root.detailItem = item
-    root.setPage("detail")
-    root.loadDetail(item)
-  }
-
-  function loadDetail(item) {
-    const token = root._gate("detail")
-    const key = root._detailKey(item)
-    const hit = BoundedCache.get(root._browsePageCache, key)
-    root.detailAppending = false
-    if (hit !== undefined) {
-      // Warm open: show the cached page right away (no skeleton)
-      // and revalidate silently below.
-      root.detail = hit
-      root.detailLoading = false
-    } else {
-      root.detail = null
-      root.detailLoading = true
-    }
-    root._call("browse",
-      root._browseArgs(String(item.kind ?? "playlist"), String(item.id ?? ""), "", ""),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.detailLoading = false
-        const reply = Object.assign({}, result ?? ({}))
-        if (String(reply.title ?? "") === "")
-          reply.title = String(item.title ?? "")
-        if (!Array.isArray(reply.sections)) reply.sections = []
-        reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
-        root._browseReplyReceived()
-        const unchanged = hit !== undefined
-          && JSON.stringify(hit) === JSON.stringify(reply)
-        root._cachePage(key, unchanged ? hit : reply)
-        // Identical revalidation: keep the page object the user is
-        // already looking at - no delegate rebuild, no reflow.
-        if (!unchanged && root.detailItem !== null
-            && root._detailKey(root.detailItem) === key)
-          root.detail = reply
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.detailLoading = false
-        // A failed silent revalidation must not banner over a page
-        // that is already on screen from cache.
-        if (hit === undefined) root._fail(error)
-      })
-  }
-
-  function loadMoreDetail() {
-    if (root.detailLoading || root.detailAppending || root.detail === null
-        || root.detailContinuation === "" || root.detailItem === null)
-      return
-    const token = root._gate("detail")
-    const item = root.detailItem
-    root.detailAppending = true
-    root._call("browse",
-      root._browseArgs(String(item.kind ?? "playlist"), String(item.id ?? ""), "",
-        root.detailContinuation),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.detailAppending = false
-        if (root.detail === null) return
-        const merged = Object.assign({}, root.detail)
-        merged.sections = root._trimSections(
-          (root.detail.sections ?? []).concat(root._sections(result)),
-          root.detailResidentLimit)
-        merged.continuation = String(result.continuation ?? "")
-        root._browseReplyReceived()
-        root.detail = merged
-        // The cache now holds the merged page: a warm reopen shows
-        // everything loaded so far, continuation included.
-        root._cachePage(root._detailKey(item), merged)
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.detailAppending = false
-        root._fail(error)
-      })
-  }
-
-  function closeDetail() {
-    RequestGate.invalidateScope("ytMusic", "detail")
-    RequestGate.invalidateScope("ytMusic", "podcast")
-    RequestGate.invalidateScope("ytMusic", "episode")
-    root.detailLoading = false
-    root.detailAppending = false
-    root.podcastLoading = false
-    root.podcastAppending = false
-    root.episodeLoading = false
-    root._call("cancelRead", { replaceKey: "detail" }, null, function() { })
-    if (root._detailStack.length > 0) {
-      const prev = root._detailStack[root._detailStack.length - 1]
-      root._detailStack = root._detailStack.slice(0, -1)
-      const pk = String(prev.kind ?? "")
-      if (pk === "podcast") {
-        root.podcastItem = prev
-        root.setPage("podcast")
-        root.loadPodcast(prev)
-      } else if (pk === "episode") {
-        root.episodeItem = prev
-        root.setPage("episode")
-        root.loadEpisode(prev)
-      } else {
-        root.detailItem = prev
-        root.setPage("detail")
-        root.loadDetail(prev)
-      }
-      return
-    }
-    root._detailStack = []
-    root.setPage(root._detailReturnPage !== "" ? root._detailReturnPage : "home")
-  }
-
-  function closePodcast() { root.closeDetail() }
-  function closeEpisode() { root.closeDetail() }
-
-  // --- podcast show + episode pages -----------------------------------------
-
-  property var podcastItem: null
-  property var podcastReply: ({})
-  property bool podcastLoading: false
-  property bool podcastAppending: false
-  property string podcastContinuation: ""
-  readonly property var podcastInfo: root.podcastReply.info ?? ({})
-  readonly property var podcastEpisodes: {
-    const out = []
-    const sections = root.podcastReply.sections ?? []
-    for (let i = 0; i < sections.length; i++) {
-      const items = sections[i].items ?? []
-      for (let j = 0; j < items.length; j++) {
-        if (String(items[j].kind ?? "track") === "track")
-          out.push(items[j])
-      }
-    }
-    return out
-  }
-
-  function loadPodcast(item) {
-    if (item === null || item === undefined) return
-    const token = root._gate("podcast")
-    const id = String(item.podcastId ?? item.id ?? "")
-    if (id === "") return
-    const appending = root.podcastReply !== null
-      && root.podcastItem !== null && root.podcastItem !== undefined
-      && String(root.podcastItem.id ?? "") === id
-      && root.podcastContinuation !== ""
-    if (appending) root.podcastAppending = true
-    else root.podcastLoading = true
-    const args = root._browseArgs("podcast", id, "",
-      appending ? root.podcastContinuation : "")
-    root._call("browse", args, function(result) {
-      if (!root._gateOk(token)) return
-      root.podcastLoading = false
-      root.podcastAppending = false
-      const reply = result !== null && result !== undefined
-        && typeof result === "object" ? result : ({})
-      root.podcastContinuation = String(reply.continuation ?? "")
-      if (appending) {
-        const merged = Object.assign({}, root.podcastReply)
-        merged.sections = (root.podcastReply.sections ?? [])
-          .concat(root._sections(reply))
-        merged.continuation = root.podcastContinuation
-        root.podcastReply = merged
-      } else {
-        root.podcastReply = reply
-      }
-    }, function(error) {
-      if (!root._gateOk(token)) return
-      root.podcastLoading = false
-      root.podcastAppending = false
-      if (error.code !== "superseded") root._fail(error)
-    })
-  }
-
-  function loadMorePodcast() {
-    if (root.podcastLoading || root.podcastAppending
-        || root.podcastContinuation === "" || root.podcastItem === null)
-      return
-    root.loadPodcast(root.podcastItem)
-  }
-
-  property var episodeItem: null
-  property var episodeReply: ({})
-  property bool episodeLoading: false
-  readonly property var episodeInfo: root.episodeReply.info ?? ({})
-  readonly property var episodeTrack: root.episodeInfo.track ?? null
-
-  function loadEpisode(item) {
-    if (item === null || item === undefined) return
-    const token = root._gate("episode")
-    const id = String(item.episodeId ?? item.id ?? "")
-    if (id === "") return
-    root.episodeLoading = true
-    root._call("browse", root._browseArgs("episode", id, "", ""),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.episodeLoading = false
-        root.episodeReply = result !== null && result !== undefined
-          && typeof result === "object" ? result : ({})
-      }, function(error) {
-        if (!root._gateOk(token)) return
-        root.episodeLoading = false
-        root._fail(error)
-      })
-  }
-
-  property bool collectionLoading: false
-  // A queue replacement can be acknowledged during the outgoing fade.
-  // The next snapshot of that queue (or a newer one) takes over.
-  property var _acknowledgedPlay: null
-
-  function playActionUsed(kind, id) {
-    const ack = root._acknowledgedPlay
-    const origin = ack !== null && ack.revision > Number(root.snapshot.queueRevision ?? -1)
-      ? ack : root.snapshot.playOrigin
-    return id !== "" && origin?.kind === kind && origin?.id === id
-  }
-
-  function _acceptPlayAction(kind, id, result) {
-    const revision = Number(result?.queueRevision ?? -1)
-    if (revision > Number(root.snapshot.queueRevision ?? -1))
-      root._acknowledgedPlay = { kind: kind, id: id, revision: revision }
-    root.collectionLoading = false
-  }
-
-  function _failPlayAction(error) {
-    root.collectionLoading = false
-    if (error.code !== "superseded") root._fail(error)
-  }
-
-  function playPageCollection(kind, id) {
-    if (!root.playActionUsed(kind, id))
-      root.playCollectionItem({ kind: kind, id: id }, false)
-  }
-
-  function playDetail() {
-    const item = root.detailItem
-    if (item !== null)
-      root.playPageCollection(String(item.kind ?? "playlist"), String(item.id ?? ""))
-  }
-
-  // --- explore landing + generic pages ------------------------------------------
-  //
-  // browse{kind:"page", id/browseld, params?} pages (explore landing,
-  // charts, new releases, moods, categories, see-all lists) over the
-  // same gated browse machinery. The landing reply persists in
-  // explorePage (loaded once, like home); generic pages stack for
-  // back navigation: opening a page from a page pushes the current
-  // one, closePage pops or returns to the originating tab.
-
-  property var explorePage: null
-  property bool exploreLoading: false
-  property var trackListMetadata: ({})
-  property var _trackMetadataQueue: []
-  property var _trackMetadataPending: new Set()
-  property var _trackMetadataResults: ({})
-  property var _trackMetadataGate: null
-  readonly property var exploreSections: root.explorePage !== null
-    && Array.isArray(root.explorePage.sections) ? root.explorePage.sections : []
-  readonly property bool exploreLoaded: root.explorePage !== null
-  // True when the landing reply itself links the canonical targets
-  // (section more, item ids, or titles); when false the explore page
-  // shows its fallback shortcuts row instead of duplicating links.
-  readonly property bool exploreLinksCanonical: {
-    const targets = ["FEmusic_charts", "FEmusic_new_releases",
-      "FEmusic_moods_and_genres"]
-    const sections = root.exploreSections
-    for (let s = 0; s < sections.length; s++) {
-      const section = sections[s]
-      const more = section.more
-      if (more !== null && more !== undefined
-          && targets.indexOf(String(more.id ?? "")) >= 0) return true
-      const title = String(section.title ?? "").toLowerCase()
-      if (title.indexOf("chart") >= 0 || title.indexOf("new release") >= 0
-          || title.indexOf("mood") >= 0) return true
-      const items = Array.isArray(section.items) ? section.items : []
-      for (let i = 0; i < items.length; i++) {
-        if (targets.indexOf(String(items[i].id ?? "")) >= 0) return true
-      }
-    }
-    return false
-  }
-
-  function loadExplore() {
-    if (root.exploreLoading || root.explorePage !== null) return
-    const token = root._gate("explore")
-    root.exploreLoading = true
-    root._call("browse", root._browseArgs("page", "FEmusic_explore", "", ""),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.exploreLoading = false
-        const reply = Object.assign({}, result ?? ({}))
-        if (!Array.isArray(reply.sections)) reply.sections = []
-        reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
-        root.explorePage = reply
-        root._queueTrackListMetadata(reply.sections)
-      },
-      function(error) {
-        if (!root._gateOk(token)) return
-        root.exploreLoading = false
-        root._fail(error)
-      })
-  }
-
-  // Fill missing Explore facts after the browse result is displayed.
-  // The small shared queue also covers pages opened from Explore.
-  function _queueTrackListMetadata(sections) {
-    if (!root.backendReady || root.snapshot.providerMode !== "innertube") return
-    for (const section of sections) {
-      for (const track of section.items ?? []) {
-        if (root._trackMetadataQueue.length >= 16) break
-        const id = String(track.id ?? "")
-        if (track.kind !== "track" || !/^[a-zA-Z0-9_-]{11}$/.test(id)
-            || (track.album && Number(track.year) > 0 && Number(track.durationSec) > 0)
-            || Object.prototype.hasOwnProperty.call(root.trackListMetadata, id)
-            || Object.prototype.hasOwnProperty.call(root._trackMetadataResults, id)
-            || root._trackMetadataPending.has(id) || root._trackMetadataQueue.includes(id))
-          continue
-        root._trackMetadataQueue.push(id)
-      }
-    }
-    if (root._trackMetadataGate === null)
-      root._trackMetadataGate = root._gate("trackListMetadata")
-    root._pumpTrackListMetadata()
-  }
-
-  function _pumpTrackListMetadata() {
-    while (root._trackMetadataPending.size < 2 && root._trackMetadataQueue.length > 0) {
-      const id = root._trackMetadataQueue.shift()
-      const token = root._trackMetadataGate
-      root._trackMetadataPending.add(id)
-      root._call("browse", { kind: "trackMetadata", browseId: id },
-        function(reply) {
-          root._finishTrackListMetadata(token, id, reply?.track)
-        },
-        function(error) {
-          if (!root._gateOk(token)) return
-          if (error?.code === "rate-limited") root._trackMetadataQueue = []
-          root._finishTrackListMetadata(token, id, null)
-        })
-    }
-  }
-
-  function _finishTrackListMetadata(token, id, track) {
-    if (!root._gateOk(token)) return
-    root._trackMetadataPending.delete(id)
-    root._trackMetadataResults[id] = track?.id === id ? track : null
-    if (root._trackMetadataPending.size === 0 && root._trackMetadataQueue.length === 0) {
-      const updated = Object.assign({}, root.trackListMetadata, root._trackMetadataResults)
-      const keys = Object.keys(updated)
-      for (let i = 0; i < keys.length - 256; i++)
-        delete updated[keys[i]]
-      root._trackMetadataResults = ({})
-      root.trackListMetadata = updated
-    }
-    root._pumpTrackListMetadata()
-  }
-
-  property var genericPageItem: null
-  property var genericPage: null
-  // Initial-load flag only (the skeleton keys off it); appends use
-  // genericAppending so paging keeps the loaded page on screen.
-  property bool genericPageLoading: false
-  property bool genericAppending: false
-  property var _pageStack: []
-  property string _pageReturnPage: "home"
-  readonly property bool genericPageFromExplore: root._pageReturnPage === "explore"
-  readonly property bool genericPageIsNewEpisodes: root.isNewEpisodesSource(root.genericPageItem)
-  readonly property var genericPageView: root.genericPageIsNewEpisodes
-    ? root._withoutPlayedEpisodesPage(root.genericPage) : root.genericPage
-  readonly property var genericPageSections: root.genericPageView !== null
-    && Array.isArray(root.genericPageView.sections) ? root.genericPageView.sections : []
-  readonly property var genericPageTracks: root._flattenKind(
-    root.genericPageSections, "track")
-  readonly property string genericPageTitle: root.genericPage !== null
-    && String(root.genericPage.title ?? "") !== ""
-    ? String(root.genericPage.title)
-    : (root.genericPageItem !== null
-      ? String(root.genericPageItem.title ?? "") : "")
-  readonly property string genericPageContinuation: root.genericPage !== null
-    ? String(root.genericPage.continuation ?? "") : ""
-
-  // Details-mode columns (shared by TrackRow and every details
-  // header, so header cells and row cells align pixel-perfectly):
-  // [#] [Title] [Album] [Streams] [Duration]. The artist rides
-  // under the title (player-panel style), never a column. The
-  // title column flexes; everything else is fixed, and the
-  // trailing hover-action buttons keep their reserved lane.
-  readonly property int detailsNumW: 28
-  readonly property int detailsThumbW: 40
-  readonly property int detailsAlbumW: 150
-  readonly property int detailsDurationW: 64
-  readonly property int detailsButtonsW: 108
-  // Streams shares the Album column's responsive rule: both hide
-  // at or below the 900px row-width threshold, together.
-  readonly property int detailsStreamsW: 84
-
-  readonly property int detailsYearW: 52
-
-  // Card grid sizing: one rule for every tile Flow. Columns are the
-  // most 168px-minimum cards (+14px gaps) that fit the row width,
-  // and the card width then stretches to fill the row exactly - no
-  // ragged empty lane on the right at any window width (1080p with
-  // the collapsed queue peek included).
-  readonly property int cardGap: 14
-  readonly property int cardMinW: 168
-
-  function cardColumnsForWidth(w) {
-    const width = Math.max(0, Number(w) || 0)
-    return Math.max(1, Math.floor((width + root.cardGap)
-      / (root.cardMinW + root.cardGap)))
-  }
-
-  function cardWidthForWidth(w) {
-    const width = Math.max(0, Number(w) || 0)
-    const cols = root.cardColumnsForWidth(width)
-    return Math.max(120, (width - (cols - 1) * root.cardGap) / cols)
-  }
-
-  // The one column-visibility rule for every details list: a data
-  // column (Album/Year/Streams/Duration) exists iff at least one
-  // track in the list actually carries that fact - no per-page
-  // opt-in/opt-out patches. The secondary columns additionally keep
-  // the responsive rule (hidden at or below 900px row width);
-  // Title/Duration are structural and only the data gate applies
-  // to Duration. TrackRow derives this from its siblings and
-  // DetailsHeader from its tracks, both through here, so header
-  // and rows can never disagree.
-  function trackColumns(tracks, rowWidth) {
-    const cols = { album: false, year: false, streams: false, duration: false }
-    // Duck-typed, not Array.isArray: lists arrive as QML `var` arrays
-    // from other contexts, where Array.isArray can report false for a
-    // perfectly good JS array (the probe's grouped modelData does).
-    const list = tracks !== null && tracks !== undefined
-      && typeof tracks.length === "number" ? tracks : []
-    for (let i = 0; i < list.length; i++) {
-      const t = list[i] ?? {}
-      if (String(t.album ?? "") !== "") cols.album = true
-      if (Number(t.year ?? 0) > 0) cols.year = true
-      if (Number(t.plays ?? 0) > 0 || String(t.playsText ?? "") !== "")
-        cols.streams = true
-      if (Number(t.durationSec ?? 0) > 0) cols.duration = true
-      if (cols.album && cols.year && cols.streams && cols.duration) break
-    }
-    if (Number(rowWidth) <= 900) {
-      cols.album = false
-      cols.year = false
-      cols.streams = false
-    }
-    return cols
-  }
-
-  function detailsTitleWidth(rowWidth, columns, extraW) {
-    const w = Number(rowWidth) || 0
-    const cols = columns ?? {}
-    // Left+right margins (8+8) plus every visible cell and the
-    // 12px gaps between them, in layout order. extraW is a
-    // list-specific lane before the thumbnail (the owned-playlist
-    // reorder grip): rows and their header both subtract it, so
-    // the columns after Title keep their shared alignment.
-    let used = 16 + root.detailsNumW + root.detailsThumbW
-      + root.detailsButtonsW + 12 * 4 + Math.max(0, Number(extraW) || 0)
-    if (cols.album === true) used += 12 + root.detailsAlbumW
-    if (cols.year === true) used += 12 + root.detailsYearW
-    if (cols.streams === true) used += 12 + root.detailsStreamsW
-    if (cols.duration === true) used += 12 + root.detailsDurationW
-    return Math.max(80, w - used)
-  }
-
-  // Client-side stable sort over one loaded track list. Column
-  // "" / "index" restores the loaded order. Duration is numeric;
-  // title/artist/album compare case-insensitively. Ties keep the
-  // loaded order.
-  function sortTrackItems(items, column, descending) {
-    const source = Array.isArray(items) ? items : []
-    const col = String(column ?? "")
-    if (col === "" || col === "index") return source
-    return root.trackOrder(source, col, descending).map(index => source[index])
-  }
-
-  function trackOrder(source, col, descending) {
-    const order = Array.from({ length: source.length }, (_, index) => index)
-    if (col === "" || col === "index") return order
-    const dir = descending === true ? -1 : 1
-    order.sort(function(a, b) {
-      const ta = source[a] ?? {}
-      const tb = source[b] ?? {}
-      let cmp = 0
-      if (col === "duration") {
-        cmp = (Number(ta.durationSec ?? 0) || 0)
-          - (Number(tb.durationSec ?? 0) || 0)
-      } else if (col === "year") {
-        cmp = (Number(ta.year ?? 0) || 0) - (Number(tb.year ?? 0) || 0)
-      } else if (col === "streams") {
-        // Numeric by plays; a missing count sorts last ascending
-        // (first descending), present counts order numerically.
-        const pa = ta.plays === undefined || ta.plays === null
-          ? null : Number(ta.plays) || 0
-        const pb = tb.plays === undefined || tb.plays === null
-          ? null : Number(tb.plays) || 0
-        if (pa === null && pb === null) cmp = 0
-        else if (pa === null) cmp = dir
-        else if (pb === null) cmp = -dir
-        else cmp = (pa - pb) * dir
-        if (cmp !== 0) return cmp
-        return a - b
-      } else {
-        const keyA = col === "title" ? String(ta.title ?? "")
-          : col === "artist" ? String(ta.artist ?? ta.subtitle ?? "")
-          : String(ta.album ?? "")
-        const keyB = col === "title" ? String(tb.title ?? "")
-          : col === "artist" ? String(tb.artist ?? tb.subtitle ?? "")
-          : String(tb.album ?? "")
-        const sa = keyA.toLowerCase()
-        const sb = keyB.toLowerCase()
-        cmp = sa < sb ? -1 : sa > sb ? 1 : 0
-      }
-      if (cmp !== 0) return cmp * dir
-      return a - b
-    })
-    return order
-  }
-
-  function _pageArgs(item, continuation) {
-    // track pages ride the generic page machinery with their
-    // own browse kind (browse{kind:"track", id:<videoId>}); page
-    // continuations keep carrying params verbatim.
-    const pkind = String(item.kind ?? "page") === "track" ? "track" : "page"
-    const args = root._browseArgs(pkind, String(item.id ?? ""), "", continuation)
-    if (pkind === "page") {
-      const params = String(item.params ?? "")
-      if (params !== "") args.params = params
-    }
-    return args
-  }
-
-  function openPage(item) {
-    if (item === null || item === undefined) return
-    const id = String(item.id ?? "")
-    if (id === "") return
-    const target = {
-      kind: String(item.kind ?? "page") === "track" ? "track" : "page",
-      id: id,
-      params: String(item.params ?? ""),
-      title: String(item.title ?? "")
-    }
-    if (root.page === "page" && root.genericPageItem !== null
-        && root.genericPageItem.id !== id) {
-      root._pageStack = root._pageStack.concat([root.genericPageItem])
-    } else if (root.page !== "page") {
-      root._pageReturnPage = root.page
-    }
-    root.genericPageItem = target
-    root.setPage("page")
-    root._loadGenericPage(target, "")
-  }
-
-  function closePage() {
-    RequestGate.invalidateScope("ytMusic", "page")
-    root.genericPageLoading = false
-    root.genericAppending = false
-    root._call("cancelRead", { replaceKey: "page" }, null, function() { })
-    if (root._pageStack.length > 0) {
-      const previous = root._pageStack[root._pageStack.length - 1]
-      root._pageStack = root._pageStack.slice(0, root._pageStack.length - 1)
-      root.genericPageItem = previous
-      root._loadGenericPage(previous, "")
-      return
-    }
-    root.setPage(root._pageReturnPage !== "" ? root._pageReturnPage : "home")
-  }
-
-  function _loadGenericPage(item, continuation) {
-    const token = root._gate("page")
-    const key = root._genericKey(item)
-    const hit = continuation === "" ? BoundedCache.get(root._browsePageCache, key) : undefined
-    if (continuation === "") {
-      root.genericAppending = false
-      if (hit !== undefined) {
-        // Warm open (see loadDetail): cached page now, silent
-        // revalidation below, skeleton only on a true first fetch.
-        root.genericPage = hit
-        root.genericPageLoading = false
-      } else {
-        root.genericPage = null
-        root.genericPageLoading = true
-      }
-    } else {
-      root.genericAppending = true
-    }
-    root._call("browse", root._pageArgs(item, continuation), function(result) {
-      if (!root._gateOk(token)) return
-      root.genericPageLoading = false
-      root.genericAppending = false
-      const reply = Object.assign({}, result ?? ({}))
-      if (!Array.isArray(reply.sections)) reply.sections = []
-      reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
-      root._browseReplyReceived()
-      if (continuation !== "" && root.genericPage !== null) {
-        const merged = Object.assign({}, root.genericPage)
-        merged.sections = root._trimSections(
-          (root.genericPage.sections ?? []).concat(reply.sections),
-          root.detailResidentLimit)
-        merged.continuation = String(reply.continuation ?? "")
-        root.genericPage = merged
-        root._cachePage(key, merged)
-      } else {
-        const unchanged = hit !== undefined
-          && JSON.stringify(hit) === JSON.stringify(reply)
-        root._cachePage(key, unchanged ? hit : reply)
-        // Identical revalidation keeps the warm page object (no
-        // delegate rebuild); a changed page swaps in whole, once.
-        if (!unchanged && root.genericPageItem !== null
-            && root._genericKey(root.genericPageItem) === key)
-          root.genericPage = reply
-      }
-      if (root.genericPageFromExplore)
-        root._queueTrackListMetadata(reply.sections)
-    }, function(error) {
-      if (!root._gateOk(token)) return
-      root.genericPageLoading = false
-      root.genericAppending = false
-      if (hit === undefined) root._fail(error)
-    })
-  }
-
-  function loadMoreGenericPage() {
-    if (root.genericPageLoading || root.genericAppending
-        || root.genericPage === null
-        || root.genericPageContinuation === "" || root.genericPageItem === null)
-      return
-    root._loadGenericPage(root.genericPageItem, root.genericPageContinuation)
-  }
-
   // --- library / history ------------------------------------------------
   //
   // Account pages over the same browse machinery, gated on the
@@ -3327,6 +2082,189 @@ Item {
       if (typeof onDone === "function") onDone(null, error)
     })
   }
+
+  // --- browse, search and page state ------------------------------------------
+  //
+  // Three single-writer sibling QtObjects own the browse/home/search/
+  // detail/explore/generic page state. Aliases keep every existing
+  // surface binding on the controller root; thin wrappers keep the
+  // controller's public action API intact. All state writes land in
+  // the owning sibling; shared IPC, RequestGate scopes, notifications,
+  // settings, downloads, playback and session restore stay here.
+  property YtMusicSearch searchState: YtMusicSearch {
+    id: searchState
+    controller: root
+  }
+  // YtMusicSearch.qml aliases
+  property alias recentSearches: searchState.recentSearches
+  property alias recentSections: searchState.recentSections
+  property alias searchQuery: searchState.searchQuery
+  property alias searchType: searchState.searchType
+  property alias searchItems: searchState.searchItems
+  property alias searchSections: searchState.searchSections
+  property alias searchContinuation: searchState.searchContinuation
+  property alias searchLoading: searchState.searchLoading
+  property alias searchAppending: searchState.searchAppending
+  property alias searchDone: searchState.searchDone
+  property alias _searchToken: searchState._searchToken
+  property alias _activeSearch: searchState._activeSearch
+  property alias _activeSearchType: searchState._activeSearchType
+  property alias suggestQueries: searchState.suggestQueries
+  property alias suggestHistory: searchState.suggestHistory
+  property alias suggestItems: searchState.suggestItems
+  property alias _suggestForQuery: searchState._suggestForQuery
+  function _recentEntry(value) { return root.searchState._recentEntry(value) }
+  function _recordRecentSearch(query, type) { return root.searchState._recordRecentSearch(query, type) }
+  function removeRecentSearch(entry) { return root.searchState.removeRecentSearch(entry) }
+  function clearRecentSearches(type) { return root.searchState.clearRecentSearches(type) }
+  function recentSectionsFor(type) { return root.searchState.recentSectionsFor(type) }
+  function submitRecentSearch(entry) { return root.searchState.submitRecentSearch(entry) }
+  function editSearchQuery(text) { return root.searchState.editSearchQuery(text) }
+  function _looksLikeMusicUri(query) { return root.searchState._looksLikeMusicUri(query) }
+  function submitSearch() { return root.searchState.submitSearch() }
+  function _recordActiveSearch() { return root.searchState._recordActiveSearch() }
+  function setSearchType(type) { return root.searchState.setSearchType(type) }
+  function runSearch(commitRecent) { return root.searchState.runSearch(commitRecent) }
+  function loadMoreSearch() { return root.searchState.loadMoreSearch() }
+  function openUri(uri) { return root.searchState.openUri(uri) }
+  function requestSuggest(query) { return root.searchState.requestSuggest(query) }
+  function suggestionRemove(feedbackToken) { return root.searchState.suggestionRemove(feedbackToken) }
+  function submitSuggestion(query) { return root.searchState.submitSuggestion(query) }
+  property YtMusicBrowsePages browseState: YtMusicBrowsePages {
+    id: browseState
+    controller: root
+  }
+  // YtMusicBrowsePages.qml aliases
+  property alias detailItem: browseState.detailItem
+  property alias detail: browseState.detail
+  property alias detailLoading: browseState.detailLoading
+  property alias detailAppending: browseState.detailAppending
+  property alias _browsePageCache: browseState._browsePageCache
+  property alias _browseRepliesSinceTrim: browseState._browseRepliesSinceTrim
+  property alias homeSections: browseState.homeSections
+  property alias homeTitle: browseState.homeTitle
+  property alias homeLoading: browseState.homeLoading
+  property alias homeLoaded: browseState.homeLoaded
+  property alias homeContinuation: browseState.homeContinuation
+  property alias homeAppending: browseState.homeAppending
+  property alias homePageFailed: browseState.homePageFailed
+  property alias homeSectionModel: browseState.homeSectionModel
+  property alias _homeSectionsRendered: browseState._homeSectionsRendered
+  property alias homeInfo: browseState.homeInfo
+  property alias homeMoodParams: browseState.homeMoodParams
+  property alias _detailReturnPage: browseState._detailReturnPage
+  property alias _detailStack: browseState._detailStack
+  property alias contextArtistId: browseState.contextArtistId
+  property alias _albumDiscLayouts: browseState._albumDiscLayouts
+  property alias _albumDiscRequests: browseState._albumDiscRequests
+  property alias _currentAlbumDiscs: browseState._currentAlbumDiscs
+  property alias detailDiscLayout: browseState.detailDiscLayout
+  property alias detailIsNewEpisodes: browseState.detailIsNewEpisodes
+  property alias detailView: browseState.detailView
+  property alias detailTracks: browseState.detailTracks
+  property alias detailSections: browseState.detailSections
+  property alias detailTitle: browseState.detailTitle
+  property alias detailContinuation: browseState.detailContinuation
+  property alias podcastItem: browseState.podcastItem
+  property alias podcastReply: browseState.podcastReply
+  property alias podcastLoading: browseState.podcastLoading
+  property alias podcastAppending: browseState.podcastAppending
+  property alias podcastContinuation: browseState.podcastContinuation
+  property alias podcastInfo: browseState.podcastInfo
+  property alias podcastEpisodes: browseState.podcastEpisodes
+  property alias episodeItem: browseState.episodeItem
+  property alias episodeReply: browseState.episodeReply
+  property alias episodeLoading: browseState.episodeLoading
+  property alias episodeInfo: browseState.episodeInfo
+  property alias episodeTrack: browseState.episodeTrack
+  property alias collectionLoading: browseState.collectionLoading
+  property alias _acknowledgedPlay: browseState._acknowledgedPlay
+  function _browseReplyReceived() { return root.browseState._browseReplyReceived() }
+  function _detailKey(item) { return root.browseState._detailKey(item) }
+  function _cachePage(key, page) { return root.browseState._cachePage(key, page) }
+  function _cacheForgetAll() { return root.browseState._cacheForgetAll() }
+  function _syncHomeSectionModel() { return root.browseState._syncHomeSectionModel() }
+  function tapHomeChip(chip) { return root.browseState.tapHomeChip(chip) }
+  function _clearHomeSectionsForSwitch() { return root.browseState._clearHomeSectionsForSwitch() }
+  function loadHome() { return root.browseState.loadHome() }
+  function loadMoreHome() { return root.browseState.loadMoreHome() }
+  function _requestAlbumDiscs() { return root.browseState._requestAlbumDiscs() }
+  function _pushDetailStack(item) { return root.browseState._pushDetailStack(item) }
+  function openArtistByName(name) { return root.browseState.openArtistByName(name) }
+  function openItem(item) { return root.browseState.openItem(item) }
+  function loadDetail(item) { return root.browseState.loadDetail(item) }
+  function loadMoreDetail() { return root.browseState.loadMoreDetail() }
+  function closeDetail() { return root.browseState.closeDetail() }
+  function closePodcast() { return root.browseState.closePodcast() }
+  function closeEpisode() { return root.browseState.closeEpisode() }
+  function loadPodcast(item) { return root.browseState.loadPodcast(item) }
+  function loadMorePodcast() { return root.browseState.loadMorePodcast() }
+  function loadEpisode(item) { return root.browseState.loadEpisode(item) }
+  function playActionUsed(kind, id) { return root.browseState.playActionUsed(kind, id) }
+  function _acceptPlayAction(kind, id, result) { return root.browseState._acceptPlayAction(kind, id, result) }
+  function _failPlayAction(error) { return root.browseState._failPlayAction(error) }
+  function playPageCollection(kind, id) { return root.browseState.playPageCollection(kind, id) }
+  function playDetail() { return root.browseState.playDetail() }
+  property YtMusicExplorePages exploreState: YtMusicExplorePages {
+    id: exploreState
+    controller: root
+  }
+  // YtMusicExplorePages.qml aliases
+  property alias explorePage: exploreState.explorePage
+  property alias exploreLoading: exploreState.exploreLoading
+  property alias trackListMetadata: exploreState.trackListMetadata
+  property alias _trackMetadataQueue: exploreState._trackMetadataQueue
+  property alias _trackMetadataPending: exploreState._trackMetadataPending
+  property alias _trackMetadataResults: exploreState._trackMetadataResults
+  property alias _trackMetadataGate: exploreState._trackMetadataGate
+  property alias exploreSections: exploreState.exploreSections
+  property alias exploreLoaded: exploreState.exploreLoaded
+  property alias exploreLinksCanonical: exploreState.exploreLinksCanonical
+  property alias genericPageItem: exploreState.genericPageItem
+  property alias genericPage: exploreState.genericPage
+  property alias genericPageLoading: exploreState.genericPageLoading
+  property alias genericAppending: exploreState.genericAppending
+  property alias _pageStack: exploreState._pageStack
+  property alias _pageReturnPage: exploreState._pageReturnPage
+  property alias genericPageFromExplore: exploreState.genericPageFromExplore
+  property alias genericPageIsNewEpisodes: exploreState.genericPageIsNewEpisodes
+  property alias genericPageView: exploreState.genericPageView
+  property alias genericPageSections: exploreState.genericPageSections
+  property alias genericPageTracks: exploreState.genericPageTracks
+  property alias genericPageTitle: exploreState.genericPageTitle
+  property alias genericPageContinuation: exploreState.genericPageContinuation
+  function loadExplore() { return root.exploreState.loadExplore() }
+  function _queueTrackListMetadata(sections) { return root.exploreState._queueTrackListMetadata(sections) }
+  function _pumpTrackListMetadata() { return root.exploreState._pumpTrackListMetadata() }
+  function _finishTrackListMetadata(token, id, track) { return root.exploreState._finishTrackListMetadata(token, id, track) }
+  function _pageArgs(item, continuation) { return root.exploreState._pageArgs(item, continuation) }
+  function openPage(item) { return root.exploreState.openPage(item) }
+  function closePage() { return root.exploreState.closePage() }
+  function _loadGenericPage(item, continuation) { return root.exploreState._loadGenericPage(item, continuation) }
+  function loadMoreGenericPage() { return root.exploreState.loadMoreGenericPage() }
+  // Pure layout/sort projections live in YtMusicPageLayout.js.
+  readonly property int detailsNumW: Layout.DETAILS_NUM_W
+  readonly property int detailsThumbW: Layout.DETAILS_THUMB_W
+  readonly property int detailsAlbumW: Layout.DETAILS_ALBUM_W
+  readonly property int detailsDurationW: Layout.DETAILS_DURATION_W
+  readonly property int detailsButtonsW: Layout.DETAILS_BUTTONS_W
+  readonly property int detailsStreamsW: Layout.DETAILS_STREAMS_W
+  readonly property int detailsYearW: Layout.DETAILS_YEAR_W
+  readonly property int cardGap: Layout.CARD_GAP
+  readonly property int cardMinW: Layout.CARD_MIN_W
+  function cardColumnsForWidth(w) { return Layout.cardColumnsForWidth(w) }
+  function cardWidthForWidth(w) { return Layout.cardWidthForWidth(w) }
+  function trackColumns(tracks, rowWidth) { return Layout.trackColumns(tracks, rowWidth) }
+  function detailsTitleWidth(rowWidth, columns, extraW) {
+    return Layout.detailsTitleWidth(rowWidth, columns, extraW)
+  }
+  function sortTrackItems(items, column, descending) {
+    return Layout.sortTrackItems(items, column, descending)
+  }
+  function trackOrder(source, col, descending) {
+    return Layout.trackOrder(source, col, descending)
+  }
+  function _withDiscs(detail, layout) { return Layout.withDiscs(detail, layout) }
 
   // --- Queue --------------------------------------------------------------
   //
@@ -4328,54 +3266,6 @@ Item {
         root._clearApplied(mark)
         if (typeof onDone === "function") onDone(null, error)
       })
-  }
-
-  // --- search suggestions ------------------------------------------
-  //
-  // suggest{query} answers immediate candidates plus the signed-in
-  // user's matching history (with per-entry feedback tokens the
-  // dropdown's remove affordance replays verbatim).
-
-  property var suggestQueries: []
-  property var suggestHistory: []
-  property var suggestItems: []
-  property string _suggestForQuery: ""
-
-  function requestSuggest(query) {
-    const q = String(query ?? "").trim()
-    const token = root._gate("suggest")
-    if (q === "" || root._looksLikeMusicUri(q)) {
-      root.suggestQueries = []
-      root.suggestHistory = []
-      root.suggestItems = []
-      root._suggestForQuery = ""
-      return
-    }
-    root._suggestForQuery = q
-    root._call("suggest", { query: q }, function(result) {
-      if (!root._gateOk(token)) return
-      root.suggestQueries = Array.isArray(result?.queries)
-        ? result.queries : []
-      root.suggestHistory = Array.isArray(result?.history)
-        ? result.history : []
-      root.suggestItems = Array.isArray(result?.items)
-        ? result.items : []
-    }, function() { })
-  }
-
-  function suggestionRemove(feedbackToken) {
-    const tok = String(feedbackToken ?? "")
-    if (tok === "") return
-    root._call("suggestionRemove", { feedbackToken: tok }, function() {
-      root.suggestHistory = root.suggestHistory.filter(function(h) {
-        return String(h?.feedbackToken ?? "") !== tok
-      })
-    }, function() { })
-  }
-
-  function submitSuggestion(query) {
-    root.editSearchQuery(String(query ?? ""))
-    root.runSearch(true)
   }
 
   // --- playlist suggestions (owned playlists) ----------------------
