@@ -56,20 +56,35 @@ fi
 if $package_mode; then
   installed="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//' || true)"
   [[ -n "$installed" ]] || exit 0
+  installed_commit=""
+  if [[ -r /usr/share/vibranium/build-commit ]]; then
+    installed_commit="$(tr -d '[:space:]' < /usr/share/vibranium/build-commit 2>/dev/null || true)"
+  fi
   source_dir="${VB_PACKAGE_SOURCE:-}"
   if [[ -z "$source_dir" || ! -d "$source_dir" ]]; then
     source_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium/source"
   fi
   remote=""
+  remote_commit=""
   if [[ -d "$source_dir/.git" ]]; then
     timeout 15 git -C "$source_dir" fetch --quiet --tags --prune --prune-tags 2>/dev/null || exit 0
     tag="$(timeout 5 git -C "$source_dir" for-each-ref --sort=-version:refname \
       --format='%(refname:short)' --count=1 'refs/tags/*' 2>/dev/null || true)"
     remote="${tag#v}"
+    if [[ -n "$tag" ]]; then
+      remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${tag}^{}" 2>/dev/null || true)"
+    fi
   elif [[ -f "$source_dir/packaging/VERSION" ]]; then
     remote="$(tr -d '[:space:]' < "$source_dir/packaging/VERSION" 2>/dev/null || true)"
   fi
-  if [[ -n "$remote" && "$remote" != "$installed" ]]; then
+  if [[ -n "$remote_commit" && -n "$installed_commit" && "$installed_commit" != "unknown" ]]; then
+    if [[ "$remote_commit" != "$installed_commit" ]]; then
+      write_marker "${remote:-$remote_commit}"
+      notify_update "To update, open Vibranium Menu"
+    else
+      clear_marker
+    fi
+  elif [[ -n "$remote" && "$remote" != "$installed" ]]; then
     write_marker "$remote"
     notify_update "To update, open Vibranium Menu"
   else

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -117,6 +119,39 @@ def tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+def build_commit() -> str:
+    explicit = os.environ.get("VB_BUILD_COMMIT", "").strip()
+    if explicit:
+        return explicit
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    value = proc.stdout.strip()
+    return value if proc.returncode == 0 and value else "unknown"
+
+
+def build_identity() -> str:
+    explicit = os.environ.get("VB_BUILD_ID", "").strip()
+    if explicit:
+        return explicit
+    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
+    commit = build_commit()
+    digest = hashlib.sha256(version.encode("utf-8") + b"\0" + commit.encode("utf-8"))
+    try:
+        diff = subprocess.run(
+            ["git", "-C", str(ROOT), "diff", "HEAD", "--binary"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=False, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        diff = b""
+    digest.update(hashlib.sha256(diff).digest())
+    return digest.hexdigest()[:32]
+
+
 def artifact_dir(artifact_root: Path | None, module_id: str) -> Path | None:
     if artifact_root is None:
         return None
@@ -182,6 +217,8 @@ def stage_common_data(share_dir: Path) -> None:
     copy_tree(ROOT / "install/helpers", share_dir / "install/helpers")
     shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
     shutil.copy2(ROOT / "packaging/compatibility.toml", share_dir / "compatibility.toml")
+    (share_dir / "build-id").write_text(build_identity() + "\n", encoding="utf-8")
+    (share_dir / "build-commit").write_text(build_commit() + "\n", encoding="utf-8")
 
 
 def stage_core(prefix: Path) -> None:

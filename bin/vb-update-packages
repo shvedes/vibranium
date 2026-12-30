@@ -8,6 +8,19 @@ set -euo pipefail
 die() { printf 'vb-update-packages: %s\n' "$*" >&2; exit 1; }
 info() { printf 'vb-update-packages: %s\n' "$*"; }
 
+# Load the shared busy checks without requiring a checkout.
+lib_root="${VB_PACKAGE_SOURCE:-${VIBRANIUM:-}}"
+if [[ -n "$lib_root" && -f "$lib_root/bin/vb-lib-core" ]]; then
+  # shellcheck source=/dev/null
+  source "$lib_root/bin/vb-lib-core"
+elif [[ -f "$HOME/.local/share/vibranium/bin/vb-lib-core" ]]; then
+  # shellcheck source=/dev/null
+  source "$HOME/.local/share/vibranium/bin/vb-lib-core"
+elif command -v vb-lib-core >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "$(command -v vb-lib-core)"
+fi
+
 repo_url="${VB_PACKAGE_REPO_URL:-https://github.com/shvedes/vibranium}"
 channel=""
 source_override=""
@@ -27,6 +40,12 @@ if ! flock -n "$vb_update_lock"; then
   die "another package update is already running"
 fi
 trap 'flock -u "$vb_update_lock" 2>/dev/null || true' EXIT
+
+if declare -F vb::all_busy >/dev/null 2>&1; then
+  if detail=$(vb::all_busy); then
+    die "busy application or daemon: ${detail#busy }"
+  fi
+fi
 
 # Resolve the local source tree. VB_PACKAGE_SOURCE is the explicit override
 # used by tests and developers; otherwise the default source cache is
@@ -109,19 +128,28 @@ done
 
 # Verify the transaction would only replace Vibranium packages. pacman -Up
 # with --print-format queries the full transaction without touching the DB;
-# a dependency-driven replacement of another package is refused before sudo.
+# a dependency-driven addition/replacement of another package is refused
+# before sudo, naming what needs installing.
 if command -v pacman >/dev/null 2>&1; then
   check_file="$state_dir/update-transaction.$$"
-  if pacman -Up --print-format '%n' "${built[@]}" >"$check_file" 2>/dev/null; then
-    while IFS= read -r name; do
-      [[ -z "$name" ]] && continue
-      case "$name" in
-        vibranium|vibranium-*) ;;
-        *) rm -f "$check_file"; die "transaction would touch non-Vibranium package: $name" ;;
-      esac
-    done < "$check_file"
+  if ! pacman -Up --print-format '%n' "${built[@]}" >"$check_file" 2>/dev/null; then
+    rm -f "$check_file"
+    die "could not compute the package transaction with pacman -Up; system was not changed"
   fi
+  foreign=()
+  while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    case "$name" in
+      vibranium|vibranium-*) ;;
+      *) foreign+=("$name") ;;
+    esac
+  done < "$check_file"
   rm -f "$check_file"
+  if (( ${#foreign[@]} > 0 )); then
+    joined=$(printf '%s, ' "${foreign[@]}")
+    joined=${joined%, }
+    die "transaction would touch non-Vibranium package(s): $joined; run Update system or install them first"
+  fi
 fi
 
 info "installing Vibranium packages (one sudo prompt)"

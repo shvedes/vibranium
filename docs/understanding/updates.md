@@ -33,11 +33,10 @@ locally from the selected source and installs only Vibranium packages:
    activation configuration, invalidate the old per-user QML cache, and
    remove `$VIBRANIUM_STATE/update.available`.
 
-`vb-update` delegates here automatically when package mode is active. The old
-`vb-pkg-install` path is disabled in package mode, and `vb-pkg-update` always
-runs a full `-Syu` (package names are ignored and never produce a targeted or
-partial upgrade). `Update system` is therefore the one place to upgrade the
-rest of Arch.
+`vb-update` delegates here automatically when package mode is active. The
+existing `vb-pkg-install` and `vb-pkg-update` commands remain available for
+the package menu actions; `Update Vibranium` uses only the single Vibranium
+transaction above, and `Update system` upgrades the rest of Arch.
 
 ### Compatibility
 
@@ -56,22 +55,28 @@ Before a package transaction replaces Vibranium files, the ALPM
 * all files owned by the Vibranium packages (binaries, daemon, apps, QML
   modules and `Vibranium.Host`, themes, units, desktop/D-Bus activation
   files);
-* a `snapshot.json` with the package versions and the exact file list;
+* a `snapshot.json` with the package versions, the build identity (a content
+  digest derived from the source commit, dirty diff and package staging) and
+  the exact file list;
 * an atomic staging directory followed by a directory swap, so an aborted or
   disk-full copy never damages the previous snapshot.
 
 A snapshot is only replaced on an upgrade. An unconfirmed upgrade never
 overwrites the last confirmed snapshot: after a healthy first paint the shell
-calls `vb-pkg-confirm`, which records the confirmed version under
-`/var/lib/vibranium/confirmed.d/`.
+calls `vb-pkg-confirm`, which records the confirmed build identity under
+`/var/lib/vibranium/confirmed.d/`. The trial state tracks the confirmed,
+selected and failed build identities rather than the version string, so a
+rebuilt package with the same version starts a fresh trial.
 
 `vibranium-shell.service` starts the stable `vb-session-launch` dispatcher
-(never the new shell directly). It selects `/usr` or the kept copy, runs the
-shell and waits for the named IPC readiness probe. Three failed starts,
-hangs, or missing first paints select the kept copy for the next start;
-intentional logout/restart is not counted. A new package version resets the
-trial to `/usr`. If both copies fail, switching stops, a recovery note is
-written to the per-user trial state, and user data/settings are preserved.
+(never the new shell directly). It selects `/usr` or the kept copy and runs
+the shell; only the shell's first-paint `vb-pkg-confirm` confirms a build,
+never process readiness alone. Three failed starts, hangs, or missing first
+paints select the kept copy for the next start; intentional logout/restart is
+not counted. A changed build identity resets the trial to `/usr`. If both
+copies fail, switching stops, a recovery note is written to the per-user trial
+state, and user data/settings are preserved. `--exec` and `--print-root`
+never write trial state.
 
 Systemd user units, desktop entries and D-Bus activation files all go through
 the same dispatcher (`vb-session-launch --exec …`) so daemon, app and helper
@@ -96,11 +101,15 @@ The migration runner (`vb-update-migrate`):
 * runs each script in its own process group with a timeout and kills the
   group on timeout;
 * backups declared user paths (or the default `~/.config/mimeapps.list`,
-  `~/.config/systemd/user`, `~/.config/vibranium`) as one atomic, quota-bounded,
-  symlink-safe archive before running;
+  `~/.config/systemd/user`, `~/.config/vibranium`, excluding per-theme
+  wallpaper trees) as one atomic, quota-bounded, symlink-safe archive before
+  running; failed backups leave no temporary archive;
 * restores those files on failure;
 * records declared non-file side effects (`# vb-side-effects:`) in
   `$VIBRANIUM_STATE/migrations/history.jsonl` and rejects unknown names;
+* authenticates sudo once in the runner before detaching when a controlling
+  terminal is available (package updates already cache credentials), so
+  migrations that need root can still run;
 * leaves a non-blocking notification with **Retry** and **Show log**
   actions and a machine-readable failure record; it never prompts;
 * pre-seeds markers on a fresh install (`--seed`), so fresh installs do not

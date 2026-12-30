@@ -312,6 +312,7 @@ explicit_mime_default() {
 }
 
 seed_migrations() {
+  local existing_install=${1:-false}
   local runner="$SCRIPT_PREFIX/bin/vb-update-migrate"
   [[ -x "$runner" ]] || runner="$(command -v vb-update-migrate 2>/dev/null || true)"
   [[ -n "$runner" && -d "$SHARE/migrations" ]] || return 0
@@ -323,7 +324,18 @@ seed_migrations() {
     : > "$SETUP_STATE/migrations.seeded"
   fi
   mkdir -p "$STATE_ROOT"
-  if $fresh; then
+  if $fresh && $existing_install; then
+    # Existing checkout installs already ran the first-run hooks. Mark the
+    # current hooks done instead of re-arming new-user actions (MIME
+    # defaults, theme render, monitor scaling, Discord settings).
+    mkdir -p "$STATE_ROOT/first-run.d"
+    local hook
+    for hook in "$SHARE/install/first-run"/*.sh; do
+      [[ -f "$hook" ]] || continue
+      : > "$STATE_ROOT/first-run.d/${hook##*/}.done"
+    done
+    rm -f "$STATE_ROOT/first-run"
+  elif $fresh; then
     : > "$STATE_ROOT/first-run"
   fi
 }
@@ -363,6 +375,13 @@ enable_units() {
 }
 
 cmd_install() {
+  local existing_install=false
+  if [[ -d "$STATE_ROOT" ]] && [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+    existing_install=true
+  fi
+  if [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" ]]; then
+    existing_install=true
+  fi
   load_manifest
   # Persist progress even if an install step fails halfway; otherwise a
   # partial run leaves copied files untracked as if they were user-owned.
@@ -371,7 +390,7 @@ cmd_install() {
   install_dotfiles
   install_desktop
   install_mime_defaults
-  seed_migrations
+  seed_migrations "$existing_install"
   save_manifest
   enable_units
   info "installed ${#KNOWN_HASH[@]} managed user file(s) from $SHARE"

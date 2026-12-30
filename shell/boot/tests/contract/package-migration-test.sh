@@ -87,6 +87,8 @@ set -e
 t_eq "a backup over quota fails" "1" "$rc"
 t_no_file "the quota-failed migration did not run" "$T/home3/quota-count"
 t_contains "the quota failure names quota" 'quota' "$(cat "$T/state3/migrations/migration-failure.json")"
+t_eq "a quota failure leaves no temporary archive" "0" \
+  "$(find "$T/state3/migrations/backups" -name '*.tmp-*' 2>/dev/null | wc -l | tr -d ' ')"
 rm -f "$T/root3/migrations/100-big.sh" "$T/state3/migrations/migration-failure.json"
 printf '#!/bin/bash\n# vb-side-effects: root-shell\necho ran >> "$HOME/unknown-count"\n' \
   > "$T/root3/migrations/100-unknown.sh"
@@ -220,6 +222,83 @@ t_eq "retry runs only the failed hook" "$((before + 1))" \
   "$(grep -c '^fail$' "$T/fr-home/fr-count")"
 t_eq "successful hooks are not rerun" "1" "$(grep -c session "$T/fr-home/fr-count")"
 t_no_file "the legacy marker clears after all hooks succeed" "$T/fr-state/first-run"
+
+t_section "theme wallpapers do not trip the backup quota"
+mkdir -p "$T/root7/migrations" "$T/state7" \
+  "$T/home7/.config/vibranium/themes/demo/backgrounds"
+dd if=/dev/zero of="$T/home7/.config/vibranium/themes/demo/backgrounds/wall.png" \
+  bs=1024 count=32 2>/dev/null
+printf '#!/bin/bash\n# vb-side-effects: state-files\necho wall >> "$HOME/wall-count"\n' \
+  > "$T/root7/migrations/100-wall.sh"
+chmod +x "$T/root7/migrations/100-wall.sh"
+env -i PATH=/usr/bin:/bin HOME="$T/home7" XDG_CONFIG_HOME="$T/home7/.config" \
+  VIBRANIUM="$T/root7" VIBRANIUM_STATE="$T/state7" VB_MIGRATION_BACKUP_QUOTA=4096 \
+  "$MIGRATE" >/dev/null 2>&1
+t_eq "a migration succeeds when only wallpapers exceed the quota" "0" "$?"
+t_eq "the wallpaper migration ran" "1" "$(wc -l < "$T/home7/wall-count" | tr -d ' ')"
+
+t_section "migration 1800000001 keeps explicit MIME choices"
+mkdir -p "$T/migrate8/config" "$T/migrate8/data/applications" "$T/migrate8/bin"
+printf '[Default Applications]\ntext/plain=kate.desktop\n' > "$T/migrate8/config/mimeapps.list"
+cat > "$T/migrate8/bin/xdg-mime" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE_XDG_LOG"
+EOF
+chmod +x "$T/migrate8/bin/xdg-mime"
+: > "$T/migrate8/xdg.log"
+env -i PATH="$T/migrate8/bin:/usr/bin:/bin" HOME="$T/migrate8" \
+  XDG_CONFIG_HOME="$T/migrate8/config" XDG_DATA_HOME="$T/migrate8/data" \
+  FAKE_XDG_LOG="$T/migrate8/xdg.log" bash "$ROOT/migrations/1800000001.sh"
+t_not_contains "an explicit text/plain default is preserved" "text/plain" \
+  "$(<"$T/migrate8/xdg.log")"
+t_contains "missing defaults are still filled" "inode/directory" \
+  "$(<"$T/migrate8/xdg.log")"
+t_contains "the existing mimeapps entry is unchanged" "text/plain=kate.desktop" \
+  "$(<"$T/migrate8/config/mimeapps.list")"
+
+t_section "vb-setup does not re-arm first-run hooks for existing installs"
+mkdir -p "$FIX/install/first-run" "$T/existing-home/.local/state/vibranium"
+printf '#!/bin/bash\necho ran >> "$HOME/hook-ran"\n' > "$FIX/install/first-run/10-old.sh"
+chmod +x "$FIX/install/first-run/10-old.sh"
+printf 'old state\n' > "$T/existing-home/.local/state/vibranium/state"
+env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$T/existing-home" \
+  XDG_CONFIG_HOME="$T/existing-home/.config" XDG_DATA_HOME="$T/existing-home/.local/share" \
+  XDG_STATE_HOME="$T/existing-home/.local/state" \
+  VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 "$SETUP" install >/dev/null 2>&1
+t_eq "vb-setup install succeeds for an existing install" "0" "$?"
+t_no_file "an existing install does not re-arm the first-run marker" \
+  "$T/existing-home/.local/state/vibranium/first-run"
+t_file "existing installs get per-hook done markers" \
+  "$T/existing-home/.local/state/vibranium/first-run.d/10-old.sh.done"
+t_no_file "existing installs do not re-run new-user hooks" "$T/existing-home/hook-ran"
+
+t_section "startup continues after a failing first-run hook"
+mkdir -p "$T/startup-root/default/hooks/startup" \
+  "$T/startup-home/.config/autostart" "$T/startup-home/.local/state/vibranium" \
+  "$T/startup-fakebin" "$T/startup-runtime" "$T/startup-cache"
+printf '#!/bin/bash\necho firstrun >> "$HOME/firstrun-ran"\nexit 1\n' \
+  > "$T/startup-fakebin/vb-util-first-run"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$HOME/autostart-ran"\n' \
+  > "$T/startup-fakebin/app2unit"
+printf '#!/bin/bash\necho hook >> "$HOME/startup-hook-ran"\n' \
+  > "$T/startup-root/default/hooks/startup/10-hook.sh"
+chmod +x "$T/startup-fakebin/vb-util-first-run" "$T/startup-fakebin/app2unit" \
+  "$T/startup-root/default/hooks/startup/10-hook.sh"
+printf '[Desktop Entry]\nExec=example-app --flag\n' \
+  > "$T/startup-home/.config/autostart/example.desktop"
+: > "$T/startup-home/.local/state/vibranium/first-run"
+env -i PATH="$T/startup-fakebin:$ROOT/bin:/usr/bin:/bin" HOME="$T/startup-home" \
+  XDG_CONFIG_HOME="$T/startup-home/.config" \
+  VIBRANIUM="$T/startup-root" VIBRANIUM_STATE="$T/startup-home/.local/state/vibranium" \
+  VIBRANIUM_CACHE="$T/startup-cache" VIBRANIUM_RUNTIME="$T/startup-runtime" \
+  "$ROOT/bin/vb-core-startup" >/dev/null 2>&1
+for _ in $(seq 1 30); do
+  [[ -f "$T/startup-home/autostart-ran" && -f "$T/startup-home/startup-hook-ran" ]] && break
+  sleep 0.1
+done
+t_file "a failing first-run hook still ran" "$T/startup-home/firstrun-ran"
+t_file "autostart entries still start after a failing hook" "$T/startup-home/autostart-ran"
+t_file "startup hooks still start after a failing hook" "$T/startup-home/startup-hook-ran"
 
 t_section "failure notification offers Retry and Show log without blocking"
 mkdir -p "$T/notifybin" "$T/root6/migrations" "$T/state6" "$T/home6"

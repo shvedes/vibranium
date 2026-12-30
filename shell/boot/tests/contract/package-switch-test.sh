@@ -44,8 +44,34 @@ EOF
 cat > "$T/fakebin/pacman" <<'EOF'
 #!/bin/bash
 printf 'pacman %s\n' "$*" >> "$FAKE_LOG"
-if [[ "$1" == "-U" && "${FAKE_PACMAN_FAIL_U:-0}" == 1 ]]; then exit 1; fi
-if [[ "$1" == "-Rns" ]]; then exit 0; fi
+case "$1" in
+  -Qq)
+    [[ -f "$FAKE_PACMAN_INSTALLED" ]] && LC_ALL=C sort "$FAKE_PACMAN_INSTALLED"
+    exit 0
+    ;;
+  -U)
+    if [[ "${FAKE_PACMAN_FAIL_U:-0}" == 1 ]]; then exit 1; fi
+    if [[ -n "${FAKE_PACMAN_INSTALLS:-}" ]]; then
+      printf '%s\n' $FAKE_PACMAN_INSTALLS >> "$FAKE_PACMAN_INSTALLED"
+      LC_ALL=C sort -u -o "$FAKE_PACMAN_INSTALLED" "$FAKE_PACMAN_INSTALLED"
+    fi
+    exit 0
+    ;;
+  -R)
+    shift
+    for name in "$@"; do
+      [[ "$name" == -* ]] && continue
+      grep -Fxv "$name" "$FAKE_PACMAN_INSTALLED" > "$FAKE_PACMAN_INSTALLED.tmp" || true
+      mv "$FAKE_PACMAN_INSTALLED.tmp" "$FAKE_PACMAN_INSTALLED"
+    done
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+cat > "$T/fakebin/systemctl" <<'EOF'
+#!/bin/bash
+printf 'systemctl %s\n' "$*" >> "$FAKE_LOG"
 exit 0
 EOF
 cat > "$T/fakebin/vb-setup" <<'EOF'
@@ -63,7 +89,7 @@ if [[ "${1:-}" == install && "${FAKE_SETUP_FAIL:-0}" == 1 ]]; then
 fi
 exit 0
 EOF
-chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/vb-setup"
+chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/systemctl" "$T/fakebin/vb-setup"
 bsdtar_dir="$(dirname "$(command -v bsdtar)")"
 
 state="$T/home/.local/state/vibranium"
@@ -73,6 +99,8 @@ mkdir -p "$T/home/.config/uwsm" "$T/home/.config/systemd/user/vibranium-shell.se
 printf 'old env\n' > "$T/home/.config/uwsm/env"
 ln -sfn "$T/src/default/uwsm/env" "$T/home/.config/uwsm/env.link"
 printf 'old unit\n' > "$T/home/.config/systemd/user/vibranium-shell.service"
+printf 'old daemon unit\n' > "$T/home/.config/systemd/user/vibranium.service"
+printf 'old clipboard unit\n' > "$T/home/.config/systemd/user/vibranium-clipboard.service"
 printf 'old dropin\n' > "$T/home/.config/systemd/user/vibranium-shell.service.d/generation.conf"
 printf 'old desktop\n' > "$T/home/.local/share/applications/org.vibranium.TextEditor.desktop"
 printf '[Desktop Entry]\nX-Vibranium-Component=apps/text-editor\n' \
@@ -97,8 +125,11 @@ run_switch() {
     XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" \
     XDG_STATE_HOME="$T/home/.local/state" XDG_RUNTIME_DIR="$T/run" \
     VIBRANIUM_STATE="$state" VB_PACKAGE_SOURCE="$T/src" \
-    VB_PACKAGE_BIN_DIR="$T/fakebin" VB_PACMAN_DB="$T/pacman" \
-    VB_SETUP_SKIP_SYSTEMD=1 FAKE_LOG="$T/log" "$@"
+    VB_PACKAGE_BIN_DIR="$T/fakebin" \
+    VB_SETUP_SKIP_SYSTEMD=1 FAKE_LOG="$T/log" \
+    FAKE_PACMAN_INSTALLED="$T/installed" \
+    FAKE_PACMAN_INSTALLS="vibranium vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes" \
+    "$@"
 }
 
 t_section "dry run changes nothing"
@@ -109,6 +140,7 @@ t_file "dry run leaves the old generation symlink" "$T/home/.local/bin/vibranium
 
 t_section "successful switch cleans user generation state and installs packages"
 : > "$T/log"
+printf 'oldpkg\n' > "$T/installed"
 run_switch "$SWITCH" --packages "$T/pkgs" --source "$T/src" --yes --no-restart > "$T/ok.out" 2>&1
 t_eq "the switch succeeds" "0" "$?"
 t_false "the old generation link is removed" test -e "$T/home/.local/bin/vibranium"
@@ -116,6 +148,10 @@ t_no_file "the generation drop-in is removed" \
   "$T/home/.config/systemd/user/vibranium-shell.service.d/generation.conf"
 t_no_file "the copied old shell unit is removed" \
   "$T/home/.config/systemd/user/vibranium-shell.service"
+t_no_file "the copied old daemon unit is removed" \
+  "$T/home/.config/systemd/user/vibranium.service"
+t_no_file "the copied old clipboard unit is removed" \
+  "$T/home/.config/systemd/user/vibranium-clipboard.service"
 t_no_file "the old copied desktop entry is removed" \
   "$T/home/.local/share/applications/org.vibranium.TextEditor.desktop"
 t_false "the old desktop symlink is removed" \
@@ -129,7 +165,7 @@ t_contains "vb-setup installs the package user state" "vb-setup install" "$(<"$T
 t_eq "one sudo prompt is used" "1" "$(grep -c '^sudo -v$' "$T/log")"
 backup_dir="$(find "$state/switch-backup" -mindepth 1 -maxdepth 1 -type d | head -n1)"
 t_true "a full-state backup is retained" test -d "$backup_dir"
-t_file "the backup holds the pacman database" "$backup_dir/pacman.tar"
+t_file "the backup holds the package list" "$backup_dir/packages-before.txt"
 t_file "the backup holds the setup store" "$backup_dir/files$state/setup/installed.tsv"
 t_file "the backup holds migration markers" "$backup_dir/files$state/migrations/1700000000.sh"
 t_file "the backup holds the backup store" "$backup_dir/files$state/backup/store"
@@ -140,12 +176,16 @@ t_section "failed install rolls back the full state"
 rm -rf "$T/home/.config/uwsm" "$T/home/.config/systemd" \
   "$T/home/.local/share/applications" "$T/home/.local/share/dbus-1/services" \
   "$T/home/.local/bin" "$state"
+: > "$T/log"
+printf 'oldpkg\n' > "$T/installed"
 state="$T/home/.local/state/vibranium"
 mkdir -p "$T/home/.config/uwsm" "$T/home/.config/systemd/user/vibranium-shell.service.d" \
   "$T/home/.local/share/applications" "$T/home/.local/share/dbus-1/services" \
   "$T/home/.local/bin" "$state/migrations" "$state/setup" "$state/backup"
 printf 'old env\n' > "$T/home/.config/uwsm/env"
 printf 'old unit\n' > "$T/home/.config/systemd/user/vibranium-shell.service"
+printf 'old daemon unit\n' > "$T/home/.config/systemd/user/vibranium.service"
+printf 'old clipboard unit\n' > "$T/home/.config/systemd/user/vibranium-clipboard.service"
 printf 'old dropin\n' > "$T/home/.config/systemd/user/vibranium-shell.service.d/generation.conf"
 ln -sfn "$T/src/bin/vb-shell" "$T/home/.local/bin/vibranium"
 printf 'old desktop\n' > "$T/home/.local/share/applications/keep.desktop"
@@ -181,8 +221,13 @@ t_eq "the old setup store is restored" "old setup" "$(<"$state/setup/installed.t
 t_eq "the old backup store is restored" "old backup" "$(<"$state/backup/store")"
 t_no_file "a file created by the failed setup is removed" \
   "$T/home/.config/created-by-switch"
-t_contains "rollback removes the installed packages" "pacman -Rns --noconfirm" "$(<"$T/log")"
-t_eq "the old pacman database entry is restored" "old-entry" \
+t_contains "rollback removes only the installed package set without -s" "pacman -R --noconfirm" "$(<"$T/log")"
+t_not_contains "rollback does not use pacman -Rns" "pacman -Rns" "$(<"$T/log")"
+t_not_contains "rollback no longer removes pre-existing packages" "oldpkg" "$(<"$T/log")"
+t_eq "pre-existing packages stay in the installed list" "oldpkg" "$(cat "$T/installed")"
+t_eq "the pacman database is never replaced" "old-entry" \
   "$(<"$T/pacman/local/oldpkg-1-1/desc")"
+t_contains "rollback reloads systemd units" "systemctl --user daemon-reload" "$(<"$T/log")"
+t_contains "rollback restarts the previous shell" "systemctl --user restart vibranium-shell.service" "$(<"$T/log")"
 
 t_summary

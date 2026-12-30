@@ -127,47 +127,59 @@ def backup_tree(paths: list[Path], destination: Path, quota: int) -> dict:
         if total > quota:
             raise RuntimeError(f"backup exceeds quota ({quota} bytes)")
 
-    with tarfile.open(tmp, "w:gz") as archive:
-        for path in paths:
-            if path.is_symlink() or path.exists():
-                manifest["existing"].append(str(path))
-            if not path.exists() and not path.is_symlink():
-                continue
-            if path.is_dir() and not path.is_symlink():
-                for cur, dirs, names in os.walk(path, topdown=True, followlinks=False):
-                    dirs.sort()
-                    names.sort()
-                    curpath = Path(cur)
-                    account(512)
-                    if curpath != path:
-                        archive.add(curpath, arcname=str(curpath).lstrip("/"),
-                                    recursive=False)
-                    for name in names:
-                        full = curpath / name
-                        try:
-                            info = full.lstat()
-                        except OSError:
-                            continue
-                        if not (full.is_file() or full.is_symlink()):
-                            continue
-                        if full.is_file() and not full.is_symlink():
-                            account(info.st_size)
-                        elif full.is_symlink():
-                            account(len(os.readlink(full)))
-                        archive.add(full, arcname=str(full).lstrip("/"), recursive=False)
-            else:
-                try:
-                    info = path.lstat()
-                except OSError:
-                    continue
-                if path.is_file() and not path.is_symlink():
-                    account(info.st_size)
-                elif path.is_symlink():
-                    account(len(os.readlink(path)))
-                archive.add(path, arcname=str(path).lstrip("/"), recursive=False)
-    os.replace(tmp, destination)
-    return manifest
+    def is_wallpaper_dir(cur: Path, name: str) -> bool:
+        # Per-theme wallpapers are user media, not migration state; a large
+        # backgrounds folder must not make every migration fail on quota.
+        return name == "backgrounds" and "themes" in cur.parts
 
+    try:
+        with tarfile.open(tmp, "w:gz") as archive:
+            for path in paths:
+                if path.is_symlink() or path.exists():
+                    manifest["existing"].append(str(path))
+                if not path.exists() and not path.is_symlink():
+                    continue
+                if path.is_dir() and not path.is_symlink():
+                    for cur, dirs, names in os.walk(path, topdown=True, followlinks=False):
+                        dirs[:] = sorted(d for d in dirs
+                                         if not is_wallpaper_dir(Path(cur), d))
+                        names.sort()
+                        curpath = Path(cur)
+                        account(512)
+                        if curpath != path:
+                            archive.add(curpath, arcname=str(curpath).lstrip("/"),
+                                        recursive=False)
+                        for name in names:
+                            full = curpath / name
+                            try:
+                                info = full.lstat()
+                            except OSError:
+                                continue
+                            if not (full.is_file() or full.is_symlink()):
+                                continue
+                            if full.is_file() and not full.is_symlink():
+                                account(info.st_size)
+                            elif full.is_symlink():
+                                account(len(os.readlink(full)))
+                            archive.add(full, arcname=str(full).lstrip("/"), recursive=False)
+                else:
+                    try:
+                        info = path.lstat()
+                    except OSError:
+                        continue
+                    if path.is_file() and not path.is_symlink():
+                        account(info.st_size)
+                    elif path.is_symlink():
+                        account(len(os.readlink(path)))
+                    archive.add(path, arcname=str(path).lstrip("/"), recursive=False)
+        os.replace(tmp, destination)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return manifest
 
 def restore_backup(paths: list[Path], archive_path: Path, manifest: dict) -> None:
     for path in paths:
@@ -401,6 +413,37 @@ def seed(state: Path, root: Path) -> int:
     return 0
 
 
+def ensure_sudo() -> None:
+    """Authenticate once before migrations detach with no terminal.
+
+    Package updates usually already cached sudo; a checkout update with a
+    controlling terminal gets one prompt here so migrations that need root
+    do not fail after their stdin was detached.
+    """
+    if not shutil.which("sudo"):
+        return
+    try:
+        cached = subprocess.run(
+            ["sudo", "-n", "true"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False, timeout=10)
+        if cached.returncode == 0:
+            return
+    except (OSError, subprocess.SubprocessError):
+        return
+    try:
+        tty_fd = os.open("/dev/tty", os.O_RDWR)
+    except OSError:
+        return
+    try:
+        subprocess.run(["sudo", "-v"], stdin=tty_fd, stdout=tty_fd, stderr=tty_fd,
+                       check=False, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        os.close(tty_fd)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", action="store_true",
@@ -435,6 +478,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         quota = int(os.environ.get("VB_MIGRATION_BACKUP_QUOTA", DEFAULT_QUOTA))
+        pending = []
+        for path in files:
+            name = path.name
+            if (state / "skipped" / name).is_file() or (state / name).is_file():
+                continue
+            pending.append(path)
+        if pending:
+            ensure_sudo()
         for path in files:
             name = path.name
             if (state / "skipped" / name).is_file():
