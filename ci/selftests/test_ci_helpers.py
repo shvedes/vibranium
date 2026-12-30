@@ -25,6 +25,7 @@ def load(name: str, path: Path):
 plan_freeze = load("ci_plan_freeze", CI / "plan_freeze.py")
 history = load("ci_test_history", CI / "test_history.py")
 summary = load("ci_summary", CI / "summary.py")
+select_artifacts = load("ci_select_artifacts", CI / "select_artifacts.py")
 sys.path.insert(0, str(REPO / "tests/shell"))
 from runner import aggregate as agg  # noqa: E402
 
@@ -230,6 +231,45 @@ class HistoryCase(unittest.TestCase):
         raw.write_text("".join(lines), encoding="utf-8")
         self.assertEqual(history.main(["update", *args]), 0)
         self.assertNotIn("2026-09-01", raw.read_text(encoding="utf-8"))
+
+
+class SelectArtifactsCase(unittest.TestCase):
+    def test_highest_attempt_per_shard_and_provider(self):
+        with tempfile.TemporaryDirectory(prefix="vb-select-") as tmp:
+            raw = Path(tmp) / "raw"
+            out = Path(tmp) / "out"
+            entries = [
+                ("shard-results-1-1", "old-1"),
+                ("shard-results-1-2", "new-1"),
+                ("shard-results-2-1", "only-2"),
+                ("provider-results-package-1", "pkg-1"),
+                ("provider-results-session-1", "sess-1"),
+                ("frozen-plan", "plan"),
+                ("unrelated", "ignored"),
+            ]
+            for name, marker in entries:
+                d = raw / name
+                d.mkdir(parents=True)
+                (d / "marker.txt").write_text(marker, encoding="utf-8")
+            rc = select_artifacts.main(["--raw", str(raw), "--out", str(out)])
+            self.assertEqual(rc, 0)
+            self.assertEqual((out / "shard-results-1" / "marker.txt").read_text(),
+                             "new-1")
+            self.assertEqual((out / "shard-results-2" / "marker.txt").read_text(),
+                             "only-2")
+            self.assertEqual((out / "provider-results-package" / "marker.txt").read_text(),
+                             "pkg-1")
+            self.assertEqual((out / "provider-results-session" / "marker.txt").read_text(),
+                             "sess-1")
+            self.assertEqual((out / "frozen-plan" / "marker.txt").read_text(), "plan")
+            self.assertFalse((out / "shard-results-1-2").exists())
+            self.assertFalse((out / "unrelated").exists())
+
+    def test_missing_raw_fails(self):
+        with tempfile.TemporaryDirectory(prefix="vb-select-") as tmp:
+            rc = select_artifacts.main(["--raw", str(Path(tmp) / "missing"),
+                                        "--out", str(Path(tmp) / "out")])
+            self.assertEqual(rc, 2)
 
 
 class ShardSummaryCase(unittest.TestCase):
