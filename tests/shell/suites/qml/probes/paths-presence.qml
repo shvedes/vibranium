@@ -330,6 +330,11 @@ Item {
     kv("derive.settingsCatalogPath.under", under(Paths.vibraniumHome, Paths.settingsCatalogPath))
     kv("derive.settingsCatalogPath.suffix", Paths.settingsCatalogPath === Paths.vibraniumHome + "/shell/common/settings/catalog.jsonc")
     kv("derive.settingsCatalogPath.equalsBundle", Paths.settingsCatalogPath === Paths.settingsBundlePath)
+    // The probe mirror is not a <generation>/shell config root, so the
+    // generation derivation stays empty and the catalog resolves from
+    // the checkout (vibraniumHome) tree in both launches.
+    kv("derive.generationRoot.emptyInMirror", Paths.generationRoot === "")
+    kv("derive.shareRoot.emptyInMirror", Paths.shareRoot === "")
 
     kv("derive.runtimeEnvFile.under", under(Paths.vibraniumRuntime, Paths.runtimeEnvFile))
     kv("derive.runtimeEnvFile.suffix", Paths.runtimeEnvFile === Paths.vibraniumRuntime + "/settings.env")

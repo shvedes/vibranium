@@ -30,9 +30,13 @@ assets through `vb::paths`.
    `binRoot()`, `libRoot()`, `shareRoot()` and their explicit-root variants
    (implemented in M6); QML uses `shell/common/Paths.qml` (shell, including
    `QS_CONFIG_PATH` generation fallback) and `VbPaths` (apps). No new code
-   reads a checkout or `$HOME/.local/share/vibranium` at runtime. The shell
-   catalog resolves from the generation/share root first, then the
-   checkout fallback; apps resolve `VbPaths.asset("shell/common/settings")`.
+   reads a checkout at runtime; the one deliberate exception is the shell's
+   no-`VIBRANIUM` development fallback, which derives
+   `$XDG_DATA_HOME/vibranium` (default `$HOME/.local/share/vibranium`) for
+   state and the checkout catalog when no generation catalog exists. The
+   shell catalog resolves from the generation/share root when that catalog
+   exists, then the checkout fallback; apps resolve
+   `VbPaths.asset("shell/common/settings")`.
 3. **Automatic three-failure rollback is a package requirement.** Use the
    accepted kept-copy design, to be proven in the packaging milestone:
    - an ALPM `PreTransaction` snapshot copies the last confirmed runtime to

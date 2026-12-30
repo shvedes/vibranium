@@ -23,6 +23,23 @@ std::string envValue(const char *name)
     return trimTrailingSlashes(value);
 }
 
+std::string join(const std::string &base, const std::string &tail)
+{
+    if (base.empty())
+        return tail;
+    if (tail.empty())
+        return trimTrailingSlashes(base);
+    const std::string trimmedBase = trimTrailingSlashes(base);
+    std::string trimmedTail(tail);
+    while (!trimmedTail.empty() && trimmedTail.front() == '/')
+        trimmedTail.erase(0, 1);
+    if (trimmedTail.empty())
+        return trimmedBase;
+    if (trimmedBase == "/")
+        return "/" + trimmedTail;
+    return trimmedBase + "/" + trimmedTail;
+}
+
 std::string xdgDir(const char *variable, const char *fallback)
 {
     const std::string explicitValue = envValue(variable);
@@ -31,18 +48,7 @@ std::string xdgDir(const char *variable, const char *fallback)
     const std::string userHome = home();
     if (userHome.empty() || userHome.front() != '/')
         return {};
-    return trimTrailingSlashes(userHome + fallback);
-}
-
-std::string join(const std::string &base, const std::string &tail)
-{
-    if (base.empty())
-        return tail;
-    if (tail.empty())
-        return base;
-    if (tail.front() == '/')
-        return trimTrailingSlashes(base) + tail;
-    return trimTrailingSlashes(base) + "/" + tail;
+    return join(userHome, fallback);
 }
 
 } // namespace
@@ -173,12 +179,12 @@ std::string shareRoot()
 
 std::string assetForGeneration(const std::string &root, std::string_view relative)
 {
-    const std::string share =
-        root.empty() ? std::string("share/vibranium") : shareRootForGeneration(root);
+    if (root.empty())
+        return {};
     std::string relativePath(relative);
     while (!relativePath.empty() && relativePath.front() == '/')
         relativePath.erase(0, 1);
-    return join(share, relativePath);
+    return join(shareRootForGeneration(root), relativePath);
 }
 
 std::string asset(std::string_view relative)

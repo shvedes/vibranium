@@ -186,6 +186,8 @@ assert_derivation() {
   qp_assert "settingsSchemaDir is vibraniumHome + /shell/common/settings" "derive.settingsSchemaDir.suffix" "true"
   qp_assert "settingsBundlePath is the unified catalog under vibraniumHome" "derive.settingsBundlePath.suffix" "true"
   qp_assert "settingsCatalogPath equals settingsBundlePath" "derive.settingsCatalogPath.equalsBundle" "true"
+  qp_assert "no generation root under the probe mirror" "derive.generationRoot.emptyInMirror" "true"
+  qp_assert "no share root under the probe mirror" "derive.shareRoot.emptyInMirror" "true"
   qp_assert "runtimeEnvFile is vibraniumRuntime + /settings.env" "derive.runtimeEnvFile.suffix" "true"
   qp_assert "themeNameFile is vibraniumState + /theme.name" "derive.themeNameFile.suffix" "true"
   qp_assert "themeBackgroundsDir is themeStateDir + /backgrounds" "derive.themeBackgroundsDir.suffix" "true"
@@ -632,16 +634,19 @@ assert_paths_files_fingerprint "session"
 assert_paths_files_untouched "session"
 
 # ---------------------------------------------------------------------------
-# Launch 2: the same probe with both XDG home variables empty, which is the only
-# way the StandardPaths fallback in Paths.qml:22-23 ever runs. The fallback's
+# Launch 2: the same probe with both XDG home variables unset, which is the only
+# way the StandardPaths fallback in Paths.qml ever runs. The fallback's
 # blast radius is configHome and cacheHome and everything derived from them, so
 # this launch re-checks the derivations, the separator hygiene and the catalog
 # rather than the filesystem half, which would only re-observe the same temp dir.
+# Unset (not empty) is deliberate: Quickshell.env() returns null for an unset
+# variable and null !== "", so the fallbacks must treat null as empty.
+# QS_CONFIG_PATH is unset for the same reason: generationRoot must stay
+# empty instead of throwing on a null method call.
 # ---------------------------------------------------------------------------
-export XDG_CONFIG_HOME=""
-export XDG_CACHE_HOME=""
+unset XDG_CONFIG_HOME XDG_CACHE_HOME QS_CONFIG_PATH
 
-t_section "the probe runs again with the XDG homes empty"
+t_section "the probe runs again with the XDG homes unset"
 if ! qp_run "$PROBE" 40; then
   t_no "the fallback probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
