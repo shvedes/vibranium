@@ -8,5 +8,6 @@ TextEditorController 1.0 TextEditorController.qml
 TextEditorSurface 1.0 TextEditorSurface.qml
 AppWindow 1.0 AppWindow.qml
 TextEditorWindow 1.0 TextEditorWindow.qml
+TextEditorFindBar 1.0 TextEditorFindBar.qml
 TextEditorPipeline 1.0 TextEditorPipeline.qml
 VirtualTextEdit 1.0 VirtualTextEdit.qml

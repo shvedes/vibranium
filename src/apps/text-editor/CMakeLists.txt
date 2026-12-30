@@ -115,6 +115,7 @@ set(TE_QML_FILES
     qml/TextEditor/ShellState.qml
     qml/TextEditor/TextEditorBackend.qml
     qml/TextEditor/TextEditorController.qml
+    qml/TextEditor/TextEditorFindBar.qml
     qml/TextEditor/TextEditorPipeline.qml
     qml/TextEditor/TextEditorSurface.qml
     qml/TextEditor/TextEditorWindow.qml

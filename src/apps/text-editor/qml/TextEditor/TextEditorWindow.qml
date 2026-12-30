@@ -119,13 +119,6 @@ QtObject {
     return Math.max(1, Math.round(measured > 0 ? measured : editorMetrics.height))
   }
 
-  // Find and replace
-  property bool findOpen: false
-  property string findMode: "find"
-  property string findQuery: ""
-  property string replaceQuery: ""
-  property string gotoQuery: ""
-
   // Vim state is a projection of the service's per-document engine state,
   // replaced wholesale on every reply. The service owns the grammar; this
   // object only carries what the chrome renders.
@@ -161,7 +154,7 @@ QtObject {
   readonly property bool topBarHovered: topBarHover.hovered
   readonly property bool statusBarHovered: statusBarHover.hovered
   readonly property bool topBarShown: !root.focusMode || root.hoverNearTop
-    || root.topBarHovered || root.menuOpen || root.findOpen
+    || root.topBarHovered || root.menuOpen || findBar.findOpen
   readonly property bool statusBarShown: (root.showStatusBar || root.vimCommandMode)
     && (!root.focusMode || root.hoverNearBottom || root.statusBarHovered
       || root.vimCommandMode)
@@ -393,11 +386,11 @@ QtObject {
   // The status bar's match readout is not Vim-only: the find card supplies
   // the query when it is the surface in use. It is a projection of the
   // current search, never an input of its own.
-  readonly property bool searchStatusFind: root.findOpen && root.findQuery !== ""
+  readonly property bool searchStatusFind: findBar.findOpen && findBar.findQuery !== ""
   readonly property bool searchStatusVim: !root.searchStatusFind
     && root.vimSearchQuery !== ""
   readonly property string searchStatusQuery: root.searchStatusFind
-    ? root.findQuery : (root.searchStatusVim ? root.vimSearchQuery : "")
+    ? findBar.findQuery : (root.searchStatusVim ? root.vimSearchQuery : "")
   readonly property var searchStatusMatches:
     root.searchStatusVim ? root.vimSearchMatches
     : (root.searchStatusQuery === "" ? []
@@ -485,7 +478,6 @@ QtObject {
     vimSearchOverlay.requestPaint()
     root._refreshLargeSearch()
   }
-  onFindQueryChanged: root._refreshLargeSearch()
   // Canvas paints are imperative: a palette swap reaches them only through
   // an explicit repaint, unlike every colour binding in the tree.
   readonly property var themePalette: VbContext.theme.colors
@@ -763,7 +755,7 @@ QtObject {
   // one is open at a time. Every entry point retires the others through this
   // one action instead of closing a hand-picked subset.
   function _closeChrome() {
-    root.findOpen = false
+    findBar.findOpen = false
     root.menuOpen = false
     root.settingsOpen = false
     if (fontDropdown) fontDropdown.close()
@@ -1409,116 +1401,6 @@ QtObject {
     return writeView.writeOk
   }
 
-  // ---------------------------------------------------------------- find
-
-  function openFind(mode) {
-    root.findMode = mode === "goto" ? "goto" : mode === "replace" ? "replace" : "find"
-    root._closeChrome()
-    root.findOpen = true
-    if (root.findMode === "goto") root.gotoQuery = String(root.cursorLine)
-    Qt.callLater(function() {
-      findField.input.forceActiveFocus()
-      findField.input.selectAll()
-    })
-  }
-
-  function closeFind() {
-    root.findOpen = false
-    root._focusEditor()
-  }
-
-  function findNext() {
-    if (root.findQuery === "") {
-      root.openFind("find")
-      return false
-    }
-    const from = editor.selectedText.length > 0 ? editor.selectionEnd : editor.cursorPosition
-    const cached = root._largeMatch(from, false)
-    if (cached === undefined) {
-      root._refreshLargeSearch()
-      return false
-    }
-    return root._selectMatch(cached)
-  }
-
-  function findPrevious() {
-    if (root.findQuery === "") {
-      root.openFind("find")
-      return false
-    }
-    const from = editor.selectedText.length > 0 ? editor.selectionStart : editor.cursorPosition
-    const cached = root._largeMatch(from, true)
-    if (cached === undefined) {
-      root._refreshLargeSearch()
-      return false
-    }
-    return root._selectMatch(cached)
-  }
-
-  function _selectMatch(match) {
-    if (match === null) {
-      root.notify("No matches for \"" + root.findQuery + "\"")
-      return false
-    }
-    editor.select(match.start, match.start + match.length)
-    Qt.callLater(root._revealCursor)
-    return true
-  }
-
-  function _selectionMatches() {
-    if (editor.selectedText === "" || root.findQuery === "") return false
-    // Read the service's match list instead of rescanning the selection on the
-    // UI thread. A miss falls through to findNext, which refreshes the cache.
-    const start = editor.selectionStart
-    const length = editor.selectedText.length
-    const list = root._searchMatches(root.findQuery, false)
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].start === start && list[i].length === length) return true
-    }
-    return false
-  }
-
-  function replaceOne() {
-    if (root.findQuery === "") return false
-    if (!root._selectionMatches()) return root.findNext()
-    const start = editor.selectionStart
-    const length = editor.selectedText.length
-    root._replaceRange(start, start + length, root.replaceQuery, start + root.replaceQuery.length, true)
-    root.findNext()
-    return true
-  }
-
-  // Replace-all is one backend transaction. The scan and the apply share
-  // the service's revision discipline: if the document changed since the
-  // snapshot, the reply comes back stale and nothing is replaced.
-  function replaceAll() {
-    if (root.findQuery === "" || root._replacePending) return false
-    const replacement = root.replaceQuery.replace(/\r\n?/g, "\n")
-    root._replacePending = true
-    root._replaceCount = 0
-    root._enqueueMutation({
-      kind: "replaceAll", doc: root.activeTabId,
-      query: root.findQuery, replacement: replacement,
-      cursor: editor.cursorPosition
-    })
-    return true
-  }
-
-  function goToLine() {
-    const line = parseInt(String(root.gotoQuery), 10)
-    if (!isFinite(line) || line < 1) {
-      root.notify("Enter a line number")
-      return false
-    }
-    const target = Math.min(root.lineCount, line)
-    editor.cursorPosition = Model.offsetForLineStarts(root._lineStarts, target)
-    editor.deselect()
-    root.findOpen = false
-    root._focusEditor()
-    Qt.callLater(root._revealCursor)
-    return true
-  }
-
   // ---------------------------------------------------------------- view
 
   function toggleLineNumbers() {
@@ -1850,8 +1732,8 @@ QtObject {
     else if (id === "saveAs") root.saveAs()
     else if (id === "undo") root.undo()
     else if (id === "redo") root.redo()
-    else if (id === "find") root.openFind("find")
-    else if (id === "replace") root.openFind("replace")
+    else if (id === "find") findBar.openFind("find")
+    else if (id === "replace") findBar.openFind("replace")
   }
 
   function undo() {
@@ -2102,7 +1984,7 @@ QtObject {
   // A cached large-document match for the find card, or undefined while the
   // cache does not describe the current query yet.
   function _largeMatch(from, backwards) {
-    if (root._largeSearchKey !== "0|" + root.findQuery) return undefined
+    if (root._largeSearchKey !== "0|" + findBar.findQuery) return undefined
     const list = root._largeSearchMatches
     if (list.length === 0) return null
     if (backwards) {
@@ -2346,8 +2228,8 @@ QtObject {
       if (root.conflictOpen) {
         root._conflictAction("keep")
         event.accepted = true
-      } else if (root.findOpen) {
-        root.closeFind()
+      } else if (findBar.findOpen) {
+        findBar.closeFind()
         event.accepted = true
       } else if (root.settingsOpen) {
         root.closeSettings()
@@ -2382,7 +2264,7 @@ QtObject {
   }
 
   function _vimHandleEvent(event) {
-    if (root.findOpen) return false
+    if (findBar.findOpen) return false
     const state = root.vimState
     const ctrl = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
     const shift = (event.modifiers & Qt.ShiftModifier) !== 0
@@ -3730,7 +3612,7 @@ QtObject {
         root._followingCursorScroll = false
         root._openQueue = []
         root._readingPath = ""
-        root.findOpen = false
+        findBar.findOpen = false
         root.menuOpen = false
         root.settingsOpen = false
         if (fontDropdown) fontDropdown.close()
@@ -3892,27 +3774,27 @@ QtObject {
       Shortcut {
         sequence: "Ctrl+F"
         enabled: root.shortcutsEnabled && !root.vimActive
-        onActivated: root.openFind("find")
+        onActivated: findBar.openFind("find")
       }
       Shortcut {
         sequence: "Ctrl+H"
         enabled: root.shortcutsEnabled
-        onActivated: root.openFind("replace")
+        onActivated: findBar.openFind("replace")
       }
       Shortcut {
         sequence: "F3"
         enabled: root.shortcutsEnabled
-        onActivated: root.findNext()
+        onActivated: findBar.findNext()
       }
       Shortcut {
         sequence: "Shift+F3"
         enabled: root.shortcutsEnabled
-        onActivated: root.findPrevious()
+        onActivated: findBar.findPrevious()
       }
       Shortcut {
         sequence: "Ctrl+G"
         enabled: root.shortcutsEnabled
-        onActivated: root.openFind("goto")
+        onActivated: findBar.openFind("goto")
       }
       // Vim owns Ctrl+W as a window-command prefix. The close-tab binding is
       // for the default editor grammar only.
@@ -4263,9 +4145,9 @@ QtObject {
             iconSize: 16
             flat: true
             takesFocus: false
-            bright: root.findOpen && root.findMode === "find"
-            onClicked: root.findOpen && root.findMode === "find"
-              ? root.closeFind() : root.openFind("find")
+            bright: findBar.findOpen && findBar.findMode === "find"
+            onClicked: findBar.findOpen && findBar.findMode === "find"
+              ? findBar.closeFind() : findBar.openFind("find")
           }
           IconButton {
             objectName: "textEditorReplaceActionButton"
@@ -4276,9 +4158,9 @@ QtObject {
             iconSize: 16
             flat: true
             takesFocus: false
-            bright: root.findOpen && root.findMode === "replace"
-            onClicked: root.findOpen && root.findMode === "replace"
-              ? root.closeFind() : root.openFind("replace")
+            bright: findBar.findOpen && findBar.findMode === "replace"
+            onClicked: findBar.findOpen && findBar.findMode === "replace"
+              ? findBar.closeFind() : findBar.openFind("replace")
           }
           IconButton {
             objectName: "textEditorGoToLineButton"
@@ -4289,9 +4171,9 @@ QtObject {
             iconSize: 16
             flat: true
             takesFocus: false
-            bright: root.findOpen && root.findMode === "goto"
-            onClicked: root.findOpen && root.findMode === "goto"
-              ? root.closeFind() : root.openFind("goto")
+            bright: findBar.findOpen && findBar.findMode === "goto"
+            onClicked: findBar.findOpen && findBar.findMode === "goto"
+              ? findBar.closeFind() : findBar.openFind("goto")
           }
 
           Rectangle {
@@ -5256,177 +5138,11 @@ QtObject {
         }
       }
 
-      // Find, Replace and Go-to are in-place tools: they must not dim the
-      // document they operate on, and they stay open while the editor is
-      // used. Escape or the card's close button dismisses them.
-      // ---- find / replace and go-to-line card ----
-      Card {
-        id: findCard
-        objectName: "textEditorFindBar"
-
-        visible: root.findOpen
-        z: 300
-        width: root.findMode === "goto" ? 250
-          : root.findMode === "replace" ? 390 : 330
-        height: findColumn.implicitHeight + 2 * Ui.outerPad
-        x: Math.max(8, content.width - width - 12)
-        y: topBar.height + 10
-
-        WheelHandler {
-          blocking: true
-          onWheel: function(wheel) { wheel.accepted = true }
-        }
-
-        Column {
-          id: findColumn
-
-          anchors.fill: parent.contentArea
-          spacing: 8
-
-          Item {
-            width: parent.width
-            height: findField.height
-
-            InputField {
-              id: findField
-              objectName: "textEditorFindField"
-
-              anchors.left: parent.left
-              anchors.right: findTools.left
-              anchors.rightMargin: 6
-              height: Ui.inputHeight
-              fontSize: Ui.fontS
-              inputRole: root.findMode === "goto" ? "none" : "search"
-              placeholder: root.findMode === "goto" ? "Line number" : "Find text"
-              value: root.findMode === "goto" ? root.gotoQuery : root.findQuery
-              onEdited: function(value) {
-                if (root.findMode === "goto") root.gotoQuery = value
-                else root.findQuery = value
-              }
-              onAccepted: function(value) {
-                if (root.findMode === "goto") {
-                  root.gotoQuery = value
-                  root.goToLine()
-                } else {
-                  root.findQuery = value
-                  root.findNext()
-                }
-              }
-              onEscaped: root.closeFind()
-            }
-
-            Row {
-              id: findTools
-
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: 2
-
-              // Vertical match order: up is previous, down is next. Each slot
-              // takes the field's full height, like the replace buttons.
-              Item {
-                objectName: "textEditorFindPrevious"
-                visible: root.findMode !== "goto"
-                width: findField.height
-                height: findField.height
-
-                Chevron {
-                  anchors.centerIn: parent
-                  width: 18
-                  height: 18
-                  thickness: 2
-                  direction: "up"
-                  color: previousMouse.containsMouse
-                    ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.65)
-                }
-
-                MouseArea {
-                  id: previousMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.ArrowCursor
-                  onClicked: root.findPrevious()
-                }
-              }
-
-              Item {
-                objectName: "textEditorFindNext"
-                visible: root.findMode !== "goto"
-                width: findField.height
-                height: findField.height
-
-                Chevron {
-                  anchors.centerIn: parent
-                  width: 18
-                  height: 18
-                  thickness: 2
-                  direction: "down"
-                  color: nextMouse.containsMouse
-                    ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.65)
-                }
-
-                MouseArea {
-                  id: nextMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.ArrowCursor
-                  onClicked: root.findNext()
-                }
-              }
-
-              IconButton {
-                name: "xmark"
-                tipText: "Close"
-                tipSide: "bottom"
-                slotSize: findField.height
-                iconSize: 13
-                flat: true
-                takesFocus: false
-                onClicked: root.closeFind()
-              }
-            }
-          }
-
-          Row {
-            width: parent.width
-            visible: root.findMode === "replace"
-            spacing: 6
-
-            InputField {
-              id: replaceField
-              objectName: "textEditorReplaceField"
-
-              anchors.verticalCenter: parent.verticalCenter
-              height: Ui.inputHeight
-              width: parent.width - replaceButton.width - replaceAllButton.width
-                - 2 * parent.spacing
-              fontSize: Ui.fontS
-              placeholder: "Replace with"
-              value: root.replaceQuery
-              onEdited: function(value) { root.replaceQuery = value }
-              onAccepted: root.replaceOne()
-              onEscaped: root.closeFind()
-            }
-
-            Button {
-              id: replaceButton
-              objectName: "textEditorReplaceButton"
-              label: "Replace"
-              height: replaceField.height
-              tabStop: false
-              onClicked: root.replaceOne()
-            }
-
-            Button {
-              id: replaceAllButton
-              label: "All"
-              height: replaceField.height
-              variant: "primary"
-              tabStop: false
-              onClicked: root.replaceAll()
-            }
-          }
-        }
+      TextEditorFindBar {
+        id: findBar
+        host: root
+        surface: content
+        topBarHeight: topBar.height
       }
 
       DropArea {
