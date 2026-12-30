@@ -65,6 +65,19 @@ eq('one raw identity resolves from a display path',
   Listing.keysForPaths([a.path, '/virtual'], [a, a]), ['key-a', '/virtual'])
 eq('explicit keys take precedence over path keys',
   Listing.rowIdentity({ ...a, key: 'explicit' }), 'explicit')
+eq('an absent or empty path key falls back to the path identity',
+  [Listing.rowIdentity({ path: 'sftp://host/a', pathKey: '' }),
+    Listing.rowIdentity({ path: '/ordinary', pathKey: '' }), Listing.rowIdentity({ path: '/plain' })],
+  ['sftp://host/a', '/ordinary', '/plain'])
+const remoteIndex = Listing.indexRows([
+  { path: 'sftp://host/a', pathKey: '' }, { path: 'sftp://host/b', pathKey: '' }
+])
+eq('remote rows are indexed and selected by path when they have no local key',
+  [remoteIndex.byKey['sftp://host/a'], remoteIndex.byKey['sftp://host/b'],
+    remoteIndex.byKey[''], Listing.rowsForKeys(['sftp://host/a', 'sftp://host/b'],
+    [{ path: 'sftp://host/a', pathKey: '' }, { path: 'sftp://host/b', pathKey: '' }],
+    remoteIndex.byKey).map(row => row.path)],
+  [0, 1, undefined, ['sftp://host/a', 'sftp://host/b']])
 
 const indexed = [a, b, { path: '/ordinary' }]
 const index = Listing.indexRows(indexed)

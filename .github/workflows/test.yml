@@ -742,7 +742,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shard-results-${{ matrix.shard }}
+          name: shard-results-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ci/results
             ${{ runner.temp }}/ci/diag
@@ -800,7 +800,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: provider-results-package
+          name: provider-results-package-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci/package-results.jsonl
           if-no-files-found: error
           retention-days: 14
@@ -849,7 +849,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: provider-results-session
+          name: provider-results-session-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci/session-results.jsonl
           if-no-files-found: error
           retention-days: 14
@@ -872,7 +872,7 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           pattern: '{frozen-plan,shard-results-*,provider-results-*}'
-          path: ${{ runner.temp }}/ci/aggregate
+          path: ${{ runner.temp }}/ci/aggregate-raw
           run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -881,6 +881,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 ci/select_artifacts.py \
+            --raw "$RUNNER_TEMP/ci/aggregate-raw" \
+            --out "$RUNNER_TEMP/ci/aggregate"
           mkdir -p "$RUNNER_TEMP/ci/aggregate-results"
           find "$RUNNER_TEMP/ci/aggregate" -type f -name 'results.jsonl' -print0 \
             | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
@@ -966,8 +969,17 @@ jobs:
     name: Update test-history orphan branch (master/nightly only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly') && needs.aggregate.result == 'success'
-    needs: [checks, prepare-image, aggregate]
+    # Record both successful and failed full-gate runs; failures are exactly
+    # what timing/flakiness history and quarantine recovery streaks need.
+    if: >-
+      !cancelled()
+      && needs.checks.result == 'success'
+      && needs.prepare-image.result == 'success'
+      && needs.build.result == 'success'
+      && needs.plan.result == 'success'
+      && (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly')
+      && contains(fromJSON('["success", "failure"]'), needs.aggregate.result)
+    needs: [checks, prepare-image, build, plan, aggregate]
     permissions:
       contents: write
     steps:
@@ -1001,14 +1013,20 @@ jobs:
           set -euo pipefail
           results=()
           while IFS= read -r -d '' f; do results+=(--results "$f"); done < <(
-            find "$RUNNER_TEMP/ci/history-results" -type f -name 'results.jsonl' -print0)
+            find "$RUNNER_TEMP/ci/history-results" -type f -name 'results.jsonl' \
+              -path "*/shard-results-*-${{ github.run_attempt }}/*" -print0)
+          if [ "${#results[@]}" -eq 0 ]; then
+            echo "no shard results in attempt ${{ github.run_attempt }}; nothing to record"
+            exit 0
+          fi
           python3 ci/test_history.py update \
             --trusted --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
             --history-dir "$GITHUB_WORKSPACE/ci-history" \
             "${results[@]}" \
             --image-digest "sha256:${{ needs.checks.outputs.dockerfile_digest }}" \
             --source-sha "${{ needs.checks.outputs.source_sha }}" \
-            --run-id "${{ github.run_id }}-${{ github.run_attempt }}"
+            --run-id "${{ github.run_id }}-${{ github.run_attempt }}" \
+            --gate-result "${{ needs.aggregate.result }}"
           python3 ci/test_history.py check \
             --history-dir "$GITHUB_WORKSPACE/ci-history"
 

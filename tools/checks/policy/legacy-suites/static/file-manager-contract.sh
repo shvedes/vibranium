@@ -434,7 +434,8 @@ t_file_contains "the external drag preview ends with the native drag" \
   'FileDragPreview.end(root._windowKey)' "$WINDOW"
 t_file_contains "read-only folders guard creation" 'if (!root.canCreateHere)' "$WINDOW"
 t_file_contains "only a finished listing enables directory writes" 'root.dirWritable = listing.writable === true' "$WINDOW"
-t_file_contains "create menu rows are disabled when unwritable" 'enabled: root.canCreateHere' "$WINDOW"
+t_file_contains "paste menu rows follow the actual destination permissions" \
+  'enabled: root.canPaste && target.writable' "$WINDOW"
 t_file_contains "root browsing remains writable" 'root.rootBrowseActive || root.dirWritable' "$WINDOW"
 t_file_contains "the cancel request carries the task id" 'root.request("cancel", { target: task.id }' "$BACKEND_QML"
 

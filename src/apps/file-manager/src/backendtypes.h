@@ -82,7 +82,9 @@ using ListingCommandRequest = std::variant<ListingRequest, UnwatchRequest>;
 
 struct ListingEntry {
     EntryFacts facts;
-    // Local and remote entries carry pathKey/isRegular; admin entries do not.
+    // Standard listings include isRegular; local entries also carry pathKey
+    // because only their raw path bytes have a local key. Admin and remote
+    // entries keep their display path as identity.
     bool standard = true;
     bool hasPending = false;
     bool pending = false;

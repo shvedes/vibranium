@@ -297,7 +297,9 @@ QJsonObject listingEntryToJsonObject(const ListingEntry &entry)
     QJsonObject object;
     object.insert(QStringLiteral("name"), facts.name);
     object.insert(QStringLiteral("path"), facts.path);
-    if (entry.standard)
+    // Only local entries have raw path bytes; a remote URI is identified by
+    // its path and must not carry an empty path key that shadows it.
+    if (entry.standard && !facts.pathBytes.isEmpty())
         object.insert(QStringLiteral("pathKey"),
                       QString::fromLatin1(pathKeyOf(facts.pathBytes)));
     object.insert(QStringLiteral("isDir"), facts.isDir);

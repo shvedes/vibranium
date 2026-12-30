@@ -611,8 +611,12 @@ void appendEntryBody(QByteArray &out, const EntryFacts &facts)
     appendJsonString(out, facts.name);
     out += ",\"path\":";
     appendJsonString(out, facts.path);
-    out += ",\"pathKey\":";
-    appendJsonString(out, QString::fromLatin1(pathKeyOf(facts.pathBytes)));
+    // Remote entries have no local raw path bytes and therefore no local
+    // path key; the display URI is their identity.
+    if (!facts.pathBytes.isEmpty()) {
+        out += ",\"pathKey\":";
+        appendJsonString(out, QString::fromLatin1(pathKeyOf(facts.pathBytes)));
+    }
     out += ",\"isDir\":";
     out += facts.isDir ? "true" : "false";
     out += ",\"isSymlink\":";
