@@ -36,6 +36,7 @@ Item {
   property bool hasVideo: false
   property bool hasAudio: false
   property bool ready: false
+  property bool canPlay: false
   property bool playing: false
   property bool transportPlaying: false
   property bool canSeek: false
@@ -65,7 +66,6 @@ Item {
   property point playbackOrigin: Qt.point(0, 0)
   property bool probeHover: false
   property real probeHoverMs: 0
-  property bool probePreviewVisible: false
 
   readonly property real barHeight: controls.height
   readonly property bool hovered: bottomHover.hovered || controlsHover.hovered
@@ -93,7 +93,6 @@ Item {
   signal resetTrimRequested()
   signal timelineWarm(real ms)
   signal timelinePreviewRequested()
-  signal trimDragChanged()
   signal resumeTimelineRequested()
 
   function _resumeTimelineIfIdle() {
@@ -267,7 +266,7 @@ Item {
           // Do not gate the button on hasAudio/hasVideo having landed. A
           // source can be playable while those flags are still false, and a
           // disabled play button then looks like the player refused the file.
-          enabled: root.ready
+          enabled: root.canPlay
           onClicked: root.togglePlaybackRequested()
 
           CrossfadeIcon {
@@ -540,9 +539,9 @@ Item {
     anchorY: root._controlsPoint(seek, 0, 0).y
     visible: root.hasVideo && ((seek.hovered && seek.pointerMoved
       && seek.interactive && !seek.busy && root.shown && seekSlot.reveal > 0.9)
-      || root.probePreviewVisible)
+      || root.probeHover)
     z: 20
-    milliseconds: root.probePreviewVisible ? root.previewTime(root.probeHoverMs)
+    milliseconds: root.probeHover ? root.previewTime(root.probeHoverMs)
       : root.previewTime(seek.hoverRatio * root.duration)
     requested: seekPreview.visible
     debounceMs: 25
