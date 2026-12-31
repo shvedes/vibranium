@@ -539,7 +539,6 @@ t_file_not_contains "the window never polls health on a timer" '_deviceHealthTim
 t_file_not_contains "the window never starts live NVMe sampling" 'deviceHealthSample' "$WINDOW"
 t_file_not_contains "the window no longer hardcodes the healthy message" 'Drive health is good' "$WINDOW"
 t_file_contains "SMART attributes stay directly visible" 'objectName: "fileManagerDeviceHealthAttributes"' "$FM/FileManagerPromptCard.qml"
-
 t_section "media probes and preview"
 t_contains "media probes use their own lane" "Metadata" "$DISPATCH_HDR"
 t_contains "media facts include the serialized duration" '{QStringLiteral("durationMs"), double(facts.durationMs)}' "$FS_SRC"
@@ -554,7 +553,6 @@ t_file_contains "preview audio is always muted" "muted: true" "$VIBRANIUM_DIR/qm
 t_file_contains "preview audio is held at zero volume" "volume: 0" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/FilePreviewVideo.qml"
 t_not_match "the preview has no text-file loader" \
   '(^|[^[:alnum:]_])(Vb)?FileView[[:space:]]*\{' "$(<"$WINDOW")"
-
 t_section "printing stays optional and outside the UI"
 t_file_contains "QtDBus, GIO and libvips are checked build dependencies" \
   "Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6DBus Qt6Network Qt6Concurrent,qt6-base qt6-declarative" "$FM_BACKEND/Makefile"
@@ -777,10 +775,8 @@ PERSISTED_KEYS="$(sed -n '/function _persistedValues/,/return out/p' "$FM/FileMa
 t_contains "the print configuration still persists per printer" '"collate", "media"' "$PERSISTED_KEYS"
 t_not_contains "page ranges stay session-scoped" "pageRanges" "$PERSISTED_KEYS"
 t_not_contains "the copy count stays session-scoped" '"copies"' "$PERSISTED_KEYS"
-
 MENU_BUILD="$(sed -n '/function _printMenuEntries/,/^  }/p' "$FM/FileManagerWindow.qml")"
 t_not_contains "building a menu never queries CUPS" "_request(" "$MENU_BUILD"
-
 # The fallback half is not reachable from a normal build on a machine with
 # CUPS headers, but it must still compile: that is what makes CUPS optional.
 CUPS_FALLBACK_ERR="$(mktemp)"
@@ -792,7 +788,6 @@ else
   t_no "the print service compiles without CUPS headers" "$(<"$CUPS_FALLBACK_ERR")"
 fi
 rm -f "$CUPS_FALLBACK_ERR"
-
 t_section "preferences and session persistence"
 t_file_contains "split view persists its open state" 'setPref("splitOpen"' "$WINDOW"
 t_file_contains "column order is persisted" 'setPref("columnOrder"' "$WINDOW"
@@ -920,5 +915,10 @@ t_contains "the status provider merges backend busy" "backendBridge.busyDetail()
 t_file_contains "the native helper refuses a busy backend" "vb::file_manager_busy" "$BUILD"
 t_contains "the update helper refuses a busy backend" "vb::file_manager_busy" "$(<"$VIBRANIUM_DIR/bin/vb-update")"
 t_contains "the busy helper queries AppControl1 Status" "org.vibranium.AppControl1 Status" "$(<"$VIBRANIUM_DIR/bin/vb-lib-core")"
+
+t_section "drag routing is wired to a live instance"
+t_file_contains "the content exposes the drag router" "property alias dragRouting: dragRouting" "$WINDOW"
+t_file_contains "the drag router instance has an id" "id: dragRouting" "$WINDOW"
+t_file_contains "the window owns external drag state" "property bool _externalDragActive: false" "$WINDOW"
 
 t_summary
