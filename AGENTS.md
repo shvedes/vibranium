@@ -114,7 +114,7 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | --- | --- | --- | --- | ---: | --- | --- | --- |
 | `app/audio-settings` | app | @shvedes | `src/apps/audio-settings` | 6 | — | — | app/audio-settings module |
 | `app/canvas` | app | @shvedes | `src/apps/canvas` | 4 | — | — | app/canvas module |
-| `app/document-viewer` | app | @shvedes | `src/apps/document-viewer` | 0 | — | — | app/document-viewer module |
+| `app/document-viewer` | app | @shvedes | `src/apps/document-viewer` | 2 | — | — | app/document-viewer module |
 | `app/file-manager` | app | @shvedes | `src/apps/file-manager` | 12 | — | — | app/file-manager module |
 | `app/media-player` | app | @shvedes | `src/apps/media-player` | 5 | — | — | app/media-player module |
 | `app/mpd-player` | app | @shvedes | `src/apps/mpd-player` | 2 | — | — | app/mpd-player module |
