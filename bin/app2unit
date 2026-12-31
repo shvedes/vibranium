@@ -3,12 +3,18 @@
 # Accepts the option subset Vibranium uses (-T, -S/--scope, -s/--slice, --)
 # and launches the argv as a transient systemd user service; falls back to a
 # detached session when systemd-run is unavailable.
+#
+# -T requests a terminal launch; the terminal launcher (xdg-terminal-exec)
+# receives --app-id, --title and --dir along with any command arguments.
 set -u
+
 slice=""
+terminal=false
+terminal_opts=()
 while (($#)); do
   case "$1" in
     --) shift; break ;;
-    -T) shift ;;
+    -T) terminal=true; shift ;;
     -S|--scope) shift 2 ;;
     -S=*|--scope=*) shift ;;
     -s|--slice)
@@ -16,6 +22,18 @@ while (($#)); do
       shift 2
       ;;
     -s=*|--slice=*) slice="${1#*=}"; shift ;;
+    --app-id|--title|--dir)
+      if (($# < 2)); then
+        echo "app2unit: $1 requires an argument" >&2
+        exit 2
+      fi
+      terminal_opts+=("$1=$2")
+      shift 2
+      ;;
+    --app-id=*|--title=*|--dir=*)
+      terminal_opts+=("$1")
+      shift
+      ;;
     --user|--quiet|--collect) shift ;;
     -*)
       # Unknown flags are ignored rather than passed to the launched command.
@@ -24,10 +42,24 @@ while (($#)); do
     *) break ;;
   esac
 done
-(($# > 0)) || exit 2
+
+if [[ $terminal == true ]]; then
+  if ! command -v xdg-terminal-exec >/dev/null 2>&1; then
+    echo "app2unit: xdg-terminal-exec is required to open a terminal" >&2
+    exit 1
+  fi
+  cmd=(xdg-terminal-exec "${terminal_opts[@]}")
+  if (($# > 0)); then
+    cmd+=(-- "$@")
+  fi
+else
+  (($# > 0)) || exit 2
+  cmd=("$@")
+fi
+
 if command -v systemd-run >/dev/null 2>&1 &&
    systemd-run --user --quiet --collect --service-type=exec \
-     ${slice:+--slice="$slice"} -- "$@" >/dev/null 2>&1; then
+     ${slice:+--slice="$slice"} -- "${cmd[@]}" >/dev/null 2>&1; then
   exit 0
 fi
-exec setsid -f "$@" </dev/null >/dev/null 2>&1
+exec setsid -f "${cmd[@]}" </dev/null >/dev/null 2>&1

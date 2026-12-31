@@ -135,10 +135,28 @@ _check_important() {
 }
 
 # A non-TTY invocation cannot show the interactive flow, so it is relaunched
-# in a terminal window.
-if [[ ! -t 1 ]]; then
-  vb-launch-terminal --title="${0##*/}" --app-id=org.vb.term.float -- "$0" "$@"
-  exit
+# in a terminal window. Help is answered before the terminal check, and the
+# relaunched process carries a guard so a second headless environment stops
+# with an error instead of spawning another terminal window.
+_no_terminal=false
+for _arg in "$@"; do
+  case "$_arg" in
+    -h | --help)
+      _no_terminal=true
+      break
+      ;;
+    --)
+      break
+      ;;
+  esac
+done
+if [[ $_no_terminal == false && ! -t 1 ]]; then
+  if [[ ${VB_PKG_RELAUNCHED:-0} == 1 ]]; then
+    log Error "This command needs an interactive terminal"
+    exit 1
+  fi
+  VB_PKG_RELAUNCHED=1 vb-launch-terminal --title="${0##*/}" --app-id=org.vb.term.float -- env VB_PKG_RELAUNCHED=1 "$0" "$@"
+  exit $?
 fi
 
 source vb-lib-core

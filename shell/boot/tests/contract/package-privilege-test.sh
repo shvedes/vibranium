@@ -36,7 +36,12 @@ cat > "$T/fakebin/systemd-run" <<'EOF'
 printf '%s\n' "$*" >> "$FAKE_SYSTEMD_LOG"
 exit 0
 EOF
-chmod +x "$T/fakebin/systemd-run"
+cat > "$T/fakebin/xdg-terminal-exec" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE_TERM_LOG"
+exit 0
+EOF
+chmod +x "$T/fakebin/systemd-run" "$T/fakebin/xdg-terminal-exec"
 AP2="$ROOT/bin/app2unit"
 set +e
 out=$(env -i PATH="$T/fakebin:/usr/bin:/bin" FAKE_SYSTEMD_LOG="$T/systemd.log" \
@@ -48,6 +53,35 @@ t_contains "the shim preserves the command and argument boundary" "xdg-open a pa
   "$(<"$T/systemd.log")"
 t_contains "the shim maps -s to a systemd slice" "--slice=app-graphical.slice" \
   "$(<"$T/systemd.log")"
+: > "$T/systemd.log"
+set +e
+out=$(env -i PATH="$T/fakebin:/usr/bin:/bin" FAKE_SYSTEMD_LOG="$T/systemd.log" \
+  FAKE_TERM_LOG="$T/term.log" "$AP2" -T --app-id=org.vb.term.float \
+  --title=vb-update --dir=/tmp -- echo hi 2>&1)
+rc=$?
+set -e
+t_eq "the shim opens a terminal for -T and succeeds" "0" "$rc"
+t_contains "the shim passes terminal options and command to xdg-terminal-exec" \
+  "xdg-terminal-exec --app-id=org.vb.term.float --title=vb-update --dir=/tmp -- echo hi" \
+  "$(<"$T/systemd.log")"
+: > "$T/systemd.log"
+set +e
+out=$(env -i PATH="$T/fakebin:/usr/bin:/bin" FAKE_SYSTEMD_LOG="$T/systemd.log" \
+  FAKE_TERM_LOG="$T/term.log" "$AP2" -T 2>&1)
+rc=$?
+set -e
+t_eq "the shim opens the default terminal for bare -T" "0" "$rc"
+t_contains "bare -T launches xdg-terminal-exec without a command" "xdg-terminal-exec" \
+  "$(<"$T/systemd.log")"
+mkdir -p "$T/notermbin"
+cp "$T/fakebin/systemd-run" "$T/notermbin/systemd-run"
+chmod +x "$T/notermbin/systemd-run"
+set +e
+out=$(env -i PATH="$T/notermbin" "$AP2" -T echo hi 2>&1)
+rc=$?
+set -e
+t_eq "the shim fails when no terminal launcher is available" "1" "$rc"
+t_contains "the failure names xdg-terminal-exec" "xdg-terminal-exec" "$out"
 
 t_section "wshift stays optional until pinned"
 set +e
