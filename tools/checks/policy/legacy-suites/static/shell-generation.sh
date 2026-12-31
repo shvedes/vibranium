@@ -477,4 +477,100 @@ t_file "the update materialized the pinned themes" "$THEMES_DEST/THEME_FORMAT"
 t_eq "the materialized themes record the pinned commit" "$THEMES_PIN" \
   "$(<"$THEMES_DEST/.vibranium-themes-commit")"
 
+t_section "vb-update refuses pre-relocation checkouts with a reinstall message"
+mkdir -p "$REPO/bin" "$REPO/qml/Vibranium" "$REPO/default"
+UPDATE_OUT="$(env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+  XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+  XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
+  VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
+  VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_NATIVE_CACHE="$TMP/cache" \
+  VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state" \
+  VB_LOCK_TIMEOUT=10 TERM=xterm PATH="$FAKE_BIN:$REPO/src/commands:$PATH" \
+  "$REPO/src/commands/vb-update" 2>&1)" && UPDATE_STATUS=0 || UPDATE_STATUS=$?
+t_eq "vb-update stops on a pre-relocation checkout" "1" "$UPDATE_STATUS"
+t_contains "vb-update explains that the layout cannot be updated in place" \
+  "pre-relocation layout" "$UPDATE_OUT"
+t_contains "vb-update points to the checkout installer" \
+  "Reinstall Vibranium with the checkout installer" "$UPDATE_OUT"
+t_not_contains "vb-update does not offer a package-install switch-over" \
+  "package installation" "$UPDATE_OUT"
+rm -rf "$REPO/bin" "$REPO/qml/Vibranium" "$REPO/default"
+
+t_section "installer backups are scoped per install run"
+INSTALL_ROOT="$TMP/install-root"
+mkdir -p "$INSTALL_ROOT/data/skel/config/nvim" \
+  "$INSTALL_ROOT/data/skel/config/hypr/hyprland.conf.d" \
+  "$INSTALL_ROOT/data/system/systemd/user" \
+  "$INSTALL_ROOT/data/system/extras/local/bin" \
+  "$INSTALL_ROOT/data/system/install/helpers" \
+  "$INSTALL_ROOT/data/system/install/post-install" \
+  "$INSTALL_ROOT/data/skel/applications/hidden"
+cp -a "$VIBRANIUM_DIR/data/system/install/helpers/"*.sh \
+  "$INSTALL_ROOT/data/system/install/helpers/"
+cp -a "$VIBRANIUM_DIR/data/system/install/post-install/00-configs.sh" \
+  "$INSTALL_ROOT/data/system/install/post-install/"
+printf 'shipped nvim\n' > "$INSTALL_ROOT/data/skel/config/nvim/init.lua"
+printf 'shipped lua\n' > "$INSTALL_ROOT/data/skel/config/hypr/hyprland.conf.d/10-vibranium.lua"
+printf '[desktop]\n' > "$INSTALL_ROOT/data/skel/applications/hidden/fake.desktop"
+
+mkdir -p "$FAKE_HOME/.config/nvim"
+# An existing pre-install config that the user edits after the first install.
+printf 'original user nvim\n' > "$FAKE_HOME/.config/nvim/init.lua"
+
+run_install() {
+  local run="${1:?run id required}"
+  env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+    XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+    VIBRANIUM="$INSTALL_ROOT" _VB_BACKUP_RUN="$run" \
+    bash -c '
+      for helper in "$VIBRANIUM/data/system/install/helpers/"*.sh; do
+        source "$helper"
+      done
+      export -f helpers::log::info helpers::log::warn helpers::log::error
+      export -f helpers::_needs_sudo helpers::_sudo_for helpers::_resolve_backup_path
+      export -f helpers::backup_path helpers::write_file helpers::copy helpers::symlink
+      bash -e "$VIBRANIUM/data/system/install/post-install/00-configs.sh"
+    ' > /dev/null
+}
+run_install "20260101T000000-1001"
+t_eq "first install copied the shipped config" "shipped nvim" \
+  "$(<"$FAKE_HOME/.config/nvim/init.lua")"
+t_eq "first install backed up the pre-existing user config" "original user nvim" \
+  "$(<"$FAKE_HOME/.local/state/vibranium/backup/20260101T000000-1001/home/.config/nvim/init.lua")"
+
+# The user edits the installed config, then reinstalls with a new run id.
+printf 'edited after first install\n' > "$FAKE_HOME/.config/nvim/init.lua"
+printf 'user fish config\n' > "$FAKE_HOME/.config/fish/config.fish"
+run_install "20260102T000000-2002"
+t_eq "reinstall writes the shipped config" "shipped nvim" \
+  "$(<"$FAKE_HOME/.config/nvim/init.lua")"
+t_eq "reinstall backs up the edited config in its own folder" \
+  "edited after first install" \
+  "$(<"$FAKE_HOME/.local/state/vibranium/backup/20260102T000000-2002/home/.config/nvim/init.lua")"
+t_eq "first install backup is untouched" "original user nvim" \
+  "$(<"$FAKE_HOME/.local/state/vibranium/backup/20260101T000000-1001/home/.config/nvim/init.lua")"
+# Reinstalling again over the shipped file must not shadow the real edit.
+run_install "20260103T000000-3003"
+t_eq "another reinstall still writes the shipped config" "shipped nvim" \
+  "$(<"$FAKE_HOME/.config/nvim/init.lua")"
+t_no_file "an unchanged shipped file is not backed up again" \
+  "$FAKE_HOME/.local/state/vibranium/backup/20260103T000000-3003/home/.config/nvim/init.lua"
+t_contains "backup list includes both runs" \
+  "$FAKE_HOME/.local/state/vibranium/backup/20260101T000000-1001/home/.config/nvim/init.lua" \
+  "$(env HOME="$FAKE_HOME" bash -c 'source "$1"; helpers::backup_list' _ \
+    "$INSTALL_ROOT/data/system/install/helpers/05-backup.sh")"
+t_contains "backup list includes the reinstall backup" \
+  "$FAKE_HOME/.local/state/vibranium/backup/20260102T000000-2002/home/.config/nvim/init.lua" \
+  "$(env HOME="$FAKE_HOME" bash -c 'source "$1"; helpers::backup_list' _ \
+    "$INSTALL_ROOT/data/system/install/helpers/05-backup.sh")"
+env HOME="$FAKE_HOME" bash -c '
+  source "$1"
+  source "$2"
+  helpers::backup_restore "$3"
+' _ "$INSTALL_ROOT/data/system/install/helpers/05-backup.sh" \
+  "$INSTALL_ROOT/data/system/install/helpers/00-logs.sh" \
+  "$FAKE_HOME/.config/nvim/init.lua" > /dev/null
+t_eq "backup_restore recovers the most recent edited config" \
+  "edited after first install" "$(<"$FAKE_HOME/.config/nvim/init.lua")"
+
 t_summary

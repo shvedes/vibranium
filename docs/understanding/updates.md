@@ -9,6 +9,12 @@ Vibranium supports two installation modes:
 * **checkout mode** — the developer/legacy install in
   `~/.local/share/vibranium`, updated from its Git checkout.
 
+  Checkouts created before the folder-home relocation (`bin/`, `qml/Vibranium/Common`,
+  top-level `default/`/`config/`) are not migrated in place: they must be
+  reinstalled with the checkout installer (see
+  [Reinstalling](../user/installation.md#reinstalling-from-a-pre-relocation-checkout)).
+  `vb-update` refuses that layout with a reinstall message.
+
 `Update Vibranium` and `Update system` remain separate actions. `Update
 Vibranium` only changes Vibranium; **Update system** is the full `pacman -Syu`
 (or AUR combined) upgrade.

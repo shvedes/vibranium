@@ -49,3 +49,45 @@ Some features are unavailable because they require physical hardware, including:
 Applications that depend on advanced GPU features may also have reduced functionality, depending on the virtual graphics adapter. For example, `mpv` hardware acceleration may not be available.
 
 The rest of Vibranium functions normally, including themes, menus, screenshots, and general desktop functionality.
+
+## Reinstalling from a pre-relocation checkout
+
+Checkouts created before the folder-home relocation (`bin/`,
+`qml/Vibranium/Common`, top-level `default/`/`config/`) are not updated in
+place; `vb-update` refuses that layout with a reinstall message. To move to the
+current layout, reinstall with the checkout installer (there is no separate
+package-install switch-over command):
+
+1. Move the existing checkout out of the way. `install.sh` refuses to run while
+   `~/.local/share/vibranium` exists:
+
+   ```bash
+   mv ~/.local/share/vibranium ~/.local/share/vibranium.old
+   ```
+
+2. Carry over any local commits, branches, or hand-edited files from
+   `~/.local/share/vibranium.old` by hand if you need them (for example,
+   `git -C ~/.local/share/vibranium.old diff` or cherry-pick into the new
+   checkout after reinstalling). The installer clones a fresh checkout, so
+   changes inside that directory are not reused automatically.
+
+3. Run the installer from [Installation](#installation) above and reboot.
+
+What happens to your settings and themes:
+
+- User settings, hooks, and installed community themes live in
+  `~/.config/vibranium/` (and active theme state in
+  `~/.local/state/vibranium/`), outside the checkout. Files that do not ship
+  with Vibranium stay in place.
+- Shipped config files in `~/.config` that already existed before an install
+  run are copied into that run's backup folder under
+  `~/.local/state/vibranium/backup/<run>/` before the shipped version replaces
+  them. Run `vb-backup-restore --list` to list backups and
+  `vb-backup-restore --restore ~/.config/path/to/file` to restore the most
+  recent copy.
+- Shipped themes live in the separate `vibranium-themes` source
+  (`$VIBRANIUM/themes`, see [Themes](../understanding/themes.md)). The checkout
+  installer and updater fetch the pinned commit there automatically, so a
+  reinstall brings the shipped themes with it. Community themes you installed
+  under `~/.config/vibranium/themes/` and the active theme selection are left
+  in place.

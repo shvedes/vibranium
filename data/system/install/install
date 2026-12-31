@@ -63,6 +63,8 @@ export VIBRANIUM_STATE="$XDG_STATE_HOME/vibranium"
 export VIBRANIUM_NATIVE_ROOT="$HOME/.local/lib/vibranium"
 export VIBRANIUM_NATIVE_CACHE="$XDG_CACHE_HOME/vibranium/build"
 export VIBRANIUM_NATIVE_STATE="$VIBRANIUM_STATE/native"
+# Isolate backups per installer run so reinstalls capture edited user files.
+export _VB_BACKUP_RUN="$(date -u +%Y%m%dT%H%M%S)-$$"
 
 export P G C
 export R Y B
