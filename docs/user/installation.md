@@ -85,8 +85,9 @@ What happens to your settings and themes:
   them. Run `vb-backup-restore --list` to list backups and
   `vb-backup-restore --restore ~/.config/path/to/file` to restore the most
   recent copy.
-- Shipped themes live in the separate `vibranium-themes` package
-  (`$VIBRANIUM/themes`, see [Themes](../understanding/themes.md)); reinstalling
-  from the checkout installer does not install that package by itself. Community
-  themes you installed under `~/.config/vibranium/themes/` and the active theme
-  selection are left in place.
+- Shipped themes live in the separate `vibranium-themes` source
+  (`$VIBRANIUM/themes`, see [Themes](../understanding/themes.md)). The checkout
+  installer and updater fetch the pinned commit there automatically, so a
+  reinstall brings the shipped themes with it. Community themes you installed
+  under `~/.config/vibranium/themes/` and the active theme selection are left
+  in place.
