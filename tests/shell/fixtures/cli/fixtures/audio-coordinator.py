@@ -5,6 +5,7 @@ Subcommands:
   write-state <path> <true|false> <output>
   write-publication <pubdir> <true|false>
   write-torn <pubdir> <true|false>       (settings.pub.json only, stale manifest)
+  write-publication-series <pubdir> <count>  (alternating publications in one process)
   remove-publication <pubdir> <manifest|settings>
   snapshot <dir>
   parse-getstate            (reads busctl --json=short output on stdin)
@@ -81,6 +82,11 @@ def write_publication(pubdir, loopback):
     }
     atomic_write(os.path.join(pubdir, "manifest.json"),
                  json.dumps(manifest, separators=(",", ":")).encode())
+
+
+def write_publication_series(pubdir, count):
+    for i in range(int(count)):
+        write_publication(pubdir, i % 2 == 1)
 
 
 def write_torn(pubdir, loopback):
@@ -302,6 +308,8 @@ def main():
         write_state(sys.argv[2], sys.argv[3] == "true", sys.argv[4])
     elif cmd == "write-publication":
         write_publication(sys.argv[2], sys.argv[3] == "true")
+    elif cmd == "write-publication-series":
+        write_publication_series(sys.argv[2], int(sys.argv[3]))
     elif cmd == "write-torn":
         write_torn(sys.argv[2], sys.argv[3] == "true")
     elif cmd == "remove-publication":

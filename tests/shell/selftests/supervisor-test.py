@@ -149,11 +149,12 @@ class SupervisorCase(unittest.TestCase):
         result = os.path.join(self.tmp, tag + ".result.json")
         jobfile = os.path.join(self.tmp, tag + ".job.json")
         argv = extra_argv or [sys.executable, self.worker, mode, pidfile]
+        token = f"{tag}-{env_token}-{os.getpid()}"
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-               "VB_TEST_TOKEN": f"{tag}-{env_token}"}
+               "VB_TEST_TOKEN": token}
         job = {"id": tag, "argv": argv, "env": env, "cwd": self.tmp,
                "log_path": log, "result_path": result,
-               "deadline_s": deadline, "grace_s": grace, "token": f"{tag}-{env_token}"}
+               "deadline_s": deadline, "grace_s": grace, "token": token}
         with open(jobfile, "w") as fh:
             json.dump(job, fh)
         proc = subprocess.Popen(
@@ -355,12 +356,15 @@ class SupervisorCase(unittest.TestCase):
 
 def main():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SupervisorCase)
-    runner = unittest.TextTestRunner(verbosity=2)
+    runner = unittest.TextTestRunner(verbosity=2, stream=sys.stdout)
     result = runner.run(suite)
     out = os.environ.get("SHELL_TEST_RESULTS", "")
     # Fail closed on a zero-case run: success with no cases
     # executed demonstrates nothing.
     ok = result.wasSuccessful() and result.testsRun > 0
+    if not ok:
+        for test, trace in result.failures + result.errors:
+            print(f"FAIL: {test}\n{trace}", flush=True)
     if out:
         status = "PASS" if ok else "FAIL"
         try:

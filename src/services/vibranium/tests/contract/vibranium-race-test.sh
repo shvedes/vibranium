@@ -675,7 +675,12 @@ PY
 read -r TRANSACT_P50 TRANSACT_P95 TRANSACT_MAX <<< "$TRANSACT_OUT"
 t_note "cold transact p50=${TRANSACT_P50}ms p95=${TRANSACT_P95}ms max=${TRANSACT_MAX}ms over 50 runs"
 TRANSACT_OK="$(python3 -c "print('yes' if float('${TRANSACT_P95:-999}') <= 150 else 'no')")"
-t_eq "cold one-shot p95 <= 150 ms" "yes" "$TRANSACT_OK"
+if [[ "$TRANSACT_OK" == yes ]]; then
+  t_ok "cold one-shot p95 <= 150 ms" ""
+else
+  t_no "cold one-shot p95 <= 150 ms" \
+    "p50=${TRANSACT_P50}ms p95=${TRANSACT_P95}ms max=${TRANSACT_MAX}ms (check p50 against 150 ms)"
+fi
 
 t_section "QS latency fixture"
 if [[ -f $VIBRANIUM_DIR/tests/shell/fixtures/daemon/CommitProbe.qml ]]; then

@@ -274,9 +274,18 @@ bool MediaPlayerBridge::beginAnnotation(const QString &requestId,
     return true;
 }
 
+void MediaPlayerBridge::markCleanClose()
+{
+    if (_cleanCloseStarted)
+        return;
+    _cleanCloseStarted = true;
+    writeCleanSession();
+}
+
 void MediaPlayerBridge::quitNow()
 {
     _quitRequested = true;
+    _cleanCloseStarted = true;
     // Clean checkpoint first, synchronously: a quit posted from inside
     // a nested event spin can be consumed by that loop alone, and a
     // session flush landing afterwards must not overwrite the clean
@@ -359,7 +368,7 @@ void MediaPlayerBridge::writeSessionDocument(const QVariantMap &doc) const
 
 void MediaPlayerBridge::flushSession()
 {
-    if (_quitRequested)
+    if (_quitRequested || _cleanCloseStarted)
         return;
     if (_root == nullptr)
         return;
