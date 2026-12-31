@@ -400,7 +400,7 @@ QtObject {
         if (String(reply.title ?? "") === "")
           reply.title = String(item.title ?? "")
         if (!Array.isArray(reply.sections)) reply.sections = []
-        reply.sections = controller._trimSections(reply.sections, pages.detailResidentLimit)
+        reply.sections = controller._trimSections(reply.sections, controller.detailResidentLimit)
         pages._browseReplyReceived()
         const unchanged = hit !== undefined
           && JSON.stringify(hit) === JSON.stringify(reply)
@@ -437,7 +437,7 @@ QtObject {
         const merged = Object.assign({}, pages.detail)
         merged.sections = controller._trimSections(
           (pages.detail.sections ?? []).concat(controller._sections(result)),
-          pages.detailResidentLimit)
+          controller.detailResidentLimit)
         merged.continuation = String(result.continuation ?? "")
         pages._browseReplyReceived()
         pages.detail = merged
