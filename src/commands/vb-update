@@ -431,6 +431,9 @@ _nuke() {
 	vb::print "$Y" "Clearing all stashes..."
 	git -C "$VIBRANIUM" stash clear
 	rm -f "$VIBRANIUM_STATE/update.available" || true
+	# clean -fdx removed the ignored themes/ checkout; materialize the pinned
+	# themes again before the theme reload below runs.
+	_sync_themes
 	vb::print "$G" "Repository reset to clean state"
 	if ! _native_run verify --required "$target_commit"; then
 		_fail "Repository was reset, but native verification failed."

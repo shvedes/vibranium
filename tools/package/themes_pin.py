@@ -33,33 +33,53 @@ def pinned_commit(root: Path = ROOT) -> str:
     return lines[0]
 
 
+def _git(*args: str) -> None:
+    subprocess.run(["git", *args], check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
 def materialize(dest: Path, *, commit: str | None = None,
                 repo: str = THEMES_REPO,
                 force: bool = False) -> Path:
-    """Clone the pinned themes commit into dest (detached, no .git history)."""
+    """Fetch the pinned themes commit into dest and replace it atomically."""
     sha = commit or pinned_commit()
     dest = dest.resolve()
-    if dest.is_dir() and (dest / "THEME_FORMAT").is_file():
-        if not force:
-            current = (dest / ".vibranium-themes-commit").read_text(
-                encoding="utf-8").strip() if (dest / ".vibranium-themes-commit").is_file() else ""
-            if current == sha:
-                return dest
-        shutil.rmtree(dest)
-    elif dest.exists():
-        raise SystemExit(f"themes destination is not a themes checkout: {dest}")
+    if dest.exists():
+        if not dest.is_dir():
+            raise SystemExit(f"themes destination is not a themes checkout: {dest}")
+        marker = dest / ".vibranium-themes-commit"
+        current = marker.read_text(encoding="utf-8").strip() if marker.is_file() else ""
+        if not force and current == sha and (dest / "THEME_FORMAT").is_file():
+            return dest
+        # A git clone is a working checkout (possibly with uncommitted edits):
+        # never delete or replace it, even when its commit differs from the pin.
+        if (dest / ".git").exists():
+            raise SystemExit(
+                f"refusing to replace the themes git checkout at {dest}; "
+                "move it aside or set VB_THEMES_DIR")
+        if not (dest / "THEME_FORMAT").is_file() and any(dest.iterdir()):
+            raise SystemExit(f"themes destination is not a themes checkout: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix="vb-themes-", dir=str(dest.parent)))
+    tmp = Path(tempfile.mkdtemp(prefix=".vb-themes-", dir=str(dest.parent)))
+    old = dest.parent / f".{dest.name}.old.{os.getpid()}"
     try:
-        subprocess.run(["git", "clone", "--no-checkout", repo, str(tmp)],
-                       check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        subprocess.run(["git", "-C", str(tmp), "checkout", "--detach", sha],
-                       check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # Fetch only the pinned commit: no full history and no old theme
+        # versions accumulate, and nothing is swapped until the new tree is ready.
+        _git("init", "-q", str(tmp))
+        _git("-C", str(tmp), "fetch", "--quiet", "--depth", "1", "--no-tags",
+             repo, sha)
+        _git("-C", str(tmp), "checkout", "--quiet", "--detach", "FETCH_HEAD")
         if not (tmp / "THEME_FORMAT").is_file():
             raise SystemExit(f"pinned themes commit {sha} lacks THEME_FORMAT")
         shutil.rmtree(tmp / ".git")
         (tmp / ".vibranium-themes-commit").write_text(sha + "\n", encoding="utf-8")
+        if dest.exists():
+            if old.exists():
+                shutil.rmtree(old)
+            dest.rename(old)
         tmp.rename(dest)
+        if old.exists():
+            shutil.rmtree(old)
     except subprocess.CalledProcessError as exc:
         raise SystemExit(
             f"failed to materialize vibranium-themes@{sha[:12]} from {repo}: "
@@ -67,6 +87,8 @@ def materialize(dest: Path, *, commit: str | None = None,
     finally:
         if tmp.exists():
             shutil.rmtree(tmp)
+        if old.exists() and not dest.exists():
+            old.rename(dest)
     return dest
 
 

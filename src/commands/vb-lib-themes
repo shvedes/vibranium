@@ -17,7 +17,8 @@ vb::themes_pin() {
   return 1
 }
 
-# Cache the bare/mirror clone so repeat updates do not re-download 500 MB.
+# Fetch only the pinned commit into the cache (no full history), so repeated
+# updates do not download or keep every old theme version.
 vb::themes_fetch() {
   local _tf_root="${1:-${VIBRANIUM:-}}" _tf_sha _tf_dest _tf_cache _tf_repo
   _tf_sha=$(vb::themes_pin "$_tf_root") || return 1
@@ -28,12 +29,29 @@ vb::themes_fetch() {
      [[ $(<"$_tf_dest/.vibranium-themes-commit") == "$_tf_sha" ]]; then
     return 0
   fi
+  # A git clone is a working checkout (possibly with uncommitted edits):
+  # never delete or replace it, even when its commit differs from the pin.
+  if [[ -d $_tf_dest/.git ]]; then
+    printf 'vb-lib-themes: refusing to replace the themes git checkout at %s; move it aside or set VB_THEMES_DIR\n' "$_tf_dest" >&2
+    return 1
+  fi
+  if [[ -e $_tf_dest ]]; then
+    if [[ ! -d $_tf_dest ]]; then
+      printf 'vb-lib-themes: themes destination is not a themes checkout: %s\n' "$_tf_dest" >&2
+      return 1
+    fi
+    if [[ ! -f $_tf_dest/THEME_FORMAT ]] &&
+       [[ -n "$(find "$_tf_dest" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]]; then
+      printf 'vb-lib-themes: themes destination is not a themes checkout: %s\n' "$_tf_dest" >&2
+      return 1
+    fi
+  fi
   mkdir -p "${_tf_cache%/*}" || return 1
   if [[ ! -d $_tf_cache/.git ]]; then
-    git clone --quiet --no-checkout "$_tf_repo" "$_tf_cache" || return 1
-  else
-    git -C "$_tf_cache" fetch --quiet origin || return 1
+    git init --quiet "$_tf_cache" || return 1
   fi
+  git -C "$_tf_cache" fetch --quiet --depth 1 --no-tags "$_tf_repo" "$_tf_sha" || return 1
+  git -C "$_tf_cache" update-ref refs/themes/pinned "$_tf_sha" || return 1
   local _tf_tmp
   _tf_tmp="$(mktemp -d "${TMPDIR:-/tmp}/vb-themes.XXXXXX")" || return 1
   if ! git -C "$_tf_cache" archive "$_tf_sha" | tar -x -C "$_tf_tmp" ||
@@ -52,5 +70,7 @@ vb::themes_fetch() {
     return 1
   fi
   rm -rf "$_tf_old"
+  # Drop prior fetched commits from the cache once the new checkout is in place.
+  git -C "$_tf_cache" gc --quiet --prune=now >/dev/null 2>&1 || true
   return 0
 }

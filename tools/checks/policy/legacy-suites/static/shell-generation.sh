@@ -45,9 +45,20 @@ chmod 700 "$TMP/run"
 
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
-for script in vb-native vb-lib-cli vb-lib-core vb-update vb-update-migrate vb-cmd-reload vb-shell; do
+for script in vb-native vb-lib-cli vb-lib-core vb-lib-themes vb-update vb-update-migrate vb-cmd-reload vb-shell; do
   cp -a "$VIBRANIUM_DIR/src/commands/$script" "$REPO/src/commands/$script"
 done
+
+# Local vibranium-themes stand-in for the pinned checkout update.
+git init -q "$TMP/themes-src"
+git -C "$TMP/themes-src" config user.email themes@example.com
+git -C "$TMP/themes-src" config user.name Themes
+printf '1\n' > "$TMP/themes-src/THEME_FORMAT"
+git -C "$TMP/themes-src" add -A
+git -C "$TMP/themes-src" commit -qm themes
+THEMES_PIN="$(git -C "$TMP/themes-src" rev-parse HEAD)"
+mkdir -p "$REPO/packaging"
+printf '%s\n' "$THEMES_PIN" > "$REPO/packaging/themes.commit"
 cat > "$REPO/src/commands/vb-stage-probe" <<'EOF'
 #!/bin/bash
 printf 'stage-probe\n'
@@ -368,6 +379,7 @@ EOF
 chmod +x "$FAKE_BIN/vb-cmd-reload" "$FAKE_BIN/vb-theme-set"
 
 PTY_STATUS=0
+export VB_THEMES_REPO="$TMP/themes-src"
 env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
   XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
   XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
@@ -460,5 +472,9 @@ for _ in $(seq 1 100); do
 done
 t_file "the update reached the shell reload command" "$TMP/update-reloaded"
 t_no_file "the completed update cleared pending state" "$TMP/state/pending.json"
+THEMES_DEST="$TMP/repo/themes"
+t_file "the update materialized the pinned themes" "$THEMES_DEST/THEME_FORMAT"
+t_eq "the materialized themes record the pinned commit" "$THEMES_PIN" \
+  "$(<"$THEMES_DEST/.vibranium-themes-commit")"
 
 t_summary
