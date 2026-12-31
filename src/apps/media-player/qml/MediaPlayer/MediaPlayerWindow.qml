@@ -19,6 +19,7 @@ import "../Vibranium/Common/Core/text/Format.js" as Format
 import "lib/RecentList.js" as RecentList
 import "lib/RevisionCache.js" as RevisionCache
 import "lib/FilePath.js" as FilePath
+import "lib/ViewMath.js" as ViewMath
 
 // The media player window: one image, its neighbours in the folder, a
 // full-width toolbar that can auto-hide, and a status bar over the bottom of
@@ -73,6 +74,19 @@ QtObject {
   // holder's chrome and navigation functions read its live geometry.
   property alias stripItem: stripStrip
 
+  // Live children of the split viewport and stage, aliased back so holder
+  // verbs, shortcuts, chrome and docks read the same objects without
+  // reaching across a component boundary.
+  property alias viewport: mediaViewport.viewViewport
+  property alias videoPlayback: mediaViewport.viewVideo
+  property alias annotations: mediaViewport.viewStage.stageAnnotations
+  property alias img: mediaViewport.viewStage.stageImg
+  property alias tilesGrid: mediaViewport.viewStage.stageTiles
+  property alias canvasBackdrop: mediaViewport.viewStage.stageBackdrop
+  property alias slidePicture: mediaViewport.viewStage.stageSlidePicture
+  property alias vectorProbe: mediaViewport.viewStage.stageVectorProbe
+  property alias dropZone: mediaViewport.viewDrop
+
   // The controller hands over an intent queued while the window was absent.
   property var controller: null
   property bool _initialRequestHandled: false
@@ -97,7 +111,7 @@ QtObject {
     grade: root.editAdjust
     blurPlatePath: root._blurPlatePath
     runtimeDir: root.runtimeDir
-    annotations: annotations
+    holder: root
     onFinished: (ok, target, isCopy, errorCode) => root._exportFinished(ok, target, isCopy, errorCode)
     onNeedsBlurPlate: root._ensureBlurPlate()
     onCopyFinished: (ok, path) => root._copyFinished(ok, path)
@@ -619,13 +633,10 @@ QtObject {
   // than on a target that was never reached.
   function _beginZoomAnchor(px, py, atScale) {
     if (!(atScale > 0)) return false
-    const a = root.rotationAnim * Math.PI / 180
-    const c = Math.cos(a)
-    const s = Math.sin(a)
-    const dx = px - viewport.width / 2 - img.panLiveX
-    const dy = py - img.fitCenterY - img.panLiveY
-    root._zoomLocalX = (dx * c + dy * s) / atScale
-    root._zoomLocalY = (-dx * s + dy * c) / atScale
+    const local = ViewMath.anchorLocal(px, py, viewport.width, img.fitCenterY,
+      img.panLiveX, img.panLiveY, root.rotationAnim, atScale)
+    root._zoomLocalX = local.x
+    root._zoomLocalY = local.y
     root._zoomAnchorX = px
     root._zoomAnchorY = py
     root._zoomAnchored = true
@@ -1980,45 +1991,6 @@ QtObject {
   property ViewerFolderModel firstListing: ViewerFolderModel { id: firstListing }
   property ViewerFolderModel secondListing: ViewerFolderModel { id: secondListing }
 
-  component PhotoBackdrop: Item {
-    id: ground
-
-    property alias source: image.source
-    readonly property alias status: image.status
-    readonly property real shrink: Math.max(1, Math.max(width, height) / 256)
-
-    clip: true
-
-    Image {
-      id: image
-
-      width: Math.max(1, ground.width / ground.shrink)
-      height: Math.max(1, ground.height / ground.shrink)
-      anchors.centerIn: parent
-      scale: ground.shrink
-      sourceSize.width: Math.round(width)
-      sourceSize.height: Math.round(height)
-      asynchronous: true
-      retainWhileLoading: true
-      cache: false
-      smooth: true
-      fillMode: Image.PreserveAspectCrop
-      layer.enabled: true
-      layer.effect: MultiEffect {
-        blurEnabled: true
-        blurMax: 96
-        blur: 1.0
-        autoPaddingEnabled: false
-      }
-    }
-
-    Rectangle {
-      anchors.fill: parent
-      visible: image.status === Image.Ready || image.paintedWidth > 0
-      color: Ui.tint("background_0", 0.64)
-    }
-  }
-
   component ViewerFolderModel: FolderListModel {
     id: listing
 
@@ -2497,14 +2469,9 @@ QtObject {
     // steps, and stepping from an unrealised target is exactly what made the
     // picture look like it zoomed first and corrected towards the cursor after.
     const from = root.viewScale
-    // A very large photo can fit below the nominal floor. Clamping to 10%
-    // there would make the first "out" step zoom *in*; keep the floor under
-    // whatever the current fit is.
-    const floor = Math.min(root.zoomMinimum, img.fitScale)
-    const target = direction > 0
-      ? Math.min(from * root.zoomStep, root.zoomMaximum)
-      : Math.max(from / root.zoomStep, floor)
-    if (!(target > 0) || Math.abs(target - from) < 0.000001) return
+    const target = ViewMath.zoomTarget(from, direction, root.zoomStep,
+      root.zoomMaximum, root.zoomMinimum, img.fitScale)
+    if (target === from) return
     root.panResetAnim.stop()
 
     const anchored = Number.isFinite(px) && Number.isFinite(py)
@@ -2553,11 +2520,7 @@ QtObject {
   // 270 goes to 360 (+90), not 0 (-270), so the tween never takes the long way
   // around just because the target was spelled as zero.
   function _uprightAngle() {
-    const n = root.rotationNormalized
-    if (n === 0) return root.rotationAngle
-    const down = root.rotationAngle - n
-    const up = down + 360
-    return (root.rotationAngle - down <= up - root.rotationAngle) ? down : up
+    return ViewMath.uprightAngle(root.rotationAngle, root.rotationNormalized)
   }
 
   function resetViewFit() {
@@ -3710,769 +3673,21 @@ QtObject {
         }
       }
 
-      // ---- image viewport ----
-      Item {
-        id: viewport
+      // ---- fitted viewport ----
+      //
+      // The photo stage, video player, welcome page and pan/drop surfaces
+      // live in MediaPlayerViewport. The holder supplies the state and verbs;
+      // the viewport publishes its live children through aliases so the
+      // shortcuts, chrome, filmstrip and docks bind to the same objects.
+      MediaPlayerViewport {
+        id: mediaViewport
 
         anchors.fill: parent
-        // The bars overlay the picture so they can slide away without
-        // re-fitting it. The two side docks reserve layout width: MediaInfo on
-        // the left and the edit tools on the right. The image re-fits against
-        // the width those docks are heading for, so opening Edit moves the
-        // frame in the same frame as the dock starts sliding instead of after
-        // its tween.
-        anchors.leftMargin: root.infoDockWidth
-        anchors.rightMargin: root.editDockWidth
-        clip: true
-
-        Rectangle {
-          anchors.fill: parent
-          color: Ui.solid("background_0")
-        }
-
-        PhotoBackdrop {
-          id: canvasBackdrop
-
-          anchors.fill: parent
-          // Backend presentation: no frontend decode of the source at
-          // all — the blurred backdrop would otherwise attempt a
-          // full-size Qt decode of the very file the tiles exist to
-          // avoid decoding (and log its allocation failure). The
-          // tiles' own preview covers the stage meanwhile.
-          source: root.hasFile && !root.isMedia && !root._tilesMode ? root.currentFile : ""
-          opacity: (1 - root.pageShift) * root.photoOpacity
-          onStatusChanged: {
-            if (root._switchingFile && (status === Image.Ready || status === Image.Error))
-              root._noteSwitchLanded()
-          }
-        }
-
-        // Vector probe at natural size. The main view below rasterizes vectors
-        // at display size (see `vecRaster`); the probe is what reports the
-        // intrinsic size that computation needs, because the main view's own
-        // `sourceSize` is the raster size once set and not the natural
-        // one. Gated on `isVector` so raster photos never pay for a second
-        // decode. Invisible but still loads: visibility gates painting, not
-        // loading (measured).
-        Image {
-          id: vectorProbe
-
-          visible: false
-          source: root.isVector ? root.currentFile : ""
-          asynchronous: true
-          cache: false
-        }
-
-        Loader {
-          id: videoPlayback
-
-          anchors.fill: parent
-          // The player lives in the same fitted viewport as a photo: the top
-          // bar overlays the picture unless chrome is pinned, and pinning
-          // reserves the band through `fitTop` on the same clock as the photo
-          // stage. Reading the bar's live y here instead made the video shrink
-          // every time an auto-hidden toolbar slid in over it.
-          anchors.topMargin: root.fitTop
-          z: 1
-          active: root.isMedia && !root._homeTransition && win.visible
-          // The player pulls in QtMultimedia and its whole transport tree;
-          // compile it off-thread so the first video open does not block the
-          // window on the type loader.
-          asynchronous: true
-          source: Qt.resolvedUrl("VideoPlayback.qml")
-
-          onActiveChanged: {
-            if (!active) {
-              Qt.callLater(function() {
-                if (!videoPlayback.active) vbMediaPlayer?.reclaimMemory()
-              })
-            }
-          }
-
-          onLoaded: {
-            item.source = Qt.binding(() => root.currentFile)
-            item.previewPath = Qt.binding(() => root.currentPath)
-            item.previewQueue = root.videoPreviews
-            item.backend = Qt.binding(() => root.backend)
-            item.adjustmentDockHost = content
-            item.adjustmentTopInset = Qt.binding(() => root.toolbarInset)
-            item.playbackOrigin = Qt.binding(() => Qt.point(
-              viewport.x + videoPlayback.x, viewport.y + videoPlayback.y))
-            item.chromeAllowed = Qt.binding(() => root.chromeAllowed)
-            item.autoHideControls = Qt.binding(() => !root.chromePinned)
-            item.fullscreen = Qt.binding(() => root.fullscreen)
-            item.canStepPrevious = Qt.binding(() => root.hasFile && !root._homeTransition
-              && root._mediaNeighbour(-1))
-            item.canStepNext = Qt.binding(() => root.hasFile && !root._homeTransition
-              && root._mediaNeighbour(1))
-            item.trimPickerBusy = Qt.binding(() => root.pickBusy
-              && root._pickerKind === "video-trim")
-          }
-        }
-
-        Connections {
-          target: videoPlayback.item
-          function onTrimRequested(startMs, endMs) {
-            root.chooseVideoTrimTarget(startMs, endMs)
-          }
-          function onPreviousRequested() { root.previousMedia() }
-          function onNextRequested() { root.nextMedia() }
-          function onFullscreenRequested() { root.toggleFullscreen() }
-          function onPlaybackEnded() { root._advanceAudioAfterEnd() }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          z: 2
-          visible: videoPlayback.status === Loader.Error
-          text: "Media playback requires Qt Multimedia"
-          color: Ui.solid("red")
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontM
-        }
-
-        Item {
-          id: imageStage
-
-          visible: !root.isMedia
-
-          anchors.fill: parent
-          // Above the backdrop but below the welcome page.
-          z: 1
-          // Home is a cross-fade, not a slide: the stage (picture, ink and all)
-          // fades out where it stands while the welcome fades in over it.
-          // homeShift already animates, so the opacity is free of a second
-          // clock, and neither page moves under the pointer.
-          opacity: 1 - root.pageShift
-          // The layer is the grade's only cost: with every slider at rest
-          // the image is drawn directly, and an active grade re-renders the
-          // image and its ink into one texture. MultiEffect's brightness,
-          // contrast and saturation are GPU uniforms, so a drag updates the
-          // picture without a decode or a canvas repaint.
-          layer.enabled: root.editAdjusted
-          layer.effect: MultiEffect {
-            brightness: root.adjustBrightness
-            contrast: root.adjustContrast
-            saturation: root.adjustSaturation
-            autoPaddingEnabled: false
-          }
-
-          // The transform host for both decoders. Still photos use a plain
-          // Image, whose async reader leaves the GUI thread free; only a
-          // format that can actually animate uses AnimatedImage, whose loader
-          // holds that thread for a full-size raster even when asynchronous.
-          // Keeping the transform here gives both decoders the same fit, zoom,
-          // pan, fade and rotation chain, and the idle child carries an empty
-          // source.
-          Item {
-            id: img
-
-            // The `status` property below publishes the standard
-            // statusChanged signal, which is what the file-switch latch and
-            // the deferred settle listen for.
-            readonly property var activeImage: root.isAnimated ? animatedImage : staticImage
-            // Guard the proxies: a binding can be evaluated while the child
-            // items are still being built, when neither id is addressable yet.
-            readonly property url source: activeImage ? activeImage.source : ""
-            readonly property int status: activeImage ? activeImage.status : Image.Null
-            readonly property size sourceSize: activeImage
-              ? activeImage.sourceSize : Qt.size(0, 0)
-            readonly property real paintedWidth: activeImage ? activeImage.paintedWidth : 0
-            readonly property real paintedHeight: activeImage ? activeImage.paintedHeight : 0
-            // The full source extent, independent of the visible crop. The
-            // decoder children keep this size and are shifted by the crop
-            // origin; the transform host itself is the cropped viewport.
-            // Painted extent, not sourceSize, is the reliable raster answer:
-            // a sourceSize that has not landed yet is 0 even while the decoder
-            // already paints the frame, and using it here collapsed the whole
-            // host (and its shadow) to one pixel.
-            readonly property real sourceW: root._tilesMode
-              ? Math.max(1, Number(root._imageInfo.width ?? 1))
-              : root.isVector
-              ? (vectorProbe.implicitWidth > 0 ? vectorProbe.implicitWidth : 1)
-              : (sourceSize.width > 0 ? sourceSize.width
-                : (paintedWidth > 0 ? paintedWidth : 1))
-            readonly property real sourceH: root._tilesMode
-              ? Math.max(1, Number(root._imageInfo.height ?? 1))
-              : root.isVector
-              ? (vectorProbe.implicitHeight > 0 ? vectorProbe.implicitHeight : 1)
-              : (sourceSize.height > 0 ? sourceSize.height
-                : (paintedHeight > 0 ? paintedHeight : 1))
-            readonly property real viewW: root.cropApplied
-              ? Math.max(1, Math.min(root.cropViewW, sourceW))
-              : (root.isVector ? sourceW : (paintedWidth > 0 ? paintedWidth : sourceW))
-            readonly property real viewH: root.cropApplied
-              ? Math.max(1, Math.min(root.cropViewH, sourceH))
-              : (root.isVector ? sourceH : (paintedHeight > 0 ? paintedHeight : sourceH))
-
-            width: img.viewW
-            height: img.viewH
-            // The decoders clip themselves below; this host stays unclipped so
-            // the crop handles can paint over the picture's edge.
-            clip: false
-            // The anchor-locked pan of a wheel zoom: derived from the live
-            // scale, so the point under the pointer stays fixed for the whole
-            // tween. An idle view uses the committed pan. The rotation is
-            // undone and reapplied around the picture's centre, which is what
-            // makes the relation hold at any angle.
-            readonly property real anchorCos: Math.cos(root.rotationAnim * Math.PI / 180)
-            readonly property real anchorSin: Math.sin(root.rotationAnim * Math.PI / 180)
-            function anchorPanX(scale) {
-              return root._zoomAnchorX - viewport.width / 2
-                - scale * (root._zoomLocalX * img.anchorCos - root._zoomLocalY * img.anchorSin)
-            }
-            function anchorPanY(scale) {
-              return root._zoomAnchorY - img.fitCenterY
-                - scale * (root._zoomLocalX * img.anchorSin + root._zoomLocalY * img.anchorCos)
-            }
-            readonly property real panLiveX: root._zoomAnchored
-              ? img.anchorPanX(root.viewScale) : root.panX
-            // The fit centre is not the viewport centre when the chrome takes
-            // a band off the top and bottom: the picture is centred in the
-            // free area, and the zoom anchor is measured from that same centre.
-            readonly property real fitFreeH: Math.max(1,
-              viewport.height - root.fitTop - root.fitBottom)
-            readonly property real fitW: Math.max(1,
-              viewport.width - 2 * root.fitPad)
-            readonly property real fitH: Math.max(1,
-              fitFreeH - 2 * root.fitPad)
-            // The picture is centred in the uncovered area, not in the padded
-            // one: subtracting the pad from the height must not lift it.
-            readonly property real fitCenterY: root.fitTop + fitFreeH / 2
-            readonly property real panLiveY: root._zoomAnchored
-              ? img.anchorPanY(root.viewScale) : root.panY
-            rotation: root.rotationAnim
-            scale: root.viewScale
-            x: viewport.width / 2 - width / 2 + img.panLiveX
-            y: img.fitCenterY - height / 2 + img.panLiveY
-            // The compositor follows the same reveal for the photo and its
-            // backdrop. A vector keeps painted pixels during re-rasterization.
-            readonly property bool hasPixels: root._tilesMode
-              ? tilesGrid.ready
-              : status === Image.Ready || (root.isVector && paintedWidth > 0)
-            opacity: root.photoOpacity
-
-            // The scale that fits, measured against the ROTATED painted
-            // extent: a 90 or 270 degree turn swaps which source dimension
-            // is the horizontal one, and fitting against the unrotated pair
-            // is what made a portrait shot overflow the window sideways
-            // after a rotation. paintedWidth/Height (not sourceSize) are
-            // the inputs: sourceSize is the decode size and collapses on
-            // every re-decode (rotation and zoom steps re-decode with
-            // cache:false), which fed the collapse back through width and
-            // oscillated the viewport until the decode landed. The painted
-            // extent is the compositor's own landed answer, so the fit
-            // holds still across the decode gap. The chain stays acyclic:
-            // width feeds painted, painted feeds fitScale, fitScale feeds
-            // scale, and nothing feeds back into width.
-            //
-            // Vectors do not use the painted extent: their raster IS the
-            // `vecRaster` size below, so fitting against painted would fit
-            // the raster against itself and always answer ~1. They fit
-            // against the probe's intrinsic extent instead (`vecFit`), which
-            // is also what `zoomIn`/`zoomOut` step off (they read this very
-            // property) and what the status bar prints.
-            // Device pixels per logical one for this window (same mechanism
-            // as ClipboardPreview's preview pane): the raster is sized in
-            // device pixels and the item in logical ones, so without this a
-            // scale=2 output would show a logical-sized raster scaled up by
-            // the compositor.
-            readonly property real vecDpr: Window.window ? Window.window.devicePixelRatio : 1
-
-            // The vector fit, measured against the probe's rotated footprint
-            // for the same reason the raster fit uses the animated painted
-            // one. Using only the target 90/270 axes would let a vector's
-            // corners leave the viewport during the turn, because the
-            // footprint is widest at 45 degrees. Falls back to 1.0 while the
-            // probe has not landed; the raster below stays `undefined` until
-            // then, so the fallback only steadies the scale for a frame,
-            // never a decode.
-            readonly property real vecFit: {
-              const vw = root.cropApplied ? width : vectorProbe.implicitWidth
-              const vh = root.cropApplied ? height : vectorProbe.implicitHeight
-              const a = root.rotationAnim * Math.PI / 180
-              const c = Math.abs(Math.cos(a))
-              const s = Math.abs(Math.sin(a))
-              const ew = vw * c + vh * s
-              const eh = vw * s + vh * c
-              if (!(ew > 0) || !(eh > 0) || viewport.width <= 0 || img.fitH <= 0)
-                return 1.0
-              return Math.min(img.fitW / ew, img.fitH / eh)
-            }
-
-            // The vector scale in effect: the animated view scale, so a
-            // vector rasterises at the size it is actually drawn at during a
-            // zoom or fit transition.
-            readonly property real vecEff: root.viewScale
-
-            // The vector raster size in device pixels: the logical display
-            // extent (`width`/`height` times the effective scale) times the
-            // DPR, bucketed. Both sides scale by the ONE long-side factor so
-            // the request stays exactly proportional to the intrinsic aspect:
-            // rounding each side independently would ask for a different
-            // aspect, and unlike raster photos (which fit a mismatched
-            // request within, preserving aspect) vectors stretch to exactly
-            // the requested size (measured). (0, 0) while the probe has not
-            // landed, which keeps `sourceSize` at `undefined` (natural) for
-            // that first frame instead of rasterizing a 1x1 fallback.
-            readonly property size vecRaster: {
-              if (!root.isVector) return Qt.size(0, 0)
-              const vw = vectorProbe.implicitWidth
-              const vh = vectorProbe.implicitHeight
-              if (!(vw > 0) || !(vh > 0)) return Qt.size(0, 0)
-              const dw = vw * vecEff * vecDpr
-              const dh = vh * vecEff * vecDpr
-              const need = Math.max(dw, dh)
-              if (!(need > 0)) return Qt.size(0, 0)
-              const k = Meta.bucketLong(need) / need
-              return Qt.size(Math.max(1, Math.round(dw * k)), Math.max(1, Math.round(dh * k)))
-            }
-
-            readonly property real fitScale: {
-              if (root.isVector) return vecFit
-              const iw = (root.cropApplied || root._tilesMode) ? width : paintedWidth
-              const ih = (root.cropApplied || root._tilesMode) ? height : paintedHeight
-              if (iw <= 0 || ih <= 0 || viewport.width <= 0 || img.fitH <= 0)
-                return 1.0
-              // Fit the rotated footprint, not the unrotated box. During a
-              // quarter-turn tween the footprint is widest at 45 degrees; using
-              // the target's swapped axes alone would let the corners run out
-              // of the viewport until the animation landed.
-              const a = root.rotationAnim * Math.PI / 180
-              const c = Math.abs(Math.cos(a))
-              const s = Math.abs(Math.sin(a))
-              const bw = iw * c + ih * s
-              const bh = iw * s + ih * c
-              if (!(bw > 0) || !(bh > 0)) return 1.0
-              return Math.min(img.fitW / bw, img.fitH / bh)
-            }
-
-            // Only the picture is clipped to the cropped view. The crop
-            // overlay is a sibling of this clip, not a child of it, so a
-            // handle centred on the edge is not cut in half.
-            Item {
-              anchors.fill: parent
-              clip: true
-              opacity: annotations.compositedPhotoReady ? 0 : 1
-
-            // Large photographs: backend-decoded tiles in source
-            // coordinates, shifted by the crop origin exactly like the
-            // still decoder below. Invisible (and unrequested) on the
-            // ordinary path.
-            MediaPlayerTileGrid {
-              id: tilesGrid
-
-              visible: root._tilesMode
-              x: -root.cropOffsetX
-              y: -root.cropOffsetY
-              width: root._tilesMode ? img.sourceW : 0
-              height: root._tilesMode ? img.sourceH : 0
-              backend: root.backend
-              path: root.currentPath
-              sourceW: root._tilesMode ? img.sourceW : 0
-              sourceH: root._tilesMode ? img.sourceH : 0
-              viewScale: root.viewScale
-              viewRotation: root.rotationAnim
-              viewportItem: viewport
-            }
-
-            // Still photos: the common case, and the one that must never hold
-            // the shell while it decodes.
-            Image {
-              id: staticImage
-
-              x: -root.cropOffsetX
-              y: -root.cropOffsetY
-              // Raster photos keep their natural implicit size; vectors need
-              // the intrinsic probe size because their raster can be larger.
-              width: root.isVector ? img.sourceW : implicitWidth
-              height: root.isVector ? img.sourceH : implicitHeight
-              source: root.isMedia || root.isAnimated || root._tilesMode
-                || root._imageInfoPending ? "" : root.currentFile
-              // Vectors rasterize larger than the item (see `vecRaster`), so
-              // they map the raster onto the item rect: Pad draws the raster
-              // unscaled, which shows a blown-up central crop. Raster photos
-              // decode at their natural size, which already matches the item,
-              // so both modes paint them identically.
-              fillMode: root.isVector ? Image.PreserveAspectFit : Image.Pad
-              asynchronous: true
-              smooth: true
-              // Uncached: switching files must not retain a full-resolution
-              // pixmap for every previous picture in the shared cache.
-              cache: false
-              // Keep the landed frame while a vector re-rasterizes underneath;
-              // scoped to vectors so raster switches keep their blank-then-
-              // paint handoff.
-              retainWhileLoading: root.isVector
-              sourceSize: root.isVector && vecRaster.width > 0 ? vecRaster : undefined
-            }
-
-            // Animated files only. Its loader blocks the GUI thread for a
-            // full-size raster even with `asynchronous: true` (measured), which
-            // is exactly the shell-wide freeze a photo must not cause.
-            AnimatedImage {
-              id: animatedImage
-
-              x: -root.cropOffsetX
-              y: -root.cropOffsetY
-              width: root.isVector ? img.sourceW : implicitWidth
-              height: root.isVector ? img.sourceH : implicitHeight
-              source: root.isAnimated ? root.currentFile : ""
-              fillMode: root.isVector ? Image.PreserveAspectFit : Image.Pad
-              asynchronous: true
-              smooth: true
-              cache: false
-              retainWhileLoading: root.isVector
-              sourceSize: root.isVector && vecRaster.width > 0 ? vecRaster : undefined
-              // Gated on the window being mapped as well as on the application
-              // being active: an animated image must stop decoding when the
-              // viewer is closed, not for as long as the shell is active.
-              playing: root.win.visible && Qt.application.state === Qt.ApplicationActive
-            }
-            }
-
-          }
-
-          // Warm a bounded copy of the current slide while it is on screen.
-          // Its transform and source stay fixed throughout the next reveal.
-          Item {
-            id: slideCrossfade
-
-            anchors.fill: parent
-            // The incoming-file branch stays empty in backend
-            // presentation: warming it would frontend-decode the very
-            // source the tiles path exists to avoid. The outgoing
-            // slide above still crossfades from its captured source.
-            readonly property url warmSource: root._slideFrom !== null ? root._slideFrom.source
-              : (!root._tilesMode && root.slideActive && root.animOn && !root.isMedia
-                ? root.currentFile : "")
-            opacity: root._slideFrom !== null ? 1 - root.photoReveal : 0
-            visible: opacity > 0
-
-            Rectangle {
-              anchors.fill: parent
-              color: Ui.solid("background_0")
-            }
-
-            PhotoBackdrop {
-              anchors.fill: parent
-              source: slideCrossfade.warmSource
-            }
-
-            RectangularShadow {
-              x: slidePicture.x
-              y: slidePicture.y
-              width: slidePicture.width
-              height: slidePicture.height
-              rotation: slidePicture.rotation
-              scale: slidePicture.scale
-              color: "#a0000000"
-              blur: 32
-            }
-
-            Image {
-              id: slidePicture
-
-              source: slideCrossfade.warmSource
-              x: root._slideFrom?.x ?? img.x
-              y: root._slideFrom?.y ?? img.y
-              width: root._slideFrom?.width ?? img.width
-              height: root._slideFrom?.height ?? img.height
-              scale: root._slideFrom?.scale ?? img.scale
-              rotation: root._slideFrom?.rotation ?? img.rotation
-              sourceSize: Qt.size(1920, 1920)
-              asynchronous: true
-              cache: false
-              fillMode: Image.PreserveAspectFit
-              smooth: true
-            }
-          }
-
-          // The annotation surface sits above the picture and derives its
-          // own display geometry from the image's transforms, so zoom, pan
-          // and rotation need no second mapping. Only edit mode gives it a
-          // tool; with no tool the pan area keeps the pointer.
-          MediaPlayerAnnotations {
-            id: annotations
-
-            visible: root.editMode && root.hasFile
-            docWidth: Math.max(1, img.width)
-            docHeight: Math.max(1, img.height)
-            centerX: img.x + img.width / 2
-            centerY: img.y + img.height / 2
-            viewScale: root.viewScale
-            imageRotation: root.rotationAnim
-            docOffsetX: root.cropOffsetX
-            docOffsetY: root.cropOffsetY
-            photoSource: root.currentFile
-            photoWidth: img.sourceW
-            photoHeight: img.sourceH
-            blurPlateSource: root.blurPlateUrl
-            blurPlateK: root.blurPlateK
-            tool: root.editMode ? root.editTool : ""
-            ink: root.editInk
-            penWidth: root.editPenWidth
-            fontSize: root.editFontSize
-            // A crop frame owns the pointer while it is being drawn; the ink
-            // surface comes back on Apply, with every stroke intact.
-            interactive: root.editMode && !root.exportBusy && !root.cropActive
-              && root.editTool !== "pan"
-            onHistoryCommitted: root.cropRedoStack = []
-            onZoomStepped: function(direction, anchorX, anchorY) {
-              if (direction > 0) root.zoomIn(anchorX, anchorY)
-              else root.zoomOut(anchorX, anchorY)
-            }
-          }
-
-          // Crop sits above the ink, not inside the picture. Its dim plates
-          // must cover annotations outside the frame too, and its handles must
-          // not be clipped by the image viewport. The layer mirrors the
-          // image's transform so the frame still moves, turns and zooms with
-          // the document.
-          Item {
-            id: cropLayer
-
-            x: img.x
-            y: img.y
-            width: img.width
-            height: img.height
-            rotation: img.rotation
-            scale: img.scale
-            visible: root.cropActive
-
-            MediaPlayerCropOverlay {
-              anchors.fill: parent
-              viewScale: root.viewScale
-              cropActive: root.cropActive
-              frame: root.cropActive ? root.cropDraft : null
-              onFrameEdited: function(frame) { root.cropDraft = frame }
-            }
-          }
-        }
-
-        // The picture's own shadow, outside imageStage so an active photo grade
-        // does not tint it. Geometry mirrors the image's transform, including
-        // the live rotation and zoom, so the plate stays under the picture
-        // through every gesture instead of being baked into its texture.
-        RectangularShadow {
-          x: img.x
-          y: img.y
-          width: Math.max(1, img.width)
-          height: Math.max(1, img.height)
-          rotation: img.rotation
-          scale: img.scale
-          visible: root.hasFile && !root._switchingFile
-            && (img.status === Image.Ready || (root._tilesMode && tilesGrid.ready)
-              || (root.isVector && img.paintedWidth > 0))
-          opacity: (1 - root.pageShift) * root.photoOpacity
-          color: "#a0000000"
-          blur: 32
-          // Between the backdrop and the picture: a negative z put it behind
-          // the backdrop, which is opaque enough to hide the shadow entirely.
-          z: 0
-        }
-
-        // Welcome, with the recent shelf. MediaPlayerWelcome owns the
-        // scrollable page, its actions and the recent cards; the holder owns
-        // the lists, the thumbnail queue, the open verbs and the page fade.
-        MediaPlayerWelcome {
-          holder: root
-        }
-
-        Text {
-          anchors.centerIn: parent
-          // The frontend decoder's Error, unless the backend took over
-          // this file (then a TileGrid failure is the error to show).
-          visible: root.hasFile && root._loadFailed
-          text: "failed to load: " + root.currentFileName
-          color: Ui.solid("red")
-          font.pixelSize: 14
-          font.family: Ui.fontFamily
-        }
-
-        // drag-over highlight. The warning state is live while the pointer
-        // is still over the window, so an unsupported video or text file never
-        // reaches the decoder and never produces a load-error line afterwards.
-        Rectangle {
-          anchors.fill: parent
-          anchors.margins: 10
-          visible: dropZone.containsDrag
-          color: Ui.tint(dropZone.supported ? "accent" : "red", 0.10)
-          border.color: Ui.solid(dropZone.supported ? "accent" : "red")
-          border.width: 1
-        }
-        Column {
-          anchors.horizontalCenter: parent.horizontalCenter
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: 90
-          visible: dropZone.containsDrag
-          spacing: 5
-
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: dropZone.supported ? "Drop to open" : "Unsupported file"
-            color: dropZone.supported ? Ui.solid("foreground_0")
-                                      : Ui.solid("red")
-            font.pixelSize: Ui.fontL
-            font.family: Ui.fontFamily
-            font.weight: Font.DemiBold
-          }
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: !dropZone.supported
-            text: "Choose an image, video or audio file"
-            color: Ui.tint("foreground_0", 0.58)
-            font.pixelSize: Ui.fontM
-            font.family: Ui.fontFamily
-          }
-        }
-
-        // The middle button always pans. With a markup tool selected, the
-        // drawing surface still owns the left button.
-        MouseArea {
-          readonly property bool moveTool: !root.editMode || root.editTool === "pan"
-
-          anchors.fill: parent
-          // With no file there is nothing to pan. Leaving this surface live
-          // put it above the welcome column and swallowed every Open/Paste
-          // press; the disabled area lets those buttons receive the click.
-          visible: root.hasFile && !root.isMedia && !root.cropActive
-          enabled: root.hasFile && !root.isMedia && !root.cropActive
-          hoverEnabled: moveTool
-          acceptedButtons: Qt.MiddleButton
-            | (moveTool ? Qt.LeftButton | Qt.RightButton : Qt.NoButton)
-          cursorShape: root.editMode ? Qt.OpenHandCursor : Qt.ArrowCursor
-
-          onClicked: function(mouse) {
-            if (mouse.button !== Qt.RightButton) return
-            // The menu is placed in `content`, while this surface lives inside
-            // the viewport inset by the info dock. Passing the local x through
-            // put every menu a dock-width left of the pointer.
-            const p = mapToItem(content, mouse.x, mouse.y)
-            root.openMenuAt(p.x, p.y)
-          }
-
-          // Panning is a delta from the last pointer position, not an absolute
-          // placement, so a press that lands off the image does not jump it and
-          // the follow-on events are independent of a mid-drag window resize.
-          // `mouse.button` is NoButton on a move, so the held buttons are read
-          // from `mouse.buttons`; `mouse.button` only identifies the press.
-          property real _lastX: 0
-          property real _lastY: 0
-          property real _pressX: 0
-          property real _pressY: 0
-          readonly property real _dragThreshold: 4
-          property bool _panArmed: false
-          property bool _panning: false
-
-          onPressed: function(mouse) {
-            if (mouse.button === Qt.LeftButton || mouse.button === Qt.MiddleButton) {
-              root.panResetAnim.stop()
-              root._zoomCommit()
-              _lastX = mouse.x
-              _lastY = mouse.y
-              _pressX = mouse.x
-              _pressY = mouse.y
-              _panArmed = true
-            }
-          }
-          onPositionChanged: function(mouse) {
-            // Both a left and a middle drag move the image; a right-button
-            // drag opens the context menu, not a move. Arming on the press and
-            // starting only past a small threshold keeps a plain click - and
-            // the jitter of a double-click - from disturbing the fit.
-            if (!_panArmed) return
-            if (!(mouse.buttons & (Qt.LeftButton | Qt.MiddleButton))) {
-              _panArmed = false
-              return
-            }
-            if (!_panning) {
-              const travel = Math.abs(mouse.x - _pressX) + Math.abs(mouse.y - _pressY)
-              if (travel < _dragThreshold) return
-              _panning = true
-              // A drag that starts in fit mode breaks the fit at the current
-              // scale, so the image can be moved from the first press without a
-              // separate zoom step and without a jump in size when the mode
-              // changes.
-              if (root.fitToWindow) {
-                root.zoomFactor = root.viewScale
-                root.fitToWindow = false
-              }
-            }
-            root.panX += mouse.x - _lastX
-            root.panY += mouse.y - _lastY
-            _lastX = mouse.x
-            _lastY = mouse.y
-          }
-          onReleased: function(mouse) {
-            if (mouse.button === Qt.LeftButton || mouse.button === Qt.MiddleButton) {
-              const moved = _panning
-              _panArmed = false
-              _panning = false
-              if (moved) root._settleFitMode()
-            }
-          }
-          onCanceled: {
-            _panArmed = false
-            _panning = false
-          }
-          onWheel: function(wheel) {
-            const delta = wheel.angleDelta.y
-            if (root.menuOpen || delta === 0) {
-              wheel.accepted = false
-              return
-            }
-            root._zoomStep(delta > 0 ? 1 : -1, wheel.x, wheel.y)
-          }
-          onDoubleClicked: function(mouse) {
-            if (mouse.button !== Qt.LeftButton) return
-            if (root.fitToWindow) root.zoomActual()
-            else root.zoomFit()
-          }
-        }
-
-        DropArea {
-          id: dropZone
-
-          anchors.fill: parent
-          // Whether the payload under the pointer is something the viewer can
-          // decode. Checked on entry so the overlay can warn before release.
-          property bool supported: false
-
-          function accept(drag) {
-            if (!drag || !drag.hasUrls || drag.urls.length === 0) {
-              dropZone.supported = false
-              return
-            }
-            if (root.isMediaUrl(drag.urls[0])) {
-              dropZone.supported = true
-              return
-            }
-            // A dropped folder opens as a folder session (stat async;
-            // the drop itself re-checks through openPath).
-            const p = root.pathOf(String(drag.urls[0]))
-            dropZone.supported = false
-            if (!p.startsWith("/") || root.backend === null
-                || root.backend === undefined) return
-            root.backend.statPath(p, function(result) {
-              dropZone.supported = result?.isDir === true
-            }, function() { dropZone.supported = false })
-          }
-
-          // A drop would call openFile, which discards the edit session.
-          // Edits outlive the dock, so the guard has to read the document and
-          // not only `editMode`: a closed panel with applied marks is still
-          // work a stray drop must not throw away.
-          enabled: !root.editMode && !root.hasEdits()
-          onEntered: function(drag) { dropZone.accept(drag) }
-          onExited: { dropZone.supported = false }
-          onDropped: function(drop) {
-            if (!drop.hasUrls || drop.urls.length === 0) return
-            // openPath branches media-file vs folder via backend stat.
-            root.openPath(drop.urls[0])
-          }
-        }
+        holder: root
+        content: content
       }
+
+
 
       // ---- image strip ----
       //

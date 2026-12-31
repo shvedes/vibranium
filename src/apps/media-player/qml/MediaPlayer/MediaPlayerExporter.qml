@@ -27,7 +27,7 @@ QtObject {
   required property var grade
   required property string blurPlatePath
   required property string runtimeDir
-  required property var annotations
+  required property var holder
 
   property bool exportBusy: false
   property bool copyBusy: false
@@ -52,13 +52,13 @@ QtObject {
   }
 
   function _orderedBlur() {
-    return root.annotations !== null && root.annotations !== undefined
-      && root.annotations.exportOrderedBlur === true
+    return root.holder.annotations !== null && root.holder.annotations !== undefined
+      && root.holder.annotations.exportOrderedBlur === true
   }
 
   function _hasBlur() {
-    return root.annotations !== null && root.annotations !== undefined
-      && root.annotations.hasBlur === true
+    return root.holder.annotations !== null && root.holder.annotations !== undefined
+      && root.holder.annotations.hasBlur === true
   }
 
   function _needsPlate() {
@@ -127,7 +127,7 @@ QtObject {
   }
 
   function _strokeRows() {
-    const snapshot = root.annotations.documentSnapshot()
+    const snapshot = root.holder.annotations.documentSnapshot()
     const frames = snapshot !== null && snapshot !== undefined ? snapshot.history : []
     const committed = frames && frames.length > 0
       ? frames[Math.max(0, Math.min(frames.length - 1, snapshot.historyIndex || 0))] : []
