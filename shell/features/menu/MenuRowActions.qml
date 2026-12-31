@@ -624,7 +624,7 @@ Item {
     const args = call.args.map(arg => MenuLib.substitute(arg, value))
     Log.trace("menu", service.tag, "call " + call.target + "." + call.method)
     Log.info(service.tag, "call: " + call.target + "." + call.method)
-    if (MenuAction.isStandalone(call.target, service._standaloneAppIds)) {
+    if (MenuAction.isStandalone(call.target, root._standaloneAppIds)) {
       Exec.detached(["vb-shell", "app", call.method, call.target].concat(args))
       return
     }
