@@ -768,7 +768,7 @@ def run_cases(session, monitor):
         return reply.get_child_value(0).get_variant().get_boolean()
 
     def busy_helper():
-        lib = os.path.join(os.environ.get("VIBRANIUM", ""), "bin", "vb-lib-core")
+        lib = os.path.join(os.environ.get("VIBRANIUM", ""), "src", "commands", "vb-lib-core")
         return subprocess.run(
             ["bash", "-c", 'source "$1"; vb::file_picker_busy', "x", lib],
             capture_output=True, text=True, timeout=10)
