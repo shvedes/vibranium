@@ -232,6 +232,14 @@ _reload_target() {
 	setsid -f vb-theme-set --force "$theme" < /dev/null &> /dev/null || true
 }
 
+_require_layout_transition() {
+	local target=$1
+	if git -C "$VIBRANIUM" cat-file -e "$target:src/commands" 2> /dev/null &&
+		[[ ! -d "$VIBRANIUM/src/commands" ]]; then
+		_fail "This checkout uses the pre-relocation layout and cannot be updated in place. Move ~/.local/share/vibranium aside and reinstall with the checkout installer."
+	fi
+}
+
 _prepare_target() {
 	local target=$1
 	_pending_write preparing "$target"
@@ -468,6 +476,7 @@ _update() {
 		_lock_all
 		_refuse_busy
 		_require_fast_forward "$latest_commit" "Failed to fast-forward to $latest_tag."
+		_require_layout_transition "$latest_commit"
 		_prepare_target "$latest_commit"
 		_commit_target "$latest_commit"
 		_check_and_stash
@@ -530,6 +539,7 @@ _update() {
 		_lock_all
 		_refuse_busy
 		_require_fast_forward "$remote_commit" "Failed to merge upstream changes."
+		_require_layout_transition "$remote_commit"
 		_prepare_target "$remote_commit"
 		_commit_target "$remote_commit"
 		_check_and_stash
