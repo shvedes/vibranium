@@ -62,7 +62,14 @@ def main(argv=None, *, adapter: str, default_runner: str) -> int:
                           file=sys.stderr)
                     return 2
                 cases = base.parse_discovery_output(out)
+                executed_rows = os.path.getsize(probe_tsv) > 0
                 os.unlink(probe_tsv)
+                # Legacy suites ignore --list and run their assertions into
+                # SHELL_TEST_RESULTS instead. Never mistake that for discovery.
+                if not cases or executed_rows:
+                    print(f"{adapter}: --list failed: suite does not support "
+                          "case discovery (no case ids emitted)", file=sys.stderr)
+                    return 2
             protocol.emit_list(adapter, args.target_id, cases)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(f"{adapter}: discovery failed: {exc}", file=sys.stderr)
