@@ -5,6 +5,19 @@
 # vb-side-effects: mime-defaults, unit-enable
 # vb-backup: ~/.config/mimeapps.list, ~/.config/systemd/user
 set -u
+if ! declare -F vb::asset >/dev/null 2>&1; then
+  for _vb_asset_lib in "${VIBRANIUM:-/usr/share/vibranium}/bin/vb-lib-asset" "${VIBRANIUM:-/usr/share/vibranium}/src/commands/vb-lib-asset"; do
+    if [[ -r $_vb_asset_lib ]]; then source "$_vb_asset_lib"; break; fi
+  done
+  if ! declare -F vb::asset >/dev/null 2>&1 && command -v vb-lib-asset >/dev/null 2>&1; then
+    source vb-lib-asset
+  fi
+  unset _vb_asset_lib
+  if ! declare -F vb::asset >/dev/null 2>&1; then
+    vb::asset() { local key=$1 root=${2:-${VIBRANIUM:-/usr/share/vibranium}}; printf '%s' "$root/$key"; }
+  fi
+fi
+
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 unit_dir="$config_home/systemd/user"
@@ -13,8 +26,10 @@ unit_file=""
 
 if [[ -f /usr/lib/systemd/user/vibranium-shell.service ]]; then
   unit_file=/usr/lib/systemd/user/vibranium-shell.service
-elif [[ -f "${VIBRANIUM:-/usr/share/vibranium}/config/systemd/user/vibranium-shell.service" ]]; then
-  unit_file="${VIBRANIUM}/config/systemd/user/vibranium-shell.service"
+elif unit_file="$(vb::asset config/systemd/user)/vibranium-shell.service" && [[ -f "$unit_file" ]]; then
+  :
+else
+  unit_file=""
 fi
 if [[ -n "$unit_file" ]]; then
   mkdir -p "$wants"

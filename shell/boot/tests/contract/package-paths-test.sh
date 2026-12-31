@@ -44,6 +44,27 @@ t_file "the shell package installs shared QML under Vibranium/Common" \
 t_no_file "the shell package has no nested qml/qml tree" \
   "$SHELL_PREFIX/usr/lib/vibranium/qml/qml/Vibranium/Common/Context/qmldir"
 
+t_section "layout-aware asset lookup covers checkout and package"
+asset_expect() {
+  local key=$1 checkout_rel=$2 installed_rel=$3 got
+  got="$(VIBRANIUM="$ROOT" bash -c 'source "$1/bin/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
+  t_eq "checkout resolves $key" "$ROOT/$checkout_rel" "$got"
+  t_eq "the checkout $key home exists" "yes" "$([[ -e "$got" ]] && echo yes || echo no)"
+  got="$(VIBRANIUM="$USR/share/vibranium" bash -c 'source "$1/bin/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
+  t_eq "package resolves $key" "$USR/share/vibranium/$installed_rel" "$got"
+  t_eq "the package $key home exists" "yes" "$([[ -e "$got" ]] && echo yes || echo no)"
+}
+asset_expect default/hypr data/hypr default/hypr
+asset_expect default/themed data/templates default/themed
+asset_expect default/uwsm data/system/uwsm default/uwsm
+asset_expect default/hooks data/system/hooks default/hooks
+asset_expect config data/skel/config config
+asset_expect applications data/skel/applications applications
+asset_expect extras data/system/extras extras
+asset_expect install data/system/install install
+asset_expect awk data/system/awk awk
+asset_expect banner.txt data/system/banner.txt banner.txt
+
 t_section "package-owned layout"
 t_file "the shell unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium-shell.service"
 t_file "the daemon unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium.service"

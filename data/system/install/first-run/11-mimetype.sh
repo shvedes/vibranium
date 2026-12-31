@@ -42,6 +42,7 @@ media_desktop=""
 for candidate in \
   "$VIBRANIUM/../applications/org.vibranium.MediaPlayer.desktop" \
   "$VIBRANIUM/applications/org.vibranium.MediaPlayer.desktop" \
+  "$VIBRANIUM/data/skel/applications/org.vibranium.MediaPlayer.desktop" \
   "$VIBRANIUM/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"; do
   if [[ -f "$candidate" ]]; then media_desktop="$candidate"; break; fi
 done

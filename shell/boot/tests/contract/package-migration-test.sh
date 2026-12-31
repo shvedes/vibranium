@@ -325,6 +325,29 @@ env -i PATH=/usr/bin:/bin HOME="$T/migrate9" \
 t_eq "a user-installed Tyrian theme selection is kept" "tyrian" \
   "$(<"$T/migrate9/state/theme.name")"
 
+t_section "migration 1800000003 retargets checkout data paths in user files"
+mkdir -p "$T/migrate10/home/.config/uwsm" "$T/migrate10/home/.config/hypr/hyprland.conf.d" \
+  "$T/migrate10/home/.config/vibranium"
+ln -sfn "$ROOT/default/uwsm/env" "$T/migrate10/home/.config/uwsm/env"
+ln -sfn "$ROOT/default/hypr/animations/fast.lua" \
+  "$T/migrate10/home/.config/hypr/hyprland.conf.d/animations.lua"
+printf 'local vibranium_install = os.getenv("VIBRANIUM")\nlocal VIBRANIUM = vibranium_install .. "/default/hypr"\n' \
+  > "$T/migrate10/home/.config/hypr/hyprland.lua"
+printf '  source "$VIBRANIUM/default/uwsm/gpu-env"\n' \
+  > "$T/migrate10/home/.config/vibranium/environment"
+env -i PATH=/usr/bin:/bin HOME="$T/migrate10/home" \
+  XDG_CONFIG_HOME="$T/migrate10/home/.config" VIBRANIUM="$ROOT" \
+  bash "$ROOT/migrations/1800000003.sh"
+t_eq "the checkout-path migration succeeds" "0" "$?"
+t_eq "the uwsm env link follows the data home" "$ROOT/data/system/uwsm/env" \
+  "$(readlink "$T/migrate10/home/.config/uwsm/env")"
+t_eq "the animation preset link follows the data home" "$ROOT/data/hypr/animations/fast.lua" \
+  "$(readlink "$T/migrate10/home/.config/hypr/hyprland.conf.d/animations.lua")"
+t_contains "the Hyprland loader prefers the checkout data home" "/data/hypr" \
+  "$(<"$T/migrate10/home/.config/hypr/hyprland.lua")"
+t_contains "the environment falls back to the checkout gpu env" "data/system/uwsm/gpu-env" \
+  "$(<"$T/migrate10/home/.config/vibranium/environment")"
+
 t_section "vb-setup does not re-arm first-run hooks for existing installs"
 mkdir -p "$FIX/install/first-run" "$T/existing-home/.local/state/vibranium"
 printf '#!/bin/bash\necho ran >> "$HOME/hook-ran"\n' > "$FIX/install/first-run/10-old.sh"

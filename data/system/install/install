@@ -7,7 +7,7 @@ fi
 
 # ========================================================================================== #
 
-EXPECTED_PATH="$HOME/.local/share/vibranium/install"
+EXPECTED_PATH="$HOME/.local/share/vibranium/data/system/install"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
 
 if [[ "$SCRIPT_DIR" != "$EXPECTED_PATH" ]]; then

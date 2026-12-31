@@ -5,7 +5,7 @@ helpers::log::info "Installing file type packages"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 mkdir -p "$data_dir/mime/packages"
 
-for pkg in "$VIBRANIUM"/applications/*.xml; do
+for pkg in "$VIBRANIUM"/data/skel/applications/*.xml; do
   [[ -e "$pkg" ]] || continue
   helpers::copy "$pkg" "$data_dir/mime/packages/${pkg##*/}"
 done
