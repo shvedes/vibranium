@@ -84,6 +84,7 @@ SHORTCUTS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerShort
 WELCOME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcome.qml"; WELCOME_SRC="$(<"$WELCOME")"
 OVERLAYS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerOverlays.qml"; OVERLAYS_SRC="$(<"$OVERLAYS")"
 CHROME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerChrome.qml"; CHROME_SRC="$(<"$CHROME")"
+CHROME_INSTANCE="$(awk '/MediaPlayerChrome \{/{flag=1} flag{print} flag&&/^      \}/{exit}' "$WINDOW")"
 
 t_section "the holder exposes one gate read from the global switch"
 t_contains "the holder declares animOn from MotionPolicy" "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
@@ -217,6 +218,7 @@ t_contains "the top bar uses the same default surface" \
 t_contains "the top bar keeps a faint edge" 'color: Ui.tint("foreground_0", 0.15)' "$CHROME_SRC"
 t_contains "the top bar casts a sibling shadow" "y: toolbar.y + toolbar.height - 1" "$CHROME_SRC"
 t_contains "that shadow sits over the docks but below the bar" "z: 5.5" "$CHROME_SRC"
+t_contains "the chrome wrapper sits above the docks and below the overlays" "z: 6" "$CHROME_INSTANCE"
 t_not_contains "the status bar has no shadow sibling" "y: statusbar.y + statusbar.height" "$CHROME_SRC"
 
 t_section "the status bar groups file facts left and view facts right, dot-separated"
