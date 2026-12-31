@@ -26,7 +26,6 @@
 /data/skel/applications/ @shvedes
 /src/commands/ @shvedes
 /data/system/awk/ @shvedes
-/themes/ @shvedes
 /tools/ @shvedes
 /tests/shell/ @shvedes
 /tests/benchmarks/ @shvedes

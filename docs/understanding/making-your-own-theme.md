@@ -146,7 +146,7 @@ The ramp holds a color's hue and saturation, so a theme whose base is a saturate
 Dimmed and brighter shades of the accent colors work the same way: they are not part of the palette either, and templates ask for them with `|dim=0.10` and `|pop=0.10`.
 
 These values are consumed by the theme templates to generate application configurations.
-For a complete example, see the default [Nightfox theme](https://github.com/shvedes/vibranium/tree/master/themes/nightfox).
+For a complete example, see the default [Nightfox theme](https://github.com/shvedes/vibranium-themes/tree/main/nightfox) in the themes repository.
 
 ## Step 4: add wallpapers
 

@@ -11,7 +11,7 @@ lines = 1140
 
 [[file]]
 path = "bin/vb-native"
-lines = 2341
+lines = 2340
 
 [[file]]
 path = "bin/vb-pkg-install"
@@ -691,7 +691,7 @@ lines = 5902
 
 [[file]]
 path = "tests/template-engine.sh"
-lines = 1623
+lines = 1622
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/cli/audio-coordinator.sh"
@@ -775,11 +775,11 @@ lines = 1875
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/static/themes.py"
-lines = 1287
+lines = 1285
 
 [[file]]
 path = "tools/test-runner/manifest.py"
-lines = 1750
+lines = 1749
 
 [[file]]
 path = "tools/test-runner/qml-host/main.cpp"

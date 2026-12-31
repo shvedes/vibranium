@@ -1,10 +1,13 @@
-# Theme notice and licensing inventory (prep record)
+# Theme notice and licensing inventory (extraction record)
 
-**Status:** Repository-only preparation record, not a new decision and not a
-release gate sign-off. It collects only facts stated in the repository's
-per-theme `CREDITS.md` files and the captured theme fixture. No licence terms
-are inferred for themes without notice files, and no package metadata is
-changed here.
+**Status:** Repository-only record of the M16 theme extraction, not a new
+decision and not a release gate sign-off. All 50 shipped themes now live in
+[`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes),
+which declares `theme_format=1` (`THEME_FORMAT`, decision 0009 §4). This page
+collects only facts stated in the per-theme `CREDITS.md` files and the captured
+theme fixture at extraction time. No licence terms are inferred for themes
+without notice files. **Publication of packages stays on hold** (0008 §4,
+0012 §1) until the 44-theme provenance/licence gap below is resolved.
 
 See [0008 — Licensing, inbound terms and package metadata](../decisions/0008-licensing-and-inbound-terms.md),
 [0009 — Runtime layout, installation and rollback](../decisions/0009-runtime-install-and-rollback.md),
@@ -14,7 +17,7 @@ for the accepted contracts (repository-only, excluded from the MkDocs site).
 
 ## Source of facts
 
-Six of the 50 shipped themes carry `themes/<name>/CREDITS.md`: `impasto`,
+Six of the 50 extracted themes carry `<name>/CREDITS.md` in `vibranium-themes`: `impasto`,
 `kintsugi`, `lapis`, `lollipop`, `mosaic`, `verdigris`. Each table
 below transcribes the licence column and attribution/source facts of those
 files verbatim in substance; `CREDITS.md` remains the authoritative notice and
@@ -23,11 +26,11 @@ must be shipped alongside the wallpapers it covers (0008 §2–§3).
 The fixture `tools/checks/policy/legacy-suites/static/fixtures/themes-golden.json`
 captures the 50 directory names, every regular file's relative path, byte size
 and MD5, plus the parsed text of `theme.info`, `colors.list` and `neovim.lua`.
-It is regenerated with
-`python3 tools/checks/policy/legacy-suites/static/gen_themes_fixture.py` and
-pinned by MD5 in `tools/checks/policy/legacy-suites/static/themes.py`, so the
-static suite asserts the same invariants without reading the live `themes/`
-tree.
+It is regenerated from a `vibranium-themes` checkout with
+`python3 tools/checks/policy/legacy-suites/static/gen_themes_fixture.py --themes-dir <checkout>`
+(or `VB_THEMES_DIR`) and pinned by MD5 in
+`tools/checks/policy/legacy-suites/static/themes.py`, so the static suite
+asserts the same invariants without reading a live themes tree.
 
 ## Themes with source-provided notices
 
@@ -59,25 +62,30 @@ Their wallpaper licences are **undocumented**, not "GPL" and not "CC0". Any
 licence inventory attached to a published themes package must derive those
 facts from source provenance first; 0008 §3 requires every theme's
 `CREDITS.md` and a themes-package license/notice index. Note that
-`themes/ristretto/backgrounds/nathan-dumlao-tA90pRfL2gM-unsplash.jpg` and
-`themes/nightfox-carbonfox/backgrounds/earth_from_the_orion.jpg` name
+`ristretto/backgrounds/nathan-dumlao-tA90pRfL2gM-unsplash.jpg` and
+`nightfox-carbonfox/backgrounds/earth_from_the_orion.jpg` name
 third-party photographers in their filenames without a notice file, which is
 an explicit provenance gap rather than evidence of a licence.
 
 ## Packaging and format compatibility status
 
-- `packaging/vibranium-themes/PKGBUILD` still declares
-  `license=('GPL-3.0-or-later')` and is **not modified** here. 0008 §4 holds
-  release/publication until the root `LICENSE`, notice files and package
-  `license=` metadata are in place; 0012 §1 keeps publication on hold. Local
+- All 50 themes were extracted to `shvedes/vibranium-themes` (commit
+  `48f6ba9` on top of the repository's `f37036d` history), replacing its 14
+  older theme copies with the current 50; no force push was used.
+- The themes repository declares `theme_format=1` in `THEME_FORMAT` and
+  documents the 44-theme provenance/licence gap in `PROVENANCE.md` and
+  `README.md`, per decision 0009 §4 ("Theme format versioning is declared by
+  the themes package").
+- `packaging/vibranium-themes/PKGBUILD` stages the external themes source
+  (`VB_THEMES_DIR` / `--themes-dir`, default `themes/`) and sets
+  `theme_format=1` in the staged `usr/share/vibranium/themes/THEME_FORMAT`.
+  It still declares `license=('GPL-3.0-or-later')` as a placeholder: 0008 §4
+  holds release/publication until notice files and package `license=`
+  metadata cover every theme; 0012 §1 keeps publication on hold. Local
   `makepkg` development builds are unaffected.
-- 0009 §4 states "Theme format versioning is declared by the themes package"
-  and requires compatibility ranges for Qt/Quickshell/Hyprland in packages.
-  Neither 0008 nor 0009 defines a theme format version number or schema, so no
-  format-version field or compatibility metadata is invented here. The
-  currently asserted format contract is the three required components in
-  `docs/understanding/making-your-own-theme.md` (`colors.list`, `theme.info`
-  with `FAMILY`/`VARIANT`/`LIGHT`, and at least one image in `backgrounds/`),
-  the 14-color palette and the `data/templates/*.tpl` render set checked by
-  `tools/checks/policy/legacy-suites/static/themes.py`. Declaring a version
-  remains with the themes package when packaging rollout proceeds.
+- The format-1 contract asserted by
+  `tools/checks/policy/legacy-suites/static/themes.py` is the three required
+  components in `docs/understanding/making-your-own-theme.md`
+  (`colors.list`, `theme.info` with `FAMILY`/`VARIANT`/`LIGHT`, and at least
+  one image in `backgrounds/`), the 14-color palette and the
+  `data/templates/*.tpl` render set.

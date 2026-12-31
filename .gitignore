@@ -9,6 +9,9 @@ docs/.obsidian/
 src/commands/__pycache__/
 __pycache__/
 
+# Optional external vibranium-themes checkout used for local/package builds
+/themes/
+
 # Build output
 src/apps/*/build/
 src/services/*/build/

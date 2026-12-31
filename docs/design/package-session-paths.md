@@ -14,7 +14,7 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 | `/usr/lib/vibranium/qml/<Module>` | App and `Vibranium.Common` QML modules |
 | `/usr/lib/vibranium/qml-host/Vibranium/Host` | `Vibranium.Host` plugin (staged with the shell package) |
 | `/usr/libexec/vibranium/` | Root-side helpers `vb-sys`, `vibranium-refresh-databases` and the snapshot script `vb-pkg-snapshot` |
-| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and QML cache key; themes come from the themes package |
+| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and QML cache key; themes and `THEME_FORMAT` (`theme_format=1`) come from the external `vibranium-themes` package |
 | `/usr/share/vibranium/default/uwsm/env` | Pristine package uwsm environment template |
 | `/usr/lib/systemd/user/` | Package-mode user units |
 | `/usr/lib/systemd/user-preset/00-vibranium.preset` | Default user-unit enablement |

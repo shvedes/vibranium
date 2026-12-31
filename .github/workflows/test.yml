@@ -86,6 +86,10 @@ env:
   IMAGE_TAG: vibranium-ci-deps:ci
   IMAGE_ARCHIVE: vibranium-ci-deps.tar
   SHARDS: 4
+  # Pinned external vibranium-themes commit (format version 1). Only the
+  # trusted workflow materializes this checkout on the host before the
+  # restricted offline container build; no PR-controlled code is involved.
+  THEMES_SHA: 48f6ba91617cb4cf6221b50e432d52224b0a44b1
 
 jobs:
   # ---- 1. Policy / checks / trusted event identity -----------------------
@@ -409,6 +413,19 @@ jobs:
             echo "TEST_UID=$(id -u)"
             echo "TEST_GID=$(id -g)"
           } >> "$GITHUB_ENV"
+
+      # Materialize the pinned external themes checkout on the host before
+      # the container mount. /themes/ is ignored and untracked in the main
+      # repo, so actions/checkout does not trip on it and the build job's
+      # /repo mount sees the themes source at its default location.
+      - name: Materialize pinned vibranium-themes checkout
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/shvedes/vibranium-themes.git \
+            "$GITHUB_WORKSPACE/themes"
+          git -C "$GITHUB_WORKSPACE/themes" checkout --detach "$THEMES_SHA"
+          rm -rf "$GITHUB_WORKSPACE/themes/.git"
+          grep -q '^theme_format=1$' "$GITHUB_WORKSPACE/themes/THEME_FORMAT"
 
       # actions/download-artifact v7.0.0 — same-run OCI archive only.
       - name: Download dependency image OCI archive
