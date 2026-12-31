@@ -77,6 +77,9 @@ Expected result on the base tree: `331 646050`.
 | `.agents/skills/` | 4 | 31,084 | `bash-writing`, `committer`, `cpp-writing`, `qml-writing` `SKILL.md` files; agent authoring docs owned by bucket `docs`. |
 | **Total** | **331** | **646,050** | Sum of all rows; grouping check below sums to the same total. |
 
+M16 removing the three Spotify/Discord hooks later reduced the executed target
+inventory by 720 bytes to 328 files / 645,330 bytes (see the target-home table).
+
 Pre-move ownership classification (`tools/test-runner/ownership.py`,
 `.github/CODEOWNERS`): `default/`, `config/` → bucket `data-defaults`;
 `install/`, `extras/`, `applications/` → bucket `packaging`; `bin/`, `awk/` →
@@ -113,10 +116,10 @@ counted once at its source home.
 | `data/hypr` | `default/hypr/**` | 20 | 128,976 | Hyprland Lua entry (`init.lua`), `autostart.lua`, `lib/*.lua`, `animations/*.lua`, `shaders/grayscale.glsl`. Loaded from the install share root via `$VIBRANIUM` in both checkout and package mode (`default/hypr/init.lua`, `docs/design/package-session-paths.md`); fingerprints in `src/commands/vb-native:DAEMON_ASSETS`. |
 | `data/templates` | `default/themed/**` | 23 | 88,189 | Theme-rendered `.tpl` inputs for alacritty, foot, gtk, hyprland, neovim, vscode, colors and others; rebuilt by the theme engine and read via the share root (`DAEMON_ASSETS`, `src/commands/vb-theme-set-templates`). [0008] keeps per-theme `CREDITS.md` and inbound notices alongside the assets they cover; templates are packaged in `vibranium-core`/`vibranium-shell` share data, while theme assets remain in `vibranium-themes`. |
 | `data/skel` | `config/**` excluding `config/systemd/user/**`, plus `applications/**` | 188 | 310,657 | Pristine user-home skeleton: 157 `config/` files (306,861 bytes, incl. 59 `config/nvim`, 22 `config/vibranium`, `config/hypr` bootstrap + `hyprland.conf.d` examples, shells, GTK/Qt/foot/alacritty, equalizer presets, 4 `example.*` hook/template files) and 31 `applications/` files (3,796 bytes: hidden desktop shadows + `x-vibranium-canvas.xml`). `vb-setup` installs these into `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` and never overwrites existing user files ([0010] §4, [overriding-configs.md](../user/overriding-configs.md)). |
-| `data/system` | `default/uwsm/**`, `default/hooks/**`, `extras/**`, `awk/**`, `install/**`, `banner.txt` | 75 | 81,649 | Pristine system/session defaults and checkout staging inputs: uwsm env (4 / 16,893), startup hooks (6 / 5,116), `extras/` (14 / 9,543), `awk/` (1 / 1,046), `install/` (49 / 47,593), `banner.txt` (1 / 1,458). Under [0009] §1 and [0010] §3, `/usr/share/vibranium/default/uwsm/env` is the pristine package uwsm env template; `extras/usr/lib/udev/rules.d/99-backlight.rules` and `extras/vscode` are staged for package use, while checkout installers copy the remaining extras to `/etc` and `/usr/local/bin` only on the checkout path. Package-only installs get the editor hooks from `packaging/alpm/` plus `packaging/scripts/vb-libalpm-hook`; the checkout `su-bridge` and policy are not staged. `banner.txt` must remain at `$VIBRANIUM/banner.txt` for `src/commands/vb-lib-core`. |
+| `data/system` | `default/uwsm/**`, `default/hooks/**`, `extras/**`, `awk/**`, `install/**`, `banner.txt` | 72 | 80,929 | Pristine system/session defaults and checkout staging inputs: uwsm env (4 / 16,893), startup hooks (6 / 5,116), `extras/` (11 / 8,823), `awk/` (1 / 1,046), `install/` (49 / 47,593), `banner.txt` (1 / 1,458). Under [0009] §1 and [0010] §3, `/usr/share/vibranium/default/uwsm/env` is the pristine package uwsm env template; `extras/usr/lib/udev/rules.d/99-backlight.rules` and `extras/vscode` are staged for package use, while checkout installers copy the remaining extras to `/etc` and `/usr/local/bin` only on the checkout path. Package-only installs get the editor hooks from `packaging/alpm/` plus `packaging/scripts/vb-libalpm-hook`; the checkout `su-bridge` and policy are not staged. The Spotify and Discord hooks and their patch commands are removed completely; only the editor hooks and `vb-libalpm-editor-theme` remain. `banner.txt` must remain at `$VIBRANIUM/banner.txt` for `src/commands/vb-lib-core`. |
 | `/usr/lib` units (from `config/systemd/user/`) | `config/systemd/user/**` | 18 | 4,620 | Checkout-mode user units with hardcoded `%h/.local/bin/vibranium/...` paths, duplicated by `src/apps/*/share/*.service` activation templates and superseded in package mode by `packaging/systemd/user/` staged to `/usr/lib/systemd/user/` plus `/usr/lib/systemd/user-preset/00-vibranium.preset`. [0010] §1–2 puts default user-unit enablement in `/usr/lib/systemd/user-preset/` and admin policy in `/etc`; `config/systemd/user/vibranium.service` keeps `After=dbus.socket`, and `vibranium-shell.service` uses `QS_CONFIG_PATH`/`QML_IMPORT_PATH` from package paths with no `vb-native` drop-in. "Duplicate hardcoded units and activation files are retired in the packaging milestones" ([0010] consequences). |
 | Repo-root tooling (not shipped) | `logo.svg`, `requirements.txt`, `.luarc.json`, `.agents/skills/**` | 7 | 31,959 | Development/docs/agent files with no runtime consumer: branding `logo.svg` (726 B), MkDocs `requirements.txt` (25 B), Lua LS `.luarc.json` (124 B), four agent `SKILL.md` files (31,084 B). [0001] §3 forbids committed handoffs/specs and keeps `AGENTS.md` at root; `.agents/` is owned by bucket `docs`. These stay out of `data/` and out of package staging. |
-| **Total** | | **331** | **646,050** | Exact partition of the inventoried set. |
+| **Total** | | **328** | **645,330** | Exact partition of the inventoried set. |
 
 ### Sub-home mapping detail
 
@@ -180,7 +183,7 @@ counted once at its source home.
 
 The following checks apply to the executed move:
 
-1. `git ls-files` count/byte partition for the 331 files above matches the
+1. `git ls-files` count/byte partition for the 328 files above matches the
    target homes; no tracked file is silently dropped or duplicated.
 2. Ownership and policy generators refreshed and clean:
    `python3 tools/test-runner/manifest.py --root . --check`,

@@ -39,6 +39,14 @@ out=$(env -i PATH=/usr/bin:/bin "$HOOK" arbitrary 2>&1)
 rc=$?
 set -e
 t_true "the hook helper rejects unknown actions" test "$rc" -ne 0
+for removed in spotify discord; do
+  set +e
+  out=$(env -i PATH=/usr/bin:/bin "$HOOK" "$removed" 2>&1)
+  rc=$?
+  set -e
+  t_true "the hook helper rejects removed $removed action" test "$rc" -ne 0
+  t_contains "the removed $removed action is reported unknown" "unknown action" "$out"
+done
 if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
   if command -v runuser >/dev/null 2>&1 && runuser -u nobody -- test -r "$HOOK" 2>/dev/null; then
     out=$(runuser -u nobody -- env -i PATH=/usr/bin:/bin "$HOOK" editor-code 2>&1) || rc=$?

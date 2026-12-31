@@ -11,7 +11,8 @@ and derives names from git HEAD time. Migrations run from
 `data/system/install/post-install/40-migrations.sh` and `src/commands/vb-update`; no migrate unit
 exists. `vb-setup` has no root rights. `data/system/extras/usr/local/bin/su-bridge`
 exports the whole session environment to root and selects a user heuristically;
-foreign-package ALPM hooks call it, and `data/system/extras/etc/pacman.d/hooks/70-spotify.hook` changes `/opt`.
+checkout editor hooks call it, and the removed Spotify `/opt` chmod hook
+previously changed `/opt`.
 
 ## Decision
 
@@ -53,4 +54,6 @@ foreign-package ALPM hooks call it, and `data/system/extras/etc/pacman.d/hooks/7
 - Failed migrations cannot strand a login or require an interactive answer;
   backups and declared side effects make rollback and audit tractable.
 - Package installs have a single privilege path with fixed operations, and
-  foreign-package mutation is out of scope for Vibranium hooks.
+  foreign-package mutation is out of scope for Vibranium hooks. The Spotify and
+  Discord hooks and their patch commands are removed completely in M16; only
+  the editor theme hooks remain (packaged through `vb-libalpm-hook`).

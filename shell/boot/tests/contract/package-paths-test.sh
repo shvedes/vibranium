@@ -107,11 +107,20 @@ t_file "the packaged user-hook helper library is installed" "$USR/libexec/vibran
 for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
   t_file "the packaged $hook hook is installed" "$USR/share/libalpm/hooks/$hook.hook"
 done
+for removed in 70-spotify 80-discord 80-spotify; do
+  t_no_file "the removed $removed hook is not packaged" "$USR/share/libalpm/hooks/$removed.hook"
+done
+t_no_file "the removed Spotify patch command is not packaged" "$USR/bin/vb-libalpm-patch-spotify"
+t_no_file "the removed Discord patch command is not packaged" "$USR/bin/vb-libalpm-patch-discord"
 t_contains "the editor hook uses the fixed packaged helper" \
   "Exec = /usr/libexec/vibranium/vb-libalpm-hook editor-code" \
   "$(<"$USR/share/libalpm/hooks/81-vscode-oss.hook")"
 t_contains "the packaged helper rejects unknown actions" "unknown action" \
   "$("$USR/libexec/vibranium/vb-libalpm-hook" bogus 2>&1 || true)"
+for removed in spotify discord; do
+  t_contains "the packaged helper rejects the removed $removed action" "unknown action" \
+    "$("$USR/libexec/vibranium/vb-libalpm-hook" "$removed" 2>&1 || true)"
+done
 out="$("$USR/libexec/vibranium/vb-libalpm-hook" editor-code 2>&1)" || hook_rc=$?
 t_true "the packaged helper refuses direct non-root invocation" test "${hook_rc:-0}" -ne 0
 t_contains "the refusal explains the hook invocation" "root" "$out"
