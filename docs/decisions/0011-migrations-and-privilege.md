@@ -16,8 +16,9 @@ foreign-package ALPM hooks call it, and `data/system/extras/etc/pacman.d/hooks/7
 ## Decision
 
 1. **Migration identity and runner.** Migrations are identified by a stable
-   migration id plus a content hash of the migration script; existing
-   basename markers remain readable for compatibility. The runner takes a
+   migration id (their basename); an existing marker means applied regardless
+   of later script edits, so a migration that must run again needs a new file
+   name. The content hash is kept only for the `--list` report. The runner takes a
    lock, runs each migration in a process group with a timeout and kills the
    group on timeout, writes an atomic multi-file backup with symlink-safe,
    quota-bounded paths, and records explicit declared non-file side effects

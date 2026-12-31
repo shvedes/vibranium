@@ -35,7 +35,8 @@ if [[ "$hypr_root" != "$VIBRANIUM/default/hypr" ]]; then
   fi
 
   hypr_file="$config_home/hypr/hyprland.lua"
-  if [[ -f "$hypr_file" ]] && grep -q 'vibranium_install \.\. "/default/hypr"' "$hypr_file"; then
+  if [[ -f "$hypr_file" ]] && ! grep -q 'data/hypr' "$hypr_file" &&
+     grep -q 'vibranium_install \.\. "/default/hypr"' "$hypr_file"; then
     python3 - "$hypr_file" <<'PY'
 import sys
 from pathlib import Path
@@ -52,7 +53,8 @@ PY
   fi
 
   env_file="$config_home/vibranium/environment"
-  if [[ -f "$env_file" ]] && grep -q 'source "$VIBRANIUM/default/uwsm/gpu-env"' "$env_file"; then
+  if [[ -f "$env_file" ]] && ! grep -q 'data/system/uwsm/gpu-env' "$env_file" &&
+     grep -q 'source "$VIBRANIUM/default/uwsm/gpu-env"' "$env_file"; then
     sed -i 's|source "$VIBRANIUM/default/uwsm/gpu-env"|if [[ -r "$VIBRANIUM/data/system/uwsm/gpu-env" ]]; then source "$VIBRANIUM/data/system/uwsm/gpu-env"; elif [[ -r "$VIBRANIUM/default/uwsm/gpu-env" ]]; then source "$VIBRANIUM/default/uwsm/gpu-env"; fi|' "$env_file"
   fi
 fi
