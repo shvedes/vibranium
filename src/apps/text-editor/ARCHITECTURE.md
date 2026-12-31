@@ -46,7 +46,7 @@ from disk and report `text:<name>` losses.
 | Vim mode, counts, operators, registers, command line | Service `VimState` per document |
 | Search matches for find/replace | Service (snapshot scans); window caches the payload |
 | Change marks (gutter) | Service diff against the saved snapshot |
-| File reading, decoding, atomic writes | Service workers |
+| File reading, decoding, atomic writes | `tefileio` (`src/fileio.{h,cpp}`), called on Service workers |
 | Journal file (undo history + cursor positions) | Service |
 | Auto Save scheduling and eligibility | Service timer |
 | External-modification detection and conflict state | Service (`QFileSystemWatcher` + pre-save stat) |
@@ -312,6 +312,14 @@ worker drains, so a save or journal checkpoint issued just before exit
 still lands.
 
 ## Files, conflicts and the update guard
+
+`tefileio` (`src/fileio.{h,cpp}`) owns the byte-level file boundary:
+`FileIdentity` and `FileFormat`, BOM/encoding detection, strict UTF-8 and
+UTF-16 validation, newline-style tracking (`LoadedNewlines`), streaming
+block-list MD5 digests, and `QSaveFile` writes with pre-commit identity
+verification. It reads and writes block snapshots only, so Service can run
+it on its analysis and write pools without sharing live document state.
+`Service` still owns conflict decisions and the watcher baseline.
 
 Opening detects the on-disk format and preserves it. BOMs select
 UTF-8/UTF-16LE/UTF-16BE (UTF-32 is detected and treated as unsupported);
