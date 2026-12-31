@@ -94,4 +94,7 @@ def run_scenario(name: str, packages_dir: Path, *, command_prefix: list[str] | N
         return make_record(tid, "FAIL",
                            f"package scenario {name} failed (exit {proc.returncode}): "
                            f"{proc.stdout[-500:]}")
-    return make_record(tid, "OK", f"package scenario {name} passed in private container")
+    reason = f"package scenario {name} passed in private container"
+    if name == "upgrade":
+        reason += " (reinstall when /packages/previous is not staged)"
+    return make_record(tid, "OK", reason)

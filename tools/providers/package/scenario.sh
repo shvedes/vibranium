@@ -277,38 +277,51 @@ EOF
     verify_installed
     prepare_tester_home
     /usr/libexec/vibranium/vibranium-refresh-databases
+    build_id="$(cat /usr/share/vibranium/build-id)"
+    version="$(cat /usr/share/vibranium/version)"
     test -d /var/lib/vibranium/confirmed.d
+    state=/home/tester/.local/state/vibranium
     run_as_tester /usr/bin/vb-pkg-confirm
-    test -f /var/lib/vibranium/confirmed.d/0.1.0
-    # A package transaction snapshots the installed runtime before replacing it.
-    install_all
+    test -f "/var/lib/vibranium/confirmed.d/$build_id"
+
+    # Snapshot the confirmed runtime as the ALPM PreTransaction does before
+    # an upgrade replaces it.
+    /usr/libexec/vibranium/vb-pkg-snapshot >/dev/null
     test -d /var/lib/vibranium/previous
     test -f /var/lib/vibranium/previous/snapshot.json
     test -f /var/lib/vibranium/previous/usr/bin/vb-session-launch
-    python3 - <<'PY'
-import json
+    python3 - "$build_id" "$version" <<'PY'
+import json, sys
+build_id, version = sys.argv[1:3]
 data = json.load(open('/var/lib/vibranium/previous/snapshot.json', encoding='utf-8'))
 assert data.get('confirmed') is True, data
-assert data.get('version') == '0.1.0', data
+assert data.get('build_id') == build_id, data
+assert data.get('version') == version, data
 PY
+
+    # Simulate installing a new build with the same version: its build id
+    # differs, so the next start must enter a trial and roll back after three
+    # failed starts. Confirm and trial use the same user state dir.
+    printf '%s\n' "$build_id-next" > /usr/share/vibranium/build-id
     mkdir -p /tmp/fakebin
     printf '#!/bin/bash\nexit 1\n' > /tmp/fakebin/qs
     chmod +x /tmp/fakebin/qs
     for _ in 1 2 3; do
       set +e
       run_as_tester PATH=/tmp/fakebin:/usr/bin:/bin \
-        VIBRANIUM_STATE=/home/tester/.local/state/vibranium-trial \
+        VIBRANIUM_STATE="$state" \
         VB_TRIAL_WINDOW=0.2 VB_TRIAL_FAILURE_LIMIT=3 /usr/bin/vb-session-launch
       set -e
     done
-    selected=$(run_as_tester VIBRANIUM_STATE=/home/tester/.local/state/vibranium-trial \
+    selected=$(run_as_tester VIBRANIUM_STATE="$state" \
       /usr/bin/vb-session-launch --print-root)
     test "$selected" = /var/lib/vibranium/previous
-    run_as_tester VIBRANIUM_STATE=/home/tester/.local/state/vibranium-trial \
-      /usr/bin/vb-session-launch --exec vb-version --quiet | grep -q '0.1.0'
-    # A new package version resets the rollback selection to /usr for a trial.
-    printf '0.1.1\n' > /usr/share/vibranium/version
-    selected=$(run_as_tester VIBRANIUM_STATE=/home/tester/.local/state/vibranium-trial \
+    run_as_tester VIBRANIUM_STATE="$state" \
+      /usr/bin/vb-session-launch --exec vb-version --quiet | grep -qx "$version"
+
+    # A fixed rebuild with the same version but a new build id is tried again.
+    printf '%s\n' "$build_id-fixed" > /usr/share/vibranium/build-id
+    selected=$(run_as_tester VIBRANIUM_STATE="$state" \
       /usr/bin/vb-session-launch --print-root)
     test "$selected" = /
     ;;
