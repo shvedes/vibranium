@@ -1,7 +1,17 @@
 #!/bin/bash
 
-export _VB_BACKUP_HOME_STORE="$HOME/.local/state/vibranium/backup/home"
-export _VB_BACKUP_SYSTEM_STORE="$HOME/.local/state/vibranium/backup/system"
+export _VB_BACKUP_ROOT="${_VB_BACKUP_ROOT:-$HOME/.local/state/vibranium/backup}"
+# Each install run writes to its own folder so a reinstall backs up edited
+# user files again instead of skipping them because an earlier run already
+# captured the pre-first-install version.
+_VB_BACKUP_RUN="${_VB_BACKUP_RUN:-}"
+if [[ -n "$_VB_BACKUP_RUN" ]]; then
+  export _VB_BACKUP_HOME_STORE="$_VB_BACKUP_ROOT/$_VB_BACKUP_RUN/home"
+  export _VB_BACKUP_SYSTEM_STORE="$_VB_BACKUP_ROOT/$_VB_BACKUP_RUN/system"
+else
+  export _VB_BACKUP_HOME_STORE="$_VB_BACKUP_ROOT/home"
+  export _VB_BACKUP_SYSTEM_STORE="$_VB_BACKUP_ROOT/system"
+fi
 
 # Decide whether a path needs sudo to touch.
 helpers::_needs_sudo() {
@@ -229,37 +239,58 @@ helpers::remove() {
   $as_root rm -rf "$path"
 }
 
-# Print every backup captured so far, across both stores, oldest first.
+# Print every backup captured so far, across all runs and both stores, oldest first.
 helpers::backup_list() {
-  local manifest store manifest_dir
+  local manifest root_manifest="$_VB_BACKUP_ROOT/manifest.log"
 
-  for store in "$_VB_BACKUP_HOME_STORE" "$_VB_BACKUP_SYSTEM_STORE"; do
-    manifest_dir="${store%/*}"
-    if [[ "$manifest_dir" == "$store" ]]; then
-      manifest_dir="."
-    fi
+  [[ -f "$root_manifest" ]] && cat "$root_manifest"
 
-    manifest="$manifest_dir/manifest.log"
+  for manifest in "$_VB_BACKUP_ROOT"/*/manifest.log; do
     [[ -f "$manifest" ]] || continue
     cat "$manifest"
   done
 }
 
-# Restore a single path from its backup, overwriting whatever is
+# Print home/system store roots for every run, newest first.
+helpers::_backup_stores_newest_first() {
+  local run_dir store i stores=()
+  for run_dir in "$_VB_BACKUP_ROOT"/*/; do
+    [[ -d "$run_dir" ]] || continue
+    stores+=("${run_dir%/}")
+  done
+  for ((i = ${#stores[@]} - 1; i >= 0; i--)); do
+    printf '%s/home\n%s/system\n' "${stores[i]}" "${stores[i]}"
+  done
+  printf '%s\n' "$_VB_BACKUP_ROOT/home" "$_VB_BACKUP_ROOT/system"
+}
+
+# Restore a single path from its most recent backup, overwriting whatever is
 # currently there. Returns 1 if no backup exists for that path.
 helpers::backup_restore() {
   local original="$1"
-  local as_root
-  local dir
+  local as_root dir store found="" home_store="$_VB_BACKUP_HOME_STORE" system_store="$_VB_BACKUP_SYSTEM_STORE"
 
-  helpers::_resolve_backup_path "$original"
-
-  if [[ "$_VB_BK_PATH" == "/" ]]; then
+  if [[ "$original" == "/" ]]; then
     helpers::log::error "Refusing to restore root filesystem"
     return 1
   fi
 
-  if [[ ! -e "$_VB_BK_PATH" && ! -L "$_VB_BK_PATH" ]]; then
+  while IFS= read -r store; do
+    if [[ "$original" == "$HOME" || "$original" == "$HOME"/* ]]; then
+      _VB_BACKUP_HOME_STORE="$store"
+    else
+      _VB_BACKUP_SYSTEM_STORE="$store"
+    fi
+    helpers::_resolve_backup_path "$original"
+    if [[ -e "$_VB_BK_PATH" || -L "$_VB_BK_PATH" ]]; then
+      found="$_VB_BK_PATH"
+      break
+    fi
+  done < <(helpers::_backup_stores_newest_first)
+  _VB_BACKUP_HOME_STORE="$home_store"
+  _VB_BACKUP_SYSTEM_STORE="$system_store"
+
+  if [[ -z "$found" ]]; then
     helpers::log::error "No backup found for ${original}"
     return 1
   fi
@@ -278,7 +309,7 @@ helpers::backup_restore() {
   # file type mismatch between the current path and the backup would
   # also fail.
   $as_root rm -rf "$original"
-  $as_root cp -a --no-preserve=ownership "$_VB_BK_PATH" "$original"
+  $as_root cp -a --no-preserve=ownership "$found" "$original"
 
   helpers::log::success "Restored ${original} from backup"
 }
