@@ -1245,6 +1245,21 @@ embedded tag, then lrclib. The local library flags `lyrics` for either.
     normalization and patch rules live in `YtMusicDownloads.js`
     (node-vm unit suite `yt-music-downloads`). Incrementing
     `_downloadsSeq` on destruction retires in-flight window replies.
+  - Frontend controller slices follow the same single-writer QtObject
+    pattern (`required property var controller`, aliases and thin
+    wrappers on `YtMusicController`, no shadowed ids, no parallel state):
+    `YtMusicArtwork.qml` owns the bounded demand-tracked artwork LRU,
+    the retry timer and the enlarged-artwork overlay (including the
+    cache-clear reset); `YtMusicLyrics.qml` owns current-track lyrics
+    state, the shared-pane player adapter, NowPlaying cache seeding
+    and on-demand lyrics reads; `YtMusicSettings.qml` owns settings
+    projections, per-key write state, diagnostics and `cacheClear`;
+    `YtMusicQueue.qml` owns the queue window state, panel preference
+    projections and queue actions; `YtMusicLocalLibrary.qml` owns
+    local-library navigation, rescan and deletion. External inputs
+    arrive only through controller-forwarded replies/events; IPC,
+    RequestGate scopes, notifications, IPC `_call`/`_fail`, the
+    playback clock and session restore stay with the controller.
 - **Offline awareness:**
   - `snapshot.network` is `online`, `offline` or `unknown`
     (QNetworkInformation);

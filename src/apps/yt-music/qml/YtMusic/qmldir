@@ -19,3 +19,8 @@ internal BrowseMoreCard BrowseMoreCard.qml
 internal SettingsPage SettingsPage.qml
 internal EditPlaylistPopup EditPlaylistPopup.qml
 internal YtMusicDownloads YtMusicDownloads.qml
+internal YtMusicArtwork YtMusicArtwork.qml
+internal YtMusicLyrics YtMusicLyrics.qml
+internal YtMusicSettings YtMusicSettings.qml
+internal YtMusicQueue YtMusicQueue.qml
+internal YtMusicLocalLibrary YtMusicLocalLibrary.qml
