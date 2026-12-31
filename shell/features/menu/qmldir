@@ -17,3 +17,5 @@ MenuPanelRowSync 1.0 MenuPanelRowSync.qml
 MenuPanelRowInstall 1.0 MenuPanelRowInstall.qml
 MenuPanelFrameTrace 1.0 MenuPanelFrameTrace.qml
 MenuPanelKeyRoute 1.0 MenuPanelKeyRoute.qml
+MenuPanelHeightFlow 1.0 MenuPanelHeightFlow.qml
+MenuPanelViewTree 1.0 MenuPanelViewTree.qml

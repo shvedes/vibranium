@@ -25,6 +25,7 @@ tests = [
   "shell/features/menu/tests/component/menu-result-fade-test.sh",
   "shell/features/menu/tests/component/menu-result-geometry-test.sh",
   "shell/features/menu/tests/component/menu-row-height-test.sh",
+  "shell/features/menu/tests/component/menu-panel-open-test.sh",
   "shell/features/menu/tests/component/menu-seam-test.py",
   "shell/features/menu/tests/component/numberpicker-test.sh",
 ]
@@ -146,3 +147,12 @@ args = ["all"]
 deadline_s = 240
 initial_estimate_s = 10
 # END MIGRATED TARGETS
+
+[[target]]
+id = "shell-feature/menu/component/menu-panel-open"
+file = "shell/features/menu/tests/component/menu-panel-open-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 6

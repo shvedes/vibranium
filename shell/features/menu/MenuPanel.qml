@@ -55,8 +55,10 @@ import Vibranium.Common.Ui 1.0
 // and owns all panel state. Extracted responsibilities: MenuPanelRowSync and
 // MenuPanelRowInstall (row-set delivery and install), MenuPanelFrameTrace
 // (diagnostic frame samplers), MenuPanelKeyRoute (key dispatch, +/- hold
-// cadence and deferred query publishing). The root keeps the grid geometry,
-// fit/height trajectory, list view, filter field and selection/seat policy.
+// cadence and deferred query publishing), MenuPanelHeightFlow (page
+// transitions, fit latches and the card height tween) and MenuPanelViewTree
+// (list/grid views, page slide and empty-state chrome). The root keeps the
+// grid geometry, sizing rules, filter field and selection/seat policy.
 Rectangle {
   id: panel
 
@@ -80,7 +82,7 @@ Rectangle {
   property alias mode: focusCtrl.mode
   // Public handle for the list view (debug verbs drive cursor/scroll
   // through it); ids are component-scoped, so external callers need this.
-  property alias listView: list
+  property alias listView: viewTree.listHandle
 
   readonly property string currentPageId: Menu.frame ? Menu.frame.id : ""
   readonly property bool searching: Menu.searching
@@ -193,441 +195,96 @@ Rectangle {
   // be used renders muted (Menu.isUnavailable). Managed identity-stable model
   // (a naive binding would rebuild delegates mid-interaction).
   property var rowsModel: []
-  property real _latchedListH: -1
-  property bool _fitPending: false
-  // The page transition that owned the fit when it was armed. _resolveFit
-  // refuses a fit whose transition generation has moved on; the fit is now
-  // committed from a reactive edge rather than a closure that captured this.
-  property int _fitTransGen: -1
-  property int _fitGen: 0
-  // Height the card showed before a row-set projection replaced the model.
-  // The model is published before the fit is armed, so _currentListH can no
-  // longer see that height by the time _startHeightTransition runs.
-  property real _fitFromH: -1
-  property int _transitionGen: 0
-  property bool _transitionActive: false
   // Bumped on a search/filter mode edge. A nested row that sees a new value
   // is being torn down by the projection swap, not left by a child step, so
   // it must not fold the outgoing child's canonical state (Entry.qml reads
   // this through _projectionRev).
   property int projectionRev: 0
-  // True while the transition in flight is a summon rather than a navigation.
-  // The two are sized from opposite answers: a navigation glides from the
-  // height the user can see, a summon has no card on screen yet and is born
-  // at the height its own row set implies. Cleared wherever _transitionActive
-  // is, so it is exactly "the spawn owns the card right now".
-  property bool _summoning: false
-  // From a summon's begin until a transition finish settles the spawn.
-  // _summoning alone cannot mark the whole spawn: the root/target
-  // publishes begin follow-up transitions that clear it while the
-  // summoned page's own publish is still owed.
-  property bool _summonSpawnPending: false
-  // A navigation chosen while the opening layout is still settling. The show
-  // gate suppresses the spawn's own fit; it must not suppress this resize.
-  property bool _navInGate: false
-  property bool _heightAnimating: false
-  // The height the transition in flight latched as its starting point.
-  // Written by beginPageTransition and by both branches of
-  // _startHeightTransition/finishHeightTransition.
-  //
-  property real _committedListH: -1
-  property real _animatedListH: -1
-  property real _heightTargetH: -1
-  property int _heightAnimGen: -1
-  // An expanded row restored from a search projection owns the resize through
-  // its live slot height. The search card's height is the floor until that row
-  // arrives; a resting-page fit must not tween underneath its unfold.
-  property real _restoreSlotStartH: -1
-  property bool _searchReturnOpen: false
-  property int _pendingSlideDepth: -1
-  readonly property real exactListH: panel._latchedListH
-
   property var _seenBundle: null
 
-  function _restingFallbackH() {
-    if (panel._committedListH >= 0) {
-      if (panel._committedListH > 0)
-        return Math.min(panel._committedListH, panel.screenMaxListH)
-    }
-    return panel.snappedListH(panel.cappedAvailH)
+  // Page transitions, fit latches and the one card height tween live in
+  // MenuPanelHeightFlow. The panel aliases every state property and forwards
+  // the same function names, so row sync, install, keyboard routing, probes
+  // and the Menu singleton see one state store with unchanged contracts.
+  readonly property Timer showGateTimer: showGate
+  readonly property NumberAnimation widthAnimHandle: widthAnim
+  readonly property Timer rowsMotionTimer: rowInstall.rowsMotionTimer
+
+  MenuPanelHeightFlow {
+    id: heightFlow
+
+    panel: panel
+    listBox: panel.listBox
+    pageHost: panel.pageHost
+    rowsMotionTimer: panel.rowsMotionTimer
+    list: panel.list
+    shown: panel.shown
+    _everShown: panel._everShown
+    searching: panel.searching
+    scopedSearching: panel.scopedSearching
+    _modeRestoreFitOwned: panel._modeRestoreFitOwned
+    _handoffReveal: panel._handoffReveal
+    _scopedReturnOpen: panel._scopedReturnOpen
+    _resultReveal: panel._resultReveal
+    _spawnArmed: panel._spawnArmed
+    _spawnSettledH: panel._spawnSettledH
+    regionChromeH: panel.regionChromeH
+    renderedListH: panel.renderedListH
+    screenMaxListH: panel.screenMaxListH
+    cappedAvailH: panel.cappedAvailH
+    availListH: panel.availListH
+    _slotRegionH: panel._slotRegionH
+    _claimListH: panel._claimListH
+    _widthNow: panel._widthNow
+    widthTarget: panel.widthTarget
+    _pageSlideOpacity: panel._pageSlideOpacity
+    gridMode: panel.gridMode
+    rowsModel: panel.rowsModel
+    installedPage: panel.installedPage
+    _rowsMoving: panel._rowsMoving
   }
 
-  function _currentListH() {
-    if (panel._resultReveal) return panel.renderedListH
-    if ((panel._transitionActive || panel._heightAnimating)
-      && panel._animatedListH > 0) return panel._animatedListH
-    // The size actually on screen, which an open slot has changed. A page
-    // transition freezes here so the new page glides from the height the
-    // user can see; reading the resting size instead (as this did) made
-    // navigating away from a page with an open dropdown jump.
-    if (panel._slotRegionH > 0) return panel._slotRegionH
-    if (panel._claimListH > 0) return panel._claimListH
-    if (panel._committedListH > 0) return panel._committedListH
-    if (panel._animatedListH > 0) return panel._animatedListH
-    return panel._restingFallbackH()
-  }
+  property alias _latchedListH: heightFlow._latchedListH
+  property alias _fitPending: heightFlow._fitPending
+  property alias _fitTransGen: heightFlow._fitTransGen
+  property alias _fitGen: heightFlow._fitGen
+  property alias _fitFromH: heightFlow._fitFromH
+  property alias _transitionGen: heightFlow._transitionGen
+  property alias _transitionActive: heightFlow._transitionActive
+  property alias _summoning: heightFlow._summoning
+  property alias _summonSpawnPending: heightFlow._summonSpawnPending
+  property alias _navInGate: heightFlow._navInGate
+  property alias _heightAnimating: heightFlow._heightAnimating
+  property alias _committedListH: heightFlow._committedListH
+  property alias _animatedListH: heightFlow._animatedListH
+  property alias _heightTargetH: heightFlow._heightTargetH
+  property alias _heightAnimGen: heightFlow._heightAnimGen
+  property alias _restoreSlotStartH: heightFlow._restoreSlotStartH
+  property alias _searchReturnOpen: heightFlow._searchReturnOpen
+  property alias _pendingSlideDepth: heightFlow._pendingSlideDepth
+  readonly property alias exactListH: heightFlow.exactListH
+  readonly property NumberAnimation heightAnim: heightFlow.heightAnim
 
-  function _invalidatePageCallbacks() {
-    panel._transitionGen++
-    panel._clearResultReveal()
-    panel._fitGen++
-    panel._fitPending = false
-    panel._quiesceDisarm()
-    panel._heightAnimating = false
-    panel._heightTargetH = -1
-    panel._heightAnimGen = -1
-    panel._transitionActive = false
-    panel._summoning = false
-    panel._navInGate = false
-    // A row glide the surface no longer shows must not hold the fit shut
-    // on the next summon.
-    panel._rowsMoving = false
-    rowsMotionTimer.stop()
-    panel._pendingSlideDepth = -1
-    panel._animatedListH = -1
-    panel._restoreSlotStartH = -1
-    panel._searchReturnOpen = false
-    panel._scopedReturnOpen = false
-    panel._modeRestoreFitOwned = false
-    // The resting size this surface was showing when it closed, and the
-    // measurement that produced it, describe the menu that was open. Carried
-    // into the next summon they are what a freshly spawned card sized itself
-    // from: it painted the previous menu's box through the open fade and
-    // snapped to the summoned page's own height a few frames in. The next
-    // summon measures its own.
-    panel._committedListH = -1
-    panel._latchedListH = -1
-    heightAnim.stop()
-    slideAnim.stop()
-    // The slot region belongs to a row of the page being left, so it is
-    // released with everything else here. Left in place it would keep
-    // overriding the new page's size, which is the empty gap under a short
-    // submenu.
-    panel._releaseSlotRegion()
-    Menu.trace("panel.clear", { site: "pageExit", auto: list.autoRevealIndex })
-    list.autoRevealIndex = -1
-    list.suspendFollow()
-    pageHost.x = 0
-    panel._pageSlideOpacity = 1
-  }
-
-  function beginPageTransition(summon) {
-    panel._handoffReveal = false
-    const gen = ++panel._transitionGen
-    // The place owed to the page being left: it belongs to the row set that
-    // page had, and the page on screen now is a different one. The new
-    // page's restore arms its own.
-    panel._placeIdx = -1
-    // A summon claims the marker, and only a summon does. A page navigation
-    // that lands inside the opening window is a new intent from the user, not
-    // a continuation of the spawn: it takes the visible height as its hold
-    // and escapes the show gate (see _startHeightTransition).
-    panel._summoning = summon === true
-    if (summon === true) panel._summonSpawnPending = true
-    // The summon's own page assignment also lands here, at the depth the open
-    // just claimed. A deeper stack is a page the user pushed, so its resize
-    // must animate even though the opening layout has not settled yet.
-    if (summon === false && !panel.shown
-      && Menu.stack.length > Math.max(0, listBox.lastDepth))
-      panel._navInGate = true
-    // Armed on the summon edge only: a navigation mid-flight is not a spawn
-    // and has no inherited size to be measured against.
-    if (summon === true) panel._armSpawnProbe()
-    panel._fitGen++
-    panel._fitPending = false
-    // Freeze at the size the card is actually showing. The read has to
-    // come before the animating flag is dropped, because _currentListH
-    // answers from the last committed resting size once it is - a
-    // navigation landing on a content-driven tween in flight would
-    // otherwise snap the card back to where that tween started.
-    //
-    // A summon freezes nothing: there is no card on screen to read a size
-    // off, so the read hands back the box of the menu that was open before
-    // this one and the height chain holds that number through the open
-    // fade - a long menu's height painted into a short menu's spawn, then
-    // snapped to the summoned page's own size once the fit landed. The
-    // summoned row set is the only size a spawn has; modelListH answers
-    // from it.
-    const held = panel._summoning ? -1 : Math.max(0, panel._currentListH())
-    panel._heightAnimating = false
-    panel._heightTargetH = -1
-    panel._heightAnimGen = -1
-    heightAnim.stop()
-    slideAnim.stop()
-    panel._animatedListH = held
-    // The hold has captured whatever the card is showing, open slot included,
-    // so the claim about the page being left can go: the transition owns the
-    // size from here and the region would only fight it.
-    panel._clearResultReveal()
-    panel._releaseSlotRegion()
-    panel._transitionActive = true
-    panel._pendingSlideDepth = Menu.stack.length
-    pageHost.x = 0
-    panel._pageSlideOpacity = 0
-    if (summon === true) listBox.lastDepth = Menu.stack.length
-    return gen
-  }
-
-  function _finishPageTransition(gen) {
-    if (gen !== panel._transitionGen || !panel._transitionActive
-      || panel._fitPending || panel._heightAnimating) return
-    const wasSummoning = panel._summoning
-    const wasSpawnPending = panel._summonSpawnPending
-    // A summon composes root-first: this finish can belong to the root
-    // publish while the summoned page's own publish is still owed (the
-    // installed page is not the frame page yet). Settling size or the
-    // gate here would resize to the root measure and release the gate
-    // onto it, then resize again at the target publish — the spawn must
-    // settle once, at the target's finish. Deferring keeps the spawn
-    // pending and the gate shut; the target publish's transition (or
-    // this same finish, when the frame already matches) settles.
-    const spawnOwed = panel._summonSpawnPending && panel.installedPage && Menu.frame
-      && panel.installedPage.id !== Menu.frame.id
-    if (!spawnOwed) panel._summonSpawnPending = false
-    const depth = panel._pendingSlideDepth
-    panel._transitionActive = false
-    panel._summoning = false
-    panel._navInGate = false
-    // The transition's end is where the card owns its final size, so it is
-    // also where the spawn probe's window closes. A spawn that never got
-    // here did not settle - a close landed inside the fit - and keeping
-    // `armed` would have the next unrelated height change report as its
-    // first frame.
-    if (panel._spawnArmed) {
-      panel._spawnSettledH = panel.regionChromeH + panel.renderedListH
-      panel._spawnArmed = false
-    }
-    panel._pendingSlideDepth = -1
-    // The transition owned the size until now. A summon settles both axes
-    // by snap, still behind the gate: the card is born at the summoned
-    // page's measure with no tween across the opening fade (width was
-    // frozen through the publishes above, so this is its first move). A
-    // navigation releases the gate and tweens both axes once, together,
-    // from the held size to the destination the fit recorded.
-    if (spawnOwed) {
-      // Settling deferred to the target publish's finish (above).
-    } else if (wasSummoning || wasSpawnPending) {
-      // Snap, never tween: the gate-shut fits already landed the card at
-      // this height, and _startHeightTransition would read the committed
-      // (previous page) height as its start, rewinding _animatedListH
-      // there and tweening back — a visible resize during the fade-in.
-      if (panel._heightTargetH >= 0) {
-        panel._heightAnimating = false
-        heightAnim.stop()
-        panel._animatedListH = panel._heightTargetH
-        panel._committedListH = panel._heightTargetH
-      }
-      widthAnim.stop()
-      panel._widthNow = panel.widthTarget
-      if (Menu.open && !panel.shown) {
-        panel.shown = true
-        panel._everShown = true
-        showGate.stop()
-      }
-    } else {
-      if (Menu.open && !panel.shown) {
-        panel.shown = true
-        panel._everShown = true
-        showGate.stop()
-      }
-      if (panel._heightTargetH >= 0)
-        panel._startHeightTransition(panel._heightTargetH, -1)
-      panel._syncWidth()
-    }
-    if (Menu.open && depth >= 0) listBox.slideFor(depth, gen)
-    // The card owns its final size now, and so does the viewport the rows
-    // sit in: the place the follow policy puts the focused row in can be
-    // named for real.
-    panel._placeFocusedRow()
-  }
-
-  // One height tween with two owners. `gen` is the page transition that
-  // owns the card, or -1 for a content-driven resize (a conditional
-  // reveal, a search filter) that has no transition to finish. A resize
-  // the model requested is no different from one requested by user input, and it
-  // is the one that repeats under the cursor, so it rides the same tween.
-  // fromH names the height the card is showing when the caller has already
-  // cleared the slot region that owned it. The ordinary callers omit it and
-  // read the live chain; a close release needs the pre-clear value because
-  // the region goes away in the same turn the claim does.
+  function _restingFallbackH() { return heightFlow._restingFallbackH() }
+  function _currentListH() { return heightFlow._currentListH() }
+  function _invalidatePageCallbacks() { return heightFlow._invalidatePageCallbacks() }
+  function beginPageTransition(summon) { return heightFlow.beginPageTransition(summon) }
+  function _finishPageTransition(gen) { return heightFlow._finishPageTransition(gen) }
   function _startHeightTransition(target, gen, fromH) {
-    if (gen >= 0 && (gen !== panel._transitionGen || !panel._transitionActive)) return
-    Menu.trace("panel.heightArm", {
-      want: Math.round(target * 10) / 10, gen: gen,
-      cur: Math.round(panel._currentListH() * 10) / 10,
-      claim: Math.round(panel._claimListH * 10) / 10,
-      searching: panel.searching
-    })
-    const next = Range.clamp(target, 0, panel.screenMaxListH)
-    const current = Math.max(0, fromH !== undefined ? fromH : panel._currentListH())
-    // A fit landing inside a page transition is provisional while the
-    // transition's install cascade composes (root publish, guard verdicts
-    // resolving, target publish): tweening to each intermediate target is
-    // the resize-per-publish artifact. Record the target and keep showing
-    // the held height; _finishPageTransition tweens once, from the held
-    // height to the final target. (Width snaps through the same cascade
-    // in _syncWidth for the same reason.)
-    if (gen >= 0 && panel._transitionActive && gen === panel._transitionGen) {
-      panel._heightTargetH = next
-      panel._heightAnimGen = gen
-      Qt.callLater(() => panel._finishPageTransition(gen))
-      return
-    }
-    // The show gate, honoured here for the first time. The width Behavior
-    // below already gates on `shown`, and the comment on the no-Behavior
-    // block states the rule for both axes: before the opening layout
-    // settles, a real size change must not animate. The summoned row set is
-    // installed a turn or two after the card is already up, so the fit that
-    // follows a summon measures the page being left, and a tween here would
-    // carry the card from its height to the summoned one - a 176ms resize of
-    // the whole card across the open fade, the exact artifact the gate exists
-    // to prevent. Snapping hands the open fade a card that is already its own
-    // size.
-    //
-    // `searching` and `_navInGate` are the gate's escapes: a keystroke or a
-    // submenu pick landing inside the window is a real user resize,
-    // not the opening layout, and tweening it is what the card has always
-    // done for search.
-    const gateShut = !panel.shown && !panel.searching && !panel.scopedSearching
-      && !panel._navInGate
-    // A live slot claim owns the card's size through _slotRegionH, animated
-    // at the slot's own pace. A fit tween to the RESTING size takes precedence
-    // in layoutListH for its whole duration (it prefers _animatedListH over
-    // the region) and shrinks the card under an expanded dropdown. While the
-    // region owns the size, commit the resting fit without tweening.
-    const slotOwns = panel._claimListH > 0 || panel._slotRegionH > 0
-    if (!MotionPolicy.enabled || gateShut || slotOwns || current <= 0 || next <= 0
-      || Math.abs(next - current) < 0.5) {
-      panel._heightAnimating = false
-      panel._heightAnimGen = gen
-      heightAnim.stop()
-      panel._heightTargetH = next
-      panel._animatedListH = next
-      panel._committedListH = next
-      if (gen >= 0) Qt.callLater(() => panel._finishPageTransition(gen))
-      return
-    }
-    panel._heightAnimating = false
-    heightAnim.stop()
-    panel._heightAnimating = true
-    panel._heightTargetH = next
-    panel._heightAnimGen = gen
-    panel._animatedListH = current
-    heightAnim.from = current
-    heightAnim.to = next
-    heightAnim.restart()
+    return heightFlow._startHeightTransition(target, gen, fromH)
   }
-
-  function finishHeightTransition() {
-    if (heightAnim.running) return
-    // The fit tween owned the card for a short-dropdown restore. With it
-    // landed, the normal region chain can own the size again.
-    panel._modeRestoreFitOwned = false
-    Menu.trace("panel.heightDone", {
-      target: Math.round(panel._heightTargetH * 10) / 10,
-      claim: Math.round(panel._claimListH * 10) / 10,
-      gen: panel._heightAnimGen
-    })
-    const gen = panel._heightAnimGen
-    const target = panel._heightTargetH
-    // A stale generation means a newer transition already owns the card,
-    // and a pending fit means a newer size is on its way. Either way the
-    // tween is done: drop the animating flag so the region binding reads
-    // the live size again instead of parking on a dead target.
-    if (gen >= 0 && (gen !== panel._transitionGen || !panel._transitionActive)) {
-      panel._heightAnimating = false
-      return
-    }
-    if (gen >= 0 && panel._fitPending) {
-      panel._heightAnimating = false
-      return
-    }
-    if (target < 0) {
-      panel._heightAnimating = false
-      return
-    }
-    panel._heightAnimating = false
-    panel._animatedListH = target
-    // The fit that just landed owns the resting size. Re-deriving from the
-    // model here can read a filter's old latch and collapse the card even
-    // though the tween delivered the restored page's height.
-    panel._committedListH = panel._handoffReveal && target > 0
-      ? target : panel._modelListH()
-    panel._handoffReveal = false
-    if (gen >= 0) Qt.callLater(() => panel._finishPageTransition(gen))
-  }
-
-  // The region size the model implies, with no fit latch in the path.
-  // Every other sizing branch lives in listRegionH; this one exists
-  // because the recovery path runs right after clearing that latch, and
-  // reading the region back there hands over the height the fit was
-  // supposed to replace.
-  function _modelListH() {
-    if (panel.gridMode) {
-      if (panel.rowsModel.length === 0)
-        return Math.min(Ui.emptyMinH, panel.cappedAvailH)
-      // The fit's own answer must be the row set's size, not listRegionH's
-      // on-screen hold: a pending fit reads this to learn where to GLIDE to.
-      return Math.min(panel._gridContentH(), panel.snappedListH(panel.availListH))
-    }
-    if (panel.rowsModel.length === 0)
-      return Math.min(Ui.emptyMinH, panel.cappedAvailH)
-    // The resting fit, never an open slot's growth. This value is latched
-    // into exactListH, and the growth is applied on top of the region by
-    // growForSlot rather than folded into it - so a slot that opened while
-    // a page transition was mid-fit cannot leave the latch holding a
-    // dropdown's height after the dropdown closed.
-    return Range.clamp(
-      panel.snappedListH(panel.cappedAvailH), 0, panel.screenMaxListH)
-  }
-
+  function finishHeightTransition() { return heightFlow.finishHeightTransition() }
+  function _modelListH() { return heightFlow._modelListH() }
   function _resolveFit(fit, fitGen, transitionGen) {
-    if (fitGen !== panel._fitGen || panel._resultReveal) return
-    if (panel._transitionActive && transitionGen !== panel._transitionGen) return
-    if (panel._transitionActive && !Menu.open) return
-    const measured = fit >= 0
-    // A fit that could not be measured sizes the card from the model.
-    // Routing the failure through listRegionH instead re-derives it from
-    // the committed height, which is the value the fit was replacing: the
-    // card then keeps its old size until some unrelated event queues
-    // another fit, and a page that gained or lost conditional rows never
-    // changes size at all.
-    const target = measured
-      ? Math.min(fit, panel.screenMaxListH)
-      : panel._modelListH()
-    if (panel._restoreSlotStartH >= 0 && !panel._transitionActive) {
-      panel._committedListH = target
-      panel._latchedListH = measured ? fit : -1
-      return
-    }
-    // Navigation and content-driven resizes share the one tween; a page
-    // transition takes the gen so its slide waits for the height, and a
-    // plain resize passes -1 because it has no slide to finish.
-    //
-    // The tween is armed BEFORE the latch is published below. Writing
-    // _latchedListH invalidates listRegionH synchronously and the card
-    // height binding reads that region on the same tick, so a tween
-    // started after the write would find the card already at its new size
-    // and pull it back to the old one before gliding forward.
-    panel._startHeightTransition(target,
-      panel._transitionActive && transitionGen === panel._transitionGen
-        ? transitionGen : -1,
-      panel._fitFromH >= 0 ? panel._fitFromH : undefined)
-    panel._fitFromH = -1
-    if (!measured || (fit === 0 && panel.rowsModel.length > 0))
-      panel._latchedListH = -1
-    else panel._latchedListH = fit
+    return heightFlow._resolveFit(fit, fitGen, transitionGen)
   }
 
-  // Row-set delivery lives in MenuPanelRowSync and MenuPanelRowInstall;
-  // the panel owns all row state and keeps the same function names as thin
-  // forwarders so external callers and probes are unchanged.
   MenuPanelRowSync {
     id: rowSync
 
     panel: panel
-    list: list
-    grid: grid
+    list: panel.list
+    grid: panel.grid
     metrics: metrics
     rowInstall: rowInstall
   }
@@ -636,9 +293,9 @@ Rectangle {
     id: rowInstall
 
     panel: panel
-    list: list
-    listBox: listBox
-    grid: grid
+    list: panel.list
+    listBox: panel.listBox
+    grid: panel.grid
     searchField: panel.searchField
     widthAnim: widthAnim
     rowSync: rowSync
@@ -651,8 +308,8 @@ Rectangle {
     id: keyRoute
 
     panel: panel
-    list: list
-    grid: grid
+    list: panel.list
+    grid: panel.grid
     focusCtrl: focusCtrl
     searchField: panel.searchField
   }
@@ -4613,8 +4270,8 @@ Rectangle {
     id: frameTrace
 
     panel: panel
-    list: list
-    listBox: listBox
+    list: panel.list
+    listBox: panel.listBox
     filterBar: filterBar
   }
 
@@ -4676,411 +4333,25 @@ Rectangle {
   // The field itself, for the text/focus/word-editing routes below.
   property alias searchField: filterBar.field
 
-  // List box: its own region below the filter, separated by a structural
-  // gap. Height = content when short, clamped to the available ceiling.
-  Item {
-    id: listBox
+  // The list/grid view tree, slide tween and empty-state chrome live in
+  // MenuPanelViewTree; the panel aliases its handles so every existing
+  // caller and probe sees the same list, grid, listBox and slideAnim.
+  MenuPanelViewTree {
+    id: viewTree
 
     anchors.top: filterBar.bottom
-    anchors.topMargin: Ui.listTopGap
     anchors.left: parent.left
-    anchors.leftMargin: Ui.outerPad
     anchors.right: parent.right
-    anchors.rightMargin: Ui.outerPad
-    height: panel.layoutListH
-
-    // Submenu navigation slide: entering pushes content in from the
-    // right, popping brings it back from the left. One container-level
-    // motion - delegates stay untouched.
-    property int lastDepth: -1
-
-    function slideFor(depth, transitionGen, launchWhileMasked) {
-      // Closed surface never slides: a closed menu runs no row rebuild,
-      // so any page-id churn it sees must not consume the first-open
-      // seat or start the tween off-screen.
-      if (!Menu.open) return
-      // A search-result handoff derives pageHost opacity from handoff. Keep
-      // the depth bookkeeping current but leave that value alone; a
-      // same-depth snap here would show the whole swap in one frame.
-      if (panel.handoffActive) {
-        listBox.lastDepth = depth
-        return
-      }
-      if (transitionGen !== undefined && transitionGen !== panel._transitionGen) return
-      if (panel._fitPending || panel._transitionActive) {
-        if (launchWhileMasked !== true) return
-      }
-      // First appearance after cold boot (lastDepth -1): seat the page
-      // instantly. Animating here reads as a left-to-right slide of the
-      // selected background on open.
-      if (listBox.lastDepth === -1) {
-        listBox.lastDepth = depth
-        slideAnim.stop()
-        pageHost.x = 0
-        panel._pageSlideOpacity = 1
-        return
-      }
-      // Same depth, no navigation (summon-time page switch after the
-      // open seat above): snap, never slide.
-      if (depth === listBox.lastDepth) {
-        slideAnim.stop()
-        pageHost.x = 0
-        panel._pageSlideOpacity = 1
-        return
-      }
-      // Every navigation tweens, including the first: seating the first
-      // push leaves opacity at 1 while the raw swap (model reset,
-      // delegate pop-in, card resize, scroll settle) plays out visibly,
-      // which reads as a bounce. The tween starts at opacity 0 and
-      // masks the swap underneath. Measured: the first tween runs
-      // frame-clean, caches fill synchronously before it starts.
-      const dir = depth >= listBox.lastDepth ? 1 : -1
-      listBox.lastDepth = depth
-      // Kill switch: snap the page into place and stop any in-flight
-      // slide instead of running the tween.
-      if (!MotionPolicy.enabled) {
-        slideAnim.stop()
-        pageHost.x = 0
-        panel._pageSlideOpacity = 1
-        return
-      }
-      pageHost.x = dir * 48
-      panel._pageSlideOpacity = 0
-      slideX.from = dir * 48
-      slideX.to = 0
-      slideFade.from = 0
-      slideFade.to = 1
-      slideAnim.restart()
-    }
-
-    NumberAnimation {
-      id: heightAnim
-
-      target: panel
-      property: "_animatedListH"
-      duration: Ui.resizeMs
-      // A short-dropdown mode restore grows the whole card on this tween,
-      // so it starts from rest instead of OutCubic's steep first frame.
-      easing.type: panel._modeRestoreFitOwned
-        ? Easing.InOutCubic : Easing.OutCubic
-      onFinished: panel.finishHeightTransition()
-    }
-
-      ParallelAnimation {
-        id: slideAnim
-
-        NumberAnimation {
-          id: slideX
-          target: pageHost
-          property: "x"
-          to: 0
-          duration: Ui.fastGraceMs
-          easing.type: Easing.OutCubic
-        }
-        NumberAnimation {
-          id: slideFade
-          target: panel
-          property: "_pageSlideOpacity"
-          to: 1
-          duration: Ui.fastGraceMs
-          easing.type: Easing.OutCubic
-      }
-    }
-
-    Item {
-      id: pageHost
-
-      x: 0
-      y: 0
-      width: listBox.width
-      height: listBox.height
-      // One presentation of the two shared progress values: the result
-      // handoff owns the page-swap edges, and viewFade masks a mode switch.
-      // Outside both, the ordinary submenu slide value shows through.
-      opacity: (panel.handoffActive
-        ? panel.handoffPageOpacity : panel._pageSlideOpacity) * panel.viewFade
-
-      List {
-        id: list
-
-        traceDebug: Menu.traceEnabled
-        visible: !panel.gridMode
-        // The card's own screen ceiling, published for delegates that host a
-        // scrollable dropdown. A long group caps its viewport against this so
-        // the row it publishes back is one the card can grow to show, instead
-        // of a column whose lower children are clipped by the window.
-        slotCeilingH: panel.screenMaxListH
-        // Unbound while the grid shows: the grid renders the same row set,
-        // so Entry delegates (Texts, TextMetrics, icons, slots) built here
-        // would be shaped, measured and tracked for rows nobody sees -
-        // thousands of them on picker bundles. Every grid-mode reader of
-        // this view branches to the grid or tolerates an empty one.
-        model: panel.gridMode ? null : listModel
-        // Center-lock scrolloff: keyboard steps keep the cursor riding
-        // the viewport middle while scrolling is possible. Steps ease
-        // while animations run, jump while off.
-        smoothScroll: MotionPolicy.enabled
-        // Row-set motion is library-driven (see common/ui/List): the
-        // transitions and the emerge-from-behind effect live there, so every
-        // list reveals the same way. Only the GATE is the panel's - it knows
-        // whether this row set is gliding or was rebuilt wholesale.
-        rowMotion: panel.syncAnimated
-        // Small lists stay fully instantiated (same gate as the
-        // launcher): a far-end wrap target always has a live delegate,
-        // so the follow tweens to measured geometry instead of snapping
-        // through positionViewAtIndex on a missing item. A search
-        // projection is the exception: it changes on every keystroke and
-        // a broad query can hold dozens of hits, so full instantiation
-        // would build and tear down every Entry per key. The viewport and
-        // a short buffer are enough - a projection seats its own head and
-        // never needs a far-end target pre-built.
-        autoCache: !panel.searching && !panel.scopedSearching
-        // Sliding selection lives in common/ui/List (library-driven):
-        // one bar gliding behind transparent delegates. Only the motion
-        // gate stays here - it snaps while searching and while any slot
-        // is open or closing.
-        highlightMotion: panel.highlightMotion
-
-        anchors.fill: parent
-        interactive: false
-        // NO trailing space here: outerPad below the region is the single
-        // bottom-gap authority. An in-content pad would stack with it on
-        // short lists (22px) while scrollable lists showed only 10.
-        trailSpace: 0
-
-        // The list is the reveal mechanism for open slots in every
-        // regime - the card only grows when the slot cannot fit, so
-        // pursuit must be able to scroll the open row into view even on
-        // hugging pages. Pursuit follows the open row's live geometry
-        // while a slot is open (autoRevealIndex >= 0).
-        // A landing's short viewport would ask pursuit to scroll past the
-        // final seat. Re-enable pursuit when the result geometry can answer.
-        autoRevealEnabled: panel._resultRevealReady
-        // An open slot must be chased, not snapped: the pursuit re-derives
-        // its bottom-align seat on every height step and bends the tween
-        // already in flight (List.qml pursue), so a dropdown unfolding
-        // under the cursor glides and still rests on the seat the snap
-        // took. Same flag the launcher sets; MotionPolicy stays the only
-        // animation gate (List multiplies it in).
-        //
-        // No page-transition gate: heightAnim tweens the CARD height
-        // (_animatedListH -> renderedListH), while this view's height is
-        // the live layoutListH binding, so a transition never ramps the
-        // viewport a pursuit target is derived from.
-        pursuitAnimated: true
-        restingContentHeight: panel.gridMode ? 0 : panel.modelContentH()
-
-        rowIdentity: index => {
-          if (index < 0 || index >= list.count) return String(index)
-          // `?? index` is the floor under the identity, and what it is for
-          // is the sharing: an empty lookup that reached the table as the
-          // string "undefined" would be one key claimed by every such row,
-          // and a contested identity is refused for learning. Degrading to
-          // the index keeps one row on one entry.
-          //
-          // Read off the MODEL rather than off panel._records: the model is
-          // what the view is reading, and the two are briefly out of step
-          // while the model is diffing.
-          return String(listModel.values[index]?.uid ?? index)
-        }
-        // Identity epoch for the height table: advances only when an
-        // install changed the key sequence, so a payload-only change
-        // keeps the measured heights and a key-set change prunes the rows
-        // the new key set no longer claims. A ScriptModel has no key-set
-        // flag and no revision, so panel.identityRevision is the counter -
-        // see its declaration for why it is a counter and not the
-        // sequence.
-        //
-        // It is the only way a key-set change is visible to the table.
-        // The model diffs a changed row set instead of replacing it, so
-        // the table is not cleared on every install any more; what is left
-        // is the count, the two endpoint identities and this term. The
-        // table re-learns from the live delegates on the next seat (small
-        // lists are fully instantiated, so live geometry answers every
-        // seat meanwhile), and the epoch prunes the rows the new key set
-        // drops.
-        identityRevision: panel.identityRevision
-        clip: true
-
-        isSelectable: index => panel.isSelectableIndex(index)
-        // Never learn a row while ITS OWN description/dropdown/editor
-        // slot is open: slot-inflated rows poison the average (short
-        // far-end seats). Per-row store state, never global geometry:
-        // expansionNeedH stays raised through the whole close ease and
-        // would block learning settled rows too (including separators,
-        // which are never visited and would sit at the average
-        // forever). State flips the same tick as the keypress, and the
-        // close latch is this row's own, so an unrelated slot closing
-        // somewhere else never holds a settled row out of the table.
-        measureGuard: index => {
-          const it = index >= 0 && index < panel.rowsModel.length ? panel.rowsModel[index] : null
-          return it ? (!Menu.isSlotClosing(it) && !Menu.infoOpen(it) && !Menu.isExpanded(it)) : true
-        }
-
-        onCurrentIndexChanged: {
-          panel.closeTrailingInfo()
-          panel.releaseSummonSeat()
-          panel.track()
-        }
-        // A seat that landed has moved the content, so where the claim sits
-        // relative to the viewport has changed. The claim itself is constant
-        // for an unfold; contentY is the other term in the shortfall, and it
-        // only moves on a real seat - never per frame, so re-latching here
-        // cannot restart the region tween.
-        onAutoRevealIndexChanged: panel._trackRevealOrigin()
-        onMotionFinished: {
-          panel.track()
-          panel._latchClaim()
-        }
-        onMovingChanged: if (!moving) panel.track()
-
-        // Conditionally revealed rows slide out from behind the row above
-        // them (their "parent"); hidden ones slide back and fade. Neighbors
-        // ease into place. Suppressed entirely for wholesale swaps (search,
-        // page navigation, bundle load) where everything changes at once.
-        //
-        // `syncAnimated` is the whole policy, published once by
-        // _installRows from the row-sync plan; GridList runs the same
-        // four transitions off the same flag. Nothing here decides when
-        // rows should move, so nothing here can decide it twice.
-        delegate: Entry {
-          id: rowItem
-
-          itm: modelData
-          sel: list.currentIndex === index
-          searchResult: panel.searching
-            || (modelData && modelData.scopedResult === true)
-          // The card is mid-width for as long as the width glide runs; the
-          // row uses it to reveal its copy with the growth.
-          cardSettling: panel.widthSettling
-          width: list.width
-
-          // Closes the loop the model's per-row close latch opens.
-          // setExpanded/setInfo arm it at the collapse choke point, where no
-          // DropdownSlot is in scope, and only the row's own slot knows when
-          // the close landed - it publishes that by dropping `closing` in the
-          // same tick it emits closeFinished. slotMotionMs is that window in
-          // one number (non-zero while any of the row's slots is open OR
-          // mid-close), so going still IS the close reaching its end, for a
-          // short slot and a tall one alike. A reopen inside the grace
-          // window never goes still, so the latch just re-arms.
-          Connections {
-            target: rowItem
-
-            function onSlotMotionMsChanged() {
-              const ms = rowItem.slotMotionMs
-              Menu.trace("panel.slotMs", {
-                id: String(rowItem.itm?.id ?? ""), ms: ms,
-                closing: Menu.isSlotClosing(rowItem.itm),
-                slots: panel.expansionNeedH
-              })
-              // The row's motion is one of the signals the fit's settle gate
-              // reads; re-check the pending fit on both the open and the
-              // landing edge, not only when the row goes still.
-              panel._tryFit()
-              if (ms > 0) return
-              panel._closeSeatDone()
-              // The collapse has landed: the width pace may drop its slot
-              // latch now (it was held for the fold that just finished).
-              panel._slotMsLatch = 0
-              Menu.slotCloseFinished(rowItem.itm)
-            }
-
-            function onHeightChanged() {
-              // One clock: the row's own unfold drives the card and viewport.
-              // The region follow is a plain write (no tween to re-arm), so
-              // per-frame updates are exactly what it needs.
-              panel._followSlotRow()
-              if (panel._trackingCloseSeat) panel._trackCloseSeat()
-            }
-
-            function onSlotCloseStarted() {
-              // This edge is the last fold of a reveal chain: the page row's
-              // slot closes with no nested child open. The scroll returns at
-              // this slot's pace, not on a timer.
-              Menu.trace("panel.closeStart", {
-                id: String(rowItem.itm?.id ?? ""), ms: rowItem.slotMotionMs,
-                expanded: rowItem.expanded, info: rowItem.infoOpen
-              })
-              if (!rowItem.expanded && !rowItem.infoOpen)
-                panel._beginPageClose(rowItem)
-            }
-          }
-        }
-      }
-
-      // Grid twin of the list for layout:"grid" pages (MenuLib buildPage).
-      // Shares the model - one rowsModel truth, two renderers - and rides
-      // the same wholesale/incremental sync the list feeds from.
-      GridList {
-        id: grid
-
-        visible: panel.gridMode
-        anchors.fill: parent
-        interactive: false
-        // Mirror of the list's unbind above: while a list page shows, cell
-        // delegates for its rows would instantiate here for nobody.
-        model: panel.gridMode ? listModel : null
-        clip: true
-        keyNavigationEnabled: false
-        isSelectable: index => panel.isSelectableIndex(index)
-        cols: panel.gridCols
-        firstSelectable: () => panel.firstSelectableIndex()
-        lastSelectable: () => panel.lastSelectableIndex()
-        // The grid renders the same row set through the same sync, so it
-        // answers the same reveal question: a conditional cell glides on
-        // a grid page exactly as a conditional row does on a list page.
-        // The decision itself stays in the panel's sync plan, and the
-        // card is unaffected either way - grid height is gridRows *
-        // gridSide, pure model math, so no cell transition can reach it.
-        syncAnimated: panel.syncAnimated
-
-        cellWidth: panel.gridSide
-        cellHeight: panel.gridSide
-        boundsBehavior: Flickable.StopAtBounds
-
-        // Declarative category headers: consecutive cells sharing a
-        // section tag group under one full-width label. This build's
-        // GridView ships without native sections, so headers ride in the
-        // model as non-selectable slots (composeGridRows); GridCell
-        // paints header/spacer slots accordingly.
-        onCurrentIndexChanged: {
-          panel.releaseSummonSeat()
-          panel.track()
-        }
-        onMovingChanged: {
-          // A drag/flick wins over an in-flight wrap sweep.
-          if (grid.moving) grid.cancelSweep()
-        }
-
-        delegate: GridCell {
-          sel: grid.currentIndex === index
-        }
-      }
-    }
-
-    // Dead center of the empty list box. Filter/search with no hits
-    // shows the mode glyph above the copy (bar-island pattern):
-    // scoped "/" filter -> filter-x + "No matches", global search ->
-    // search-alert + "No results", both two-tone with a red indicator.
-    // A truly empty page stays text-only.
-    EmptyState {
-      anchors.centerIn: parent
-      width: Math.max(0, parent.width - 32)
-      visible: (panel.gridMode ? grid.count : list.count) === 0 && Menu.open
-      text: panel.searching ? "No results" : panel.scopedSearching ? "No matches" : "Empty page"
-      iconName: {
-        if (!panel.searching && !panel.scopedSearching) return ""
-        if (panel.searching) return "search-alert"
-        return "filter-x"
-      }
-      iconColorKey: "foreground_1"
-      iconAccentKey: {
-        if (!panel.searching && !panel.scopedSearching) return ""
-        return "red"
-      }
-    }
+    anchors.bottom: parent.bottom
+    panel: panel
+    listModel: listModel
   }
+
+  property alias listBox: viewTree.boxHandle
+  property alias list: viewTree.listHandle
+  property alias grid: viewTree.gridHandle
+  property alias pageHost: viewTree.pageHostHandle
+  readonly property ParallelAnimation slideAnim: viewTree.slideHandle
 
   PointerGuard {}
 
