@@ -29,7 +29,7 @@ mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
   "$REPO/shell" "$FAKE_HOME" "$FAKE_RUNTIME"
 printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
-cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
+cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 
 cat > "$REPO/src/apps/fakeapp/Makefile" <<'EOF'
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
 EOF
 
 printf 'marker one\n' > "$REPO/src/apps/fakeapp/qml/Main.qml"
-mkdir -p "$REPO/src/apps/fakeapp/share" "$REPO/config/systemd/user"
+mkdir -p "$REPO/src/apps/fakeapp/share" "$REPO/data/system/systemd/user"
 printf '[D-BUS Service]\nName=org.vibranium.FakeApp\nExec=@EXECUTABLE@ --dbus-activate\nSystemdService=app-org.vibranium.FakeApp.service\n# act one\n' \
   > "$REPO/src/apps/fakeapp/share/org.vibranium.FakeApp.service"
 printf '[Desktop Entry]\nType=Application\nName=Fake\nExec=@EXECUTABLE@ %%F\n' \
@@ -77,9 +77,9 @@ printf '[D-BUS Service]\nName=org.vibranium.FakeTemplate\nExec=@EXECUTABLE@ --da
 printf '[Unit]\nDescription=Fake share unit\n[Service]\nType=dbus\nBusName=org.vibranium.FakeTemplate\nExecStart=%%h/.local/bin/vibranium/vb-fakeapp-app --daemon\n' \
   > "$REPO/src/apps/fakeapp/share/fakeapp-share.service"
 printf '[Unit]\nDescription=Fake\n[Service]\nType=dbus\nBusName=org.vibranium.FakeApp\nExecStart=%%h/.local/bin/vibranium/vb-fakeapp-app --dbus-activate\n' \
-  > "$REPO/config/systemd/user/app-org.vibranium.FakeApp.service"
+  > "$REPO/data/system/systemd/user/app-org.vibranium.FakeApp.service"
 printf '[Unit]\nDescription=Fake path\n[Path]\nPathChanged=%%t/vibranium/pub/manifest.json\nUnit=app-org.vibranium.FakeApp.service\n' \
-  > "$REPO/config/systemd/user/app-org.vibranium.FakeApp.path"
+  > "$REPO/data/system/systemd/user/app-org.vibranium.FakeApp.path"
 # Migration-era regular files (ours: name the stable link dir, with the
 # systemd %h spelling in units) are adopted; a user's own file for another
 # name is never touched.

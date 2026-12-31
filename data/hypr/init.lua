@@ -10,9 +10,10 @@ local VIBRANIUM_ROOT = os.getenv("VIBRANIUM")
 if not VIBRANIUM_ROOT or VIBRANIUM_ROOT == "" then
   VIBRANIUM_ROOT = home .. "/.local/share/vibranium"
 end
--- Single-source path homes (default/path-constants.conf beside default/hypr).
+-- Single-source path homes live in tools/path-constants.conf at the repo root.
+-- Package and generation share roots keep the installed default/hypr layout.
 local function path_constant(key, fallback)
-  local file = io.open(VIBRANIUM_ROOT .. "/default/path-constants.conf", "r")
+  local file = io.open(VIBRANIUM_ROOT .. "/tools/path-constants.conf", "r")
   if not file then
     return fallback
   end

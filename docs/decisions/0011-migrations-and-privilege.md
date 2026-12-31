@@ -8,16 +8,17 @@
 has no lock, timeout, backup or non-interactive failure path, and prompts
 `Skip and continue?` on failure. `vb-update-add-migration` pre-creates markers
 and derives names from git HEAD time. Migrations run from
-`install/post-install/40-migrations.sh` and `bin/vb-update`; no migrate unit
-exists. `vb-setup` has no root rights. `extras/usr/local/bin/su-bridge`
+`data/system/install/post-install/40-migrations.sh` and `bin/vb-update`; no migrate unit
+exists. `vb-setup` has no root rights. `data/system/extras/usr/local/bin/su-bridge`
 exports the whole session environment to root and selects a user heuristically;
-foreign-package ALPM hooks call it, and `extras/etc/pacman.d/hooks/70-spotify.hook` changes `/opt`.
+foreign-package ALPM hooks call it, and `data/system/extras/etc/pacman.d/hooks/70-spotify.hook` changes `/opt`.
 
 ## Decision
 
 1. **Migration identity and runner.** Migrations are identified by a stable
-   migration id plus a content hash of the migration script; existing
-   basename markers remain readable for compatibility. The runner takes a
+   migration id (their basename); an existing marker means applied regardless
+   of later script edits, so a migration that must run again needs a new file
+   name. The content hash is kept only for the `--list` report. The runner takes a
    lock, runs each migration in a process group with a timeout and kills the
    group on timeout, writes an atomic multi-file backup with symlink-safe,
    quota-bounded paths, and records explicit declared non-file side effects

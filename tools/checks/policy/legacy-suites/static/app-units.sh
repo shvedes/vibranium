@@ -1,6 +1,6 @@
 #!/bin/bash
 # Suite: app-units - every D-Bus activation service that names a
-# SystemdService= unit ships that unit under config/systemd/user, with
+# SystemdService= unit ships that unit under data/system/systemd/user, with
 # Type=dbus, a BusName matching the unit's app name, ExecStart at the
 # stable vb-<app> link, and no [Install] section (activated on demand,
 # never started at login). dbus-broker activation fails with "unknown
@@ -23,7 +23,7 @@ require_tools grep sed
 for svc in "$VIBRANIUM_DIR"/src/apps/*/share/*.service; do
   unit="$(sed -n 's/^SystemdService=//p' "$svc" | head -n 1)"
   [[ -n "$unit" ]] || continue
-  unit_file="$VIBRANIUM_DIR/config/systemd/user/$unit"
+  unit_file="$VIBRANIUM_DIR/data/system/systemd/user/$unit"
   if [[ "$unit" != app-*.service ]]; then
     # Login-started coordinators such as vibranium-audio.service also own a
     # D-Bus name, but are unlike on-demand per-app units: they start with the
@@ -53,7 +53,7 @@ for svc in "$VIBRANIUM_DIR"/src/apps/*/share/*.service; do
   fi
 done
 
-BINDS="$VIBRANIUM_DIR/default/hypr/binds.lua"
+BINDS="$VIBRANIUM_DIR/data/hypr/binds.lua"
 t_file "the shipped binds exist" "$BINDS"
 t_true "SUPER+E execs the standalone app gateway" \
   grep -q 'exec_raw("vb-shell app open fileManager")' "$BINDS"

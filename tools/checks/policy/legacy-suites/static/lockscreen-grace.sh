@@ -192,7 +192,7 @@ t_contains "the lock surface accepts only the press that unlocked" \
 # before the transition. A dedicated sleep-lock verb gives both paths one
 # authority that does not request the sleep itself.
 
-BINDS="$VIBRANIUM_DIR/default/hypr/binds.lua"
+BINDS="$VIBRANIUM_DIR/data/hypr/binds.lua"
 SESSION="$SHELL_DIR/services/session/Session.qml"
 t_file "the lid-switch bind lives in the hypr binds" "$BINDS"
 t_file "the sleep-lock verb lives in the session service" "$SESSION"

@@ -85,7 +85,7 @@ reset_trial() {
 }
 
 t_section "the shell unit counts stopped starts while the generation is on trial"
-UNIT="$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+UNIT="$(<"$VIBRANIUM_DIR/data/system/systemd/user/vibranium-shell.service")"
 t_contains "the shell unit has an ExecStopPost hook" \
   'ExecStopPost=%h/.local/lib/vibranium/current/scripts/vb-native shell-exit' "$UNIT"
 t_contains "the stop hook executes the staged native script" \

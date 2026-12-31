@@ -10,11 +10,12 @@ fi
 
 SELF_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 SCRIPT_PREFIX="$(cd -- "$SELF_DIR/.." && pwd)"
+source "$SELF_DIR/vb-lib-asset"
 if [[ -n ${VB_SETUP_SHARE:-} ]]; then
   SHARE=$VB_SETUP_SHARE
 elif [[ -d "$SCRIPT_PREFIX/share/vibranium/default" ]]; then
   SHARE="$SCRIPT_PREFIX/share/vibranium"
-elif [[ -d "$SCRIPT_PREFIX/default" ]]; then
+elif [[ -d "$SCRIPT_PREFIX/default" ]] || [[ -d "$SCRIPT_PREFIX/data/system/uwsm" ]]; then
   SHARE="$SCRIPT_PREFIX"
 elif [[ -d /usr/share/vibranium/default ]]; then
   SHARE=/usr/share/vibranium
@@ -181,13 +182,13 @@ install_tree() {
 }
 
 install_uwsm_env() {
-  local src="$SHARE/default/uwsm/env"
+  local src="$(vb::asset default/uwsm "$SHARE")/env"
   [[ -f "$src" ]] || return 0
   install_file "$src" "$XDG_CONFIG_HOME/uwsm/env"
 }
 
 install_dotfiles() {
-  local config_dir="$SHARE/config"
+  local config_dir="$(vb::asset config "$SHARE")"
   [[ -d "$config_dir" ]] || return 0
   local entry base dest
   shopt -s dotglob nullglob
@@ -209,7 +210,7 @@ install_dotfiles() {
 }
 
 install_desktop() {
-  local apps="$SHARE/applications"
+  local apps="$(vb::asset applications "$SHARE")"
   [[ -d "$apps" ]] || return 0
   local file base
   shopt -s nullglob
@@ -227,7 +228,7 @@ install_desktop() {
 mime_defaults() {
   local system_apps
   system_apps="$(cd -- "$SHARE/../applications" 2>/dev/null && pwd || true)"
-  [[ -n $system_apps ]] || system_apps="$SHARE/applications"
+  [[ -n $system_apps ]] || system_apps="$(vb::asset applications "$SHARE")"
   local media="$system_apps/org.vibranium.MediaPlayer.desktop"
   [[ -f $media ]] || media="$SHARE/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
   [[ -f $media ]] || media=""
@@ -330,7 +331,7 @@ seed_migrations() {
     # render, monitor scaling, Discord settings).
     mkdir -p "$STATE_ROOT/first-run.d"
     local hook
-    for hook in "$SHARE/install/first-run"/*.sh; do
+    for hook in "$(vb::asset install "$SHARE")"/first-run/*.sh; do
       [[ -f "$hook" ]] || continue
       : > "$STATE_ROOT/first-run.d/${hook##*/}.done"
     done

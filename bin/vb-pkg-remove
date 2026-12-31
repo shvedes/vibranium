@@ -35,7 +35,7 @@ _ask_for_sudo() {
 
 # Detects which systemd units provided by PACKAGES are currently enabled.
 # Delegates path categorization to the external awk script:
-#   "${VIBRANIUM}/awk/vb-pkg-parse-systemd.awk"
+#   "$(vb::asset awk)/vb-pkg-parse-systemd.awk"
 # Populates global variables:
 #   - usr_enb_units:    Enabled user-scope unit names.
 #   - sys_enb_units:  Enabled system-scope unit names.
@@ -84,7 +84,7 @@ _handle_systemd() {
 					sys_enb_units+=("$unit")
 				fi
 			fi
-		done < <(pacman -Ql "$pkg" 2> /dev/null | awk -f "$VIBRANIUM/awk/vb-pkg-parse-systemd.awk")
+		done < <(pacman -Ql "$pkg" 2> /dev/null | awk -f "$(vb::asset awk)/vb-pkg-parse-systemd.awk")
 	done
 }
 
@@ -320,7 +320,7 @@ _load_core_packages() {
 
 	CORE_PKGS=()
 	local _cp_file _cp_line
-	for _cp_file in "$VIBRANIUM"/install/vb-base.pkgs "$VIBRANIUM"/install/vb-fonts.pkgs; do
+	for _cp_file in "$(vb::asset install)"/vb-base.pkgs "$(vb::asset install)"/vb-fonts.pkgs; do
 		[[ -f "$_cp_file" ]] || continue
 		while IFS= read -r _cp_line || [[ -n "$_cp_line" ]]; do
 			case "$_cp_line" in

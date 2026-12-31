@@ -1,16 +1,16 @@
 # M16 data/home move — inventory and target-layout design
 
-**Status:** Inventory/design record (M16-P5 prep). No files are moved and no
-tracked code or config file is changed by this page.
+**Status:** Executed inventory/design record (M16 data homes). The target homes
+below are now the live repository layout; the "Current baseline" table records
+the pre-move inventory for lineage.
 
 This page inventories the tracked top-level data, home-template, installer and
-support paths that M16 is expected to relocate, and maps them onto the target
-homes:
+support paths that M16 relocated, and maps them onto the target homes:
 `data/{hypr,templates,skel,system}`, `/usr/share/vibranium/default`, the
 `vb-setup` pristine store, `/usr/lib` units and repo-root tooling. It fixes the
-observed baseline (counts, bytes, current consumers) and the decision-derived
-ownership expectations so the move can be executed and checked as one
-verifiable change later.
+observed pre-move baseline (counts, bytes, consumers) and the decision-derived
+ownership expectations so the move could be executed and checked as one
+verifiable change.
 
 Accepted contracts used here:
 [0002 — `shell/common` home](../decisions/0002-shell-common-home.md) (out of
@@ -60,7 +60,7 @@ PY
 
 Expected result on the base tree: `331 646050`.
 
-## Current baseline by top-level path
+## Pre-move baseline by top-level path
 
 | Path | Tracked files | Tracked bytes | Current role / consumers |
 | --- | ---: | ---: | --- |
@@ -77,15 +77,29 @@ Expected result on the base tree: `331 646050`.
 | `.agents/skills/` | 4 | 31,084 | `bash-writing`, `committer`, `cpp-writing`, `qml-writing` `SKILL.md` files; agent authoring docs owned by bucket `docs`. |
 | **Total** | **331** | **646,050** | Sum of all rows; grouping check below sums to the same total. |
 
-Ownership classification today (`tools/test-runner/ownership.py`,
+Pre-move ownership classification (`tools/test-runner/ownership.py`,
 `.github/CODEOWNERS`): `default/`, `config/` → bucket `data-defaults`;
 `install/`, `extras/`, `applications/` → bucket `packaging`; `bin/`, `awk/` →
 `commands-legacy`; `logo.svg`, `banner.txt`, `requirements.txt`,
-`.luarc.json` → bucket `root-files`; `.agents/` → bucket `docs`. Any move must
-update both the bucket globs and generated `CODEOWNERS` in the same change;
+`.luarc.json` → bucket `root-files`; `.agents/` → bucket `docs`. After the
+move: `data/hypr/`, `data/templates/`, `data/skel/config/`, `data/system/{uwsm,hooks,systemd}/`,
+`data/system/banner.txt` and `migrations/` → `data-defaults`; `data/system/{extras,install}/`
+and `data/skel/applications/` → `packaging`; `data/system/awk/` → `commands-legacy`.
+Both the bucket globs and generated `CODEOWNERS` are updated in the same change;
 `manifest.py --check-codeowners` enforces that.
 
-## Target homes and classification
+## Executed target homes and classification
+
+The move adopted the proposed layout with `git mv`: `default/hypr/**` →
+`data/hypr/**`, `default/themed/**` → `data/templates/**`, `config/**` (excluding
+`config/systemd/user/**`) → `data/skel/config/**`, `applications/**` →
+`data/skel/applications/**`, `default/{uwsm,hooks}/**` →
+`data/system/{uwsm,hooks}/**`, `extras/**`, `awk/**`, `install/**` and
+`banner.txt` → `data/system/{extras,awk,install,banner.txt}`, and
+`config/systemd/user/**` → `data/system/systemd/user/**`. The path-constants
+authority moved from `default/path-constants.conf` to
+`tools/path-constants.conf`. Installed/staging destinations under
+`/usr/share/vibranium` remain unchanged; no compatibility symlinks were added.
 
 The classification separates **runtime share data** (resolved via
 `vb::paths` / `$VIBRANIUM`), **user-home skel** (installed by `vb-setup`),
@@ -157,9 +171,9 @@ counted once at its source home.
   `docs/decisions/**` and `docs/archive/**` are repository-only records
   excluded from MkDocs via `exclude_docs`.
 
-## Move-time checks (design, not executed here)
+## Move-time checks
 
-When M16 executes the move, the following must pass in the same change:
+The following checks apply to the executed move:
 
 1. `git ls-files` count/byte partition for the 331 files above matches the
    target homes; no tracked file is silently dropped or duplicated.
@@ -175,27 +189,20 @@ When M16 executes the move, the following must pass in the same change:
    `docs/decisions/` and `docs/archive/` (excluded from MkDocs strict link
    validation per [0001] §2).
 5. Runtime path consumers updated together: `tools/package/stage.py`,
-   `tools/path_constants.py` and `default/path-constants.conf` where present,
+   `tools/path_constants.py` and `tools/path-constants.conf`,
    `bin/vb-native`, `bin/vb-setup`, `bin/vb-lib-core`, `bin/vb-pkg-remove`,
-   `shell/common/Paths.qml`, `shell/scripts/gen-units.mjs`,
+   `data/hypr/init.lua`, `shell/common/Paths.qml`, `shell/scripts/gen-units.mjs`,
    `src/build/component.mk`, `tools/test-runner/manifest.py` and
    `tools/test-runner/ownership.py`, plus `tools/checks/policy/legacy-suites`
    fixtures that copy `banner.txt`.
 
-## Unresolved assumptions
+## Remaining follow-ups
 
-- The `data/{hypr,templates,skel,system}` target layout is a design proposal
-  for this inventory; no accepted decision yet fixes those exact directory
-  names. This page records the classification and byte/count partition so a
-  move decision can adopt or amend them without re-inventorying.
-- `config/systemd/user/` (18 files) can either be retired in favor of
-  `packaging/systemd/user/` in package mode or retained as a checkout-mode
-  compatibility source; the counts above assume it is retained as a source
-  until the packaging milestones retire it per [0010].
-- `install/` (49 files) is split into staged (`install/helpers`,
-  `install/first-run`) and checkout-only installers; exact retirement of the
+- `data/system/systemd/user/` (18 files) retains the checkout-mode units;
+  retirement in favor of `packaging/systemd/user/` remains a packaging
+  milestone per [0010].
+- `data/system/install/` (49 files) is split into staged (`install/helpers`,
+  `install/first-run`) and checkout-only installers; retirement of the
   checkout-only remainder depends on the open removals in #35 ([0012] §5,
   `docs/design/package-session-paths.md`).
-- `.agents/skills/` is agent authoring guidance owned by bucket `docs`; its
-  target home is repo-root tooling, not package data, unless a separate docs
-  decision relocates agent skills.
+- `.agents/skills/` remains agent authoring guidance owned by bucket `docs`.

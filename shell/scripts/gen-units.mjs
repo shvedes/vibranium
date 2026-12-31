@@ -30,10 +30,10 @@ function fail(message) {
   throw new Error(message)
 }
 
-// Single-source path homes live in default/path-constants.conf beside shell/.
+// Single-source path homes live in tools/path-constants.conf at the repo root.
 // The fallback keeps a copied standalone generator usable without that file.
 function loadPathConstants(root) {
-  const conf = path.join(root, 'default', 'path-constants.conf')
+  const conf = path.join(root, 'tools', 'path-constants.conf')
   const values = {}
   if (!fs.existsSync(conf)) return values
   for (const raw of fs.readFileSync(conf, 'utf8').split('\n')) {

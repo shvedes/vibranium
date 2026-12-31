@@ -29,7 +29,7 @@ printf 'dummyhostplugin' > "$REPO/qml/Vibranium/Host/libvb-host-qml.so"
 printf '// Main v1\nimport QtQuick\nItem {}\n' > "$REPO/src/apps/fake/qml/FakeApp/Main.qml"
 printf 'module FakeApp\n' > "$REPO/src/apps/fake/qml/FakeApp/qmldir"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
-cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
+cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 cp "$VIBRANIUM_BIN/vb-native" "$VIBRANIUM_BIN/vb-lib-core" \
   "$VIBRANIUM_BIN/vb-update-migrate" "$REPO/bin/"
 cat > "$REPO/migrations/100-update-recovery.sh" << EOF
@@ -329,19 +329,19 @@ t_contains "the installed generation carries the new QML" "Main v2" \
   "$(<"$TMP/native/current/qml/FakeApp/Main.qml")"
 t_eq "the cache binary was not recompiled on refresh" \
   "$CACHE_INODE_BEFORE" "$(stat -c %i "$TMP/cache/build/apps__fake/bin/fake-daemon")"
-mkdir -p "$REPO/src/apps/fake/share" "$REPO/config/systemd/user"
+mkdir -p "$REPO/src/apps/fake/share" "$REPO/data/system/systemd/user"
 printf '[D-BUS Service]\nName=org.vibranium.Fake\nExec=@EXECUTABLE@\nSystemdService=app-org.vibranium.Fake.service\n' \
   > "$REPO/src/apps/fake/share/org.vibranium.Fake.service"
 printf '[Unit]\nDescription=one\n' \
-  > "$REPO/config/systemd/user/app-org.vibranium.Fake.service"
+  > "$REPO/data/system/systemd/user/app-org.vibranium.Fake.service"
 BFP_UNIT="$(fake_fp build-fingerprint)"
 printf '[Unit]\nDescription=two\n' \
-  > "$REPO/config/systemd/user/app-org.vibranium.Fake.service"
+  > "$REPO/data/system/systemd/user/app-org.vibranium.Fake.service"
 t_ne "a systemd unit change changes the build fingerprint" \
   "$BFP_UNIT" "$(fake_fp build-fingerprint)"
 git -C "$REPO" checkout -- src/apps/fake/qml/FakeApp/Main.qml
 rm -rf "$REPO/src/apps/fake/ARCHITECTURE.md" \
-  "$REPO/src/apps/fake/share" "$REPO/config"
+  "$REPO/src/apps/fake/share" "$REPO/data/skel/config"
 
 # A build fingerprint persisted by the new rules is needed before the next
 # reuse check; settle the dev build directory back to the clean source tree.
@@ -438,16 +438,16 @@ t_eq "a succeeded migration runs once" "1" "$(wc -l < "$COUNTER" | tr -d ' ')"
 
 t_section "UWSM is the single PATH source"
 t_contains "UWSM appends the native directory once" \
-  'path_add "$HOME/.local/bin/vibranium"' "$(<"$VIBRANIUM_DIR/default/uwsm/env")"
+  'path_add "$HOME/.local/bin/vibranium"' "$(<"$VIBRANIUM_DIR/data/system/uwsm/env")"
 
-for file in "$VIBRANIUM_DIR/config/bash/conf.d/01-environment.sh" \
-  "$VIBRANIUM_DIR/config/zsh/conf.d/01-environment.zsh" \
-  "$VIBRANIUM_DIR/config/fish/conf.d/03-env.fish"; do
+for file in "$VIBRANIUM_DIR/data/skel/config/bash/conf.d/01-environment.sh" \
+  "$VIBRANIUM_DIR/data/skel/config/zsh/conf.d/01-environment.zsh" \
+  "$VIBRANIUM_DIR/data/skel/config/fish/conf.d/03-env.fish"; do
   t_not_contains "the default shell config leaves PATH to UWSM" 'vibranium' "$(cat "$file")"
 done
 
 t_section "the base packages match the native File Manager backends"
-BASE_PACKAGES="$(grep -v '^[[:space:]]*#' "$VIBRANIUM_DIR/install/vb-base.pkgs")"
+BASE_PACKAGES="$(grep -v '^[[:space:]]*#' "$VIBRANIUM_DIR/data/system/install/vb-base.pkgs")"
 for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz; do
   t_contains "the base list includes $package" "$package" "$BASE_PACKAGES"
 done

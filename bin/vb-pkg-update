@@ -3,7 +3,7 @@
 source vb-lib-cli
 
 VERBOSE=${VERBOSE:-false}
-HOOK_DIR="$VIBRANIUM/default/hooks/update"
+HOOK_DIR="$(vb::asset default/hooks)/update"
 UHOOK_DIR="$XDG_CONFIG_HOME/vibranium/hooks/update"
 
 usage() {

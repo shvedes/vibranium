@@ -1,7 +1,7 @@
 #!/bin/bash
 
-mapfile -t packages < <(grep -Ev '^(#|$)' "$VIBRANIUM/install/vb-base.pkgs")
-mapfile -t fonts < <(grep -Ev '^(#|$)' "$VIBRANIUM/install/vb-fonts.pkgs")
+mapfile -t packages < <(grep -Ev '^(#|$)' "$VIBRANIUM/data/system/install/vb-base.pkgs")
+mapfile -t fonts < <(grep -Ev '^(#|$)' "$VIBRANIUM/data/system/install/vb-fonts.pkgs")
 
 # Keep hardware-detected packages (btrfs, nvme, ntfs, sata)
 # added by the hardware phase before this one

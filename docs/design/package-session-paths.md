@@ -68,9 +68,9 @@ binaries.
   `QS_CONFIG_PATH=<share>/shell` with `VIBRANIUM=<share>` as the package share
   root instead of appending `share/vibranium` a second time. Shell command
   launches use `Paths.binRoot`.
-* `default/hypr/init.lua` reads `$VIBRANIUM` when present, falling back to the
+* `data/hypr/init.lua` reads `$VIBRANIUM` when present, falling back to the
   existing home layout; the package template sets `VIBRANIUM=/usr/share/vibranium`.
-* `default/uwsm/env.package` exports `VIBRANIUM_PATH=/usr/bin`,
+* `data/system/uwsm/env.package` exports `VIBRANIUM_PATH=/usr/bin`,
   `VIBRANIUM=/usr/share/vibranium`, system-first `XDG_DATA_DIRS`, and does not
   add generation/native paths.
 
@@ -103,7 +103,7 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 * `vb-setup` no longer needs root: package-mode system changes go through the
   fixed-subcommand `/usr/libexec/vibranium/vb-sys` invoked with sudo and a
   caller-derived target user. Checkout installs still retain the existing
-  `extras/` helpers, foreign-package hooks and remote-code installers until
+  `data/system/extras/` helpers, foreign-package hooks and remote-code installers until
   the open removals in #35 are settled; those files are not staged into the
   packages. Udev/ALPM/polkit files ship from `/usr/share` and `/usr/lib`,
   never `/etc`.

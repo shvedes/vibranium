@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # This file linked to $VIBRANIUM. DO NOT EDIT!!!
 #
-# Sourced by default/uwsm/env when CHASSIS_TYPE is "vm".
+# Sourced by data/system/uwsm/env when CHASSIS_TYPE is "vm".
 #
 # Virtual GPUs (vmwgfx on VMware, virtio-gpu/QXL on QEMU, vboxvideo on
 # VirtualBox) have weak or missing 3D support and no usable hardware cursor,
@@ -21,7 +21,7 @@ _vm_export_default() {
 _vm_export_default WLR_RENDERER_ALLOW_SOFTWARE 1
 
 # The virtual GPU has no hardware cursor plane. Hyprland's own
-# cursor:no_hardware_cursors is set for VMs in default/hypr/general.lua.
+# cursor:no_hardware_cursors is set for VMs in data/hypr/general.lua.
 _vm_export_default WLR_NO_HARDWARE_CURSORS 1
 
 # Without 3D acceleration (for example "Accelerate 3D graphics" turned off in

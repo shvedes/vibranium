@@ -46,14 +46,17 @@ class ClassifyCase(unittest.TestCase):
 
     def test_buckets(self):
         self.assertOwner("install.sh", "bucket", "packaging")
-        self.assertOwner("install/first-run/11-mimetype.sh", "bucket", "packaging")
-        self.assertOwner("extras/usr/local/bin/su-bridge", "bucket", "packaging")
-        self.assertOwner("applications/chromium.desktop", "bucket", "packaging")
-        self.assertOwner("default/hypr/init.lua", "bucket", "data-defaults")
-        self.assertOwner("config/foot/foot.ini", "bucket", "data-defaults")
+        self.assertOwner("data/system/install/first-run/11-mimetype.sh", "bucket", "packaging")
+        self.assertOwner("data/system/extras/usr/local/bin/su-bridge", "bucket", "packaging")
+        self.assertOwner("data/skel/applications/chromium.desktop", "bucket", "packaging")
+        self.assertOwner("data/hypr/init.lua", "bucket", "data-defaults")
+        self.assertOwner("data/templates/colors.lua.tpl", "bucket", "data-defaults")
+        self.assertOwner("data/skel/config/foot/foot.ini", "bucket", "data-defaults")
+        self.assertOwner("data/system/uwsm/env", "bucket", "data-defaults")
+        self.assertOwner("data/system/systemd/user/vibranium.service", "bucket", "data-defaults")
         self.assertOwner("migrations/1798900000.sh", "bucket", "data-defaults")
         self.assertOwner("bin/vb-shell", "bucket", "commands-legacy")
-        self.assertOwner("awk/vb-pkg-parse-systemd.awk", "bucket", "commands-legacy")
+        self.assertOwner("data/system/awk/vb-pkg-parse-systemd.awk", "bucket", "commands-legacy")
         self.assertOwner("themes/nightfox/theme.info", "bucket", "themes")
         self.assertOwner(".github/workflows/test.yml", "bucket", "ci")
         self.assertOwner("ci/Dockerfile", "bucket", "ci")
@@ -84,7 +87,7 @@ class ClassifyCase(unittest.TestCase):
                          "bucket", "test-infrastructure")
         self.assertOwner("tools/test-runner/ownership.py", "bucket", "test-infrastructure")
         self.assertOwner(".gitignore", "bucket", "root-files")
-        self.assertOwner("banner.txt", "bucket", "root-files")
+        self.assertOwner("data/system/banner.txt", "bucket", "data-defaults")
 
     def test_errors(self):
         for path in ("/etc/passwd", "../outside", "src/random.txt",

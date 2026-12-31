@@ -62,7 +62,7 @@ usage() {
   shcat << EOF
 Usage: $SELF CONFIG_PATH
 
-Copy the named config from \$VIBRANIUM/config back to ~/.config. Keeps backups.
+Copy the named config from Vibranium's bundled config back to ~/.config. Keeps backups.
 
 Options:
   -n, --nuke         Delete existing target instead of backing up
@@ -104,7 +104,7 @@ fi
 
 CONFIG_REL="$1"
 USER_FILE="$XDG_CONFIG_HOME/$CONFIG_REL"
-SRC_FILE="${VIBRANIUM}/config/$CONFIG_REL"
+SRC_FILE="$(vb::asset config)/$CONFIG_REL"
 printf -v BAK_FILE '%s.bak.%(%s)T' "$USER_FILE" -1
 
 # Destructive mode requires an explicit confirmation unless --force is also

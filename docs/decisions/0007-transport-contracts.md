@@ -56,7 +56,7 @@ contracts while moving or splitting modules.
    [0002](0002-shell-common-home.md).
 7. **Activation files remain deliberate.** Systemd user units and D-Bus
    activation `.service` files listed in the inventory are package/template
-   artifacts; duplicate hardcoded `config/systemd/user/app-org.vibranium.*.service`
+   artifacts; duplicate hardcoded `data/system/systemd/user/app-org.vibranium.*.service`
    vs staged `src/apps/*/share/*.service[.in]` entries are recorded debt for
    packaging milestones, not silently regenerated or deleted in Phase 0.
    New internal activation files follow the same inventory and version rules.

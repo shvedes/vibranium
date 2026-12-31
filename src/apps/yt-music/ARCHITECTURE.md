@@ -68,7 +68,7 @@ across show/hide cycles.
 The test-only `tests/backend_harness.cpp` target `backend-harness` speaks
 the protocol-1 JSON-Lines transport over stdin/stdout for tests and
 probes. It accepts `--state-dir` and `--cache-dir`; it has no daemonize,
-detach or socket modes. `config/systemd/user/app-org.vibranium.YtMusic.service`
+detach or socket modes. `data/system/systemd/user/app-org.vibranium.YtMusic.service`
 starts the owner executable with `Type=dbus`.
 
 Service startup restores SQLite state and starts audio workers before

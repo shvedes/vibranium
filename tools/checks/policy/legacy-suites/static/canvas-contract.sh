@@ -20,8 +20,8 @@ CANVAS="$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas"
 QMLDIR="$CANVAS/qmldir"
 VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
 DESKTOP="$VIBRANIUM_DIR/src/apps/canvas/share/org.vibranium.Canvas.desktop"
-MIME_XML="$VIBRANIUM_DIR/applications/x-vibranium-canvas.xml"
-MIME_INSTALL="$VIBRANIUM_DIR/install/post-install/14-mime-packages.sh"
+MIME_XML="$VIBRANIUM_DIR/data/skel/applications/x-vibranium-canvas.xml"
+MIME_INSTALL="$VIBRANIUM_DIR/data/system/install/post-install/14-mime-packages.sh"
 CANVAS_MIGRATION="$VIBRANIUM_DIR/migrations/1798900000.sh"
 FONT="$CANVAS/assets/PatrickHand-Regular.ttf"
 OFL="$CANVAS/assets/OFL.txt"
@@ -121,7 +121,7 @@ t_contains "with the .canvas glob" '<glob pattern="*.canvas"/>' "$(<"$MIME_XML")
 t_contains "and the format magic at the start of the file" \
   '<match value="vibranium.canvas" type="string" offset="0:512"/>' "$(<"$MIME_XML")"
 t_contains "the post-install copies every application XML" \
-  'for pkg in "$VIBRANIUM"/applications/*.xml; do' "$(<"$MIME_INSTALL")"
+  'for pkg in "$VIBRANIUM"/data/skel/applications/*.xml; do' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the MIME database" 'update-mime-database' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the desktop database" 'update-desktop-database' "$(<"$MIME_INSTALL")"
 t_contains "and makes Canvas the default handler" \

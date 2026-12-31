@@ -13,6 +13,21 @@ SELF="${0##*/}"
 SELF="${SELF/.sh/}"
 
 : "${VIBRANIUM:=$HOME/.local/share/vibranium}"
+if ! declare -F vb::asset >/dev/null 2>&1; then
+  for _vb_asset_lib in "${VIBRANIUM:-/usr/share/vibranium}/bin/vb-lib-asset" "${VIBRANIUM:-/usr/share/vibranium}/src/commands/vb-lib-asset"; do
+    if [[ -r $_vb_asset_lib ]]; then source "$_vb_asset_lib"; break; fi
+  done
+  if ! declare -F vb::asset >/dev/null 2>&1 && command -v vb-lib-asset >/dev/null 2>&1; then
+    source vb-lib-asset
+  fi
+  unset _vb_asset_lib
+  if ! declare -F vb::asset >/dev/null 2>&1; then
+    vb::asset() { local key=$1 root=${2:-${VIBRANIUM:-/usr/share/vibranium}}; printf '%s' "$root/$key"; }
+  fi
+fi
+apps_source="$(vb::asset applications)"
+local_unit="$(vb::asset config/systemd/user)"
+
 
 pkg_to_remove=(
 	"polkit-gnome"
@@ -88,11 +103,11 @@ rm -f "$data_dir"/applications/rofi.desktop
 rm -f "$data_dir"/applications/rofi-theme-selector.desktop
 rm -f "$data_dir"/applications/power-*.desktop
 
-# Mirror install/post-install/00-configs.sh so migrated installs end up
+# Mirror data/system/install/post-install/00-configs.sh so migrated installs end up
 # identical to fresh ones.
 
 # Top-level entries install unconditionally.
-for entry in "$VIBRANIUM"/applications/*.desktop; do
+for entry in "$apps_source"/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	cp -a --no-preserve=ownership "$entry" "$data_dir/applications/${entry##*/}" || exit 1
 done
@@ -105,7 +120,7 @@ _tryexec_present() {
 	[[ -x "$VIBRANIUM/bin/$1" ]] && return 0
 	return 1
 }
-for entry in "$VIBRANIUM"/applications/custom/*.desktop; do
+for entry in "$apps_source"/custom/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	base="${entry##*/}"
 	tryexec="$(sed -n 's/^TryExec=//p' "$entry" | head -n1)"
@@ -118,7 +133,7 @@ done
 
 # Hidden entries (foot, foot-server, footclient, xfce4-about, ...) install
 # unconditionally; they are NoDisplay overrides, not launcher rows.
-for entry in "$VIBRANIUM"/applications/hidden/*.desktop; do
+for entry in "$apps_source"/hidden/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	cp -a --no-preserve=ownership "$entry" "$data_dir/applications/${entry##*/}" || exit 1
 done
@@ -128,7 +143,7 @@ if command -v update-desktop-database &> /dev/null; then
 fi
 
 # Point image mimetypes at the shell viewer the way fresh installs do
-# (install/first-run/11-mimetype.sh), instead of sed-editing mimeapps.list.
+# (data/system/install/first-run/11-mimetype.sh), instead of sed-editing mimeapps.list.
 if command -v xdg-mime &> /dev/null; then
 	for mime in image/jpeg image/png image/webp image/gif image/avif \
 		image/heif image/heic image/svg+xml \
@@ -141,7 +156,7 @@ fi
 # Advertise the new user unit before enabling it; without the reload the
 # just-copied file may not resolve and enable would fail.
 cp -a --no-preserve=ownership \
-	"$VIBRANIUM"/config/systemd/user/vibranium-shell.service \
+	"$local_unit"/vibranium-shell.service \
 	"$config_dir"/systemd/user/ || exit 1
 systemctl --user daemon-reload || true
 systemctl -q --user enable --now vibranium-shell.service || true

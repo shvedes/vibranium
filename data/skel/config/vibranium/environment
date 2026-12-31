@@ -27,7 +27,11 @@ export MANPAGER="$EDITOR +Man!"
 #                      VDPAU_DRIVER
 #
 if ! [[ "$CHASSIS_TYPE" == "vm" ]]; then
-  source "$VIBRANIUM/default/uwsm/gpu-env"
+  if [[ -r "$VIBRANIUM/data/system/uwsm/gpu-env" ]]; then
+    source "$VIBRANIUM/data/system/uwsm/gpu-env"
+  elif [[ -r "$VIBRANIUM/default/uwsm/gpu-env" ]]; then
+    source "$VIBRANIUM/default/uwsm/gpu-env"
+  fi
 fi
 
 #########################################################################################

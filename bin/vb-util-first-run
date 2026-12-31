@@ -3,6 +3,8 @@
 # phase (MIME/desktop/directories) and an in-session phase; a failed hook only
 # records its own marker and never removes another hook's state.
 
+_vb_util_dir="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+source "$_vb_util_dir/vb-lib-asset"
 if [[ -z ${VIBRANIUM:-} ]]; then
   if [[ -d /usr/share/vibranium/install/first-run ]]; then
     VIBRANIUM=/usr/share/vibranium
@@ -10,7 +12,7 @@ if [[ -z ${VIBRANIUM:-} ]]; then
     VIBRANIUM="${XDG_DATA_HOME:-$HOME/.local/share}/vibranium"
   fi
 fi
-FIRSTBOOT_HOOKS="$VIBRANIUM/install/first-run"
+FIRSTBOOT_HOOKS="$(vb::asset install)/first-run"
 STATE_ROOT="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
 STATE_DIR="$STATE_ROOT/first-run.d"
 PHASE="all"

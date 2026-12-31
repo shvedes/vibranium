@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read the single-source repository-relative path homes.
 
-Authority: default/path-constants.conf, one KEY=relative/path line per home.
+Authority: tools/path-constants.conf, one KEY=relative/path line per home.
 Python consumers (ownership, manifest, package staging) share this reader so
 the path homes have exactly one owner.
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CONF_REL = "default/path-constants.conf"
+CONF_REL = "tools/path-constants.conf"
 
 
 def load(root: Path) -> dict[str, str]:

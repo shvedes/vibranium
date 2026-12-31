@@ -32,12 +32,12 @@ run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
 t_eq "a legacy basename marker reads as applied" "0" "$?"
 t_no_file "the legacy run script did not execute" "$T/home/count"
 t_file "the legacy marker records the current content hash" "$T/state/migrations/.hashes/100-a.sh"
-printf '#!/bin/bash\necho run2 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
-run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
-t_eq "a changed content hash re-runs the migration" "1" "$(wc -l < "$T/home/count" | tr -d ' ')"
 run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list.txt"
 t_contains "list shows the applied hash state" $'100-a.sh\tapplied' "$(cat "$T/list.txt")"
-printf '#!/bin/bash\necho run3 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+printf '#!/bin/bash\necho run2 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
+t_eq "a changed content hash does not re-run the migration" "0" "$?"
+t_no_file "no marker script runs after a content change" "$T/home/count"
 run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list2.txt"
 t_contains "list reports changed content" $'100-a.sh\tchanged' "$(cat "$T/list2.txt")"
 
@@ -324,6 +324,29 @@ env -i PATH=/usr/bin:/bin HOME="$T/migrate9" \
   bash "$ROOT/migrations/1800000002.sh"
 t_eq "a user-installed Tyrian theme selection is kept" "tyrian" \
   "$(<"$T/migrate9/state/theme.name")"
+
+t_section "migration 1800000003 retargets checkout data paths in user files"
+mkdir -p "$T/migrate10/home/.config/uwsm" "$T/migrate10/home/.config/hypr/hyprland.conf.d" \
+  "$T/migrate10/home/.config/vibranium"
+ln -sfn "$ROOT/default/uwsm/env" "$T/migrate10/home/.config/uwsm/env"
+ln -sfn "$ROOT/default/hypr/animations/fast.lua" \
+  "$T/migrate10/home/.config/hypr/hyprland.conf.d/animations.lua"
+printf 'local vibranium_install = os.getenv("VIBRANIUM")\nlocal VIBRANIUM = vibranium_install .. "/default/hypr"\n' \
+  > "$T/migrate10/home/.config/hypr/hyprland.lua"
+printf '  source "$VIBRANIUM/default/uwsm/gpu-env"\n' \
+  > "$T/migrate10/home/.config/vibranium/environment"
+env -i PATH=/usr/bin:/bin HOME="$T/migrate10/home" \
+  XDG_CONFIG_HOME="$T/migrate10/home/.config" VIBRANIUM="$ROOT" \
+  bash "$ROOT/migrations/1800000003.sh"
+t_eq "the checkout-path migration succeeds" "0" "$?"
+t_eq "the uwsm env link follows the data home" "$ROOT/data/system/uwsm/env" \
+  "$(readlink "$T/migrate10/home/.config/uwsm/env")"
+t_eq "the animation preset link follows the data home" "$ROOT/data/hypr/animations/fast.lua" \
+  "$(readlink "$T/migrate10/home/.config/hypr/hyprland.conf.d/animations.lua")"
+t_contains "the Hyprland loader prefers the checkout data home" "/data/hypr" \
+  "$(<"$T/migrate10/home/.config/hypr/hyprland.lua")"
+t_contains "the environment falls back to the checkout gpu env" "data/system/uwsm/gpu-env" \
+  "$(<"$T/migrate10/home/.config/vibranium/environment")"
 
 t_section "vb-setup does not re-arm first-run hooks for existing installs"
 mkdir -p "$FIX/install/first-run" "$T/existing-home/.local/state/vibranium"

@@ -183,7 +183,7 @@ SHELL_DIR = os.path.join(VIBRANIUM_DIR, "shell")
 #: Virtual root backed by the golden fixture (see themes_fixture.py).
 THEMES_DIR = os.path.join(VIBRANIUM_DIR, "themes")
 FIXTURE_PATH, FIXTURE_MD5 = _fx.FIXTURE_PATH, _fx.FIXTURE_MD5
-THEMED_DIR = os.path.join(VIBRANIUM_DIR, "default", "themed")
+THEMED_DIR = os.path.join(VIBRANIUM_DIR, "data", "templates")
 THEME_ENGINE = os.path.join(VIBRANIUM_DIR, "src", "services", "vibranium", "src", "domains", "theme", "template.cpp")
 THEME_QML = os.path.join(SHELL_DIR, "common", "theme", "Theme.qml")
 THEME_PICKER = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemePicker.qml")
@@ -531,7 +531,7 @@ t.true("themes/ is a directory", _fx.is_dir(THEMES_DIR, THEMES_DIR), f"golden fi
 t.eq("the golden fixture matches its pinned digest", FIXTURE_MD5, _md5_file(FIXTURE_PATH))
 _fixture_check = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_themes_fixture.py"), "--check"], capture_output=True, text=True)
 t.eq("the golden fixture matches the live themes tree", "0", f"{_fixture_check.returncode} {_fixture_check.stdout}{_fixture_check.stderr}".strip())
-t.true("default/themed/ is a directory", os.path.isdir(THEMED_DIR),
+t.true("data/templates/ is a directory", os.path.isdir(THEMED_DIR),
        f"command: test -d {THEMED_DIR}\nexit:    1\noutput:  ")
 t.file("the template engine", THEME_ENGINE)
 t.file("Theme.qml", THEME_QML)
@@ -645,7 +645,7 @@ t.contains("and vb-theme-set-templates writes it only when absent",
            "should_write=true", read_text(THEME_TEMPLATES))
 t.contains("so a theme that ships its own wins over the generated one",
            "if [[ ! -f $output_path ]]; then", read_text(THEME_TEMPLATES))
-t.note("19 themes carry no neovim.lua (osaka-jade, vibranium, impasto, verdigris, lapis, mosaic, kintsugi and 12 other palettes), so they get the prism.nvim palette rendered from default/themed/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image")
+t.note("19 themes carry no neovim.lua (osaka-jade, vibranium, impasto, verdigris, lapis, mosaic, kintsugi and 12 other palettes), so they get the prism.nvim palette rendered from data/templates/neovim.lua.tpl. neovim.lua is therefore NOT part of the required set: apply_theme copies the directory and the renderer fills the gaps, and the four components docs/understanding/making-your-own-theme.md:14-18 names are colors.list, theme.info and one background image")
 t.note("the 4 themes that ship a hand-authored hyprland.lua (lumon, nightfox-carbonfox, tokyonight-moon, tokyonight-night) override the generated one the same way; 2 ship no other override, so every theme's applied tree is its own files plus the rendered templates")
 
 # --------------------------------------------------------------------------
@@ -756,10 +756,10 @@ t.eq("and that number is 14", "14", PAL_COUNT[0] if PAL_COUNT else "")
 t.note("a palette names one background and one foreground and nothing above or below them: the templates ramp every shade off those two with |pop= and |dim=, so a palette needs the 11 color families, accent, and one key each for background and foreground. 14 rather than the 26 the ladders used to cost")
 
 # --------------------------------------------------------------------------
-# the required color set, derived from default/themed/*.tpl
+# the required color set, derived from data/templates/*.tpl
 # --------------------------------------------------------------------------
 
-t.section("the required color set, derived from default/themed/*.tpl")
+t.section("the required color set, derived from data/templates/*.tpl")
 _suffixes = set(re.findall(r'endsWith\(baseKey, "(_[a-z0-9]+)"\)', read_text(THEME_ENGINE)))
 SUFFIXES = c_sort_u(_suffixes)
 SUFFIXES_STR = " ".join(SUFFIXES)
@@ -827,7 +827,7 @@ for tok in here_lines(join_lines(TEMPLATE_TOKENS)):
 t.eq("every placeholder in every template resolves to a palette key", "", UNRESOLVED)
 t.count("and the 22 shipped templates hold 181 distinct color placeholders",
         "181", str(TOKENS_N))
-t.count("default/themed/ holds 23 templates, the whole render set", "23",
+t.count("data/templates/ holds 23 templates, the whole render set", "23",
         str(len(TPL_NAMES)) if TPL_NAMES else "1")
 t.contains("and the renderer globs that set rather than naming it",
            'for tpl in "$tpl_dir"/*.tpl; do', read_text(THEME_TEMPLATES))
@@ -1250,7 +1250,7 @@ t.note("lush is the smallest shipped theme: colors.list, theme.info and one wall
 
 t.section("the index: there is no manifest, the two listings derive from the directory")
 _manifest_hits = 0
-for _root in (os.path.join(VIBRANIUM_DIR, "default"), os.path.join(VIBRANIUM_DIR, "config")):
+for _root in (os.path.join(VIBRANIUM_DIR, "data/hypr"), os.path.join(VIBRANIUM_DIR, "data/templates"), os.path.join(VIBRANIUM_DIR, "data/skel/config")):
     for _rel, _full in _walk_regular_files(_root):
         if not _rel.rsplit("/", 1)[-1].endswith(
                 (".json", ".jsonc", ".txt", ".list", ".toml")):

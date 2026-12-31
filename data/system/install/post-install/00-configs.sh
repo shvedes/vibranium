@@ -14,23 +14,29 @@ mkdir -p "$HOME/.local/state/vibranium"
 apps_dir="$HOME/.local/share/applications"
 mkdir -p "$apps_dir"
 
-for entry in "$VIBRANIUM"/config/*; do
+for entry in "$VIBRANIUM"/data/skel/config/*; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$HOME/.config/${entry##*/}"
 done
 
-for entry in "$VIBRANIUM"/config/.*; do
+for entry in "$VIBRANIUM"/data/skel/config/.*; do
 	base="${entry##*/}"
 	[[ "$base" == "." || "$base" == ".." ]] && continue
 	helpers::copy "$entry" "$HOME/$base"
 done
 
-for entry in "$VIBRANIUM"/extras/local/bin/*; do
+mkdir -p "$HOME/.config/systemd/user"
+for entry in "$VIBRANIUM"/data/system/systemd/user/*; do
+	[[ -e "$entry" ]] || continue
+	helpers::copy "$entry" "$HOME/.config/systemd/user/${entry##*/}"
+done
+
+for entry in "$VIBRANIUM"/data/system/extras/local/bin/*; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$HOME/.local/bin/${entry##*/}"
 done
 
-for entry in "$VIBRANIUM"/applications/*.desktop; do
+for entry in "$VIBRANIUM"/data/skel/applications/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$apps_dir/${entry##*/}"
 done
@@ -38,12 +44,12 @@ done
 # Custom entries install unconditionally; TryExec names the backing
 # executable, so the entry is ready once the tool is installed and the
 # launcher hides it until then.
-for entry in "$VIBRANIUM"/applications/custom/*.desktop; do
+for entry in "$VIBRANIUM"/data/skel/applications/custom/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$apps_dir/${entry##*/}"
 done
 
-for entry in "$VIBRANIUM"/applications/hidden/*.desktop; do
+for entry in "$VIBRANIUM"/data/skel/applications/hidden/*.desktop; do
 	[[ -e "$entry" ]] || continue
 	helpers::copy "$entry" "$apps_dir/${entry##*/}"
 done

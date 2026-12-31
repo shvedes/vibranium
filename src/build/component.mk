@@ -53,10 +53,11 @@ LIB_DIR ?= $(BUILD_DIR)/lib
 OBJ_DIR ?= $(BUILD_DIR)/obj
 # Read the single-source path homes; the fallback keeps synthetic test
 # component trees (which copy only component.mk) on the baseline layout.
-VB_PATH_CONF := $(NATIVE_ROOT)/../default/path-constants.conf
+VB_PATH_CONF := $(NATIVE_ROOT)/../tools/path-constants.conf
 VB_PATH_VAL = $(shell awk -F= -v k="$(1)" '$$1==k {print $$2; exit}' '$(VB_PATH_CONF)' 2>/dev/null)
 VB_COMMON_QML := $(or $(VB_PATH_VAL,COMMON_QML),qml/Vibranium/Common)
 VB_SHELL_ASSETS := $(or $(VB_PATH_VAL,SHELL_ASSETS),shell/assets)
+VB_SYSTEMD_USER := $(or $(VB_PATH_VAL,DATA_SYSTEMD_USER),data/system/systemd/user)
 VB_ICON_ASSETS_SRC := $(NATIVE_ROOT)/../$(VB_SHELL_ASSETS)/icons
 VB_ASSET_STAGE := $(BUILD_DIR)/share/vibranium/icons
 
@@ -237,13 +238,13 @@ fingerprint build-fingerprint:
 		[ -f "$$svc" ] || continue; \
 		unit=$$(sed -n 's/^SystemdService=//p' "$$svc" | head -n 1); \
 		[ -n "$$unit" ] || continue; \
-		for candidate in '$(NATIVE_ROOT)/../config/systemd/user/'"$$unit" '$(COMPONENT_DIR)'/share/"$$unit"; do \
+		for candidate in '$(NATIVE_ROOT)/../$(VB_SYSTEMD_USER)/'"$$unit" '$(COMPONENT_DIR)'/share/"$$unit"; do \
 			[ -f "$$candidate" ] || continue; \
 			printf '%s %s\n' "$${candidate##*/}" "$$(sha256sum < "$$candidate" | cut -d' ' -f1)"; \
 			case "$$unit" in \
 				*.service) \
 					path_unit="$${unit%.service}.path"; \
-					for candidate in '$(NATIVE_ROOT)/../config/systemd/user/'"$$path_unit" '$(COMPONENT_DIR)'/share/"$$path_unit"; do \
+					for candidate in '$(NATIVE_ROOT)/../$(VB_SYSTEMD_USER)/'"$$path_unit" '$(COMPONENT_DIR)'/share/"$$path_unit"; do \
 						[ -f "$$candidate" ] || continue; \
 						printf '%s %s\n' "$${candidate##*/}" "$$(sha256sum < "$$candidate" | cut -d' ' -f1)"; \
 						break; \

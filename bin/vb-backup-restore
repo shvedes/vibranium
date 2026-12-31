@@ -56,7 +56,7 @@ _list_aligned() {
   done
 }
 
-source "$VIBRANIUM/install/helpers/05-backup.sh"
+source "$(vb::asset install)/helpers/05-backup.sh"
 
 # helpers::backup_restore uses helpers::log::* from 00-logs.sh, whose
 # installer logger emits colored [*] markers. Interactive runs replace
@@ -67,7 +67,7 @@ if [[ -t 0 ]]; then
   helpers::log::success() { echo "[${0##*/}] Success: $*"; }
   helpers::log::error() { echo "[${0##*/}] Error: $*" >&2; }
 else
-  source "$VIBRANIUM/install/helpers/00-logs.sh"
+  source "$(vb::asset install)/helpers/00-logs.sh"
 fi
 
 while [[ $# -gt 0 ]]; do

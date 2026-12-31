@@ -53,7 +53,7 @@ done < <(
 )
 
 # Launch default startup hooks asynchronously.
-HOOKS=("$VIBRANIUM"/default/hooks/startup/*.sh)
+HOOKS=("$(vb::asset default/hooks)"/startup/*.sh)
 
 if ((${#HOOKS[@]} > 0)); then
   # Each hook runs in a detached Bash process; completion order and exit status

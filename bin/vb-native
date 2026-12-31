@@ -64,12 +64,12 @@ declare -A COMPONENT_SRC_DIR=()
 declare -A COMPONENT_ROOT=()
 declare -A COMPONENT_EXECUTABLES_OF=()
 
-# Single-source path homes from default/path-constants.conf; defaults keep a
+# Single-source path homes from tools/path-constants.conf; defaults keep a
 # standalone copied vb-native working without it.
-declare -A VB_PATHS=([COMMANDS_LEGACY]=bin [DEFAULT_HYPR]=default/hypr [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
-_vb_path_conf="$_NATIVE_SCRIPT_DIR/../default/path-constants.conf"
+declare -A VB_PATHS=([COMMANDS_LEGACY]=bin [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
+_vb_path_conf="$_NATIVE_SCRIPT_DIR/../tools/path-constants.conf"
 if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
-readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" default/themed "${VB_PATHS[DEFAULT_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
+readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
 
 _say() {
 	printf '%s\n' "$*"
@@ -899,7 +899,7 @@ _stage_qml() {
 #                                      .in suffix dropped (clipboard/daemon)
 #   share/systemd/user/<unit>          the unit a D-Bus file names in
 #                                      SystemdService=, and a sibling .path
-#                                      unit, from config/systemd/user or
+#                                      unit, from data/system/systemd/user or
 #                                      shipped in share/ itself
 #   share/applications/*.desktop
 #   share/xdg-desktop-portal/portals/*.portal
@@ -936,7 +936,7 @@ _stage_share() {
 		if [[ "$kind" == dbus-1/services ]]; then
 			unit=$(sed -n 's/^SystemdService=//p' "$file" | head -n 1)
 			if [[ -n "$unit" ]]; then
-				for candidate in "${COMPONENT_ROOT[$id]}/config/systemd/user/$unit" "$source/$unit"; do
+				for candidate in "${COMPONENT_ROOT[$id]}/${VB_PATHS[DATA_SYSTEMD_USER]}/$unit" "$source/$unit"; do
 					[[ -f "$candidate" ]] || continue
 					if [[ ! -e "$stage/share/systemd/user/$unit" ]]; then
 						mkdir -p "$stage/share/systemd/user"
@@ -944,7 +944,7 @@ _stage_share() {
 					fi
 					path_unit="${unit%.service}.path"
 					if [[ "$path_unit" != "$unit" ]]; then
-						for candidate in "${COMPONENT_ROOT[$id]}/config/systemd/user/$path_unit" "$source/$path_unit"; do
+						for candidate in "${COMPONENT_ROOT[$id]}/${VB_PATHS[DATA_SYSTEMD_USER]}/$path_unit" "$source/$path_unit"; do
 							[[ -f "$candidate" ]] || continue
 							if [[ ! -e "$stage/share/systemd/user/$path_unit" ]]; then
 								cp --reflink=auto -- "$candidate" "$stage/share/systemd/user/$path_unit" || return 1

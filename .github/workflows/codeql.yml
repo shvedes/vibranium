@@ -3,7 +3,7 @@
 # Only the languages this repository actually uses are in the matrix: Actions,
 # C/C++, JavaScript/TypeScript (the QML script libraries), and Python. Go and
 # Rust are absent because their only files here are nvim templates under
-# config/, not project code. Every configured language runs the
+# data/skel/config/, not project code. Every configured language runs the
 # `security-and-quality` query suite, which contains all of `security-extended`
 # plus maintainability and reliability checks.
 # C/C++ is analyzed from a real compile of the native components instead of

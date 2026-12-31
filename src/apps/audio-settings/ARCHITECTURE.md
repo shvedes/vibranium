@@ -133,7 +133,7 @@ In the standalone GUI the backend runs in-process on a dedicated worker `QThread
 
 The equalizer DSP runs separately in the `vibranium-equalizer` systemd user unit. Following a shell reload, the previous curve remains active until the audio coordinator (or the mixer's read-only graph observation before the coordinator starts) adopts the running chain. The coordinator is the only equalizer writer.
 
-Equalizer state and preset formats and paths are unchanged from the command-based implementation, so no file migration is required. `libpipewire` is explicitly listed in `install/vb-base.pkgs`; migration `1797500000` provisions it on existing installations.
+Equalizer state and preset formats and paths are unchanged from the command-based implementation, so no file migration is required. `libpipewire` is explicitly listed in `data/system/install/vb-base.pkgs`; migration `1797500000` provisions it on existing installations.
 
 If the backend is unavailable, the bridge exposes its build hint. Shell-hosted mixer rows retain shared levels, while routing, profile and graph mutations are rejected with reasons.
 
@@ -198,7 +198,7 @@ fresh profile or with the equalizer off, and its own idle timer gates
 lifetime. `vb-audio-coordinator --needed` exits 0 when
 saved EQ is enabled with an output or the manifest-verified publication has
 `shell.audio.loopback=true`, without taking the writer lock or writing.
-`install/post-install/20-systemd.sh` enables `vibranium-audio` and
+`data/system/install/post-install/20-systemd.sh` enables `vibranium-audio` and
 `vibranium-audio.path` for new installs. Migration `1798900000` verifies the
 generation links, reloads the manager and bus, enables both units, closes a
 running Audio Settings mixer with `GracefulClose` (waiting up to 10 s for
