@@ -858,11 +858,10 @@ if wait_observed false false 0; then
 else
   t_no "Reconcile and the watcher adopt a valid changed publication" "$(get_state_json)"
 fi
-# 50 rapid replacements inside 5 s; the last valid intent wins.
+# 50 rapid replacements inside 5 s in one process; the last valid intent wins.
 TOGGLE_START="$(date +%s%N)"
-for i in $(seq 0 49); do
-  if (( i % 2 == 0 )); then write_pub false; else write_pub true; fi
-done
+PY="${PY:-python3}"
+"$PY" "$FIX" write-publication-series "$PUB" 50
 TOGGLE_END="$(date +%s%N)"
 if (( (TOGGLE_END - TOGGLE_START) < 5000000000 )); then
   t_ok "50 rapid publication replacements complete within 5 s" ""

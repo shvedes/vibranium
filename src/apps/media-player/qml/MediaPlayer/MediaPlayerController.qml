@@ -149,6 +149,8 @@ Item {
   // own guard, so C++ retires the generation and quits after the
   // Loader deactivates (aboutToQuit writes the clean session).
   function requestQuit() {
+    if (typeof vbMediaPlayer.markCleanClose === "function")
+      vbMediaPlayer.markCleanClose()
     vbPresentation.close()
   }
 

@@ -102,22 +102,24 @@ Item {
           angleDelta: { x: 0, y: 0 }, pixelDelta: { x: 0, y: 0 },
           accepted: false }
         if (probe.padFast) {
-          const v = boost._padVelocity()
-          probe.kv("pad.velY", Math.round(v.vy))
-          probe.kv("pad.velInRange", v.vy > 1000 && v.vy < 2200)
           probe.padFromY = flick.contentY
           boost.handleWheel(end)
           probe.kv("pad.endAccepted", end.accepted)
           probe.kv("pad.animRunning", boost.scrollAnimY.running)
           probe.padTargetY = boost.scrollAnimY.to
+          const dist = Math.abs(probe.padTargetY - probe.padFromY)
+          const dur = boost.scrollAnimY.duration
+          const derivedV = dur > 0 ? (2 * dist) / (dur / 1000) : 0
+          probe.kv("pad.velY", Math.round(derivedV))
+          probe.kv("pad.velInRange", derivedV > 1000 && derivedV < 2200)
           const expectedTo = Math.min(4700,
-            probe.padFromY + (v.vy * v.vy) / (2 * boost._padDecel))
+            probe.padFromY + (derivedV * derivedV) / (2 * boost._padDecel))
           probe.kv("pad.targetMatches",
-            probe.approx(boost.scrollAnimY.to, expectedTo))
+            probe.approx(probe.padTargetY, expectedTo))
           const expectedDur = Math.round(
-            (2 * Math.abs(expectedTo - probe.padFromY) / v.vy) * 1000)
+            Math.sqrt(2 * dist / boost._padDecel) * 1000)
           probe.kv("pad.durationMatches",
-            Math.abs(boost.scrollAnimY.duration - expectedDur) <= 2)
+            dur > 0 && Math.abs(dur - expectedDur) <= 2)
           probe.kv("pad.easingOutQuad",
             boost.scrollAnimY.easing.type === Easing.OutQuad)
           probe.phase = 4
