@@ -12,6 +12,8 @@ MediaPlayerShortcuts 1.0 MediaPlayerShortcuts.qml
 MediaPlayerDialogButton 1.0 MediaPlayerDialogButton.qml
 MediaPlayerWelcome 1.0 MediaPlayerWelcome.qml
 MediaPlayerOverlays 1.0 MediaPlayerOverlays.qml
+MediaPlayerViewport 1.0 MediaPlayerViewport.qml
+MediaPlayerImageStage 1.0 MediaPlayerImageStage.qml
 MediaPlayerAnnotations 1.0 MediaPlayerAnnotations.qml
 MediaPlayerCropOverlay 1.0 MediaPlayerCropOverlay.qml
 MediaPlayerEditPanel 1.0 MediaPlayerEditPanel.qml

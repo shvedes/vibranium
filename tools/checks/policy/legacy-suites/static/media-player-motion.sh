@@ -12,7 +12,6 @@
 # empty (tests/shell/README.md), so there is no screen to attach the window to
 # and no probe can construct it. Every assertion below is therefore a static
 # read of the real source; each names that limitation where it is made.
-
 source "$VB_REPO_ROOT/tests/shell/lib/lib.sh"
 source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
@@ -85,6 +84,7 @@ WELCOME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcome
 OVERLAYS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerOverlays.qml"; OVERLAYS_SRC="$(<"$OVERLAYS")"
 CHROME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerChrome.qml"; CHROME_SRC="$(<"$CHROME")"
 CHROME_INSTANCE="$(awk '/MediaPlayerChrome \{/{flag=1} flag{print} flag&&/^      \}/{exit}' "$WINDOW")"
+VIEWPORT="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerViewport.qml"; VIEWPORT_SRC="$(<"$VIEWPORT")"; STAGE="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerImageStage.qml"; STAGE_SRC="$(<"$STAGE")"; VIEW_MATH="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/ViewMath.js"; VIEW_MATH_SRC="$(<"$VIEW_MATH")"; SPLIT_SRC="$SRC$VIEWPORT_SRC$STAGE_SRC$VIEW_MATH_SRC"
 
 t_section "the holder exposes one gate read from the global switch"
 t_contains "the holder declares animOn from MotionPolicy" "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
@@ -101,7 +101,7 @@ UNGUARDED="$(awk '
 ' "$WINDOW")"
 t_eq "every viewer Behavior is gated by motion policy" "" "$UNGUARDED"
 t_contains "a file switch fades the incoming picture" "property NumberAnimation photoFade: NumberAnimation" "$SRC"
-t_contains "still photos use the non-blocking decoder" "id: staticImage" "$SRC"
+t_contains "still photos use the non-blocking decoder" "id: staticImage" "$STAGE_SRC"
 t_contains "only GIF takes the animated loader" 'readonly property bool isAnimated: /\.gif$/i.test(root.currentFileName)' "$SRC"
 t_contains "the switch latch is rechecked after the source assignment" "root._noteSwitchLanded()" "$SRC"
 PHOTO_FADE_BLOCK="$(awk '/property NumberAnimation photoFade/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$WINDOW")"
@@ -252,24 +252,24 @@ t_contains "the dock width animates on the policy clock" \
 t_contains "the dock animation is gated by MotionPolicy" \
   "enabled: root.animOn" "$SRC"
 t_contains "the viewport follows the animated dock width" \
-  "anchors.rightMargin: root.editDockWidth" "$SRC"
+  "anchors.rightMargin: root.holder.editDockWidth" "$VIEWPORT_SRC"
 t_contains "the viewport follows the animated info width" \
-  "anchors.leftMargin: root.infoDockWidth" "$SRC"
+  "anchors.leftMargin: root.holder.infoDockWidth" "$VIEWPORT_SRC"
 t_not_contains "the viewport no longer reserves bar bands" \
   "anchors.topMargin: root.topBarH
         anchors.bottomMargin: root.statusBarH" "$SRC"
 
 t_section "the image reflows with both docks while edit navigation stays live"
 t_contains "the pan surface only exists once a file is open" \
-  'visible: root.hasFile && !root.isMedia && !root.cropActive' "$SRC"
+  'visible: root.holder.hasFile && !root.holder.isMedia && !root.holder.cropActive' "$VIEWPORT_SRC"
 t_contains "the pan surface is disabled on the welcome screen" \
-  'enabled: root.hasFile && !root.isMedia && !root.cropActive' "$SRC"
+  'enabled: root.holder.hasFile && !root.holder.isMedia && !root.holder.cropActive' "$VIEWPORT_SRC"
 t_contains "middle drag pans even while a markup tool owns the left button" \
-  'acceptedButtons: Qt.MiddleButton' "$SRC"
+  'acceptedButtons: Qt.MiddleButton' "$VIEWPORT_SRC"
 t_contains "left-button panning is limited to the Move tool while editing" \
-  'moveTool ? Qt.LeftButton | Qt.RightButton : Qt.NoButton' "$SRC"
+  'moveTool ? Qt.LeftButton | Qt.RightButton : Qt.NoButton' "$VIEWPORT_SRC"
 t_contains "the annotation surface yields the pointer to Move" \
-  'interactive: root.editMode && !root.exportBusy && !root.cropActive' "$SRC"
+  'interactive: root.holder.editMode && !root.holder.exportBusy && !root.holder.cropActive' "$STAGE_SRC"
 t_contains "entering edit glides the pan back" "root._animatePanToZero()" "$SRC"
 t_contains "entering edit returns to fit" "root.fitToWindow = true" "$SRC"
 t_contains "the fit reserves chrome only while it is pinned" \
@@ -291,31 +291,31 @@ t_contains "the fit scale tracks both moving bands" \
 t_contains "the scale tracks the bottom band as well" \
   "Math.abs(root.fitBottom - root.fitBottomTarget) > 0.5" "$SRC"
 t_contains "the picture fits the uncovered height" \
-  "viewport.height - root.fitTop - root.fitBottom" "$SRC"
+  "root.viewport.height - root.holder.fitTop - root.holder.fitBottom" "$STAGE_SRC"
 t_contains "the raster fits the padded uncovered box" \
-  "Math.min(img.fitW / bw, img.fitH / bh)" "$SRC"
+  "Math.min(fitW / box.ew, fitH / box.eh)" "$VIEW_MATH_SRC"
 t_contains "the vector fits the padded uncovered box" \
-  "Math.min(img.fitW / ew, img.fitH / eh)" "$SRC"
+  "return fitScale(vw, vh, fitW, fitH, viewportW, degrees)" "$VIEW_MATH_SRC"
 t_contains "automatic fit leaves a canvas gap" \
   "readonly property int fitPad: root.fullscreen ? 0 : 24" "$SRC"
 t_contains "the gap comes off both fit axes" \
-  "fitFreeH - 2 * root.fitPad" "$SRC"
+  "fitFreeH - 2 * root.holder.fitPad" "$STAGE_SRC"
 t_contains "and off the fit width" \
-  "viewport.width - 2 * root.fitPad" "$SRC"
+  "root.viewport.width - 2 * root.holder.fitPad" "$STAGE_SRC"
 t_contains "the picture is centred in the uncovered band" \
-  "y: img.fitCenterY - height / 2" "$SRC"
+  "y: img.fitCenterY - height / 2" "$STAGE_SRC"
 t_contains "the zoom anchor shares that centre" \
-  "root._zoomAnchorY - img.fitCenterY" "$SRC"
+  "y: anchorY - fitCenterY - scale * (localX * s + localY * c)" "$VIEW_MATH_SRC"
 t_contains "the image keeps its live pan in the position" \
-  "x: viewport.width / 2 - width / 2 + img.panLiveX" "$SRC"
+  "x: root.viewport.width / 2 - width / 2 + img.panLiveX" "$STAGE_SRC"
 t_contains "an idle view uses the committed pan" \
-  ": root.panX" "$SRC"
+  ": root.holder.panX" "$STAGE_SRC"
 t_contains "the context menu maps the pointer into content space" \
-  "const p = mapToItem(content, mouse.x, mouse.y)" "$SRC"
+  "const p = mapToItem(root.content, mouse.x, mouse.y)" "$VIEWPORT_SRC"
 t_contains "an edited picture owns no context menu" \
   "if (!root.hasFile || root.hasEdits()) return" "$SRC"
 t_contains "unsupported drops warn before release" \
-  'text: dropZone.supported ? "Drop to open" : "Unsupported file"' "$SRC"
+  'text: dropZone.supported ? "Drop to open" : "Unsupported file"' "$VIEWPORT_SRC"
 t_contains "the pan reset is a motion-policy animation" \
   "property ParallelAnimation panResetAnim" "$SRC"
 ZOOM_BLOCK="$(awk '/function _zoomStep\(/ { inside = 1 } inside { print } inside && /^  }/ { exit }' "$WINDOW")"
@@ -328,16 +328,16 @@ t_contains "cursor anchoring depends on a valid pointer position at any scale" \
 t_contains "crop refuses every zoom while it owns the view" \
   "if (root.cropActive) return" "$ZOOM_BLOCK"
 t_contains "wheel zoom-out keeps the same cursor anchor as zoom-in" \
-  "root._zoomStep(delta > 0 ? 1 : -1, wheel.x, wheel.y)" "$SRC"
+  "root.holder._zoomStep(delta > 0 ? 1 : -1, wheel.x, wheel.y)" "$VIEWPORT_SRC"
 t_contains "wheel zoom-out also keeps its anchor while marking up a photo" \
-  "root.zoomOut(anchorX, anchorY)" "$SRC"
+  "root.holder.zoomOut(anchorX, anchorY)" "$STAGE_SRC"
 t_contains "the pan is derived from the animated scale, not tweened separately" \
-  "readonly property real panLiveX" "$SRC"
+  "readonly property real panLiveX: root.holder._zoomAnchored" "$STAGE_SRC"
 t_not_contains "no second pan tween remains" "zoomPanAnim" "$SRC"
 t_contains "the annotation canvas forwards the wheel to the viewer" \
   "root.zoomStepped(wheel.angleDelta.y > 0 ? 1 : -1, p.x, p.y)" "$ANN_SRC"
 t_contains "the window handles that step" \
-  "onZoomStepped: function(direction, anchorX, anchorY)" "$SRC"
+  "onZoomStepped: function(direction, anchorX, anchorY) {" "$STAGE_SRC"
 NAV_GATE="$(grep -A2 'readonly property bool canStepFile:' "$WINDOW")"
 t_contains "the arrow gate requires multiple files and excludes annotation sessions" \
   "root.folderModel.count > 1 && !root.annotateSession" "$NAV_GATE"
@@ -377,13 +377,13 @@ t_contains "the slide clock marks its file switch" \
   "root.loadIndex(index, true)" "$SRC"
 t_contains "the outgoing geometry is captured before resetting the view" \
   "x: img.x, y: img.y, width: img.width," "$SRC"
-t_contains "the crossfade owns the outgoing frame" "id: slideCrossfade" "$SRC"
+t_contains "the crossfade owns the outgoing frame" "id: slideCrossfade" "$STAGE_SRC"
 t_contains "outgoing opacity follows the incoming reveal" \
-  "opacity: root._slideFrom !== null ? 1 - root.photoReveal : 0" "$SRC"
+  "opacity: root.holder._slideFrom !== null ? 1 - root.holder.photoReveal : 0" "$STAGE_SRC"
 t_contains "the copy keeps the outgoing scale" \
-  'scale: root._slideFrom?.scale ?? img.scale' "$SRC"
+  'scale: root.holder._slideFrom?.scale ?? img.scale' "$STAGE_SRC"
 t_contains "the incoming shadow waits too" \
-  "visible: root.hasFile && !root._switchingFile" "$SRC"
+  "visible: root.holder.hasFile && !root.holder._switchingFile" "$STAGE_SRC"
 t_not_contains "the image switch never waits for Info metadata" \
   "!root.infoSettled" "$SRC"
 t_contains "the path change clears the panel before the probe answers" \
@@ -450,14 +450,14 @@ t_contains "the visible angle is separate" \
 t_contains "the rotation tween is gated by the motion policy" \
   "enabled: root.animOn && !root._rotationSnap" "$SRC"
 t_contains "the picture paints the animated angle" \
-  "rotation: root.rotationAnim" "$SRC"
+  "rotation: root.holder.rotationAnim" "$STAGE_SRC"
 t_contains "the annotation surface follows the same angle" \
-  "imageRotation: root.rotationAnim" "$SRC"
+  "imageRotation: root.holder.rotationAnim" "$STAGE_SRC"
 t_contains "fit uses the animated footprint" \
-  "const a = root.rotationAnim * Math.PI / 180" "$SRC"
+  "const a = degrees * Math.PI / 180" "$VIEW_MATH_SRC"
 
 t_section "the toolbar keeps its edit and persistence contracts"
-t_contains "the edit toggle is active in edit mode" "active: root.editMode" "$SRC"
+t_contains "the edit toggle is active in edit mode" "active: root.holder.editMode" "$STAGE_SRC"
 t_contains "the active toggle consumes the accent" \
   'colorKey: parent.active ? "accent" : "foreground_0"' "$CHROME_SRC"
 t_not_contains "the old Edit/Done text button is gone" \
@@ -540,7 +540,7 @@ t_contains "the window derives the plate scale" \
 t_contains "the window grabs the blurred plate once" \
   "blurPlate.grabToImage(function(result)" "$SRC"
 t_contains "the screen layer receives the plate" \
-  "blurPlateSource: root.blurPlateUrl" "$SRC"
+  "blurPlateSource: root.holder.blurPlateUrl" "$STAGE_SRC"
 t_contains "the export draws the plate before the ink" \
   "plateK" "$IMAGEWORKER_SRC"
 t_contains "the export clips each blur region" \
@@ -626,13 +626,13 @@ t_contains "Orientation Reset is disabled at the default view" \
 t_contains "the window tells the panel when the view changed" \
   "panel.viewModified = Qt.binding(() => root.viewModified)" "$SRC"
 t_contains "the picture host uses its own cropped extent" \
-  "width: img.viewW" "$SRC"
+  "width: img.viewW" "$STAGE_SRC"
 t_not_contains "the picture host does not read a window-level view size" \
   "width: root.viewW" "$SRC"
 t_contains "the raster keeps its natural implicit size" \
-  "width: root.isVector ? img.sourceW : implicitWidth" "$SRC"
+  "width: root.holder.isVector ? img.sourceW : implicitWidth" "$STAGE_SRC"
 t_contains "the view falls back to the painted raster width" \
-  "paintedWidth > 0 ? paintedWidth : sourceW" "$SRC"
+  "paintedWidth > 0 ? paintedWidth : sourceW" "$STAGE_SRC"
 t_contains "the dock dims while the picture loads" \
   "panel.loading = Qt.binding(() => root._switchingFile)" "$SRC"
 t_contains "the dock has a blocking loading veil" \
@@ -656,7 +656,7 @@ t_eq "adjust, markup and orientation dim in crop and export modes" "3" \
 t_eq "all three crop/export-inert groups are disabled" "3" \
   "$(grep -c 'enabled: !root.cropActive && !root.busy' "$PANEL")"
 t_contains "the crop overlay lives in the image transform host" \
-  "MediaPlayerCropOverlay {" "$SRC"
+  "MediaPlayerCropOverlay {" "$STAGE_SRC"
 t_contains "the crop mesh spans the image, not the frame" \
   "x: root.width * (index + 1) / 16" "$CROP_SRC"
 t_not_contains "the crop mesh does not read the frame width" \
@@ -679,11 +679,11 @@ t_contains "each grab point owns its pointer surface" \
 t_contains "the grab surface matches the region selector's pattern" \
   "preventStealing: true" "$CROP_SRC"
 t_contains "the crop layer sits above the annotation surface" \
-  "id: cropLayer" "$SRC"
+  "id: cropLayer" "$STAGE_SRC"
 t_contains "the crop layer mirrors the picture transform" \
   "scale: img.scale" "$SRC"
-ANNOTATIONS_LINE="$(grep -n 'id: annotations' "$WINDOW" | head -1 | cut -d: -f1)"
-CROP_LAYER_LINE="$(grep -n 'id: cropLayer' "$WINDOW" | head -1 | cut -d: -f1)"
+ANNOTATIONS_LINE="$(grep -n 'id: annotations' "$STAGE" | head -1 | cut -d: -f1)"
+CROP_LAYER_LINE="$(grep -n 'id: cropLayer' "$STAGE" | head -1 | cut -d: -f1)"
 t_eq "the crop dim is declared after the ink so it covers it" "true" \
   "$([ -n "$ANNOTATIONS_LINE" ] && [ -n "$CROP_LAYER_LINE" ] && [ "$CROP_LAYER_LINE" -gt "$ANNOTATIONS_LINE" ] && echo true || echo false)"
 t_contains "applying crop shifts the document origin" \
@@ -816,7 +816,7 @@ t_contains "the drag threshold matches the volume lane" \
 
 t_section "fit is removed and rotation owns its own toolbar group"
 t_contains "the zoom group still exists" 'tip: "Zoom out (-)"' "$CHROME_SRC"
-t_contains "toolbar buttons have room between them" "spacing: 5" "$SRC"
+t_contains "toolbar buttons have room between them" "spacing: 5" "$VIEWPORT_SRC"
 t_contains "the toolbar waits for a decoded image" \
   'readonly property bool imageLoaded: root.hasFile' "$SRC"
 t_contains "zoom out waits for that image" \
@@ -854,9 +854,9 @@ t_contains "the bottom of the range is 10 percent" \
 t_contains "a zoom step starts from the live scale" \
   "const from = root.viewScale" "$SRC"
 t_contains "zooming back out returns toward the same fit" \
-  ": Math.max(from / root.zoomStep, floor)" "$SRC"
+  ": Math.max(from / step, floor)" "$VIEW_MATH_SRC"
 t_contains "the out floor never rises above a very large fit" \
-  "const floor = Math.min(root.zoomMinimum, img.fitScale)" "$SRC"
+  "const floor = Math.min(minimum, fit)" "$VIEW_MATH_SRC"
 t_contains "crop starts one zoom step below the fit" \
   "root.zoomFactor = Math.max(0.000001, img.fitScale / root.zoomStep)" "$SRC"
 t_contains "landing on the fit restores the fit mode" \
@@ -864,7 +864,7 @@ t_contains "landing on the fit restores the fit mode" \
 t_contains "the fit mode returns only with the image centred" \
   "Math.abs(root.panX) > 0.5" "$SRC"
 t_contains "a pan that returns to centre also settles" \
-  "if (moved) root._settleFitMode()" "$SRC"
+  "if (moved) root.holder._settleFitMode()" "$VIEWPORT_SRC"
 t_contains "pan offsets also count" \
   "Math.abs(root.panX) > 0.5" "$SRC"
 t_contains "the reset button reads that gate" \
@@ -872,9 +872,9 @@ t_contains "the reset button reads that gate" \
 
 t_section "zoom and reset share one animated scale"
 t_contains "the displayed scale owns a Behavior" "Behavior on viewScale" "$SRC"
-t_contains "the image paints the displayed scale" "scale: root.viewScale" "$SRC"
+t_contains "the image paints the displayed scale" "scale: root.holder.viewScale" "$STAGE_SRC"
 t_contains "the annotation surface follows the displayed scale" \
-  "viewScale: root.viewScale" "$SRC"
+  "viewScale: root.holder.viewScale" "$STAGE_SRC"
 t_contains "a turn returns the view to fit" "function _rotateBy(delta)" "$SRC"
 t_contains "a turn glides the pan home" \
   "root._animatePanToZero()" "$SRC"
@@ -893,9 +893,9 @@ t_contains "the shadow follows the image x" "x: img.x" "$SRC"
 t_contains "the shadow follows the image rotation" "rotation: img.rotation" "$SRC"
 t_contains "the shadow follows the image zoom" "scale: img.scale" "$SRC"
 t_contains "the shadow sits between the backdrop and the picture" \
-  "Between the backdrop and the picture" "$SRC"
+  "Between the backdrop and the picture" "$STAGE_SRC"
 t_contains "the shadow no longer drops behind the backdrop" \
-  "z: 0" "$SRC"
+  "z: 0" "$STAGE_SRC"
 
 
 t_section "the side docks cast their own edge shadows"
@@ -1258,7 +1258,7 @@ t_not_contains "no handler reads the stale exitCode property" \
 t_contains "the welcome screen rechecks the clipboard on activation" \
   "if (!root.hasFile) root.refreshClipboard()" "$SRC"
 t_contains "the welcome column sits above the view pointer surface" \
-  "          z: 2" "$SRC"
+  "  z: 2" "$VIEWPORT_SRC"
 t_contains "the title and subtitle are one tight group" \
   "    spacing: 4" "$WELCOME_SRC"
 t_contains "Ctrl+V asks for a clipboard image" \
@@ -1497,7 +1497,7 @@ t_contains "the row still warms its neighbours" \
 t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" "$(cat "$WINDOW" "$STRIP" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" | grep -c 'MediaPlayerThumbnailImage {')"
 t_eq "the shared thumbnail type enables the pixmap cache" "1" "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
 t_contains "the split thumbnail cards read the window's queue" "queue: root.thumbnails" "$SRC"
-SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^            }/ { exit }' "$WINDOW")"
+SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^      }/ { exit }' "$STAGE")"
 t_contains "the bounded outgoing slide stays out of the pixmap cache" \
   "cache: false" "$SLIDE_PICTURE"
 t_contains "the strip casts its own edge shadow" \
@@ -1545,7 +1545,7 @@ t_section "zoom is one anchored motion, not scale then correction"
 t_contains "the wheel anchor is captured in image space" \
   "function _beginZoomAnchor(px, py, atScale)" "$SRC"
 t_contains "the pan derives from the live scale" \
-  "readonly property real panLiveX: root._zoomAnchored" "$SRC"
+  "readonly property real panLiveX: root.holder._zoomAnchored" "$STAGE_SRC"
 t_contains "the anchored pan is committed when it lands" \
   "function _zoomCommit()" "$SRC"
 t_contains "a hand on the picture commits the gesture first" \
@@ -1759,28 +1759,28 @@ t_contains "the title hover arms the crossfade" \
 
 
 t_section "the canvas ground is the picture's own blur"
-t_contains "the blurred backdrop exists behind the stage" "id: canvasBackdrop" "$SRC"
+t_contains "the blurred backdrop exists behind the stage" "id: canvasBackdrop" "$STAGE_SRC"
 t_contains "the decode is bounded to a 256px long side" \
-  "Math.max(width, height) / 256" "$SRC"
+  "Math.max(width, height) / 256" "$STAGE_SRC"
 t_contains "the blur runs on the small layer" "blurEnabled: true" "$SRC"
-t_contains "the small layer is composited up" "scale: ground.shrink" "$SRC"
+t_contains "the small layer is composited up" "scale: ground.shrink" "$STAGE_SRC"
 t_contains "the canvas blur is heavier" "blurMax: 96" "$SRC"
 t_contains "the canvas blur reaches full strength" "blur: 1.0" "$SRC"
 t_contains "the background wash keeps it subordinate" \
-  'Ui.tint("background_0", 0.64)' "$SRC"
+  'Ui.tint("background_0", 0.64)' "$STAGE_SRC"
 t_contains "the blur keeps its frame through a resize decode" \
-  "retainWhileLoading: true" "$SRC"
+  "retainWhileLoading: true" "$STAGE_SRC"
 t_contains "the backdrop waits for the matching source" \
   "String(canvasBackdrop.source) !== String(root.currentFile)" "$SRC"
 t_contains "the backdrop follows the same reveal as the picture" \
-  "opacity: (1 - root.pageShift) * root.photoOpacity" "$SRC"
+  "opacity: (1 - root.holder.pageShift) * root.holder.photoOpacity" "$STAGE_SRC"
 
 t_section "Home fades the viewer into the welcome"
 t_contains "one shift drives the fade" "property real homeShift: 0" "$SRC"
 t_contains "the page follows the shift only during a home fade" \
   "readonly property real pageShift: root._homeTransition" "$SRC"
 t_contains "the image stage fades with the page" \
-  "opacity: 1 - root.pageShift" "$SRC"
+  "opacity: 1 - root.holder.pageShift" "$STAGE_SRC"
 t_contains "the welcome fades in place" "opacity: root.holder.pageShift" "$WELCOME_SRC"
 t_contains "the welcome no longer slides in" "x: 0" "$SRC"
 t_not_contains "the stage no longer slides" \
@@ -1805,9 +1805,9 @@ t_contains "a new file cancels the delayed clear" "root._cancelHome()" "$SRC"
 
 
 t_section "video mode"
-t_contains "video is loaded on demand" 'source: Qt.resolvedUrl("VideoPlayback.qml")' "$SRC"
-t_contains "photos bypass the video loader" "active: root.isMedia && !root._homeTransition && win.visible" "$SRC"
-t_contains "video selection gates out the photo decoder" 'source: root.isMedia || root.isAnimated || root._tilesMode' "$SRC"
+t_contains "video is loaded on demand" 'source: Qt.resolvedUrl("VideoPlayback.qml")' "$VIEWPORT_SRC"
+t_contains "photos bypass the video loader" "active: root.holder.isMedia && !root.holder._homeTransition && root.holder.win.visible" "$VIEWPORT_SRC"
+t_contains "video selection gates out the photo decoder" 'source: root.holder.isMedia || root.holder.isAnimated || root.holder._tilesMode' "$STAGE_SRC"
 VIDEO_SRC="$(cat "$(dirname "$WINDOW")"/{VideoPlayback,MediaPlayerVideoTransport,MediaPlayerVideoSeekBar,MediaPlayerVideoTrimBar,MediaPlayerVideoVolumeSlider}.qml)"
 t_contains "a seek click or drag commits immediately on release" \
   "onReleased: mouse => root._commit(root.ratioAt(mouse.x))" "$VIDEO_SRC"
@@ -1816,16 +1816,16 @@ t_contains "the seek fill follows the pointer until the backend catches up" \
 t_contains "trim transforms the same seek fill" \
   "readonly property real endRatio: (1 - root.trimReveal) * root.shownRatio" "$VIDEO_SRC"
 t_contains "video controls follow the viewer's auto-hide policy" \
-  "item.autoHideControls = Qt.binding(() => !root.chromePinned)" "$SRC"
+  "item.autoHideControls = Qt.binding(() => !root.holder.chromePinned)" "$VIEWPORT_SRC"
 t_contains "video blur samples the decoded output" "sourceItem: output" "$VIDEO_SRC"
 t_contains "recent videos use the shared video preview loader" \
   "id: recentVideo" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "recent video requests follow the welcome card lifetime" \
   "requested: recentCard.previewRequested" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "the video dock is hosted above the strip at window level" \
-  "item.adjustmentDockHost = content" "$SRC"
+  "item.adjustmentDockHost = root.content" "$VIEWPORT_SRC"
 t_contains "the video dock follows the toolbar's live edge" \
-  "item.adjustmentTopInset = Qt.binding(() => root.toolbarInset)" "$SRC"
+  "item.adjustmentTopInset = Qt.binding(() => root.holder.toolbarInset)" "$VIEWPORT_SRC"
 t_contains "video mode excludes the status band" "statusbarShown: root.chromeAllowed && root.hasFile && !root.isMedia" "$SRC"
 t_contains "video exposes both effect classes" \
   "readonly property bool effectsApplied: root.hasVideo && (root.gradeApplied || root.markupApplied)" "$VIDEO_SRC"
@@ -1870,6 +1870,6 @@ t_contains "the trim save control waits for the picker" \
 t_contains "the trim reset control waits for the picker" \
   "enabled: root.trimJob === null && !root.trimPickerBusy" "$VIDEO_SRC"
 t_contains "the window binds the trim picker state" \
-  'item.trimPickerBusy = Qt.binding(() => root.pickBusy' "$SRC"
+  'item.trimPickerBusy = Qt.binding(() => root.holder.pickBusy' "$VIEWPORT_SRC"
 
 t_summary
