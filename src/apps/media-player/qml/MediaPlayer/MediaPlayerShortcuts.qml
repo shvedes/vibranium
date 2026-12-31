@@ -40,7 +40,7 @@ Item {
   }
   Shortcut {
     sequence: "Ctrl+V"
-    enabled: !root.holder.exportBusy && root.holder.dialogMode === "" && !root.annotations.textActive
+    enabled: !root.holder.exportBusy && root.holder.dialogMode === "" && root.annotations?.textActive !== true
       && !root.holder.videoMarkupTextActive && !root.holder.editMode && !root.holder.hasEdits()
     onActivated: root.holder.requestPaste()
   }
@@ -49,7 +49,7 @@ Item {
     // A focused annotation field owns the letter for its own selection;
     // the picture copy resumes when that field is not composing.
     enabled: root.holder.hasEdits() && !root.holder.cropActive && !root.holder.exportBusy
-      && !root.annotations.textActive && !root.holder.videoMarkupTextActive && root.holder.dialogMode === ""
+      && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive && root.holder.dialogMode === ""
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.copyEdited()
   }
@@ -107,7 +107,7 @@ Item {
   Shortcut {
     sequence: "I"
     enabled: root.holder.hasFile && root.holder.dialogMode === "" && !root.holder.cropActive
-      && !root.annotations.textActive && !root.holder.videoMarkupTextActive
+      && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.toggleInfo()
   }
@@ -117,7 +117,7 @@ Item {
   // keys, so the shortcut steps out while one is composing.
   Shortcut {
     sequences: ["F", "F11"]
-    enabled: root.holder.dialogMode === "" && !root.annotations.textActive && !root.holder.videoMarkupTextActive
+    enabled: root.holder.dialogMode === "" && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.toggleFullscreen()
   }
@@ -129,7 +129,7 @@ Item {
   Shortcut {
     sequence: "R"
     enabled: root.holder.hasFile && root.holder.dialogMode === "" && !root.holder.cropActive
-      && !root.annotations.textActive && !root.holder.videoMarkupTextActive
+      && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.resetViewFit()
   }
@@ -154,7 +154,7 @@ Item {
   Shortcut {
     sequence: "Home"
     enabled: root.holder.hasFile && root.holder.dialogMode === "" && !root.holder.annotateSession
-      && !root.holder.cropActive && !root.annotations.textActive && !root.holder.videoMarkupTextActive
+      && !root.holder.cropActive && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.requestHome()
   }
@@ -197,7 +197,7 @@ Item {
   Shortcut {
     sequence: "Q"
     enabled: root.holder.hasFile && root.holder.dialogMode === "" && !root.holder._homeTransition
-      && !root.annotations.textActive && !root.holder.videoMarkupTextActive
+      && root.annotations?.textActive !== true && !root.holder.videoMarkupTextActive
       && !(root.holder.editMode && root.editPanel.pickerOpen && root.editPanel.codeFocused)
     onActivated: root.holder.requestClose()
   }
@@ -239,7 +239,7 @@ Item {
     // Ctrl+H is the chrome toggle and must not select the hand on its
     // way through. Modified keys are left to the Shortcuts above.
     if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-    if (root.holder.editMode && !root.annotations.textActive) {
+    if (root.holder.editMode && root.annotations?.textActive !== true) {
       // One catalog owns the letters, their tips and the tool ids. The
       // event text is the printable key, so a layout that reports the
       // letter separately from its key code still selects the tool.

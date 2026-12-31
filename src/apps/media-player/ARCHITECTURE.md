@@ -137,7 +137,11 @@ property and routing actions back without duplicating state:
 | `MediaPlayerOverlays` | Slideshow settings popover, in-window context menu and modal prompts/Save As card; the two Save As fields are aliased back for seeding and focus |
 | `MediaPlayerDialogButton` | Shared welcome/prompt button with one hover, icon-cycle and motion-policy rule |
 | `MediaPlayerStrip` | Folder filmstrip list, single scroll clock, wheel browsing and extent clamping, publishing `mounted` and `inset` |
+| `MediaPlayerViewport` | Fitted viewport shell: video playback loader, photo stage, welcome page, drop highlight and pan/zoom/drop input surfaces; publishes its live children through aliases |
+| `MediaPlayerImageStage` | Blurred backdrop, vector probe, graded photo layer, its transform host, still/animated/tile decoders, slide crossfade, ink and crop surfaces, and the picture's sibling shadow |
 | `MediaPlayerEditPanel` / `MediaPlayerInfoPanel` | Demand-loaded edit dock and MediaInfo sidebar |
+
+Pure fit, vector-raster, cursor-anchor, zoom-step and upright-angle arithmetic lives in `qml/MediaPlayer/lib/ViewMath.js`, shared by the holder's view verbs and `MediaPlayerImageStage`, with node-vm unit coverage in `tests/unit/media-player-view-math.test.mjs`.
 
 The slideshow popover follows the toolbar's live `y + height` rather than
 anchoring across the component boundary; every other overlay binds to the
