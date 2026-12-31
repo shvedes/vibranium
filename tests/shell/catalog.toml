@@ -3594,6 +3594,24 @@ adapter = "bash-contract"
 owner = "default"
 
 [[target]]
+id = "shell-composition/contract/themes-pin"
+file = "shell/boot/tests/contract/themes-pin-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "shell-composition/contract/vb-pkg-remove"
 file = "shell/boot/tests/contract/vb-pkg-remove-test.sh"
 category = "cli"

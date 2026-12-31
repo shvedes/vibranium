@@ -83,10 +83,10 @@ done
 
 echo
 echo "Repository cloned successfully!"
-echo "Starting installation..."
+echo "Fetching pinned themes..."
 echo
 
 sleep 2
 
-# Run the installer
+# Run the installer (materializes the pinned themes into $VIBRANIUM/themes)
 exec bash "$INSTALL_DIR/data/system/install/install"

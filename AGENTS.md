@@ -143,7 +143,7 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `service/clipboard` | service | @shvedes | `src/services/clipboard` | 2 | — | — | service/clipboard module |
 | `service/vibranium` | service | @shvedes | `src/services/vibranium` | 8 | — | — | service/vibranium module |
 | `shell-common` | qml-module | @shvedes | `shell/common` | 40 | — | — | shell-common module |
-| `shell-composition` | composition | @shvedes | `shell/boot` | 39 | — | — | shell-composition module |
+| `shell-composition` | composition | @shvedes | `shell/boot` | 40 | — | — | shell-composition module |
 | `shell-feature/annotations` | shell-feature | @shvedes | `shell/features/annotations` | 2 | — | — | shell-feature/annotations module |
 | `shell-feature/bar` | shell-feature | @shvedes | `shell/features/bar` | 23 | — | — | shell-feature/bar module |
 | `shell-feature/clipboard` | shell-feature | @shvedes | `shell/features/clipboard` | 7 | — | — | shell-feature/clipboard module |

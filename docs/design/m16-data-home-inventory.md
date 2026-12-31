@@ -168,8 +168,9 @@ counted once at its source home.
   publication/archive policy is in [0001](../decisions/0001-docs-publication.md)
   and [`docs/archive/README.md`](../archive/README.md). `themes/` has been
   extracted to [`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes)
-  and is no longer tracked here; an optional local checkout at `themes/` (or
-  `VB_THEMES_DIR`) supplies theme assets for package staging.
+  and is no longer tracked here; `packaging/themes.commit` pins the exact
+  external commit used by CI, package builds, `vb-update-packages` and the
+  checkout installer/updater (`VB_THEMES_DIR` overrides the source locally).
 - Published tree (`docs/index.md`, `docs/user/**`, `docs/understanding/**`,
   `docs/internals/**`) stays user-facing; `docs/design/**`,
   `docs/decisions/**` and `docs/archive/**` are repository-only records
