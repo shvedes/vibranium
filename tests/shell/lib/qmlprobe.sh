@@ -120,7 +120,8 @@ _qp_ensure_cfg() {
   done
   # Shared modules live outside shell/ now; mirror them too so probes
   # can read their sources cfg-relatively (read("src/ui-kit/Vibranium/...")).
-  [[ -e "$cfg/qml" ]] || ln -s "$VIBRANIUM_DIR/src/ui-kit" "$cfg/qml"
+  mkdir -p "$cfg/src"
+  [[ -e "$cfg/src/ui-kit" ]] || ln -s "$VIBRANIUM_DIR/src/ui-kit" "$cfg/src/ui-kit"
   _QP_CFG="$cfg"
   (( ${BASH_SUBSHELL:-0} == 0 )) && _qp_register_cleanup
   return 0
