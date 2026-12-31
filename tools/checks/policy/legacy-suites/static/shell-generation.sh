@@ -549,6 +549,12 @@ t_eq "reinstall backs up the edited config in its own folder" \
   "$(<"$FAKE_HOME/.local/state/vibranium/backup/20260102T000000-2002/home/.config/nvim/init.lua")"
 t_eq "first install backup is untouched" "original user nvim" \
   "$(<"$FAKE_HOME/.local/state/vibranium/backup/20260101T000000-1001/home/.config/nvim/init.lua")"
+# Reinstalling again over the shipped file must not shadow the real edit.
+run_install "20260103T000000-3003"
+t_eq "another reinstall still writes the shipped config" "shipped nvim" \
+  "$(<"$FAKE_HOME/.config/nvim/init.lua")"
+t_no_file "an unchanged shipped file is not backed up again" \
+  "$FAKE_HOME/.local/state/vibranium/backup/20260103T000000-3003/home/.config/nvim/init.lua"
 t_contains "backup list includes both runs" \
   "$FAKE_HOME/.local/state/vibranium/backup/20260101T000000-1001/home/.config/nvim/init.lua" \
   "$(env HOME="$FAKE_HOME" bash -c 'source "$1"; helpers::backup_list' _ \

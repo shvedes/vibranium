@@ -54,15 +54,28 @@ helpers::_resolve_backup_path() {
 }
 
 # Back up a single path (file, directory, or symlink) if it currently
-# exists and has not been backed up before.
+# exists and has not been backed up before. An optional second argument is
+# the incoming source: when the existing file already has that same content
+# it is not a user edit worth preserving (a reinstall of the shipped file
+# must not shadow an earlier real backup).
 helpers::backup_path() {
-  local original="$1"
+  local original="$1" incoming="${2:-}"
   local as_root kind
   local bk_dir manifest_dir
 
   # Nothing on disk, nothing to preserve.
   if [[ ! -e "$original" && ! -L "$original" ]]; then
     return 0
+  fi
+
+  if [[ -n "$incoming" ]]; then
+    if [[ -f "$incoming" && -f "$original" ]] && cmp -s "$incoming" "$original"; then
+      return 0
+    fi
+    if [[ -L "$incoming" && -L "$original" ]] &&
+       [[ "$(readlink "$incoming")" == "$(readlink "$original")" ]]; then
+      return 0
+    fi
   fi
 
   helpers::_resolve_backup_path "$original"
@@ -143,7 +156,7 @@ helpers::copy() {
   if [[ -d "$src" && ! -L "$src" ]]; then
     while IFS= read -r -d '' entry; do
       rel="${entry#"$src"/}"
-      helpers::backup_path "$dest/$rel"
+      helpers::backup_path "$dest/$rel" "$entry"
     done < <(find "$src" \( -type f -o -type l \) -print0)
 
     $as_root mkdir -p "$dest"
@@ -152,7 +165,7 @@ helpers::copy() {
     target="$dest"
     [[ -d "$dest" ]] && target="$dest/$(basename "$src")"
 
-    helpers::backup_path "$target"
+    helpers::backup_path "$target" "$src"
 
     target_dir="${target%/*}"
     if [[ "$target_dir" == "$target" ]]; then
