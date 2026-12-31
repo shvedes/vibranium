@@ -103,6 +103,7 @@ t_file "the QML cache key is staged" "$USR/share/vibranium/qml-cache-key"
 t_file "the udisks/udev rule ships from /usr/lib" "$USR/lib/udev/rules.d/99-backlight.rules"
 t_no_file "su-bridge is retired" "$USR/local/bin/su-bridge"
 t_file "the packaged user-hook helper is installed" "$USR/libexec/vibranium/vb-libalpm-hook"
+t_file "the packaged user-hook helper library is installed" "$USR/libexec/vibranium/vb-libalpm-hook-lib"
 for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
   t_file "the packaged $hook hook is installed" "$USR/share/libalpm/hooks/$hook.hook"
 done

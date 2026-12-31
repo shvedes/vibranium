@@ -1,0 +1,66 @@
+# shellcheck shell=bash
+# Shared user/environment resolution for the packaged ALPM user-hook helper.
+
+vb_libalpm_hook_user_valid() {
+  local user=${1:-}
+  [[ -n "$user" && "$user" != root ]] || return 1
+  getent passwd "$user" > /dev/null 2>&1
+}
+
+# Print the chosen non-root user, preferring the sudo/pkexec caller and then a
+# graphical active session (seat or wayland/x11), skipping greeter sessions.
+vb_libalpm_hook_resolve_user() {
+  local loginctl=${1:-loginctl}
+  local candidate="" line session active class name seat type
+  if [[ -n ${PKEXEC_UID:-} ]]; then
+    candidate=$(getent passwd "$PKEXEC_UID" 2> /dev/null | cut -d: -f1 || true)
+    if vb_libalpm_hook_user_valid "$candidate"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  fi
+  if vb_libalpm_hook_user_valid "${SUDO_USER:-}"; then
+    printf '%s\n' "$SUDO_USER"
+    return 0
+  fi
+  while IFS= read -r line; do
+    session=${line%% *}
+    [[ -n "$session" ]] || continue
+    active=$("$loginctl" show-session "$session" -p Active --value 2> /dev/null || true)
+    [[ "$active" == yes ]] || continue
+    class=$("$loginctl" show-session "$session" -p Class --value 2> /dev/null || true)
+    [[ "$class" == greeter ]] && continue
+    name=$("$loginctl" show-session "$session" -p Name --value 2> /dev/null || true)
+    vb_libalpm_hook_user_valid "$name" || continue
+    seat=$("$loginctl" show-session "$session" -p Seat --value 2> /dev/null || true)
+    type=$("$loginctl" show-session "$session" -p Type --value 2> /dev/null || true)
+    if [[ ( -n "$seat" && "$seat" != "-" ) || "$type" == wayland || "$type" == x11 ]]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done < <("$loginctl" list-sessions --no-legend --no-pager 2> /dev/null || true)
+  return 0
+}
+
+# Read one environment key from the target user's graphical session process
+# (Hyprland/Quickshell) and print default when the variable is absent.
+vb_libalpm_hook_session_env() {
+  local key=$1 uid=$2 default=$3 pid comm entry k
+  for pid in /proc/[0-9]*; do
+    [[ -r "$pid/comm" && -r "$pid/environ" ]] || continue
+    [[ $(stat -c %u "$pid" 2> /dev/null || true) == "$uid" ]] || continue
+    read -r comm < "$pid/comm" 2> /dev/null || continue
+    case "$comm" in
+      Hyprland | quickshell | qs) ;;
+      *) continue ;;
+    esac
+    while IFS= read -r -d '' entry; do
+      k=${entry%%=*}
+      if [[ "$k" == "$key" ]]; then
+        printf '%s\n' "${entry#*=}"
+        return 0
+      fi
+    done < "$pid/environ" 2> /dev/null || true
+  done
+  printf '%s\n' "$default"
+}

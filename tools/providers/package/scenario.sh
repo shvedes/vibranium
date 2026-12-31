@@ -24,12 +24,16 @@ verify_installed() {
   test -f /usr/share/vibranium/qml-cache-key
   test -x /usr/libexec/vibranium/vb-pkg-snapshot
   test -x /usr/libexec/vibranium/vb-sys
+  test -x /usr/libexec/vibranium/vb-libalpm-hook
   test -x /usr/libexec/vibranium/vibranium-refresh-databases
   test -f /usr/lib/udev/rules.d/99-backlight.rules
   test -f /usr/lib/systemd/user/vibranium-shell.service
   test -f /usr/lib/systemd/user-preset/00-vibranium.preset
   test -f /usr/share/libalpm/hooks/vibranium-desktop.hook
   test -f /usr/share/libalpm/hooks/vibranium-rollback.hook
+  for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
+    test -f "/usr/share/libalpm/hooks/$hook.hook"
+  done
   grep -q '^ExecStart=/usr/bin/vb-session-launch$' /usr/lib/systemd/user/vibranium-shell.service
   grep -q '^ExecStart=/usr/bin/vb-session-launch --exec vibranium --daemon$' /usr/lib/systemd/user/vibranium.service
   test ! -e /usr/local/bin/su-bridge

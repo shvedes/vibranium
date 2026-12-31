@@ -39,8 +39,87 @@ out=$(env -i PATH=/usr/bin:/bin "$HOOK" arbitrary 2>&1)
 rc=$?
 set -e
 t_true "the hook helper rejects unknown actions" test "$rc" -ne 0
-out=$(env -i PATH=/usr/bin:/bin "$HOOK" editor-code 2>&1) || rc=$?
-t_contains "the hook helper refuses direct non-root invocation" "root" "$out"
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  if command -v runuser >/dev/null 2>&1 && runuser -u nobody -- test -r "$HOOK" 2>/dev/null; then
+    out=$(runuser -u nobody -- env -i PATH=/usr/bin:/bin "$HOOK" editor-code 2>&1) || rc=$?
+  else
+    out="root-container skip"
+  fi
+else
+  out=$(env -i PATH=/usr/bin:/bin "$HOOK" editor-code 2>&1) || rc=$?
+fi
+if [[ "$out" == "root-container skip" ]]; then
+  t_skip "the hook helper refuses direct non-root invocation" "running as root without an unprivileged runner"
+else
+  t_contains "the hook helper refuses direct non-root invocation" "root" "$out"
+fi
+
+t_section "packaged user-hook helper resolves the target user and session environment"
+# shellcheck source=/dev/null
+source "$ROOT/packaging/scripts/vb-libalpm-hook-lib"
+cat > "$T/fakebin/getent" <<'EOF'
+#!/bin/bash
+case "${1:-}:${2:-}" in
+  passwd:1001) printf 'desk:x:1001:1001::/home/desk:/bin/bash\n' ;;
+  passwd:desk) printf 'desk:x:1001:1001::/home/desk:/bin/bash\n' ;;
+  passwd:guest) printf 'guest:x:1002:1002::/home/guest:/bin/bash\n' ;;
+  passwd:greeter) printf 'greeter:x:1003:1003::/home/greeter:/bin/bash\n' ;;
+  *) exit 1 ;;
+esac
+EOF
+cat > "$T/fakebin/loginctl" <<'EOF'
+#!/bin/bash
+if [[ "$1" == list-sessions ]]; then
+  printf '1 1002 guest - tty active\n2 1001 desk seat0 wayland active\n3 1003 greeter seat0 wayland active\n'
+  exit 0
+fi
+if [[ "$1" == show-session ]]; then
+  session=$2; prop=$4
+  case "$session:$prop" in
+    1:Active) printf 'yes\n' ;;
+    1:Class) printf 'user\n' ;;
+    1:Name) printf 'guest\n' ;;
+    1:Seat) printf -- '-\n' ;;
+    1:Type) printf 'tty\n' ;;
+    2:Active) printf 'yes\n' ;;
+    2:Class) printf 'user\n' ;;
+    2:Name) printf 'desk\n' ;;
+    2:Seat) printf 'seat0\n' ;;
+    2:Type) printf 'wayland\n' ;;
+    3:Active) printf 'yes\n' ;;
+    3:Class) printf 'greeter\n' ;;
+    3:Name) printf 'greeter\n' ;;
+    3:Seat) printf 'seat0\n' ;;
+    3:Type) printf 'wayland\n' ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$T/fakebin/getent" "$T/fakebin/loginctl"
+selected=$(env -u SUDO_USER -u PKEXEC_UID PATH="$T/fakebin:$PATH" \
+  bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
+  "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
+t_eq "the hook helper skips the SSH session and greeter for the desktop user" "desk" "$selected"
+selected=$(env -u PKEXEC_UID SUDO_USER=desk PATH="$T/fakebin:$PATH" \
+  bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
+  "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
+t_eq "the hook helper prefers SUDO_USER" "desk" "$selected"
+selected=$(env -u SUDO_USER PKEXEC_UID=1001 PATH="$T/fakebin:$PATH" \
+  bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
+  "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
+t_eq "the hook helper prefers PKEXEC_UID" "desk" "$selected"
+cp "$(command -v sleep)" "$T/fakebin/Hyprland"
+env VB_TEST_SESSION_KEY=session-marker "$T/fakebin/Hyprland" 5 &
+FAKE_HYPRLAND_PID=$!
+sleep 0.2
+marker=$(vb_libalpm_hook_session_env VB_TEST_SESSION_KEY "$(id -u)" "fallback")
+default_env=$(vb_libalpm_hook_session_env MISSING_VAR "$(id -u)" "fallback")
+kill "$FAKE_HYPRLAND_PID" 2>/dev/null || true
+wait "$FAKE_HYPRLAND_PID" 2>/dev/null || true
+t_eq "the hook helper reads the graphical session environment" "session-marker" "$marker"
+t_eq "the hook helper falls back when the session variable is absent" "fallback" "$default_env"
 
 t_section "local app2unit compatibility shim"
 cat > "$T/fakebin/systemd-run" <<'EOF'

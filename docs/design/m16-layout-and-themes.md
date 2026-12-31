@@ -63,9 +63,9 @@ decisions 0010/0012.
 - Policy and generated checks pass on the M16 head: manifest, catalog,
   AGENTS, CODEOWNERS, ownership, size ratchet, source coupling, qmllint and
   architecture checks.
-- `shell-composition/contract/package-paths` passes 142 assertions including
+- `shell-composition/contract/package-paths` passes 139 assertions including
   staged hooks/helper and editor-theme copying from package roots;
-  `package-privilege` passes 18 assertions including the new fixed helper.
+  `package-privilege` passes 23 assertions including the new fixed helper.
 - Relocated contract suites pass: `shell-generation`, `themes-pin`,
   `package-update`, `themes` and the M15 module selection (see
   `m15-large-file-splits.md`).
