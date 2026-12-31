@@ -122,16 +122,19 @@ set(TE_QML_FILES
     qml/TextEditor/TextEditorController.qml
     qml/TextEditor/TextEditorDialogs.qml
     qml/TextEditor/TextEditorFindBar.qml
+    qml/TextEditor/TextEditorMutation.qml
     qml/TextEditor/TextEditorShortcuts.qml
     qml/TextEditor/TextEditorPipeline.qml
     qml/TextEditor/TextEditorSettingsPanel.qml
     qml/TextEditor/TextEditorStatusBar.qml
     qml/TextEditor/TextEditorSurface.qml
     qml/TextEditor/TextEditorTopBar.qml
+    qml/TextEditor/TextEditorVimKeys.qml
     qml/TextEditor/TextEditorViewSettings.qml
     qml/TextEditor/TextEditorWindow.qml
     qml/TextEditor/VirtualTextEdit.qml
     qml/TextEditor/TextEditorBuffer.mjs
+    qml/TextEditor/TextEditorKeys.js
     qml/TextEditor/TextEditorModel.mjs)
 set_source_files_properties(
     qml/TextEditor/Paths.qml

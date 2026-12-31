@@ -511,7 +511,7 @@ lines = 864
 
 [[file]]
 path = "src/apps/text-editor/qml/TextEditor/TextEditorWindow.qml"
-lines = 3654
+lines = 3018
 
 [[file]]
 path = "src/apps/text-editor/src/service.cpp"
