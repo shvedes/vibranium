@@ -34,7 +34,7 @@ const PP = loadLib(path.join(LAUNCHER, 'PluginPolicy.js'))
 const LL = loadLib(path.join(LAUNCHER, 'LauncherLib.js'))
 const TL = loadLib(path.join(LAUNCHER, 'TimeLib.js'))
 const FXL = loadLib(path.join(LAUNCHER, 'FxLib.js'))
-const SU = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
+const SU = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/StringUtils.js'))
 
 // The exported surface of the three libraries under test, captured before
 // anything else touches them, and a call recorder installed in its place. The
@@ -126,7 +126,7 @@ function attempt(fn, args) {
 
 const CALC_TWINS = {
   calc: path.join(LAUNCHER, 'CalcLib.js'),
-  color: path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/math/Color.js'),
+  color: path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/math/Color.js'),
   fx: path.join(LAUNCHER, 'FxLib.js'),
   unit: path.join(LAUNCHER, 'UnitLib.js'),
   time: path.join(LAUNCHER, 'TimeLib.js'),
@@ -5617,7 +5617,7 @@ group('fx: the row carries the same icon calc and unit carry', () => {
   // painted only on the result row.
   const panel = fs.readFileSync(path.join(LAUNCHER, 'LauncherPanel.qml'), 'utf8')
   notContains('the panel does not override the field icon', panel, 'roleIconOverride')
-  const field = fs.readFileSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/InputField.qml'), 'utf8')
+  const field = fs.readFileSync(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Ui/InputField.qml'), 'utf8')
   notContains('and the shared field grew no override property', field, 'roleIconOverride')
   contains('the field still resolves the search role to the magnifier', field,
     'root.inputRole === "search" ? "search"')
@@ -7569,7 +7569,7 @@ group('generated plugin mains match canonical + adapter (vb-build-plugins)', () 
   // (from the marker line to EOF). A hand edit to a mapped main.js drifts
   // from the concatenation and fails here instead of silently forking.
   const GENERATED = [
-    { plugin: 'color', canonical: '../qml/Vibranium/Common/Core/math/Color.js', marker: '// --- launcher shape ---' },
+    { plugin: 'color', canonical: '../src/ui-kit/Vibranium/Common/Core/math/Color.js', marker: '// --- launcher shape ---' },
   ]
   const stripQml = (src) => String(src)
     .replace(/^[ \t]*\.pragma\s+library\s*;?\s*$/gm, '')

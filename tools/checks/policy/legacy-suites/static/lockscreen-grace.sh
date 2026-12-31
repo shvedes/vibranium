@@ -165,7 +165,7 @@ t_note "The deadline is wall-clock, not a QML timer: monotonic timers freeze dur
 # surface can accept the press that unlocked and keep it out of the password.
 # A press that does not unlock must still type normally.
 
-PASSWORD_BOX="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"
+PASSWORD_BOX="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml"
 KEY_SURFACE="$SHELL_DIR/features/lock/LockscreenSurfaceView.qml"
 t_file "the shared password field source exists" "$PASSWORD_BOX"
 

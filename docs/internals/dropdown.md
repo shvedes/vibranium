@@ -1,9 +1,9 @@
 # Dropdowns
 
-`qml/Vibranium/Common/Ui/Dropdown.qml`,
-`qml/Vibranium/Common/Ui/DropdownField.qml`,
-`qml/Vibranium/Common/Ui/FieldLabel.qml` and
-`qml/Vibranium/Common/Ui/DropdownPlace.js` are the shell's dropdowns. A
+`src/ui-kit/Vibranium/Common/Ui/Dropdown.qml`,
+`src/ui-kit/Vibranium/Common/Ui/DropdownField.qml`,
+`src/ui-kit/Vibranium/Common/Ui/FieldLabel.qml` and
+`src/ui-kit/Vibranium/Common/Ui/DropdownPlace.js` are the shell's dropdowns. A
 surface declares one `Dropdown` and as many `DropdownField`s as it has
 list-shaped options; a field requests the list, the
 list owns everything about being open.

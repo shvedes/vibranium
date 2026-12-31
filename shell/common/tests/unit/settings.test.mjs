@@ -41,7 +41,7 @@ import {
 const SETTINGS = path.join(SHELL_DIR, 'common/settings')
 const SL = loadLib(path.join(SETTINGS, 'SettingsLib.js'))
 const SS = loadLib(path.join(SETTINGS, 'ShardStore.js'))
-const SU = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
+const SU = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/StringUtils.js'))
 
 if (!SL || !SU) blocked('common/settings libraries failed to load')
 

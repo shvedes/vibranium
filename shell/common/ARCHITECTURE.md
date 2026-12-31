@@ -5,8 +5,8 @@ bus/state/settings/theme/runtime modules plus the shell-only window and
 overlay primitives (`ui/`). The reusable QML component library, motion
 policy and animated primitives (`Glide`, `ColorAnim`, `MotionPolicy`,
 `Marquee.js`), and shared file-presentation components live under
-`qml/Vibranium/Common/Ui/`; the native-backend transport client is
-`qml/Vibranium/Common/Io/NativeBackend.qml`. The design rules these
+`src/ui-kit/Vibranium/Common/Ui/`; the native-backend transport client is
+`src/ui-kit/Vibranium/Common/Io/NativeBackend.qml`. The design rules these
 primitives implement are stated in `docs/design/shell.md`; this document
 records the concrete contracts consumers depend on.
 
@@ -27,7 +27,7 @@ hosts release on its completion edge, including the snap path.
 
 ## Marquee
 
-`qml/Vibranium/Common/Ui/Marquee.js`: `legMs(overflow) = max(250, round(overflow * 24))`
+`src/ui-kit/Vibranium/Common/Ui/Marquee.js`: `legMs(overflow) = max(250, round(overflow * 24))`
 — a constant ~42 px/s reading pace, no floor hundred, no cap.
 `returnMs` keeps the same linear pace at a 0.08 fraction with a 120 ms
 floor; `endpointPauseMs` is 400 ms. `ScrollLabel` and the idle
@@ -125,7 +125,7 @@ unresolved they report unavailable rather than materializing.
 
 ## NativeBackend
 
-`qml/Vibranium/Common/Io/NativeBackend.qml` is the one JSON-lines transport: queued
+`src/ui-kit/Vibranium/Common/Io/NativeBackend.qml` is the one JSON-lines transport: queued
 requests are generation-tagged at flush (a superseded launch's queue
 fails instead of replaying), a same-turn double start keeps requests
 alive with the next generation, and per-app clients may set

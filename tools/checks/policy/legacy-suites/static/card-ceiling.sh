@@ -34,7 +34,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "card-ceiling" "a card's ceiling comes from the screen, not from the window it sizes"
 
-CEILING="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ScreenCeiling.qml"
+CEILING="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ScreenCeiling.qml"
 # t_contains takes a haystack STRING, so every assertion below is handed file
 # contents rather than a path. $(<f) is the project's own idiom for that.
 CEILING_SRC="$(<"$CEILING")"

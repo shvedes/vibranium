@@ -146,7 +146,7 @@ DEPS += $(HOOK_OBJECTS:.o=.d) $(HOOK_MOC_OBJECTS:.o=.d)
 endif
 
 STAGE_QML := $(BUILD_DIR)/qml
-COMMON_QML := $(NATIVE_ROOT)/../qml/Vibranium/Common
+COMMON_QML := $(NATIVE_ROOT)/../src/ui-kit/Vibranium/Common
 
 .PHONY: all clean stage-qml hooks
 .DEFAULT_GOAL := all

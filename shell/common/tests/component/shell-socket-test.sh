@@ -35,7 +35,7 @@ launch_shell() {
     env -u DISPLAY -u WAYLAND_DISPLAY -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST
     XDG_RUNTIME_DIR="$WORK/xdg" QT_QPA_PLATFORM=offscreen
     VIBRANIUM="$VIBRANIUM_DIR" VIBRANIUM_RUNTIME="$runtime"
-    QML_IMPORT_PATH="$VIBRANIUM_DIR/qml"
+    QML_IMPORT_PATH="$VIBRANIUM_DIR/src/ui-kit"
   )
   setsid "${env_args[@]}" qs --no-color -p "$CFG/__realprobe.qml" >"$out" 2>&1 &
   LAST_PID=$!

@@ -58,7 +58,7 @@ for pair in "player view:$OV_SRC" "bar island:$IS_SRC"; do
     "function onTrackChanged() { if (root.player) root.player.positionChanged() }" "$src"
   t_contains "$label re-reads on a state edge" "function onPlaybackStateChanged()" "$src"
 done
-PANE_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml")"
+PANE_SRC="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml")"
 t_contains "a backward jump retires the reader pin" \
   "root.position + 0.5 < root._lastPosition" "$PANE_SRC"
 

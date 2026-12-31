@@ -5,7 +5,7 @@ import { suite, section, group, eq, finish } from '../../../../../tests/shell/li
 
 const SHELL = path.resolve(import.meta.dirname, '../../../..')
 const DL = loadLib(path.join(SHELL, 'features/bar/modules/Downloader/DownloadsLib.js'))
-const TS = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/collections/TableSort.js'))
+const TS = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Core/collections/TableSort.js'))
 
 suite('video-downloader', 'yt-dlp info and download history parsers')
 

@@ -73,7 +73,7 @@ BRIDGE_MOC_OBJ := $(OBJ_DIR)/canvas/moc_canvasbridge.o
 DEPS := $(OBJECTS:.o=.d) $(BRIDGE_MOC_OBJ:.o=.d)
 
 STAGE_QML := $(BUILD_DIR)/qml
-COMMON_QML := $(NATIVE_ROOT)/../qml/Vibranium/Common
+COMMON_QML := $(NATIVE_ROOT)/../src/ui-kit/Vibranium/Common
 
 .PHONY: all clean stage-qml
 .DEFAULT_GOAL := all

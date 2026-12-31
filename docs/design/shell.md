@@ -52,7 +52,7 @@ Choose the mechanism based on the synchronization requirement:
 | Effects are genuinely independent | Local clocks using shared motion policy |
 
 - Equal durations do not guarantee synchronized frames. Do not use parallel tweens to approximate a shared progress contract.
-- Use `qml/Vibranium/Common/Ui/MotionPolicy.qml`, shared `Ui` duration tokens and existing primitives such as `qml/Vibranium/Common/Ui/Glide.qml` and `qml/Vibranium/Common/Ui/ColorAnim.qml`. Verify that snapping to the final value also completes actions and releases waiters.
+- Use `src/ui-kit/Vibranium/Common/Ui/MotionPolicy.qml`, shared `Ui` duration tokens and existing primitives such as `src/ui-kit/Vibranium/Common/Ui/Glide.qml` and `src/ui-kit/Vibranium/Common/Ui/ColorAnim.qml`. Verify that snapping to the final value also completes actions and releases waiters.
 - Keep discrete state changes on explicit phase boundaries; derive continuous presentation from progress.
 - A host must follow self-animating content rather than animate its already animated dimensions again. Derive frames and clipping viewports from the same measured region.
 - Distinguish content-space, local and screen-space coordinates. Use typed QML properties for structured values (e.g. `color` when interpolating channels).
@@ -69,8 +69,8 @@ Choose the mechanism based on the synchronization requirement:
 
 - Wait for the observable prerequisite: Loader readiness, model count or extent change, transition completion, or actual focus grant. Check current state when arming a wait so an already-fired edge is not missed.
 - Timers are for real delays (debounce, grace periods) or documented fallbacks when a producer can finish without a signal. Do not use arbitrary timers to guess readiness. `Qt.callLater` may coalesce work or move it outside a binding turn; it is not proof of readiness.
-- Give deferred work an identity. Before committing a result, verify request generation, owner and live prerequisites. Invalidate on close, replacement, unload or output loss. Reuse `qml/Vibranium/Common/Core/request/RequestGate.qml` where appropriate.
-- Distinguish requesting focus from receiving the compositor's keyboard grant. Use existing `qml/Vibranium/Common/Ui/PanelFocus.qml` and `shell/common/bus/SurfaceClaim.qml` contracts. A stale close must release only its own claim.
+- Give deferred work an identity. Before committing a result, verify request generation, owner and live prerequisites. Invalidate on close, replacement, unload or output loss. Reuse `src/ui-kit/Vibranium/Common/Core/request/RequestGate.qml` where appropriate.
+- Distinguish requesting focus from receiving the compositor's keyboard grant. Use existing `src/ui-kit/Vibranium/Common/Ui/PanelFocus.qml` and `shell/common/bus/SurfaceClaim.qml` contracts. A stale close must release only its own claim.
 - Preserve selection and scroll intent by stable item ID (and offset where needed), not stale indices. Resolve against the adopted model and wait for live row geometry when necessary. Prefer a temporary empty selection to highlighting the wrong item.
 
 ## Object and model lifetimes
@@ -91,11 +91,11 @@ Use these as implementation references, not as instructions to copy code blindly
 | Shared transition progress | `shell/features/wallpaper/WallpaperView.qml` (`transProgress`) |
 | Independent slide and shared glyph fade | `shell/features/bar/CollapsibleSlot.qml` |
 | Discrete handoff on a phase edge | `shell/features/menu/MenuPanel.qml` (`handoff`) |
-| Host follows live child geometry | `shell/common/ui/IslandHost.qml`, `qml/Vibranium/Common/Ui/SlotGrowth.js`, `qml/Vibranium/Common/Ui/DropdownSlot.qml` |
+| Host follows live child geometry | `shell/common/ui/IslandHost.qml`, `src/ui-kit/Vibranium/Common/Ui/SlotGrowth.js`, `src/ui-kit/Vibranium/Common/Ui/DropdownSlot.qml` |
 | Stable window with animated content | `shell/features/privacy/PrivacyOverlay.qml` |
 | Cross-surface clearance | `shell/common/state/DesktopLayoutState.qml`, `shell/features/notifications/NotificationsView.qml` |
-| Stale asynchronous result protection | `qml/Vibranium/Common/Core/request/RequestGate.qml`, `shell/features/bar/modules/ColorPicker/ColorPicker.qml` |
-| Model adoption and scroll restoration | `shell/features/menu/MenuPanel.qml` (`whenSettled`), `qml/Vibranium/Common/Ui/List.qml` (`keepRow`, `pursue`) |
+| Stale asynchronous result protection | `src/ui-kit/Vibranium/Common/Core/request/RequestGate.qml`, `shell/features/bar/modules/ColorPicker/ColorPicker.qml` |
+| Model adoption and scroll restoration | `shell/features/menu/MenuPanel.qml` (`whenSettled`), `src/ui-kit/Vibranium/Common/Ui/List.qml` (`keepRow`, `pursue`) |
 | Stable delegates with separate geometry | `shell/features/bar/Zone.qml` |
 
 ## Working and verification procedure

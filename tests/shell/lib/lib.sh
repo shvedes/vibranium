@@ -172,7 +172,7 @@ _qmllint_run() {
   mapfile -t files < <(shell_qml_files | LC_ALL=C sort)
   cfg="$(mktemp -d "${TMPDIR:-/tmp}/vb-qmllint-i.XXXXXX")" || return 1
   ln -s "$SHELL_DIR" "$cfg/qs"
-  "$QMLLINT_BIN" -I "$cfg" -I "$VIBRANIUM_DIR/qml" "${files[@]}" >"$out" 2>&1
+  "$QMLLINT_BIN" -I "$cfg" -I "$VIBRANIUM_DIR/src/ui-kit" "${files[@]}" >"$out" 2>&1
   rc=$?
   rm -rf "$cfg"
   return $rc

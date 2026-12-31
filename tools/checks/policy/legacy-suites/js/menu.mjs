@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const __VB_LEGACY_DIR__ = process.env.VB_LEGACY_SUITE_DIR || import.meta.dirname
 const __VB_IMPL_DIR__ = import.meta.dirname
-// Suite: qml/Vibranium/Common/Menu/MenuLib.js - the menu framework's pure layer.
+// Suite: src/ui-kit/Vibranium/Common/Menu/MenuLib.js - the menu framework's pure layer.
 //
 // This is the largest single-library surface in the shell: 68 functions over
 // four concerns that only meet at the panel boundary.
@@ -61,13 +61,13 @@ import {
   throws, noThrow, approx, show, finish, SHELL_DIR,
 } from '../../../../../tests/shell/lib/assert.mjs'
 
-const MENU_FILE = path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')
+const MENU_FILE = path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuLib.js')
 const M = loadLib(MENU_FILE)
-const SU = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
+const SU = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/StringUtils.js'))
 // The menu's row geometry rule. It reads no Menu and no item: a caller hands
 // over the token set, which is what makes it askable at a scale a display has
 // and this suite does not.
-const R = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/RowRule.js'))
+const R = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/RowRule.js'))
 
 // ---------------------------------------------------------------------------
 // fixtures
@@ -99,8 +99,8 @@ function liveMenuLib() {
     Quickshell: { env: (k) => process.env[k] || '' },
     // libSource drops the.import lines, so the aliases they bound are
     // re-supplied here by hand.
-    SU: loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/StringUtils.js')),
-    SL: loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/SearchLib.js')),
+    SU: loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/StringUtils.js')),
+    SL: loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/SearchLib.js')),
     Settings: loadLib(path.join(SHELL_DIR, 'common/settings/SettingsLib.js')),
   })
   vm.runInContext(src, ctx, { filename: MENU_FILE })
@@ -261,8 +261,8 @@ group('SHELL_DIR from the assertion kit resolves this library', () => {
   // The kit resolves the tree from its own location, so a suite can be run
   // from any working directory. Pinned here because a suite that has to
   // rebuild the path itself is one refactor away from opening the wrong tree.
-  eq('the kit path holds the library under test', fs.existsSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')), true)
-  eq('and it is the tree this suite loaded from', MENU_FILE, path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js'))
+  eq('the kit path holds the library under test', fs.existsSync(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuLib.js')), true)
+  eq('and it is the tree this suite loaded from', MENU_FILE, path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuLib.js'))
   eq('the tree it names is the shell directory', path.basename(SHELL_DIR), 'shell')
   // The menu directory holds the model, the view, the panel and their pure
   // helpers. A bare count is not a cross-check, so the assertion names the
@@ -271,7 +271,7 @@ group('SHELL_DIR from the assertion kit resolves this library', () => {
   for (const f of ['Menu.qml', 'MenuPanel.qml', 'MenuView.qml']) {
     eq(`${f} is on disk`, fs.existsSync(path.join(menuDir, f)), true)
   }
-  eq('MenuLib.js is on disk', fs.existsSync(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLib.js')), true)
+  eq('MenuLib.js is on disk', fs.existsSync(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuLib.js')), true)
 })
 
 // ======================================================================
@@ -4254,7 +4254,7 @@ group('every one of the 71 functions was exercised above', () => {
 // objects only: no search index, no guard emission, no keyboard. The suite
 // loads the module directly so the new boundary is a fact about the file, not
 // just about MenuLib's forwarders.
-const MP = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuPage.js'))
+const MP = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuPage.js'))
 
 group('MenuPage publishes the bundle vocabulary on its own', () => {
   is('MenuPage loaded', MP, (v) => v && typeof v === 'object' && Object.keys(v).length > 0, 'a non-empty namespace')
@@ -4277,7 +4277,7 @@ group('MenuPage publishes the bundle vocabulary on its own', () => {
 // These moved out of MenuPanel because they are pure over plain arrays: the
 // panel owns the cursor and the selectability rule, so both arrive as
 // parameters. The cases below are the ones the panel's install paths depend on.
-const MR = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuRows.js'))
+const MR = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuRows.js'))
 
 group('MenuRows.sameRecords compares references, not shapes', () => {
   const a = { uid: 'a' }
@@ -4324,7 +4324,7 @@ group('MenuRows.cursorSurvives asks the payload, not the view', () => {
 // The rule is a property of one ListView applying one array, so it can only be
 // observed through the panel by driving a live view across turns. Extracted,
 // the four values are ordinary arguments and every arm of the rule is askable.
-const MQ = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuQuiesce.js'))
+const MQ = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuQuiesce.js'))
 
 group('MenuQuiesce gates a motionless install on the previous one landing', () => {
   const idleGate = MQ.idle()
@@ -4367,7 +4367,7 @@ group('MenuQuiesce gates a motionless install on the previous one landing', () =
 // These are the parts of Menu's item store that are pure: what a row starts
 // with, and the copy-on-write rules the slot-close latch follows. The store,
 // the revision counter and the timers stay in the singleton.
-const MS = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuState.js'))
+const MS = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuState.js'))
 
 group('MenuState.initialState seeds a row from its payload or its store', () => {
   const store = { 'shell.a': 'stored', 'shell.b': true, 'shell.c': undefined }
@@ -4404,8 +4404,8 @@ group('MenuState close-latch maps are copy-on-write', () => {
   ne('and is a new map', gone, base)
 })
 
-const SP = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuSpawnProbe.js'))
-const MI = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuIndex.js'))
+const SP = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuSpawnProbe.js'))
+const MI = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuIndex.js'))
 
 group('MenuIndex merges registrations and shadows the pages they republish', () => {
   const builtin = [
@@ -4488,7 +4488,7 @@ group('MenuState.pruneSlotCloses keeps only rows the model still lists', () => {
 })
 
 group('grid composition: a labelled search separator is a header, not a cell', () => {
-  const L = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Menu/MenuLayout.js'))
+  const L = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Menu/MenuLayout.js'))
   const rows = [
     { type: 'action', label: 'first', uid: 'a' },
     { type: 'separator', label: 'All emojis', uid: 'sep' },

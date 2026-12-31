@@ -230,7 +230,7 @@ Item {
   function drive() {
     root.error = ""
     try {
-      root.source = read("qml/Vibranium/Common/Ui/LyricsPane.qml")
+      root.source = read("src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml")
       kv("slice.source", root.source.length > 0)
       const src = root.source
 

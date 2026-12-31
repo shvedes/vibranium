@@ -34,7 +34,7 @@ def has_rule(delta: set[tuple[str, str, str]], rule: str) -> bool:
 
 class ImportsMutation(unittest.TestCase):
     def test_undeclared_qs_import(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common/Ui"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common/Ui"))
         self.addCleanup(fx.close)
         base = rows(check_imports.check(fx.root))
         fx.mutate("shell/shell.qml", "import qs.boot", "import qs.ghost")
@@ -42,10 +42,10 @@ class ImportsMutation(unittest.TestCase):
                                  "qs-import-declared"))
 
     def test_unaliased_controls_import(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common/Ui"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common/Ui"))
         self.addCleanup(fx.close)
         base = rows(check_imports.check(fx.root))
-        fx.mutate("qml/Vibranium/Common/Ui/Button.qml",
+        fx.mutate("src/ui-kit/Vibranium/Common/Ui/Button.qml",
                   "import QtQuick.Controls as Ctl", "import QtQuick.Controls")
         self.assertTrue(has_rule(rows(check_imports.check(fx.root)) - base,
                                  "controls-always-aliased"))
@@ -75,7 +75,7 @@ class LayersMutation(unittest.TestCase):
 
 class QmldirMutation(unittest.TestCase):
     def test_missing_declared_type_file(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common/Ui"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common/Ui"))
         self.addCleanup(fx.close)
         base = rows(check_qmldir.check(fx.root))
         fx.mutate("shell/common/qmldir", "module qs.common",
@@ -84,7 +84,7 @@ class QmldirMutation(unittest.TestCase):
                                  "entry-file-exists"))
 
     def test_undeclared_aliased_member(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common/Ui"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common/Ui"))
         self.addCleanup(fx.close)
         base = rows(check_qmldir.check(fx.root))
         text = fx.read("shell/boot/Boot.qml")
@@ -93,7 +93,7 @@ class QmldirMutation(unittest.TestCase):
                                  "aliased-member-declared"))
 
     def test_bare_timer_shadowing(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common/Ui"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common/Ui"))
         self.addCleanup(fx.close)
         base = rows(check_qmldir.check(fx.root))
         fx.mutate("shell/common/process/ProcessJob.qml", "import QtQml",
@@ -104,20 +104,20 @@ class QmldirMutation(unittest.TestCase):
 
 class CommonTiersMutation(unittest.TestCase):
     def test_tier_import_violation(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common"))
         self.addCleanup(fx.close)
         base = rows(check_common_tiers.check(fx.root))
-        fx.write("qml/Vibranium/Common/Core/text/StringUtils.js",
-                 fx.read("qml/Vibranium/Common/Core/text/StringUtils.js")
+        fx.write("src/ui-kit/Vibranium/Common/Core/text/StringUtils.js",
+                 fx.read("src/ui-kit/Vibranium/Common/Core/text/StringUtils.js")
                  + "\nimport Quickshell 1.0\n")
         self.assertTrue(has_rule(rows(check_common_tiers.check(fx.root)) - base,
                                  "Core-tier-boundaries"))
 
     def test_bridge_symlink_forbidden(self):
-        fx = PolicyFixture(("shell", "qml/Vibranium/Common"))
+        fx = PolicyFixture(("shell", "src/ui-kit/Vibranium/Common"))
         self.addCleanup(fx.close)
         base = rows(check_common_tiers.check(fx.root))
-        (fx.root / "shell/common/Core").symlink_to(fx.root / "qml/Vibranium/Common/Core")
+        (fx.root / "shell/common/Core").symlink_to(fx.root / "src/ui-kit/Vibranium/Common/Core")
         new = rows(check_common_tiers.check(fx.root)) - base
         self.assertTrue(has_rule(new, "no-bridge-links"))
         self.assertTrue(has_rule(new, "no-common-forwarders"))

@@ -1,4 +1,4 @@
-// Probe: qml/Vibranium/Common/Ui/WheelBoost.qml wheel intake - mouse detents keep
+// Probe: src/ui-kit/Vibranium/Common/Ui/WheelBoost.qml wheel intake - mouse detents keep
 // their tweened step, while touchpad / high-resolution streams travel
 // by their angle delta instead of their literal pixel delta.
 //

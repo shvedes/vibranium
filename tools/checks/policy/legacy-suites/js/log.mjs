@@ -35,7 +35,7 @@ import {
 } from '../../../../../tests/shell/lib/assert.mjs'
 
 const SHELL = path.resolve(__VB_LEGACY_DIR__, '..', '..', '..', '..', 'shell')
-const SRC = (name) => path.join(SHELL, '../qml/Vibranium/Common/Core/log', name)
+const SRC = (name) => path.join(SHELL, '../src/ui-kit/Vibranium/Common/Core/log', name)
 const Scope = loadLib(SRC('LogScope.js'))
 const Spec = loadLib(SRC('LogSpec.js'))
 const Core = loadLib(SRC('LogCore.js'))

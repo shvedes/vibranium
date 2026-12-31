@@ -27,9 +27,9 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("src/services/vibranium/src/main.cpp", "module", "service/vibranium")
         self.assertOwner("src/tools/screenshot/main.cpp", "module", "tool/screenshot")
         self.assertOwner("src/lib/host/qml/vb.qml", "module", "lib/host")
-        self.assertOwner("qml/Vibranium/Common/Core/text/StringUtils.js",
+        self.assertOwner("src/ui-kit/Vibranium/Common/Core/text/StringUtils.js",
                          "module", "qml-common/core")
-        self.assertOwner("qml/Vibranium/Common/Ui/qmldir", "module", "qml-common/ui")
+        self.assertOwner("src/ui-kit/Vibranium/Common/Ui/qmldir", "module", "qml-common/ui")
         self.assertOwner("shell/features/menu/MenuPanel.qml",
                          "module", "shell-feature/menu")
         self.assertOwner("shell/features/colorPicker/ColorPickerController.qml",
@@ -91,7 +91,7 @@ class ClassifyCase(unittest.TestCase):
 
     def test_errors(self):
         for path in ("/etc/passwd", "../outside", "src/random.txt",
-                     "shell/mystery/file", "qml/Other/file.qml",
+                     "shell/mystery/file", "src/ui-kit/Other/file.qml",
                      "tests/unknown/file"):
             owner, err = ownership.classify(path)
             self.assertIsNone(owner, path)

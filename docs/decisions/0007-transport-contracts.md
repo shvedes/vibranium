@@ -43,7 +43,7 @@ contracts while moving or splitting modules.
    protocol version in both server/client and keeps the old protocol until
    callers migrate; client/server/contract tests change in the same commit.
 5. **Native backend stdio protocols keep their integer handshake.**
-   `qml/Vibranium/Common/Io/NativeBackend.qml` accepts a backend `ready`
+   `src/ui-kit/Vibranium/Common/Io/NativeBackend.qml` accepts a backend `ready`
    event with `protocol`; `requiredProtocol` rejects mismatches. Current
    backends are protocol 1 except Text Editor protocol 2; incompatible
    backend messages bump the protocol number in the backend, its QML bridge

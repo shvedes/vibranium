@@ -90,7 +90,7 @@ def _cmake_fingerprint(component_dir, cmake_targets):
     trees = (
         (root, ""),
         (os.path.join(repo, "src", "lib"), "src/lib"),
-        (os.path.join(repo, "qml", "Vibranium", "Common"), "qml/Vibranium/Common"),
+        (os.path.join(repo, "src", "ui-kit", "Vibranium", "Common"), "src/ui-kit/Vibranium/Common"),
         (os.path.join(repo, "shell", "assets", "icons"), "shell/assets/icons"),
     )
     entries = {}

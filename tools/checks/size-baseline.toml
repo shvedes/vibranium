@@ -779,7 +779,7 @@ lines = 1287
 
 [[file]]
 path = "tools/test-runner/manifest.py"
-lines = 1750
+lines = 1748
 
 [[file]]
 path = "tools/test-runner/qml-host/main.cpp"

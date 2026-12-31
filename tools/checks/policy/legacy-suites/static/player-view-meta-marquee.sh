@@ -16,7 +16,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 t_init "player-view-meta-marquee" "title and artist scroll when they overflow"
 
 OVERLAY="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
-LABEL="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ScrollLabel.qml"
+LABEL="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ScrollLabel.qml"
 t_file "the Player view source exists" "$OVERLAY"
 t_file "the shared marquee label exists" "$LABEL"
 OV_SRC="$(<"$OVERLAY")"

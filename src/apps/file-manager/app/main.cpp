@@ -304,7 +304,7 @@ int main(int argc, char **argv)
     else {
         const QString exe = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath();
         const QString devDir = QFileInfo(exe).absolutePath()
-            + QStringLiteral("/../../qml");
+            + QStringLiteral("/../../src/ui-kit");
         const QString clean = QDir::cleanPath(devDir);
         if (QFileInfo(clean).isDir())
             importPaths.append(clean);

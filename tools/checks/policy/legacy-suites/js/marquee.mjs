@@ -13,7 +13,7 @@ import { loadLib } from '../../../../../tests/shell/lib/qmlloader.mjs'
 import { suite, section, group, eq, is, contains, notContains, finish } from '../../../../../tests/shell/lib/assert.mjs'
 
 const SHELL = path.resolve(__VB_LEGACY_DIR__, '..', '..', '..', '..', 'shell')
-const M = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/Marquee.js'))
+const M = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Ui/Marquee.js'))
 const DI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
   'Downloader', 'DownloaderIsland.qml'), 'utf8')
 const NI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
@@ -21,7 +21,7 @@ const NI = fs.readFileSync(path.join(SHELL, 'features', 'bar', 'modules',
 const LE = fs.readFileSync(path.join(SHELL, 'features', 'launcher',
   'LauncherEntry.qml'), 'utf8')
 const CE = fs.readFileSync(path.join(SHELL, 'features', 'clipboard', 'ClipboardEntry.qml'), 'utf8')
-const SL = fs.readFileSync(path.join(SHELL, '../qml/Vibranium/Common/Ui/ScrollLabel.qml'), 'utf8')
+const SL = fs.readFileSync(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Ui/ScrollLabel.qml'), 'utf8')
 
 suite('marquee', 'the shared text-scroll overflow gate')
 

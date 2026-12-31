@@ -22,7 +22,7 @@ currently use `owner = "default"` (except `tools/test-runner` using
    | --- | --- | --- |
    | Test architecture and policy contracts | `test-governance` | manifest/ownership/CODEOWNERS/lineage contracts, policy-plane rules and test-architecture decisions (policy check code remains in the `test-infrastructure` module until split) |
    | Runner, adapters and test infrastructure | `test-infrastructure` | `tools/test-runner/**`, `tools/checks/**`, `tests/shell/runner/**`, wrappers/harness, provenance/history tooling, the `test-infrastructure` module |
-   | Shell and QML/JS suites | `test-shell` | `shell/common`, `shell/boot`, `shell/features`, `shell/services`, `qml/Vibranium/Common/**` tests; unit catalog/golden reconciliation ([0004](0004-unit-generation-reconciliation.md)) |
+   | Shell and QML/JS suites | `test-shell` | `shell/common`, `shell/boot`, `shell/features`, `shell/services`, `src/ui-kit/Vibranium/Common/**` tests; unit catalog/golden reconciliation ([0004](0004-unit-generation-reconciliation.md)) |
    | Native app/service/tool tests | `test-native` | C++ unit/contract tests under `src/apps/*`, `src/services/*`, `src/tools/*`, `src/lib/**`, and native build adapters |
    | Integration, package and session tests | `test-integration-session` | `tests/integration/**`, `tests/package/**`, `tests/session/**`, provider fixtures and VM/container scenarios |
    | Product modules | `default` | product source and module-owned tests when no test-area override applies; module owner remains the product maintainer |

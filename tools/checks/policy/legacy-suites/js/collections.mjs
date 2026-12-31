@@ -42,7 +42,7 @@ import {
 // used it would not find the libraries at all.
 const SHELL = path.resolve(__VB_LEGACY_DIR__, '..', '..', '..', '..', 'shell')
 
-const SRC = (name) => path.join(SHELL, '../qml/Vibranium/Common/Core/collections', name)
+const SRC = (name) => path.join(SHELL, '../src/ui-kit/Vibranium/Common/Core/collections', name)
 const BC = loadLib(SRC('BoundedCache.js'))
 const FF = loadLib(SRC('FrozenFootprint.js'))
 const EM = loadLib(SRC('EntryMap.js'))

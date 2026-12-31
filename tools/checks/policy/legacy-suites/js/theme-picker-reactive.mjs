@@ -28,7 +28,7 @@ const PICKER = fs.readFileSync(
 const PANEL = fs.readFileSync(
   path.join(SHELL_DIR, 'features', 'pickers', 'theme', 'ThemePickerPanel.qml'), 'utf8')
 const FOCUS = fs.readFileSync(
-  path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/PanelFocus.qml'), 'utf8')
+  path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Ui/PanelFocus.qml'), 'utf8')
 
 // Lift a function body by brace matching so nested ifs and closures survive.
 // The shipped QML is the only source of truth: nothing is copied in here.

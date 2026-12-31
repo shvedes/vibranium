@@ -43,7 +43,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "row-metrics" "how tall is this list is one rule, and a row the vocabulary cannot read is not measured as empty"
 
-ROOT="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui"
+ROOT="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui"
 METRICS="$ROOT/RowMetrics.js"
 PANELCARD="$ROOT/PanelCard.qml"
 PROBE="$ROOT/RowHeightProbe.qml"

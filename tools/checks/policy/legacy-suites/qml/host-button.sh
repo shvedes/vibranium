@@ -29,8 +29,8 @@ source "$VB_REPO_ROOT/tests/shell/lib/qmlprobe.sh"
 t_init "host-button" "IslandHost: state machine, frozen footprint, anchoring; IconButton: derived state, gates, geometry"
 
 ISLAND_HOST="$SHELL_DIR/common/ui/IslandHost.qml"
-ICON_BUTTON="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/IconButton.qml"
-FROZEN_FOOTPRINT="$VIBRANIUM_DIR/qml/Vibranium/Common/Core/collections/FrozenFootprint.js"
+ICON_BUTTON="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/IconButton.qml"
+FROZEN_FOOTPRINT="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Core/collections/FrozenFootprint.js"
 
 # lt <label> <a> <b> and gt <label> <a> <b> - ordering on the probe's numbers.
 # The kit has no numeric assertion, and `test` rejects the doubles a tween

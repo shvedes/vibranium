@@ -37,7 +37,7 @@ import {
   throws, noThrow, approx, skip, SHELL_DIR, finish,
 } from '../../../../../tests/shell/lib/assert.mjs'
 
-const CAL = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Graph/CalendarLib.js'))
+const CAL = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Graph/CalendarLib.js'))
 const PL = loadLib(path.join(SHELL_DIR, 'services/privacy/PrivacyLib.js'))
 const PR = loadLib(path.join(SHELL_DIR, 'services/system/PrintersLib.js'))
 const WM = loadLib(path.join(SHELL_DIR, 'services/weather/Model.js'))

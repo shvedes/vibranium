@@ -53,8 +53,8 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "glide-gate" "a consumer duration override cannot replace the MotionPolicy gate Glide/ColorAnim carry"
 
-GLIDE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Glide.qml"
-COLORANIM="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorAnim.qml"
+GLIDE="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/Glide.qml"
+COLORANIM="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorAnim.qml"
 
 t_section "the primitives carry the gate consumers must not replace"
 
@@ -201,8 +201,8 @@ EXEMPTED=0
 while IFS= read -r hit; do
   [[ -n $hit ]] || continue
   case $hit in
-    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Glide.qml:"* | \
-    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorAnim.qml:"* | \
+    "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/Glide.qml:"* | \
+    "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorAnim.qml:"* | \
     "$VIBRANIUM_DIR/src/apps/yt-music/qml/YtMusic/SearchPage.qml:"*)
       EXEMPTED=$((EXEMPTED + 1))
       ;;

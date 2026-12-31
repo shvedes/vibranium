@@ -55,7 +55,7 @@ OBJ_DIR ?= $(BUILD_DIR)/obj
 # component trees (which copy only component.mk) on the baseline layout.
 VB_PATH_CONF := $(NATIVE_ROOT)/../tools/path-constants.conf
 VB_PATH_VAL = $(shell awk -F= -v k="$(1)" '$$1==k {print $$2; exit}' '$(VB_PATH_CONF)' 2>/dev/null)
-VB_COMMON_QML := $(or $(VB_PATH_VAL,COMMON_QML),qml/Vibranium/Common)
+VB_COMMON_QML := $(or $(VB_PATH_VAL,COMMON_QML),src/ui-kit/Vibranium/Common)
 VB_SHELL_ASSETS := $(or $(VB_PATH_VAL,SHELL_ASSETS),shell/assets)
 VB_SYSTEMD_USER := $(or $(VB_PATH_VAL,DATA_SYSTEMD_USER),data/system/systemd/user)
 VB_ICON_ASSETS_SRC := $(NATIVE_ROOT)/../$(VB_SHELL_ASSETS)/icons

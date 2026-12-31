@@ -27,7 +27,7 @@ require_qs
 trap_add qp_teardown
 export POWERMENU_SRC="$(cat "$SHELL_DIR/features/powerMenu/PowerMenu.qml")"
 export PANEL_SRC="$(cat "$SHELL_DIR/features/powerMenu/PowerMenuPanel.qml")"
-export INPUTFIELD_SRC="$(cat "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/InputField.qml")"
+export INPUTFIELD_SRC="$(cat "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/InputField.qml")"
 
 if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/power-menu.qml" 25; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"

@@ -1,0 +1,73 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/menu"
+kind = "qml-module"
+summary = "qml-common/Menu module"
+owner = "default"
+api = []
+uses = []
+root = "src/ui-kit/Vibranium/Common/Menu"
+source = [
+  "src/ui-kit/Vibranium/Common/Menu/Compat.qml",
+  "src/ui-kit/Vibranium/Common/Menu/MenuAction.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuGuard.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuIndex.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuIpc.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuLayout.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuLib.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuPage.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuQuiesce.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuRefs.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuRow.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuRows.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuSpawnProbe.js",
+  "src/ui-kit/Vibranium/Common/Menu/MenuState.js",
+  "src/ui-kit/Vibranium/Common/Menu/RowRule.js",
+  "src/ui-kit/Vibranium/Common/Menu/module.toml",
+  "src/ui-kit/Vibranium/Common/Menu/qmldir",
+]
+tests = [
+  "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs",
+  "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs",
+  "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs",
+  "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/menu/unit/menu"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-action"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-ipc"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-refs"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS
