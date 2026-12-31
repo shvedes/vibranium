@@ -519,7 +519,7 @@ lines = 1970
 
 [[file]]
 path = "src/apps/text-editor/src/vim.cpp"
-lines = 2289
+lines = 1274
 
 [[file]]
 path = "src/apps/yt-music/app/ytmusicowner.cpp"

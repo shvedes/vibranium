@@ -49,8 +49,8 @@ include ../../lib/host/build.mk
 include ../../lib/session/build.mk
 
 TARGET := $(BIN_DIR)/vb-app-text-editor
-SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/service.cpp src/fileio.cpp src/backendtypes.cpp
-UNIT_SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/fileio.cpp
+SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/vimcommands.cpp src/vimkeys.cpp src/service.cpp src/fileio.cpp src/backendtypes.cpp
+UNIT_SOURCES := src/document.cpp src/linediff.cpp src/history.cpp src/vim.cpp src/vimcommands.cpp src/vimkeys.cpp src/fileio.cpp
 OBJECTS := $(patsubst src/%.cpp,$(OBJ_DIR)/te/%.o,$(SOURCES))
 DEPS := $(OBJECTS:.o=.d)
 
@@ -128,9 +128,9 @@ $(OBJ_DIR)/te/unit_main.o: tests/unit_main.cpp src/document.h src/history.h src/
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
-$(BENCH_BIN): tests/bench.cpp src/document.cpp src/history.cpp src/vim.cpp src/document.h src/vim.h src/history.h Makefile
+$(BENCH_BIN): tests/bench.cpp src/document.cpp src/history.cpp src/vim.cpp src/vimcommands.cpp src/vimkeys.cpp src/document.h src/vim.h src/vimutil.h src/history.h Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ tests/bench.cpp src/document.cpp src/history.cpp src/vim.cpp $(LDLIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ tests/bench.cpp src/document.cpp src/history.cpp src/vim.cpp src/vimcommands.cpp src/vimkeys.cpp $(LDLIBS)
 
 $(GRAPHEME_BIN): tests/grapheme_main.cpp $(UNIT_SOURCES) src/document.h src/history.h src/vim.h src/linediff.h Makefile
 	@mkdir -p $(@D)
