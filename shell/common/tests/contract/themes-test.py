@@ -173,7 +173,7 @@ class Harness:
         return 0 if self.tfail == 0 else 1
 
 # --------------------------------------------------------------------------
-# paths: tests/shell/fixtures/static/themes-test.py -> repo root (lib.sh logic)
+# paths: shell/common/tests/contract/themes-test.py -> repo root (lib.sh logic)
 # --------------------------------------------------------------------------
 
 _SCRIPT_DIR = os.environ.get("VB_LEGACY_SUITE_DIR") or os.path.dirname(os.path.abspath(__file__))

@@ -1,5 +1,6 @@
 # Static source-text triage ledger (proposal-v5 §2.3).
-# Classifies legacy tests/shell/fixtures/static targets as:
+# Classifies legacy static-contract targets (originally tests/shell/suites/static/,
+# relocated into module test trees) as:
 #   policy-converted     - replaced by a named check in tools/checks (wrapper keeps catalog working)
 #   behavior-data        - validates production data through a registered production loader/API; keep behavior test
 #   behavior-artifact    - exercises built artifacts/CLI/runtime; keep behavior test, source reads are legacy debt

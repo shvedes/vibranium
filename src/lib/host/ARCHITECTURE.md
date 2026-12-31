@@ -333,7 +333,7 @@ because `qmlmodule/qmldir`'s short classname predates the namespace.
 
 ## Tests
 
-`tests/shell/fixtures/native/host-unit` drives `host-driver`
+`src/lib/host/tests/unit/host-unit-test.sh` drives `host-driver`
 (`src/lib/host/tests/`) through the scenarios in
 `src/lib/host/tests/scenarios/`: `misc` (VbHost/VbElapsedTimer/
 execDetached), `process` (collectors, split parser, stdin, crash),

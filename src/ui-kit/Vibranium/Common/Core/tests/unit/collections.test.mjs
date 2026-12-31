@@ -1225,7 +1225,7 @@ group('FrozenFootprint.js carries a .pragma library line', () => {
   const frozen = fs.readFileSync(SRC('FrozenFootprint.js'), 'utf8')
   match('FrozenFootprint.js has no .pragma library', frozen, /^[ \t]*\.pragma[ \t]+library/m)
   contains('its header still calls itself pure JS with no Qt imports', frozen, 'no Qt imports')
-  contains('its header still names the .js test harness', frozen, 'tests/shell/fixtures/js/collections.test.mjs')
+  contains('its header still names the .js test harness', frozen, 'src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs')
   for (const [label, name] of [['BoundedCache.js', 'BoundedCache.js'], ['ZoneGeometry.js', 'ZoneGeometry.js']]) {
     match(`${label} does carry a .pragma library`, fs.readFileSync(SRC(name), 'utf8'), /^[ \t]*\.pragma[ \t]+library/m)
   }
