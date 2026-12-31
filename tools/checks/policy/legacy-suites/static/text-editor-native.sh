@@ -140,13 +140,13 @@ t_contains "the status provider merges service busy" "backend->busyDetail()" "$(
 t_contains "unsaved state is derived from document state" "bool Service::busy()" "$(<"$SERVICE")"
 t_not_contains "the window no longer reports unsaved state" "setUnsaved" "$(<"$WINDOW")"
 t_contains "the updater asks the editor before touching the runtime" \
-  "vb::text_editor_busy" "$(<"$VIBRANIUM_DIR/bin/vb-update")"
+  "vb::text_editor_busy" "$(<"$VIBRANIUM_DIR/src/commands/vb-update")"
 t_contains "the updater asks again before reloading" \
-  "The update is installed, but the Text Editor is busy" "$(<"$VIBRANIUM_DIR/bin/vb-update")"
+  "The update is installed, but the Text Editor is busy" "$(<"$VIBRANIUM_DIR/src/commands/vb-update")"
 t_contains "the shared helper exposes the editor check" \
-  "vb::text_editor_busy" "$(<"$VIBRANIUM_DIR/bin/vb-lib-core")"
+  "vb::text_editor_busy" "$(<"$VIBRANIUM_DIR/src/commands/vb-lib-core")"
 t_contains "the shared helper queries AppControl1 Status" \
-  "org.vibranium.AppControl1 Status" "$(<"$VIBRANIUM_DIR/bin/vb-lib-core")"
+  "org.vibranium.AppControl1 Status" "$(<"$VIBRANIUM_DIR/src/commands/vb-lib-core")"
 
 t_section "the QML client owns the lifecycle"
 t_file "the client is a module type" "$BACKEND_QML"

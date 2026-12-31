@@ -14,8 +14,8 @@ require_tools awk sed grep sort wc cut
 
 APP="$VIBRANIUM_DIR/src/apps/mpd-player/qml/MpdPlayer"
 QMLDIR="$APP/qmldir"
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
-CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
+CATALOG="$VIBRANIUM_DIR/src/commands/vb-shell"
 DESKTOP="$VIBRANIUM_DIR/src/apps/mpd-player/share/org.vibranium.MpdPlayer.desktop"
 NATIVE="$VIBRANIUM_DIR/src/apps/mpd-player"
 MAKEFILE="$NATIVE/Makefile"

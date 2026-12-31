@@ -25,7 +25,7 @@ trap_add 'for p in "${OWN_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null
 
 mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
   "$REPO/src/build" "$REPO/qml/Vibranium/Common/Core" \
-  "$REPO/qml/Vibranium/Host" "$REPO/bin" \
+  "$REPO/qml/Vibranium/Host" "$REPO/src/commands" \
   "$REPO/shell" "$FAKE_HOME" "$FAKE_RUNTIME"
 printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
@@ -121,8 +121,8 @@ run_native() {
     VIBRANIUM_NATIVE_STATE="$TMP/state/native" \
     VIBRANIUM_STATE="$TMP/state" \
     VB_NATIVE_JOBS=1 \
-    PATH="$VIBRANIUM_DIR/bin:$PATH" \
-    "$VIBRANIUM_DIR/bin/vb-native" "$@"
+    PATH="$VIBRANIUM_DIR/src/commands:$PATH" \
+    "$VIBRANIUM_DIR/src/commands/vb-native" "$@"
 }
 
 current_generation() {

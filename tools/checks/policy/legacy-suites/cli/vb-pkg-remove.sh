@@ -15,7 +15,7 @@ trap_add 'rm -rf "$WORK"'
 # SUDO_PROMPT assignment down is top-level work (argument parsing and main).
 sed -e '/^source vb-lib-/d' \
     -e '/^printf -v SUDO_PROMPT/,$d' \
-    "$VIBRANIUM_DIR/bin/vb-pkg-remove" > "$WORK/functions.sh"
+    "$VIBRANIUM_DIR/src/commands/vb-pkg-remove" > "$WORK/functions.sh"
 
 log() { :; }
 B=""; G=""; RS=""

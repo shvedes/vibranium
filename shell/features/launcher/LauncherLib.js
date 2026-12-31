@@ -1475,7 +1475,7 @@ function desktopEntryRoots(dataHome, dataDirs, home) {
 // executable that is not installed. Roots arrive in precedence order and the
 // first file for an id wins, matching the live list; subdirectory files get
 // the same hyphen-joined id the scanner mints. A value that is not an
-// absolute path is resolved through PATH and then $VIBRANIUM/bin, which is
+// absolute path is resolved through PATH and then $VIBRANIUM_PATH, which is
 // the same pair the installer and migrations use. The `TryExec=` line is
 // read from the [Desktop Entry] group only, so an action's own key cannot
 // hide the application.

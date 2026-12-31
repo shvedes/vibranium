@@ -17,8 +17,8 @@ require_tools awk sed grep sort wc cut
 
 APP="$VIBRANIUM_DIR/src/apps/yt-music/qml/YtMusic"
 QMLDIR="$APP/qmldir"
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
-CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
+CATALOG="$VIBRANIUM_DIR/src/commands/vb-shell"
 DESKTOP="$VIBRANIUM_DIR/src/apps/yt-music/share/org.vibranium.YtMusic.desktop"
 NATIVE="$VIBRANIUM_DIR/src/apps/yt-music"
 MAKEFILE="$NATIVE/Makefile"

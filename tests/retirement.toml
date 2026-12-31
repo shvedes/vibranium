@@ -3843,3 +3843,51 @@ owner = "test-infrastructure"
 reason = "converted to named policy check"
 successors = ["architecture/harness"]
 removed_at = "2026-12-29"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-lib-core"
+to = ["src/commands/vb-lib-core"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-native"
+to = ["src/commands/vb-native"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-pkg-install"
+to = ["src/commands/vb-pkg-install"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-shell"
+to = ["src/commands/vb-shell"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-util-yt-dlp"
+to = ["src/commands/vb-util-yt-dlp"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "bin/vb-webapp-install"
+to = ["src/commands/vb-webapp-install"]
+owner = "test-infrastructure"
+reason = "M16 commands relocation; size baseline lineage preserved"
+moved_at = "2026-12-31"

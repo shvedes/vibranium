@@ -27,8 +27,8 @@ indent_size = 2
 indent_style = space
 indent_size = 4
 
-# Extensionless Python commands in bin/
-[bin/{vb-core-shift,vb-emoji-gen,vb-shell}]
+# Extensionless Python commands in src/commands/
+[src/commands/{vb-core-shift,vb-emoji-gen,vb-shell}]
 indent_style = space
 indent_size = 4
 

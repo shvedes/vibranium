@@ -8,8 +8,8 @@ namespace vb::cli {
 
 namespace {
 
-// Fixed prose budget, matching the house renderers in bin/vb-shell and
-// bin/vb-native: rendering never consults terminal width or COLUMNS.
+// Fixed prose budget, matching the house renderers in src/commands/vb-shell and
+// src/commands/vb-native: rendering never consults terminal width or COLUMNS.
 constexpr std::size_t kWidth = 80;
 
 std::string idOf(const OptionSpec &option)

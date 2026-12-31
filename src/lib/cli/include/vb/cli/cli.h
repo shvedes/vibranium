@@ -2,7 +2,7 @@
 
 // Shared command-line parsing and usage rendering for one-shot Vibranium
 // tools, in the conventional GNU coreutils shape: short and long flags,
-// "--help" text in the house style of the bin/vb-* tools, usage errors on
+// "--help" text in the house style of the src/commands/vb-* tools, usage errors on
 // stderr with exit status 2, and the customary
 // "Try '<name> --help' for more information." trailer.
 //
@@ -42,7 +42,7 @@
 // parser keeps no global state; a Result borrows its Spec, so the Spec
 // must outlive every Result parsed from it.
 // - All width math assumes ASCII text (byte length == cell count). Keep
-// descriptions ASCII; the bin/vb-* house style is ASCII.
+// descriptions ASCII; the src/commands/vb-* house style is ASCII.
 
 #include <cstddef>
 #include <optional>

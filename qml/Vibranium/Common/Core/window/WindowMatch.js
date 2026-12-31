@@ -7,7 +7,7 @@
 // and the answer is an index or -1, so the whole policy is unit-drivable
 // without a compositor.
 //
-// The policy mirrors the one bin/vb-launch-cmd already applies to the
+// The policy mirrors the one src/commands/vb-launch-cmd already applies to the
 // same problem from the other side (an executable name to a window
 // class), so the shell and the launchers agree on which window "telegram"
 // or "google-chrome" means.

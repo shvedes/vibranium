@@ -115,7 +115,7 @@ QtObject {
   // Pure reply mapping: binary exit/stdout/stderr -> reply string,
   // protocol code and the vb-shell client RC for this route (usage
   // family 2, everything else 1; RC 4 is the tools-pick path only,
-  // bin/vb-shell write_error).
+  // src/commands/vb-shell write_error).
   function exitReply(code, stdoutText, stderrText) {
     const c = Number(code)
     if (c === 0) {

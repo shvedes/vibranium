@@ -20,7 +20,7 @@ change) is snapshot mode. Without `GITHUB_BASE_SHA` (local runs) only
 the snapshot rules apply, so entry additions remain review-visible
 diffs locally. The `--update` tool itself refuses to raise any cap.
 
-Coverage is by extension or shebang: extensionless scripts (`bin/vb-*`)
+Coverage is by extension or shebang: extensionless scripts (`src/commands/vb-*`)
 are source files too and must not escape the ratchet by lacking `.sh`.
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ def _line_count(path: Path) -> int:
 def _is_source_file(root: Path, rel: str) -> bool:
     if rel.endswith(SOURCE_EXTS):
         return True
-    # Extensionless scripts (bin/vb-*) carry a shebang; sniff only the
+    # Extensionless scripts (src/commands/vb-*) carry a shebang; sniff only the
     # first bytes so binaries are never mistaken for scripts.
     try:
         with (root / rel).open("rb") as fh:

@@ -80,7 +80,7 @@ def executable_for(module_dir: Path) -> str:
     except (OSError, tomllib.TOMLDecodeError):
         data = {}
     for rel in (data.get("build") or {}).get("produces", []):
-        if str(rel).startswith(f"{PATHS['COMMANDS_LEGACY']}/"):
+        if str(rel).startswith("bin/"):
             return Path(rel).name
     return (FALLBACK_EXECUTABLES.get(mod_id) or ("",))[0]
 
@@ -193,7 +193,7 @@ def write_module_templates(module_root: Path, applications_dir: Path,
             mod_id = f"{module.parent.name}/{module.name}"
             raise SystemExit(
                 f"module {mod_id} ships activation files under {share} "
-                f"but declares no {PATHS['COMMANDS_LEGACY']}/ executable in build.produces")
+                "but declares no bin/ executable in build.produces")
         for path in sorted(share.iterdir()):
             if not path.is_file():
                 continue

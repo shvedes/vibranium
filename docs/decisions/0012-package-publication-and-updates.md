@@ -34,7 +34,7 @@ code to `sudo bash`.
 4. **Fetch/timer contract.** Replace the git-based `vb-update-fetch` timer
    contract and the `8.8.8.8` ping loop with bounded metadata/version checks
    that do not block boot; `vibranium-update.service` must not retry
-   unboundedly offline. Package paths replace `%h/.local/share/vibranium/bin/`
+   unboundedly offline. Package paths replace `%h/.local/share/vibranium/src/commands/`
    in timers/units; `shell/services/system/Update.qml` and `vb-version` consume the same status
    file.
 5. **Dependencies and rollback details.** Pin or remove remote-code-as-root

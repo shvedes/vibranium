@@ -6,7 +6,7 @@ name: "Vibranium CodeQL config"
 # data/skel/config/nvim/lua/templates, which are not part of Vibranium.
 paths:
   - .github/workflows
-  - bin
+  - src/commands
   - ci
   - qml
   - shell

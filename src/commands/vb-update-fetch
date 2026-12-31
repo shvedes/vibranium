@@ -7,7 +7,7 @@ set -euo pipefail
 
 statusbar_enabled() {
   local bin state
-  bin="${VIBRANIUM_PATH:-${VIBRANIUM:-/usr/share/vibranium}/bin}/vb-shell"
+  bin="${VIBRANIUM_PATH:-/usr/bin}/vb-shell"
   [[ -x "$bin" ]] || bin="$(command -v vb-shell 2>/dev/null || true)"
   [[ -n "$bin" ]] || return 1
   state="$(timeout 3 "$bin" --json settings get shell.statusbar.enabled 2>/dev/null)" || return 1

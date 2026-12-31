@@ -179,7 +179,7 @@ if [[ "$HOME" == "$(getent passwd "$(id -u)" | cut -d: -f6)" ]] &&
 			PATH="$session_path" dbus-update-activation-environment PATH 2> /dev/null || true
 			# A running Quickshell keeps the environment it was started with.
 			if systemctl --user is-active --quiet vibranium-shell 2> /dev/null; then
-				"$VIBRANIUM/bin/vb-cmd-reload" --quiet || true
+				"$VIBRANIUM/src/commands/vb-cmd-reload" --quiet || true
 			fi
 			;;
 	esac
@@ -228,7 +228,7 @@ EOF
 	exit 1
 fi
 
-if ! "$VIBRANIUM/bin/vb-native" reconcile HEAD; then
+if ! "$VIBRANIUM/src/commands/vb-native" reconcile HEAD; then
 	echo "${GREEN}[MIGRATION|$SELF]${RESET} Could not build the native components; the next update retries this migration" >&2
 	exit 1
 fi

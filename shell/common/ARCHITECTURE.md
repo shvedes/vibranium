@@ -108,7 +108,7 @@ One JSON-lines protocol carries the existing `v1:` envelopes:
   closed connection stops the picker. The synchronous `IpcHandler` path
   keeps its polling contract.
 
-`bin/vb-shell` and `vb::cli::ShellClient` are the two clients. No Vibranium
+`src/commands/vb-shell` and `vb::cli::ShellClient` are the two clients. No Vibranium
 code invokes `qs ipc`; the `IpcHandler` targets remain for interactive use.
 
 ## AppHost laziness (startup invariant)

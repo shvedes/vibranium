@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: downloader-cli - bin/vb-util-download end to end.
+# Suite: downloader-cli - src/commands/vb-util-download end to end.
 #
 # The dispatcher is the routing layer: it must send a media link to yt-dlp, a
 # direct file to wget, and an ambiguous link nowhere. Every case runs the real
@@ -18,7 +18,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "downloader-cli" "routing, the wget file contract and history delegation"
 
-CLI="$VIBRANIUM_DIR/bin/vb-util-download"
+CLI="$VIBRANIUM_DIR/src/commands/vb-util-download"
 t_file "the dispatcher under test is in the tree" "$CLI"
 t_true "the dispatcher is executable" test -x "$CLI"
 
@@ -47,7 +47,7 @@ for _tool in awk basename bash cat date dirname grep mkdir mv node readlink rm \
   _path="$(command -v "$_tool")" || continue
   ln -s "$_path" "$TOOLS/$_tool"
 done
-BASE_PATH="$VIBRANIUM_DIR/bin:$TOOLS"
+BASE_PATH="$VIBRANIUM_DIR/src/commands:$TOOLS"
 FAKE_BIN="$R/fake"
 mkdir -p "$FAKE_BIN"
 TOOL_PATH="$FAKE_BIN:$BASE_PATH"

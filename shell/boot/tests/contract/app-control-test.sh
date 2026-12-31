@@ -157,7 +157,7 @@ if [[ -z ${FM_BIN:-} ]]; then
     t_block "file manager app not prepared (in-tree build missing): $FM_BIN"
   fi
 fi
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
 t_true "vb-shell is present" test -x "$VB_SHELL"
 
 t_section "scratch world and activation service"

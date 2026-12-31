@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 root = Path(sys.argv[1])
-script = root / "bin/vb-core-recording"
+script = root / "src/commands/vb-core-recording"
 with tempfile.TemporaryDirectory(prefix="vbr-") as tmp:
     base = Path(tmp)
     fake = base / "bin"
@@ -75,7 +75,7 @@ while True:
             break
         conn.sendall((json.dumps({"id":req["id"],"result":"ok"})+"\\n").encode())
 """)
-    env = dict(os.environ, PATH=f"{fake}:{root}/bin:{os.environ['PATH']}",
+    env = dict(os.environ, PATH=f"{fake}:{root}/src/commands:{os.environ['PATH']}",
                CHASSIS_TYPE="desktop", TEST_BASE=str(base), HOME=str(base),
                XDG_VIDEOS_DIR=str(base / "space % # ? é"),
                VIBRANIUM_RUNTIME=str(base / "run/vibranium"), VIBRANIUM_CACHE=str(base / "cache"),
