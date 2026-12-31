@@ -30,9 +30,19 @@ Apache-2.0/PD with trademark caveats) and the Canvas font
    `vibranium` meta package always depends on the same themes package, and
    `Update Vibranium` updates both together.
 4. **Licensing gates release, not local proof.** Local `makepkg` builds for
-   development may proceed, but publishing packages or extracting themes
-   waits until the root license, notice files and package `license=` metadata
-   are in place.
+   development may proceed, but publishing packages waits until the root
+   license, notice files and package `license=` metadata are in place.
+   **Accepted M16 exception:** the 50 shipped themes (50, no Tyrian — its
+   removal was an earlier maintainer decision, #56) were extracted to
+   [`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes)
+   with `theme_format=1`, even though only 6 carry `CREDITS.md`. The other
+   44 themes have no per-file provenance or licence statement; that gap is
+   explicitly documented in the themes repository (`PROVENANCE.md`,
+   `README.md`) and in
+   [`theme-licensing-inventory.md`](../design/theme-licensing-inventory.md).
+   Theme extraction for development/CI does not violate this gate; **public
+   publication of the `vibranium-themes` package stays on hold** until a
+   license/notice index covers all 50 themes (decision 0012 §1).
 
 ## Consequences
 

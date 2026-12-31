@@ -86,6 +86,15 @@ if [[ -z "$source_dir" ]]; then
   fi
 fi
 [[ -d "$source_dir" ]] || die "package source tree not found: $source_dir"
+# Always pin the themes source from the selected source tree's tracked pin,
+# so packages and CI build the exact same theme commit. VB_THEMES_DIR wins
+# for explicit developer overrides.
+if [[ -z ${VB_THEMES_DIR:-} && -f "$source_dir/packaging/themes.commit" ]]; then
+  themes_dir="$cache_dir/themes"
+  python3 "$source_dir/tools/package/themes_pin.py" --dest "$themes_dir" --force >/dev/null ||
+    die "could not fetch pinned vibranium-themes; system was not changed"
+  export VB_THEMES_DIR="$themes_dir"
+fi
 compat="$source_dir/packaging/compatibility.toml"
 [[ -f "$compat" ]] || die "compatibility declaration missing: $compat"
 [[ -f "$source_dir/tools/package/build.py" ]] || die "source tree lacks packaging tools: $source_dir"

@@ -18,6 +18,9 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import themes_pin  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
     "vibranium-core",
@@ -132,6 +135,10 @@ def build_package(name: str, root: Path, out: Path, artifacts: Path,
             "BUILDDIR": str(work / "build"),
             "PACKAGER": "Vibranium Packaging <packaging@vibranium.invalid>",
         })
+        if name == "vibranium-themes" and not os.environ.get("VB_THEMES_DIR"):
+            env["VB_THEMES_DIR"] = str(
+                themes_pin.materialize(root / "themes",
+                                       repo=os.environ.get("VB_THEMES_REPO", themes_pin.THEMES_REPO)))
         cmd = ["makepkg", "--nodeps", "--noconfirm", "--force", "--cleanbuild"]
         proc = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, check=False)

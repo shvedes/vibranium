@@ -28,6 +28,9 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 import path_constants  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import themes_pin  # noqa: E402
+
 PATHS = path_constants.load(ROOT)
 
 FALLBACK_EXECUTABLES = {
@@ -367,7 +370,7 @@ def stage_apps(prefix: Path, artifact_root: Path | None) -> None:
 THEME_FORMAT_VERSION = "1"
 
 
-def themes_source(explicit: str | None) -> Path:
+def themes_source(explicit: str | None, *, auto_pin: bool = False) -> Path:
     """Resolve the external vibranium-themes source directory."""
     if explicit:
         path = Path(explicit)
@@ -375,7 +378,10 @@ def themes_source(explicit: str | None) -> Path:
         path = Path(os.environ["VB_THEMES_DIR"].strip())
     else:
         path = ROOT / "themes"
-    return path.resolve()
+    path = path.resolve()
+    if auto_pin and not path.is_dir():
+        path = themes_pin.materialize(path)
+    return path
 
 
 def require_themes_source(source: Path) -> None:
@@ -383,8 +389,8 @@ def require_themes_source(source: Path) -> None:
         raise SystemExit(
             f"themes source not found: {source}. The 50 shipped themes now live "
             "in https://github.com/shvedes/vibranium-themes; clone it into "
-            "themes/ or pass --themes-dir / VB_THEMES_DIR for "
-            "--package vibranium-themes or --with-themes"
+            "themes/, set VB_THEMES_DIR, or run tools/package/themes_pin.py "
+            "--dest themes for --package vibranium-themes or --with-themes"
         )
 
 
@@ -524,6 +530,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="include themes in full-layout mode")
     ap.add_argument("--themes-dir", default=None,
                     help="external vibranium-themes checkout (or VB_THEMES_DIR; default: themes/)")
+    ap.add_argument("--fetch-themes-pin", action="store_true",
+                    help="materialize the pinned themes commit when no source exists")
     args = ap.parse_args(argv)
     prefix = Path(args.prefix).resolve()
     prefix.mkdir(parents=True, exist_ok=True)
@@ -533,7 +541,8 @@ def main(argv: list[str] | None = None) -> int:
         artifact = Path(args.text_editor_artifact).resolve()
         if artifact_root is None:
             artifact_root = artifact.parent
-    themes = themes_source(args.themes_dir)
+    wants_themes = args.with_themes or args.package == "vibranium-themes"
+    themes = themes_source(args.themes_dir, auto_pin=args.fetch_themes_pin and wants_themes)
     if args.package:
         stage_package(prefix, args.package, artifact_root, themes)
         print(f"staged {args.package} under {prefix}")

@@ -1,0 +1,5 @@
+# Pinned commit of https://github.com/shvedes/vibranium-themes.
+# Single authoritative owner for the shipped theme set (format version 1).
+# Read by CI, package builds, vb-update-packages and the checkout
+# installer/updater so every route gets the exact version CI tested.
+48f6ba91617cb4cf6221b50e432d52224b0a44b1

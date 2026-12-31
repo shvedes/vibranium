@@ -23,6 +23,8 @@ package() {
   fi
   if [[ -n ${VB_THEMES_DIR:-} ]]; then
     args+=(--themes-dir "$VB_THEMES_DIR")
+  else
+    args+=(--fetch-themes-pin)
   fi
   python3 "$repo/tools/package/stage.py" "${args[@]}"
 }
