@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Non-interactive Vibranium migration runner (decision 0011).
 
-Migrations are identified by their basename plus a content hash. Existing
-basename markers remain readable; a changed script under the same name is
-re-run. Each run takes a lock, runs the script in its own process group with a
-timeout, backs up declared/user config paths before side effects, restores
-them on failure, records declared non-file side effects, and leaves a
+Migrations are identified by their basename. An existing basename marker
+means the migration is done regardless of later script edits; a migration that
+must run again needs a new file name. The content hash is kept only for the
+--list report. Each run takes a lock, runs the script in its own process group
+with a timeout, backs up declared/user config paths before side effects,
+restores them on failure, records declared non-file side effects, and leaves a
 non-blocking failure record (and notification when available). It never asks
 the user a question and never blocks login.
 """
@@ -545,15 +546,8 @@ def main(argv: list[str] | None = None) -> int:
             name = path.name
             if (state / "skipped" / name).is_file():
                 continue
-            marker = state / name
-            if marker.is_file():
-                sidecar = state / ".hashes" / name
-                if not sidecar.is_file():
-                    # Legacy basename marker: stay compatible; recorded on the
-                    # first pass and not re-run below.
-                    continue
-                if sidecar.read_text(encoding="utf-8").strip() == file_hash(path):
-                    continue
+            if (state / name).is_file():
+                continue
             pending.append(path)
         if any(metadata(path)[2] for path in pending):
             ensure_sudo()
@@ -565,14 +559,11 @@ def main(argv: list[str] | None = None) -> int:
             if marker.is_file():
                 sidecar = state / ".hashes" / name
                 if not sidecar.is_file():
-                    # Legacy basename marker: stay compatible and consider it
-                    # applied; record the current hash for future changes.
+                    # Legacy basename marker: stay compatible and record the
+                    # current hash so --list can report later content changes.
                     state.joinpath(".hashes").mkdir(parents=True, exist_ok=True)
                     sidecar.write_text(file_hash(path) + "\n", encoding="utf-8")
-                    continue
-                if sidecar.read_text(encoding="utf-8").strip() == file_hash(path):
-                    continue
-                log(f"{name}: content changed; running migration again")
+                continue
             if run_one(path, name, state, args.timeout, quota) != 0:
                 return 1
         (state / "migration-failure.json").unlink(missing_ok=True)

@@ -32,12 +32,12 @@ run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
 t_eq "a legacy basename marker reads as applied" "0" "$?"
 t_no_file "the legacy run script did not execute" "$T/home/count"
 t_file "the legacy marker records the current content hash" "$T/state/migrations/.hashes/100-a.sh"
-printf '#!/bin/bash\necho run2 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
-run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
-t_eq "a changed content hash re-runs the migration" "1" "$(wc -l < "$T/home/count" | tr -d ' ')"
 run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list.txt"
 t_contains "list shows the applied hash state" $'100-a.sh\tapplied' "$(cat "$T/list.txt")"
-printf '#!/bin/bash\necho run3 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+printf '#!/bin/bash\necho run2 >> "$HOME/count"\n' > "$T/root/migrations/100-a.sh"
+run_migrate "$T/root" "$T/state" "$T/home" >/dev/null 2>&1
+t_eq "a changed content hash does not re-run the migration" "0" "$?"
+t_no_file "no marker script runs after a content change" "$T/home/count"
 run_migrate "$T/root" "$T/state" "$T/home" --list > "$T/list2.txt"
 t_contains "list reports changed content" $'100-a.sh\tchanged' "$(cat "$T/list2.txt")"
 

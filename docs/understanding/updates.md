@@ -91,9 +91,9 @@ the updater.
 
 Migrations run from `vb-update`/`vb-update-packages` or first-run setup; no
 separate migrate unit runs in parallel with the shell or daemon. Each
-migration is identified by its basename plus a content hash. Existing
-basename-only markers remain readable; changing a script under the same name
-re-runs it.
+migration is identified by its basename: an existing marker means applied
+regardless of later script edits, so a migration that must run again needs a
+new file name. The content hash is kept only for the `--list` changed report.
 
 The migration runner (`vb-update-migrate`):
 
