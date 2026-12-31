@@ -20,10 +20,11 @@
 # tests/vb-file-picker-portal-hooks under BUILD_DIR.
 #
 # The bundle staging (COMPONENT_BUNDLE) copies qml/ (PickerHost.qml,
-# PickerService.qml, FilePickerWindow.qml, PickerIcons.qml) plus the
-# pinned Vibranium.Common tree into the generation; stage-qml below
-# is the same layout under BUILD_DIR so the in-tree binary runs from
-# its build directory (the host's bundle-dir derivation finds ../qml).
+# PickerService.qml, FilePickerWindow.qml, PickerIcons.qml and the
+# extracted Picker* components/helpers) plus the pinned Vibranium.Common
+# tree into the generation; stage-qml below is the same layout under
+# BUILD_DIR so the in-tree binary runs from its build directory (the
+# host's bundle-dir derivation finds ../qml).
 #
 # This component builds two executables: vb-core-file-picker-portal (the
 # org.freedesktop.impl.portal.FileChooser backend, owner of its own
@@ -215,9 +216,18 @@ stage-qml:
 	@mkdir -p $(STAGE_QML)/Vibranium
 	rm -rf $(STAGE_QML)/PickerHost.qml $(STAGE_QML)/PickerService.qml \
 		$(STAGE_QML)/FilePickerWindow.qml $(STAGE_QML)/PickerIcons.qml \
+		$(STAGE_QML)/PickerPlacesController.qml $(STAGE_QML)/PickerPlacesLogic.js \
+		$(STAGE_QML)/PickerSidebar.qml $(STAGE_QML)/PickerPathController.qml \
+		$(STAGE_QML)/PickerPathLogic.js $(STAGE_QML)/PickerPathPopup.qml \
 		$(STAGE_QML)/Vibranium/Common $(STAGE_QML)/Vibranium/Host
 	cp -a $(COMPONENT_DIR)/qml/PickerHost.qml $(COMPONENT_DIR)/qml/PickerService.qml \
 		$(COMPONENT_DIR)/qml/FilePickerWindow.qml $(COMPONENT_DIR)/qml/PickerIcons.qml \
+		$(COMPONENT_DIR)/qml/PickerPlacesController.qml \
+		$(COMPONENT_DIR)/qml/PickerPlacesLogic.js \
+		$(COMPONENT_DIR)/qml/PickerSidebar.qml \
+		$(COMPONENT_DIR)/qml/PickerPathController.qml \
+		$(COMPONENT_DIR)/qml/PickerPathLogic.js \
+		$(COMPONENT_DIR)/qml/PickerPathPopup.qml \
 		$(STAGE_QML)/
 	cp -a $(COMMON_QML) $(STAGE_QML)/Vibranium/Common
 

@@ -30,6 +30,7 @@ Item {
 
   anchors.fill: parent
   readonly property var window: Window.window
+  readonly property Item contentItem: content
   // Presentation state for navigation/focus decisions: a visit is on
   // screen. This follows the request lifecycle (root._svc.isOpen), not
   // the surface's mapped edge — during _begin the surface may still be
@@ -127,25 +128,119 @@ Item {
   property int _loadGen: 0
   property var _choiceSelections: ({})
 
-  // The top path bar's completion state, served by one backend list of the
-  // folder being typed.
-  property bool pathPopupOpen: false
-  property string pathDraft: ""
-  property var pathSuggestions: []
-  property bool _completionLoading: false
-  property string _completionBase: ""
-  readonly property bool pathSuggestLoading: root.pathPopupOpen && root._completionLoading
-  readonly property var pathQuery: {
-    const raw = String(root.pathDraft)
-    if (raw.trim() === "") return { base: root.dir, prefix: "" }
-    const expanded = FilePickerModel.expandHome(raw, root._svc.home)
-    const absolute = FilePickerModel.isAbsolutePath(expanded) ? expanded : FilePickerModel.joinPath(root.dir, expanded)
-    if (raw.endsWith("/")) return { base: FilePickerModel.normalizePath(absolute), prefix: "" }
-    return { base: FilePickerModel.parentPath(absolute), prefix: FilePickerModel.basename(absolute) }
+  // Places, devices and network drives are owned by one controller so the
+  // inventory, hidden/reveal transitions and mount/connect requests stay
+  // cohesive. Every probe-visible property and function below forwards to
+  // it; the window remains the single owner of navigation and notices.
+  property PickerPlacesController _placesCtl: PickerPlacesController {
+    id: placesController
+    window: root
+    onFocusAuthPassword: {
+      if (authPasswordBox.visible) authPasswordBox.input.forceActiveFocus()
+    }
+    onFocusUnlockSecret: {
+      if (unlockBox.visible) unlockBox.input.forceActiveFocus()
+    }
   }
-  readonly property string pathBase: root.pathQuery.base
-  readonly property string pathPrefix: root.pathQuery.prefix
-  property int pathSuggestIndex: -1
+  property alias _placesBackend: placesController._placesBackend
+  property alias _devicesBackend: placesController._devicesBackend
+  property alias _devicesLoaded: placesController._devicesLoaded
+  property alias showHiddenDevices: placesController.showHiddenDevices
+  property alias _deviceRevealKeys: placesController._deviceRevealKeys
+  property alias _deviceRemoveKeys: placesController._deviceRemoveKeys
+  readonly property alias hiddenDeviceKeys: placesController.hiddenDeviceKeys
+  readonly property alias bookmarkedRows: placesController.bookmarkedRows
+  readonly property alias orderedDevices: placesController.orderedDevices
+  readonly property alias fixedDevices: placesController.fixedDevices
+  readonly property alias removableDevices: placesController.removableDevices
+  readonly property alias hiddenDeviceCount: placesController.hiddenDeviceCount
+  readonly property alias places: placesController.places
+  readonly property var allNetworkRows: placesController.allNetworkRows
+  readonly property var networkRows: placesController.networkRows
+  readonly property var portableDevices: placesController.portableDevices
+  readonly property var _networkConnected: placesController._networkConnected
+  readonly property var _networkDiscovered: placesController._networkDiscovered
+  readonly property bool _networkAvailable: placesController._networkAvailable
+  readonly property var _networkSchemes: placesController._networkSchemes
+  readonly property bool _networkLoaded: placesController._networkLoaded
+  readonly property var _networkUsage: placesController._networkUsage
+  readonly property string _networkUsageSignature: placesController._networkUsageSignature
+  readonly property bool _networkUsagePending: placesController._networkUsagePending
+  readonly property string _networkBusyKey: placesController._networkBusyKey
+  property alias authOpen: placesController.authOpen
+  property alias _authRow: placesController._authRow
+  property alias _authUsername: placesController._authUsername
+  property alias _authSecret: placesController._authSecret
+  property alias _deviceBusyKey: placesController._deviceBusyKey
+  property alias _recentMountDevice: placesController._recentMountDevice
+  property alias unlockOpen: placesController.unlockOpen
+  property alias _unlockSecret: placesController._unlockSecret
+  property alias _unlockTarget: placesController._unlockTarget
+  readonly property alias _deviceHideTimer: placesController._deviceHideTimer
+  readonly property alias _deviceRevealTimer: placesController._deviceRevealTimer
+
+  function _loadPlaces() { _placesCtl._loadPlaces() }
+  function _loadNetworks(onDone) { _placesCtl._loadNetworks(onDone) }
+  function _refreshNetworkUsage() { _placesCtl._refreshNetworkUsage() }
+  function _listOf(value) { return _placesCtl._listOf(value) }
+  function _networkUriKey(uri) { return _placesCtl._networkUriKey(uri) }
+  function _networkScheme(uri) { return _placesCtl._networkScheme(uri) }
+  function _networkUsername(uri) { return _placesCtl._networkUsername(uri) }
+  function _locationName(uri) { return _placesCtl._locationName(uri) }
+  function _portableRow(row) { return _placesCtl._portableRow(row) }
+  function _deviceKey(device) { return _placesCtl._deviceKey(device) }
+  function _deviceIdentity(device) { return _placesCtl._deviceIdentity(device) }
+  function _deviceAliases(device) { return _placesCtl._deviceAliases(device) }
+  function _reorderDeviceKeys(keys, from, to) { return _placesCtl._reorderDeviceKeys(keys, from, to) }
+  function _moveDevice(devices, from, to) { _placesCtl._moveDevice(devices, from, to) }
+  function _deviceHidden(device) { return _placesCtl._deviceHidden(device) }
+  function _setShowHiddenDrives(value) { _placesCtl._setShowHiddenDrives(value) }
+  function _toggleHiddenDrives() { _placesCtl._toggleHiddenDrives() }
+  function _setDeviceHidden(device, hidden) { _placesCtl._setDeviceHidden(device, hidden) }
+  function _deviceLabel(device) { return _placesCtl._deviceLabel(device) }
+  function _deviceUsageRatio(device) { return _placesCtl._deviceUsageRatio(device) }
+  function _deviceTipLines(device) { return _placesCtl._deviceTipLines(device) }
+  function _devicePortable(device) { return _placesCtl._devicePortable(device) }
+  function _activateDevice(device) { _placesCtl._activateDevice(device) }
+  function _mountDevice(device) { _placesCtl._mountDevice(device) }
+  function _unmountDevice(device) { _placesCtl._unmountDevice(device) }
+  function _promptUnlock(device) { _placesCtl._promptUnlock(device) }
+  function _submitUnlock(secret) { _placesCtl._submitUnlock(secret) }
+  function _moveVisibleBookmark(from, to) { _placesCtl._moveVisibleBookmark(from, to) }
+  function _networkUsageRatio(row) { return _placesCtl._networkUsageRatio(row) }
+  function _networkRowIcon(row) { return _placesCtl._networkRowIcon(row) }
+  function _activateNetwork(row) { _placesCtl._activateNetwork(row) }
+  function _connectNetwork(row, username, password) { _placesCtl._connectNetwork(row, username, password) }
+
+  // Path-field completion state and dropdown logic live in one controller.
+  // The window forwards its properties and methods so probes and key/focus
+  // handlers keep one authoritative path draft and suggestion list.
+  property PickerPathController _pathCtl: PickerPathController {
+    id: pathController
+    window: root
+    suggestList: pathPopup.suggestionList
+    suggestField: pathSuggestField
+    onFocusView: root._focusView()
+  }
+  property alias pathPopupOpen: pathController.pathPopupOpen
+  property alias pathDraft: pathController.pathDraft
+  property alias pathSuggestions: pathController.pathSuggestions
+  property alias _completionLoading: pathController._completionLoading
+  property alias _completionBase: pathController._completionBase
+  readonly property alias pathSuggestLoading: pathController.pathSuggestLoading
+  readonly property alias pathQuery: pathController.pathQuery
+  readonly property alias pathBase: pathController.pathBase
+  readonly property alias pathPrefix: pathController.pathPrefix
+  property alias pathSuggestIndex: pathController.pathSuggestIndex
+
+  function _pathSuggestWheel(wheel) { pathController._suggestWheel(wheel) }
+  function _pathScrimWheel(wheel) { pathController._scrimWheel(wheel) }
+  function _openPathPopup() { pathController._openPopup() }
+  function _closePathPopup() { pathController._closePopup() }
+  function _loadCompletions() { pathController._loadCompletions() }
+  function _pathPicked(path) { pathController._pathPicked(path) }
+  function _pathAccept() { pathController._pathAccept() }
+  function _pathNavKey(key) { pathController._pathNavKey(key) }
 
   // Seeded from the persisted preference at construction so the first
   // paint already carries the restored width; _begin re-syncs it in case
@@ -316,15 +411,6 @@ Item {
   property real _rubberX: 0
   property real _rubberY: 0
 
-  property var _placesBackend: [{ label: "Home", path: root._svc.home, icon: "home" }]
-  property var _devicesBackend: []
-  property bool _devicesLoaded: false
-  property bool showHiddenDevices: false
-  property var _deviceRevealKeys: ({})
-  property var _deviceRemoveKeys: ({})
-  readonly property var hiddenDeviceKeys: Array.isArray(root.prefs.hiddenDevices)
-    ? root.prefs.hiddenDevices : []
-
   readonly property var stats: {
     let folders = 0
     let files = 0
@@ -409,7 +495,7 @@ Item {
     }
   }
   onPrefsChanged: {
-    if (!deviceHideTimer.running && !deviceRevealTimer.running)
+    if (!_placesCtl.deviceTimersRunning)
       root.showHiddenDevices = root.prefs.showHiddenDevices === true
     root._refreshPreview()
     const key = [root.prefs.sortKey, root.prefs.sortDescending,
@@ -523,8 +609,8 @@ Item {
     root._scrollReset = true
     root._firstPageSettled = false
     root.showHiddenDevices = root.prefs.showHiddenDevices === true
-    deviceHideTimer.stop()
-    deviceRevealTimer.stop()
+    _placesCtl._deviceHideTimer.stop()
+    _placesCtl._deviceRevealTimer.stop()
     root._deviceRevealKeys = ({})
     root._deviceRemoveKeys = ({})
     root.sidebarWidth = root._svc.prefs.sidebarWidth
@@ -595,7 +681,6 @@ Item {
     }
     if (root._presented) content.forceActiveFocus()
   }
-
 
   // ------------------------------------------------------------ navigation
 
@@ -1117,564 +1202,6 @@ Item {
       error => onDone(null, error))
   }
 
-  function _loadPlaces() {
-    if (root._svc.current === null) return
-    root._loadNetworks()
-    root._request("locations", {}, result => {
-      if (root._svc.current === null) return
-      if (Array.isArray(result.places) && result.places.length > 0)
-        root._placesBackend = result.places
-    }, () => {})
-    root._request("places", {}, result => {
-      if (root._svc.current === null) return
-      if (Array.isArray(result.devices)) {
-        root._devicesBackend = result.devices
-        root._devicesLoaded = true
-      }
-    }, () => {})
-  }
-
-  readonly property var orderedDevices: {
-    const order = Array.isArray(root.prefs.deviceOrder) ? root.prefs.deviceOrder : []
-    const rank = {}
-    for (let i = 0; i < order.length; i++) rank[order[i]] = i
-    const indexed = root._devicesBackend.map((device, index) => ({
-      device: device,
-      index: index,
-      key: root._deviceKey(device)
-    }))
-    indexed.sort((a, b) => {
-      const ra = rank[a.key] === undefined ? 1000000 : rank[a.key]
-      const rb = rank[b.key] === undefined ? 1000000 : rank[b.key]
-      return ra === rb ? a.index - b.index : ra - rb
-    })
-    return indexed.map(entry => entry.device)
-  }
-  readonly property var fixedDevices: {
-    const out = []
-    for (let i = 0; i < root.orderedDevices.length; i++) {
-      const device = root.orderedDevices[i]
-      if (!device) continue
-      if (device.removable === true || root._portableRow(device)) continue
-      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
-      out.push(device)
-    }
-    return out
-  }
-  readonly property var removableDevices: {
-    const out = []
-    for (let i = 0; i < root.orderedDevices.length; i++) {
-      const device = root.orderedDevices[i]
-      if (!device) continue
-      if (device.removable !== true || root._portableRow(device)) continue
-      if (root._deviceHidden(device) && !root.showHiddenDevices) continue
-      out.push(device)
-    }
-    const portable = root.portableDevices
-    for (let i = 0; i < portable.length; i++) {
-      if (root._deviceHidden(portable[i]) && !root.showHiddenDevices) continue
-      out.push(portable[i])
-    }
-    return out
-  }
-  readonly property int hiddenDeviceCount: root.hiddenDeviceKeys.length
-
-  property var _networkConnected: []
-  property var _networkDiscovered: []
-  property bool _networkAvailable: false
-  property var _networkSchemes: []
-  property bool _networkLoaded: false
-  property var _networkUsage: ({})
-  property string _networkUsageSignature: ""
-  property bool _networkUsagePending: false
-  property string _networkBusyKey: ""
-
-  function _listOf(value) {
-    const out = []
-    if (value === null || value === undefined || typeof value !== "object") return out
-    const count = Number(value.length)
-    if (!Number.isFinite(count) || count < 0) return out
-    for (let i = 0; i < count; i++) out.push(value[i])
-    return out
-  }
-
-  function _networkUriKey(uri) {
-    return NetworkDrives.uriKey(uri)
-  }
-
-  function _networkScheme(uri) {
-    return NetworkDrives.schemeOf(uri)
-  }
-
-  function _networkUsername(uri) {
-    return NetworkDrives.usernameFromUri(uri)
-  }
-
-  function _locationName(uri) {
-    return NetworkDrives.locationName(uri)
-  }
-
-  function _portableRow(row) {
-    return NetworkDrives.portableRow(row)
-  }
-
-  readonly property var allNetworkRows: NetworkDrives.mergeRows(
-    root._listOf(root._svc.savedNetworks),
-    root._networkConnected, root._networkDiscovered,
-    function(uri) { return root._locationName(uri) })
-
-  readonly property var networkRows:
-    root.allNetworkRows.filter(function(row) { return !root._portableRow(row) })
-
-  readonly property var portableDevices:
-    root.allNetworkRows.filter(function(row) { return root._portableRow(row) }).map(function(row) {
-      return Object.assign({}, row, { removable: true, portable: true,
-        path: String(row.uri ?? row.path ?? ""), device: String(row.uri ?? "") })
-    })
-
-  function _loadNetworks(onDone) {
-    root._request("networks", {}, result => {
-      root._networkAvailable = result.available === true
-      root._networkConnected = Array.isArray(result.connected) ? result.connected : []
-      root._networkDiscovered = Array.isArray(result.discovered) ? result.discovered : []
-      root._networkSchemes = Array.isArray(result.schemes) ? result.schemes : []
-      root._networkLoaded = true
-      root._refreshNetworkUsage()
-      if (typeof onDone === "function") onDone()
-    }, () => {
-      root._networkAvailable = false
-      root._networkConnected = []
-      root._networkDiscovered = []
-      root._networkLoaded = true
-      if (typeof onDone === "function") onDone()
-    })
-  }
-
-  function _refreshNetworkUsage() {
-    if (root._networkUsagePending) return
-    const uris = []
-    const mounted = {}
-    const rows = root.allNetworkRows
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i].mounted !== true) continue
-      const key = root._networkUriKey(rows[i].uri)
-      if (key === "" || mounted[key] === true) continue
-      mounted[key] = true
-      uris.push(String(rows[i].uri))
-    }
-    const signature = uris.join("\n")
-    if (signature === root._networkUsageSignature) return
-    root._networkUsageSignature = signature
-    if (uris.length === 0) {
-      if (Object.keys(root._networkUsage).length > 0) root._networkUsage = ({})
-      return
-    }
-    root._networkUsagePending = true
-    root._request("networkUsage", { uris: uris }, result => {
-      root._networkUsagePending = false
-      const next = {}
-      const usage = Array.isArray(result.usage) ? result.usage : []
-      for (const item of usage) {
-        const key = root._networkUriKey(item.uri)
-        if (key !== "") next[key] = item
-      }
-      root._networkUsage = next
-    }, () => {
-      root._networkUsagePending = false
-      root._networkUsage = ({})
-    })
-  }
-
-  function _networkUsageRatio(row) {
-    const usage = root._networkUsage[root._networkUriKey(row?.uri)] ?? null
-    if (usage === null) return -1
-    const total = Number(usage.totalBytes)
-    const free = Number(usage.freeBytes)
-    if (!(total > 0) || !(free >= 0) || free > total) return -1
-    return (total - free) / total
-  }
-
-  function _networkRowIcon(row) {
-    if (row?.smartphone === true) return "smartphone"
-    if (String(row?.icon ?? "") === "camera") return "camera"
-    return "link"
-  }
-
-  function _activateNetwork(row) {
-    if (!row || !root._networkAvailable) {
-      if (!root._networkAvailable) root._showNotice("Networks are unavailable")
-      return
-    }
-    const fuse = String(row.fusePath ?? "")
-    if (row.mounted === true && fuse.startsWith("/")) {
-      root._navigate(fuse, true)
-      return
-    }
-    root._connectNetwork(row, String(row.username ?? ""), "")
-  }
-
-  function _connectNetwork(row, username, password) {
-    const uri = String(row?.uri ?? "")
-    if (uri === "") return
-    const key = root._networkUriKey(uri)
-    root._networkBusyKey = key
-    root._request("list", {
-      path: uri,
-      username: String(username ?? ""),
-      password: String(password ?? ""),
-      showHidden: true,
-      stream: false,
-      limit: 5
-    }, () => {
-      root._loadNetworks(() => {
-        root._networkBusyKey = ""
-        root.authOpen = false
-        let fuse = ""
-        const rows = root.allNetworkRows
-        for (let i = 0; i < rows.length; i++) {
-          if (root._networkUriKey(rows[i].uri) === key && rows[i].mounted === true)
-            fuse = String(rows[i].fusePath ?? "")
-        }
-        if (fuse.startsWith("/")) root._navigate(fuse, true)
-        else root._showNotice("Connected, but its local mount did not appear")
-      })
-    }, error => {
-      root._networkBusyKey = ""
-      if (error?.code === "auth-required") {
-        root._authRow = row
-        root._authUsername = String(username ?? "") !== "" ? String(username)
-          : (String(row.username ?? "") !== "" ? String(row.username) : root._networkUsername(uri))
-        root._authSecret = String(password ?? "")
-        root.authOpen = true
-        Qt.callLater(function() {
-          if (authPasswordBox.visible) authPasswordBox.input.forceActiveFocus()
-        })
-      } else {
-        root._showNotice(String(error?.message ?? "Could not connect"))
-      }
-    })
-  }
-
-  property bool authOpen: false
-  property var _authRow: null
-  property string _authUsername: ""
-  property string _authSecret: ""
-
-  property string _deviceBusyKey: ""
-  property string _recentMountDevice: ""
-
-  function _deviceKey(device) {
-    return String(device?.device ?? device?.path ?? "")
-  }
-
-  // Hidden devices are remembered across visits, so they need an identity
-  // that survives /dev/sdX renaming and the different row facts after a
-  // mount. The backend publishes a stable id for block devices and the URI
-  // for GVfs devices; the old path remains an alias for older preferences.
-  function _deviceIdentity(device) {
-    const id = String(device?.id ?? "").trim()
-    return id !== "" ? id : root._deviceKey(device)
-  }
-
-  function _deviceAliases(device) {
-    const out = []
-    const add = value => {
-      const text = String(value ?? "").trim()
-      if (text !== "" && out.indexOf(text) < 0) out.push(text)
-    }
-    add(root._deviceIdentity(device))
-    add(root._deviceKey(device))
-    add(device?.uri)
-    add(device?.path)
-    return out
-  }
-
-  function _reorderDeviceKeys(keys, from, to) {
-    if (!Array.isArray(keys) || from < 0 || to < 0
-        || from >= keys.length || to >= keys.length || from === to)
-      return keys
-    const next = keys.slice()
-    const moved = next.splice(from, 1)[0]
-    next.splice(to, 0, moved)
-    return next
-  }
-
-  function _moveDevice(devices, from, to) {
-    if (!Array.isArray(devices) || from < 0 || to < 0
-        || from >= devices.length || to >= devices.length || from === to)
-      return
-    const keys = root.orderedDevices.map(device => root._deviceKey(device))
-    const fromAt = keys.indexOf(root._deviceKey(devices[from]))
-    const toAt = keys.indexOf(root._deviceKey(devices[to]))
-    if (fromAt < 0 || toAt < 0) return
-    const next = root._reorderDeviceKeys(keys, fromAt, toAt)
-    root._svc.setPref("deviceOrder", next)
-  }
-
-  function _deviceHidden(device) {
-    const aliases = root._deviceAliases(device)
-    for (let i = 0; i < aliases.length; i++) {
-      if (root.hiddenDeviceKeys.indexOf(aliases[i]) >= 0) return true
-    }
-    return false
-  }
-
-  function _setShowHiddenDrives(value) {
-    const shown = value === true
-    root.showHiddenDevices = shown
-    root._svc.setPref("showHiddenDevices", shown)
-  }
-
-  function _toggleHiddenDrives() {
-    const show = !root.showHiddenDevices
-    if (!MotionPolicy.enabled) {
-      root._setShowHiddenDrives(show)
-      return
-    }
-    const affected = {}
-    for (let i = 0; i < root.orderedDevices.length; i++) {
-      const device = root.orderedDevices[i]
-      if (root._deviceHidden(device)) affected[root._deviceKey(device)] = true
-    }
-    deviceRevealTimer.stop()
-    deviceHideTimer.stop()
-    root._deviceRemoveKeys = ({})
-    root._deviceRevealKeys = ({})
-    if (show) {
-      root._deviceRevealKeys = affected
-      root._setShowHiddenDrives(true)
-      deviceRevealTimer.restart()
-    } else {
-      root._deviceRemoveKeys = affected
-      deviceHideTimer.restart()
-    }
-  }
-
-  function _setDeviceHidden(device, hidden) {
-    if (!device) return
-    const identity = root._deviceIdentity(device)
-    if (identity === "") return
-    const aliases = root._deviceAliases(device)
-    const before = root.hiddenDeviceKeys
-    let next = before.filter(key => aliases.indexOf(key) < 0)
-    if (hidden === true) next.push(identity)
-    if (next.length === before.length && next.every((key, i) => key === before[i]))
-      return
-    root._svc.setPref("hiddenDevices", next)
-  }
-
-  function _deviceLabel(device) {
-    if (device?.portable === true) return String(device.label ?? "")
-    const label = String(device?.label ?? "")
-    const name = String(device?.name ?? "")
-    const fs = String(device?.fstype ?? "")
-    const size = Number(device?.sizeBytes) > 0 ? FilePickerModel.formatSize(Number(device.sizeBytes)) : ""
-    if (device?.mounted === false && name !== "" && label === name && fs !== "")
-      return [size, fs, "volume"].filter(function(part) { return part !== "" }).join(" ")
-    return label !== "" ? label : name
-  }
-
-  function _deviceUsageRatio(device) {
-    if (!device) return -1
-    // A portable transport is a mount with a URI, not a block device: its
-    // capacity arrives through the same GIO query as a network mount.
-    if (device.portable === true || root._portableRow(device))
-      return root._networkUsageRatio(device)
-    if (device.mounted === false) return -1
-    const free = Number(device.freeBytes)
-    const total = Number(device.totalBytes)
-    if (!(total > 0) || free < 0) return -1
-    return Math.max(0, Math.min(1, 1 - free / total))
-  }
-
-  function _deviceTipLines(device) {
-    if (!device) return []
-    if (device.portable === true) {
-      const lines = [{
-        icon: device.smartphone === true ? "smartphone" : "camera",
-        text: String(device.fstype ?? "").toUpperCase() !== ""
-          ? String(device.fstype).toUpperCase() + " portable device"
-          : "Portable device"
-      }]
-      if (String(device.uri ?? "") !== "")
-        lines.push({ icon: "file-network", text: String(device.uri) })
-      return lines
-    }
-    if (device.mounted === false)
-      return [device.locked === true
-        ? { icon: "lock", text: "Click to unlock" }
-        : { icon: "hard-drive", text: "Click to mount" }]
-    const lines = [{
-      icon: "hard-drive",
-      text: String(device.path ?? device.mountPath ?? "")
-    }]
-    const free = Number(device.freeBytes)
-    const total = Number(device.totalBytes)
-    if (free >= 0 && total > 0)
-      lines.push({ icon: "chart", text: FilePickerModel.formatSize(free) + " / "
-        + FilePickerModel.formatSize(total) + " free" })
-    return lines
-  }
-
-  function _devicePortable(device) {
-    return device?.portable === true || root._portableRow(device)
-  }
-
-  function _activateDevice(device) {
-    if (!device) return
-    if (root._devicePortable(device)) {
-      root._activateNetwork(device)
-      return
-    }
-    if (device.mounted === false) {
-      if (device.locked === true) root._promptUnlock(device)
-      else root._mountDevice(device)
-      return
-    }
-    const path = String(device.path ?? device.mountPath ?? "")
-    if (path !== "") root._navigate(path, true)
-  }
-
-  function _mountDevice(device) {
-    if (!device || device.mounted !== false) return
-    if (device.locked === true) {
-      root._promptUnlock(device)
-      return
-    }
-    if (root._deviceBusyKey !== "") return
-    root._deviceBusyKey = root._deviceKey(device)
-    root._request("mount", {
-      device: String(device.device ?? ""),
-      gvfs: device.gvfs === true
-    }, result => {
-      const path = String(result.path ?? result.mountPath ?? "")
-      root._recentMountDevice = String(device.device ?? "")
-      recentMountTimer.restart()
-      root._deviceBusyKey = ""
-      root._loadPlaces()
-      if (path !== "") root._navigate(path, true)
-    }, error => {
-      root._deviceBusyKey = ""
-      root._showNotice(String(error.message ?? "Could not mount the volume"))
-    })
-  }
-
-  function _unmountDevice(device) {
-    if (!device || device.mounted === false || device.system === true) return
-    if (root._deviceBusyKey !== "") return
-    const mountPath = String(device.path ?? "")
-    const inside = mountPath !== ""
-      && (root.dir === mountPath || root.dir.startsWith(mountPath + "/"))
-    root._deviceBusyKey = root._deviceKey(device)
-    root._request("unmount", {
-      device: String(device.device ?? ""),
-      gvfs: device.gvfs === true
-    }, () => {
-      root._deviceBusyKey = ""
-      root._loadPlaces()
-      if (inside) root._navigate(root._svc.home, true)
-    }, error => {
-      root._deviceBusyKey = ""
-      root._showNotice(String(error.message ?? "Could not unmount the volume"))
-    })
-  }
-
-  function _promptUnlock(device) {
-    root._unlockTarget = device
-    root._unlockSecret = ""
-    root.unlockOpen = true
-    Qt.callLater(function() {
-      if (unlockBox.visible) unlockBox.input.forceActiveFocus()
-    })
-  }
-
-  function _submitUnlock(secret) {
-    const device = root._unlockTarget
-    const value = String(secret ?? "")
-    if (!device || value === "") return
-    root._deviceBusyKey = root._deviceKey(device)
-    root._request("unlock", {
-      device: String(device.device ?? ""),
-      secret: value
-    }, result => {
-      const path = String(result.path ?? result.mountPath ?? "")
-      root._recentMountDevice = String(device.device ?? "")
-      recentMountTimer.restart()
-      root._deviceBusyKey = ""
-      root.unlockOpen = false
-      root._unlockTarget = null
-      root._loadPlaces()
-      if (path !== "") root._navigate(path, true)
-    }, error => {
-      root._deviceBusyKey = ""
-      root._showNotice(String(error.message ?? "Could not unlock the volume"))
-    })
-  }
-
-  property bool unlockOpen: false
-  property string _unlockSecret: ""
-  property var _unlockTarget: null
-
-  property Timer _recentMountTimer: Timer {
-    id: recentMountTimer
-    interval: 1500
-    onTriggered: root._recentMountDevice = ""
-  }
-
-  // Visible bookmark indexes map onto the full GTK list (the picker hides
-  // bookmarks that duplicate Places rows), mirroring the File Manager's
-  // _moveBookmark mapping.
-  function _moveVisibleBookmark(from, to) {
-    const rows = root.bookmarkedRows
-    if (!Number.isFinite(from) || !Number.isFinite(to)
-        || from < 0 || to < 0 || from >= rows.length || to >= rows.length)
-      return
-    if (from === to) return
-    const fromPath = FilePickerModel.normalizePath(String(rows[from]?.path ?? ""))
-    const toPath = FilePickerModel.normalizePath(String(rows[to]?.path ?? ""))
-    let fullFrom = -1
-    let fullTo = -1
-    for (let i = 0; i < root._svc.bookmarks.length; i++) {
-      const bookmark = root._svc.bookmarks[i]
-      if (bookmark.local !== true) continue
-      const path = FilePickerModel.normalizePath(String(bookmark.path ?? ""))
-      if (path === fromPath) fullFrom = i
-      if (path === toPath) fullTo = i
-    }
-    if (fullFrom < 0 || fullTo < 0) return
-    root._svc.moveBookmark(fullFrom, fullTo)
-  }
-
-  readonly property var places: {
-    const out = []
-    const seen = {}
-    for (let i = 0; i < root._placesBackend.length; i++) {
-      const row = root._placesBackend[i]
-      const path = FilePickerModel.normalizePath(String(row?.path ?? ""))
-      if (path === "" || seen[path] === true) continue
-      seen[path] = true
-      out.push({ label: String(row.label ?? FilePickerModel.basename(path)), path: path,
-        icon: String(row.icon ?? "file-folder") })
-    }
-    return out
-  }
-
-  readonly property var bookmarkedRows: {
-    const out = []
-    const placePaths = {}
-    for (let p = 0; p < root.places.length; p++)
-      placePaths[FilePickerModel.normalizePath(root.places[p].path)] = true
-    const seen = {}
-    const list = root._svc.bookmarks
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].local !== true || list[i].path === "") continue
-      const p = FilePickerModel.normalizePath(list[i].path)
-      if (placePaths[p] === true || seen[p] === true) continue
-      seen[p] = true
-      out.push(list[i])
-    }
-    return out
-  }
 
   // ------------------------------------------------------------- selection
 
@@ -2329,126 +1856,6 @@ Item {
     listGridScrollX.stop()
     gridScrollY.stop()
     gridScrollX.stop()
-  }
-
-  // ------------------------------------------------------------- path popup
-
-  // The dropdown owns the wheel while it is open. Without this the wheel
-  // falls through to the file view behind, which then scrolls instead of
-  // (or together with) the suggestion list.
-  function _pathSuggestWheel(wheel) {
-    const angle = wheel.angleDelta ?? ({ x: 0, y: 0 })
-    const pixel = wheel.pixelDelta ?? ({ x: 0, y: 0 })
-    const step = 90
-    const dy = Number(angle.y) !== 0 ? (Number(angle.y) / 120) * step
-      : Number(pixel.y)
-    if (Number.isFinite(dy) && dy !== 0) {
-      const maxY = Math.max(0, pathSuggestList.contentHeight - pathSuggestList.height)
-      if (maxY > 0) {
-        pathSuggestList.contentY = Math.max(0, Math.min(maxY,
-          pathSuggestList.contentY - dy))
-      }
-    }
-    wheel.accepted = true
-  }
-
-  function _pathScrimWheel(wheel) {
-    wheel.accepted = true
-  }
-
-  function _openPathPopup() {
-    root.pathDraft = root.dir.endsWith("/") ? root.dir : root.dir + "/"
-    root.pathSuggestIndex = -1
-    root.pathPopupOpen = true
-    root.pathSuggestions = []
-    root._loadCompletions()
-    Qt.callLater(function() {
-      if (pathSuggestField.visible) pathSuggestField.grabFocus()
-    })
-  }
-
-  function _closePathPopup() {
-    root.pathPopupOpen = false
-    root.pathSuggestIndex = -1
-    root.pathSuggestions = []
-    root._focusView()
-  }
-
-  function _loadCompletions() {
-    if (!root.pathPopupOpen) return
-    const base = root.pathBase
-    const prefix = root.pathPrefix.toLowerCase()
-    const generation = root._loadGen
-    root._completionLoading = true
-    root._completionBase = base
-    root._request("list", {
-      replaceKey: "pickerCompletion",
-      path: base,
-      showHidden: true,
-      stream: false,
-      limit: 500
-    }, result => {
-      if (!root.pathPopupOpen || generation !== root._loadGen) return
-      root._completionLoading = false
-      if (root.pathBase !== base) {
-        root._loadCompletions()
-        return
-      }
-      const current = FilePickerModel.normalizePath(root.dir)
-      const out = []
-      const entries = result.entries ?? []
-      for (let i = 0; i < entries.length && out.length < 12; i++) {
-        const entry = entries[i]
-        if (entry?.isDir !== true) continue
-        const name = String(entry.name ?? "")
-        if (!name.toLowerCase().startsWith(prefix)) continue
-        const path = String(entry.path ?? "")
-        if (FilePickerModel.normalizePath(path) === current) continue
-        out.push({ name: name, path: path, icon: "file-folder" })
-      }
-      // Folders first, then name: the backend already emits that order.
-      root.pathSuggestions = out
-      root.pathSuggestIndex = root.pathSuggestIndex >= 0 && root.pathSuggestIndex < out.length
-        ? root.pathSuggestIndex : -1
-    }, () => {
-      if (generation === root._loadGen) root._completionLoading = false
-    })
-  }
-
-  function _pathPicked(path) {
-    root._closePathPopup()
-    root._navigate(String(path), true)
-  }
-
-  function _pathAccept() {
-    const picked = root.pathSuggestIndex >= 0
-      ? root.pathSuggestions[root.pathSuggestIndex] : null
-    if (picked !== null && picked !== undefined) {
-      root._pathPicked(picked.path)
-      return
-    }
-    const path = root._saveTarget(root.pathDraft)
-    root._closePathPopup()
-    if (path !== "") root._navigate(path, true)
-  }
-
-  function _pathNavKey(key) {
-    if (key === Qt.Key_Down || key === Qt.Key_Up) {
-      if (root.pathSuggestions.length === 0) return
-      const count = root.pathSuggestions.length
-      if (root.pathSuggestIndex < 0) {
-        root.pathSuggestIndex = key === Qt.Key_Down ? 0 : count - 1
-      } else {
-        const delta = key === Qt.Key_Down ? 1 : -1
-        root.pathSuggestIndex = (root.pathSuggestIndex + delta + count) % count
-      }
-      return
-    }
-    if (key === Qt.Key_Tab && root.pathSuggestions.length > 0) {
-      if (root.pathSuggestIndex < 0) root.pathSuggestIndex = 0
-      const row = root.pathSuggestions[root.pathSuggestIndex]
-      if (row) root.pathDraft = row.path + "/"
-    }
   }
 
   // -------------------------------------------------------------- new folder
@@ -3476,21 +2883,6 @@ Item {
     onTriggered: root._loadPlaces()
   }
 
-  property Timer _deviceHideTimer: Timer {
-    id: deviceHideTimer
-    interval: Ui.normalMs
-    onTriggered: {
-      root._setShowHiddenDrives(false)
-      root._deviceRemoveKeys = ({})
-    }
-  }
-
-  property Timer _deviceRevealTimer: Timer {
-    id: deviceRevealTimer
-    interval: Ui.normalMs
-    onTriggered: root._deviceRevealKeys = ({})
-  }
-
   property NumberAnimation _listScrollY: NumberAnimation {
     id: listScrollY
     target: listView
@@ -3581,71 +2973,6 @@ Item {
         visible: false
         side: root.rowIconSize
         Component.onCompleted: root._warmFileIcons()
-      }
-
-      // One reorderable device section. Rows keep the File Manager's uniform
-      // 36px height and 2px rhythm, follow the pointer while dragging, and
-      // the other rows animate into the gap. Rows are declared through the
-      // column's rowContent path, so the shared engine owns the slots, the
-      // shift animation and the single accent insertion line.
-      component DeviceColumn: FileSidebarReorderColumn {
-        id: deviceList
-        property var devices: []
-        rows: devices
-        rowHeight: 36
-        rowGap: 2
-        collapseCheck: row => root._deviceRemoveKeys[root._deviceKey(row)] === true
-
-        rowContent: Component {
-          Item {
-            id: deviceRow
-
-            property int rowIndex: -1
-            property var rowData: ({})
-
-            anchors.fill: parent
-
-            FileSidebarRow {
-              width: parent.width
-              // The row owns its own animated height; overriding it here made
-              // hiding a disk collapse instantly while bookmarks glided.
-              rowHeight: deviceList.rowHeight
-              hostItem: content
-              suppressed: root.newFolderOpen || root.pathPopupOpen
-              tallObjectName: "filePickerDeviceRow"
-              deviceProgressObjectName: "filePickerDeviceProgress"
-              deviceUsageObjectName: "filePickerDeviceUsageBar"
-              iconName: String(deviceRow.rowData?.icon ?? "hard-drive")
-              label: root._deviceLabel(deviceRow.rowData)
-              path: String(deviceRow.rowData?.path ?? "")
-              tipLines: root._deviceTipLines(deviceRow.rowData)
-              tipSide: "top"
-              usageRatio: root._deviceUsageRatio(deviceRow.rowData)
-              tall: true
-              reorderable: true
-              reorderIndex: deviceRow.rowIndex
-              busy: root._deviceBusyKey === root._deviceKey(deviceRow.rowData)
-                || (root._networkBusyKey !== ""
-                  && root._networkBusyKey
-                    === root._networkUriKey(deviceRow.rowData?.uri))
-              dimmed: root._deviceHidden(deviceRow.rowData)
-              settleInsert: root._deviceRevealKeys[root._deviceKey(deviceRow.rowData)] === true
-              settleRemove: root._deviceRemoveKeys[root._deviceKey(deviceRow.rowData)] === true
-              recentMount: String(deviceRow.rowData?.device ?? "") === root._recentMountDevice
-              active: deviceRow.rowData?.mounted !== false
-                && root.dir === deviceRow.rowData?.path
-              onActivated: root._activateDevice(deviceRow.rowData)
-              onContextMenu: (point) => root._openDeviceMenu(deviceRow.rowData, point)
-              onReorderBegin: (at, sceneY) => deviceList.beginDrag(at, sceneY)
-              onReorderDrag: (at, sceneY) => deviceList.updateDrag(sceneY)
-              onReorderDrop: (at, sceneY) => {
-                deviceList.updateDrag(sceneY)
-                deviceList.endDrag()
-              }
-              onReorderCancel: deviceList.cancelDrag()
-            }
-          }
-        }
       }
 
       component ToolbarButton: Rectangle {
@@ -4249,436 +3576,21 @@ Item {
         anchors.right: parent.right
         anchors.top: header.bottom
         anchors.bottom: footer.top
+      PickerSidebar {
+        id: sidebarPanel
+        picker: root
+        z: root.compactLayout ? 40 : 1
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: panelItem.width
+      }
 
-        Rectangle {
-          id: sidebar
-          objectName: "filePickerSidebar"
-
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: root._svc.prefs.bookmarksOpen ? root.sidebarWidth : 0
-          visible: width > 0.5 && (!root.compactLayout || root._overlayReveal > 0.001)
-          z: root.compactLayout ? 40 : 0
-          clip: true
-          color: Ui.solid("background_1")
-          transform: Translate {
-            x: root.compactLayout ? -root.sidebarWidth * (1 - root._overlayReveal) : 0
-          }
-          HoverHandler {
-            onHoveredChanged: {
-              root._panelHovered = hovered
-              root._reconcileOverlay()
-            }
-          }
-          // While the compact overlay is open the panel owns the wheel, even
-          // when its column has nothing left to scroll: without this the
-          // listing underneath jumped whenever the pointer happened to rest
-          // on a non-scrolling part of the panel.
-          WheelHandler {
-            enabled: root.compactLayout && root._overlayOpen
-            onWheel: (wheel) => wheel.accepted = true
-          }
-
-          Behavior on width {
-            enabled: MotionPolicy.enabled
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
-
-          Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: 1
-            color: Ui.tint("foreground_1", 0.1)
-          }
-
-          Flickable {
-            id: sideFlick
-            anchors.fill: parent
-            anchors.margins: Ui.s
-            contentWidth: width
-            contentHeight: sideColumn.height
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-
-            TapHandler { onTapped: root._focusView() }
-
-            Column {
-              id: sideColumn
-              width: sideFlick.width
-              spacing: 1
-
-              Item {
-                id: placesSection
-                objectName: "filePickerPlaces"
-                width: parent.width
-                height: placesColumn.implicitHeight
-
-                Column {
-                  id: placesColumn
-                  width: parent.width
-                  spacing: 1
-
-                  FileSidebarHeader { text: "PLACES" }
-
-                  Repeater {
-                    model: root.places
-                    delegate: FileSidebarRow {
-                      required property var modelData
-                      rowRole: "filePickerPlaceRow"
-                      hostItem: content
-                      suppressed: root.newFolderOpen || root.pathPopupOpen
-                      iconName: modelData.icon
-                      label: modelData.label
-                      path: modelData.path
-                      active: root.dir === modelData.path
-                      usable: true
-                      onActivated: {
-                        root._focusView()
-                        root._navigate(modelData.path, true)
-                      }
-                      onContextMenu: (point) => root._openPlaceMenu(modelData, point)
-                    }
-                  }
-                  Item { width: parent.width; height: 4 }
-                }
-              }
-
-              FileSidebarHeader {
-                text: "BOOKMARKS"
-                hostItem: content
-              }
-
-              FileBookmarkColumn {
-                objectName: "filePickerBookmarkColumn"
-                rows: root.bookmarkedRows
-                currentPath: root.dir
-                rowRole: "filePickerBookmarkRow"
-                bookmarksReady: root._svc.bookmarksReady
-                hostItem: content
-                suppressed: root.newFolderOpen || root.pathPopupOpen
-                onActivated: (path) => {
-                  root._focusView()
-                  root._navigate(path, true)
-                }
-                onStarClicked: (path) => root._svc.removeBookmark(path)
-                onContextMenu: (row, point) => root._openBookmarkMenu(row, point)
-                onMoved: (from, to) => root._moveVisibleBookmark(from, to)
-              }
-
-              Item {
-                id: networksSection
-                objectName: "filePickerNetworks"
-                width: parent.width
-                height: networksColumn.implicitHeight
-
-                Column {
-                  id: networksColumn
-                  width: parent.width
-                  spacing: 2
-
-                  Item {
-                    id: pickerNetworksHeader
-                    objectName: "filePickerNetworksHeader"
-                    width: parent.width
-                    height: 36
-                    Row {
-                      anchors.left: parent.left
-                      anchors.leftMargin: Ui.s
-                      anchors.verticalCenter: parent.verticalCenter
-                      spacing: 7
-                      Item {
-                        id: pickerNetworksTitleSwap
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(pickerNetworksCapsTitle.implicitWidth,
-                          pickerNetworksActionTitle.implicitWidth)
-                        height: Math.max(pickerNetworksCapsTitle.implicitHeight,
-                          pickerNetworksActionTitle.implicitHeight)
-                        Behavior on width {
-                          enabled: MotionPolicy.enabled
-                          NumberAnimation { duration: Ui.fastMs }
-                        }
-                        Text {
-                          id: pickerNetworksCapsTitle
-                          objectName: "filePickerNetworksLabel"
-                          anchors.verticalCenter: parent.verticalCenter
-                          text: "NETWORKS"
-                          color: Ui.solid("foreground_1")
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontS
-                          font.bold: true
-                          font.letterSpacing: 1.2
-                          textFormat: Text.PlainText
-                          opacity: (pickerNetworksHeaderHover.containsMouse
-                            && root._networkAvailable ? 0 : 1)
-                            * (root._networkLoaded && !root._networkAvailable ? 0.38 : 0.6)
-                          Behavior on opacity {
-                            enabled: MotionPolicy.enabled
-                            NumberAnimation { duration: Ui.fastMs }
-                          }
-                        }
-                        Text {
-                          id: pickerNetworksActionTitle
-                          objectName: "filePickerNetworksAction"
-                          anchors.verticalCenter: parent.verticalCenter
-                          text: "Add network drive"
-                          color: Ui.solid("accent")
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontS
-                          font.bold: false
-                          font.letterSpacing: 0
-                          textFormat: Text.PlainText
-                          opacity: pickerNetworksHeaderHover.containsMouse
-                            && root._networkAvailable ? 1 : 0
-                          Behavior on opacity {
-                            enabled: MotionPolicy.enabled
-                            NumberAnimation { duration: Ui.fastMs }
-                          }
-                        }
-                      }
-                    }
-                    MouseArea {
-                      id: pickerNetworksHeaderHover
-                      objectName: "filePickerNetworksAdd"
-                      anchors.fill: parent
-                      enabled: !(root.newFolderOpen || root.pathPopupOpen)
-                      hoverEnabled: true
-                      acceptedButtons: Qt.LeftButton | Qt.RightButton
-                      cursorShape: root._networkAvailable
-                        ? Qt.ArrowCursor : Qt.ForbiddenCursor
-                      onWheel: (wheel) => wheel.accepted = false
-                      onClicked: (mouse) => {
-                        if (mouse.button === Qt.RightButton) {
-                          root._openNetworkHeaderMenu(mapToItem(content, mouse.x, mouse.y))
-                          return
-                        }
-                        root._openNetworkAdd()
-                      }
-                    }
-                  }
-
-                  Repeater {
-                    model: root.networkRows
-                    delegate: FileSidebarRow {
-                      required property var modelData
-                      rowRole: "filePickerNetworkRow"
-                      hostItem: content
-                      suppressed: root.newFolderOpen || root.pathPopupOpen
-                      iconName: root._networkRowIcon(modelData)
-                      label: String(modelData.label ?? "")
-                      path: String(modelData.uri ?? "")
-                      tipSide: "top"
-                      italic: modelData.mounted === true
-                      rowHeight: 36
-                      usageRatio: root._networkUsageRatio(modelData)
-                      usable: root._networkAvailable
-                      busy: root._networkBusyKey !== ""
-                        && root._networkBusyKey === root._networkUriKey(modelData.uri)
-                      active: modelData.mounted === true
-                        && String(modelData.fusePath ?? "") !== ""
-                        && (root.dir === String(modelData.fusePath)
-                          || root.dir.startsWith(String(modelData.fusePath) + "/"))
-                      tip: String(modelData.uri ?? "")
-                      tipLines: [{
-                        icon: "link",
-                        text: modelData.mounted === true ? "Connected" : "Click to connect"
-                      }, {
-                        icon: "file-network",
-                        text: root._networkScheme(modelData.uri).toUpperCase()
-                      }]
-                      onActivated: root._activateNetwork(modelData)
-                      onContextMenu: (point) => root._openNetworkMenu(modelData, point)
-                    }
-                  }
-
-                  Item {
-                    id: pickerNetworksPlaceholderSlot
-                    visible: root.networkRows.length === 0
-                    width: parent.width
-                    height: pickerNetworksPlaceholder.height
-
-                    FileSidebarRow {
-                      id: pickerNetworksPlaceholder
-                      objectName: "filePickerNetworkEmpty"
-                      width: parent.width
-                      height: 30
-                      rowRole: "filePickerNetworkEmpty"
-                      iconName: "ghost"
-                      label: root._networkLoaded ? "No known networks" : "Reading networks..."
-                      usable: false
-                      muted: true
-                    }
-                  }
-                }
-              }
-
-              Item {
-                id: disksSection
-                objectName: "filePickerDisks"
-                width: parent.width
-                height: disksColumn.implicitHeight
-
-                Column {
-                  id: disksColumn
-                  width: parent.width
-                  spacing: 1
-
-                  FileSidebarHeader {
-                    objectName: "filePickerDevicesHeader"
-                    text: "DISKS"
-                    hostItem: content
-                    suppressed: root.newFolderOpen || root.pathPopupOpen
-                    onContextMenu: (point) => root._openDeviceHeaderMenu(point)
-                  }
-
-                  DeviceColumn {
-                    id: fixedDeviceColumn
-                    objectName: "filePickerFixedDeviceColumn"
-                    devices: root.fixedDevices
-                    onMoved: (from, to) => root._moveDevice(root.fixedDevices, from, to)
-                  }
-
-                  Item {
-                    id: removableSection
-                    objectName: "filePickerRemovableDisks"
-                    width: parent.width
-                    readonly property bool populated: root.removableDevices.length > 0
-                    property real presence: populated ? 1 : 0
-                    property bool _settled: root._devicesLoaded
-                    height: removableColumnBox.implicitHeight * presence
-                    opacity: presence
-                    clip: true
-                    visible: presence > 0.001
-                    Behavior on presence {
-                      enabled: MotionPolicy.enabled && removableSection._settled
-                      NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-                    }
-
-                    Column {
-                      id: removableColumnBox
-                      width: parent.width
-                      spacing: 1
-
-                      FileSidebarHeader {
-                        text: "REMOVABLE DISKS"
-                        headerHeight: 40
-                        hostItem: content
-                      }
-
-                      DeviceColumn {
-                        id: removableColumn
-                        objectName: "filePickerRemovableDeviceColumn"
-                        devices: root.removableDevices
-                        onMoved: (from, to) => root._moveDevice(root.removableDevices, from, to)
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-        }
-
-        Divider {
-          id: sidebarBorder
-          objectName: "filePickerSidebarBorder"
-          x: sidebar.width
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 1
-          z: 2
-          color: resizerHover.containsMouse || resizerHover.pressed
-            ? Ui.tint("accent", 0.45) : Ui.tint("foreground_1", 0.13)
-          Behavior on color {
-            enabled: MotionPolicy.enabled
-            ColorAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
-          visible: sidebar.width > 0.5 && !root.compactLayout
-        }
-
-        Item {
-          objectName: "filePickerLeftOverlayTrigger"
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 24
-          z: 39
-          visible: root.compactLayout && root._sidebarRequested && !root._overlayOpen
-
-          HoverHandler {
-            id: leftEdgeHover
-            onHoveredChanged: {
-              root._edgeHovered = hovered
-              if (!hovered) root._overlayBlocked = false
-              root._reconcileOverlay()
-            }
-          }
-        }
-
-        Rectangle {
-          id: sidebarResizer
-          objectName: "filePickerSidebarResizer"
-
-          x: sidebar.width - width / 2
-          width: 10
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          z: sidebar.z + 20
-          visible: sidebar.width > 0.5 && !root.compactLayout
-          color: "transparent"
-
-          MouseArea {
-            id: resizerHover
-            anchors.fill: parent
-            hoverEnabled: true
-            acceptedButtons: Qt.LeftButton
-            preventStealing: true
-            cursorShape: Qt.SplitHCursor
-            onPressed: (mouse) => {
-              root._resizeSceneX = mapToItem(content, mouse.x, 0).x
-              root._resizeStartWidth = sidebar.width
-            }
-            onPositionChanged: (mouse) => {
-              if (!pressed) return
-              const x = mapToItem(content, mouse.x, 0).x
-              root._resizeSidebar(root._resizeStartWidth + x - root._resizeSceneX)
-            }
-            onReleased: root._commitSidebarWidth()
-            onCanceled: root._commitSidebarWidth()
-          }
-        }
-
-        // The scrollbar is a sibling of the resizer, not a child of the
-        // sidebar: z only orders siblings, so inside the clipped panel the
-        // resizer still won the last three pixels and a scrollbar drag
-        // started a resize. Sitting here puts the thumb above the handle,
-        // exactly like the File Manager's sidebar.
-        Item {
-          objectName: "filePickerSidebarScrollArea"
-          x: sidebar.width - 4
-          anchors.top: parent.top
-          anchors.topMargin: Ui.s
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: Ui.s
-          width: 3
-          z: sidebar.z + 21
-          visible: sidebar.visible
-            && sideFlick.contentHeight > sideFlick.height
-          ScrollBar {
-            objectName: "filePickerSidebarScroll"
-            anchors.fill: parent
-            flickable: sideFlick
-            thickness: 3
-            restingOpacity: 0.35
-          }
-        }
 
         Rectangle {
           id: listingArea
 
-          anchors.left: root.compactLayout ? parent.left : sidebar.right
+          anchors.left: root.compactLayout ? parent.left : sidebarPanel.right
           anchors.right: previewPane.left
           anchors.top: parent.top
           anchors.bottom: parent.bottom
@@ -5317,133 +4229,14 @@ Item {
       }
 
       // -------------------------------------------------------- path dropdown
-      Rectangle {
-        visible: root.pathPopupOpen
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: header.bottom
-        anchors.bottom: footer.top
-        z: 30
-        color: "#66000000"
-
-        MouseArea {
-          objectName: "filePickerPathScrim"
-          anchors.fill: parent
-          onClicked: root._closePathPopup()
-          onWheel: (wheel) => root._pathScrimWheel(wheel)
-        }
-      }
-
-      Rectangle {
+      PickerPathPopup {
         id: pathPopup
-        objectName: "filePickerPathPopup"
-
-        visible: root.pathPopupOpen
-        x: pathBar.x
-        width: pathBar.width
-        anchors.top: parent.top
-        anchors.topMargin: pathBar.y + pathBar.height
-        height: Math.min(300, Math.max(38, root.pathSuggestions.length * 30 + Ui.m * 2))
-        z: 31
-        color: Ui.solid("background_0")
-        topLeftRadius: 0
-        topRightRadius: 0
-
-        MouseArea {
-          objectName: "filePickerPathPopupSurface"
-          anchors.fill: parent
-          onWheel: (wheel) => root._pathSuggestWheel(wheel)
-        }
-
-        Text {
-          anchors.centerIn: parent
-          visible: root.pathSuggestions.length === 0
-          text: root.pathSuggestLoading ? "Loading folders..." : "No matching folders"
-          color: Ui.tint("foreground_1", 0.45)
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontS
-          textFormat: Text.PlainText
-        }
-
-        ListView {
-          id: pathSuggestList
-          objectName: "filePickerPathSuggestList"
-
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          anchors.leftMargin: Ui.m
-          anchors.rightMargin: Ui.m
-          anchors.topMargin: Ui.s
-          anchors.bottomMargin: Ui.m
-          clip: true
-          model: root.pathSuggestions
-          boundsBehavior: Flickable.StopAtBounds
-          // Wheel scrolling is handled by the popup's own handlers so the
-          // list cannot hand the event to the view behind it.
-          interactive: false
-
-          delegate: Rectangle {
-            id: suggestionRow
-            required property int index
-            required property var modelData
-            width: pathSuggestList.width
-            height: 30
-            radius: RoundingPolicy.radius
-            color: suggestionRow.index === root.pathSuggestIndex ? Ui.tint("accent", 0.14)
-              : pathHover.containsMouse ? Ui.tint("foreground_1", 0.07) : "transparent"
-            Row {
-              anchors.left: parent.left
-              anchors.leftMargin: Ui.s
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Ui.s
-              Icon { size: 15; name: "file-folder"; colorKey: "accent" }
-              Text {
-                width: Math.max(0, pathPopup.width - 80)
-                text: suggestionRow.modelData.path
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontS
-                elide: Text.ElideMiddle
-                textFormat: Text.PlainText
-              }
-            }
-            MouseArea {
-              id: pathHover
-              objectName: "filePickerPathSuggestion"
-              anchors.fill: parent
-              hoverEnabled: true
-              onClicked: root._pathPicked(suggestionRow.modelData.path)
-              onWheel: (wheel) => root._pathSuggestWheel(wheel)
-            }
-          }
-        }
-
-        Item {
-          anchors.right: pathSuggestList.right
-          anchors.rightMargin: 1
-          anchors.top: pathSuggestList.top
-          anchors.bottom: pathSuggestList.bottom
-          width: 3
-          visible: pathSuggestList.contentHeight > pathSuggestList.height
-          ScrollBar { anchors.fill: parent; flickable: pathSuggestList; thickness: 3; restingOpacity: 0 }
-        }
-      }
-
-      Rectangle {
-        id: pathOutline
-
-        visible: root.pathPopupOpen
-        x: pathBar.x
-        y: pathBar.y
-        width: pathBar.width
-        height: pathBar.height + pathPopup.height
-        z: 32
-        radius: RoundingPolicy.radius
-        color: "transparent"
-        border.width: 1
-        border.color: Ui.tint("accent", 0.5)
+        picker: root
+        anchors.fill: parent
+        z: 30
+        anchorBar: pathBar
+        scrimTop: header.height
+        scrimBottomInset: Math.max(0, content.height - footer.y)
       }
 
       // ------------------------------------------------------------- footer
