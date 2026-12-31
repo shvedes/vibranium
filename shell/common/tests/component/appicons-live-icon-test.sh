@@ -35,7 +35,7 @@ Type=Scalable
 EOF
 export XDG_DATA_HOME="$FIXTURE_XDG"
 
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/appicons-live.qml" 90; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/appicons-live.qml" 90; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

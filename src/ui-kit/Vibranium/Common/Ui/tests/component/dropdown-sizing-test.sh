@@ -17,7 +17,7 @@ t_init "dropdown-sizing" "panel width follows entries; expanded list suppresses 
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/dropdown-sizing.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/dropdown-sizing.qml" 30; then
   t_no "the dropdown-sizing probe reached ##DONE##" \
     "$(printf 'probe did not finish.\n%s' "$(qp_out | tail -40)")"
   t_summary

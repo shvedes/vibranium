@@ -14,7 +14,7 @@ fixed and kept for the record - the code and its suite now pin the corrected
 behavior - including the high-severity paths, the calendar month roll, the
 password busy gate and glyph warnings, and the island's margin re-park,
 shared-component freeze and first-size snap. Most came from the
-behavioral QML component suites (`suites/qml/`), which is the argument for
+behavioral QML component suites (module `tests/component/` and `tests/shell/fixtures/qml/probes/`), which is the argument for
 having them: the component layer is where the shell's user-visible contracts
 live, and reading the source does not find a `fail()` that forgets to re-mask.
 
@@ -50,7 +50,7 @@ cache somewhere the next session — which has the variable set — will not rea
 it. The cache silently resets, and where it lands depends on the binary name.
 `StandardPaths.GenericCacheLocation` is what line 23 wants.
 
-*Reproduced by `suites/qml/paths-presence-test.sh`; pinned there with a note.*
+*Reproduced by `shell/common/tests/component/paths-presence-test.sh`; pinned there with a note.*
 
 ### 2. (fixed) `PrintersLib` drops every `1setOf` attribute from real IPP output
 
@@ -70,7 +70,7 @@ returns `[]` and `printerLine()` can never append a reason. "Stopped - paused"
 is unreachable from a live printer. No rows are lost, so this degrades rather
 than breaks.
 
-*Reproduced by `suites/js/services-calendar-weather.test.mjs`.*
+*Reproduced by `shell/services/weather/tests/unit/services-calendar-weather.test.mjs`.*
 
 ### 3. (fixed) `MenuLib.guardLine` emits a bash syntax error for a trailing `;`
 
@@ -90,7 +90,7 @@ in the menu.
 users to author `when:` conditions by hand, and a trailing `;` is the obvious
 thing to write.
 
-*Reproduced by `suites/js/menu.test.mjs`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs`.*
 
 ### 4. (fixed) `HyprlandEditorCli` does not honour its own one-line stdout contract
 
@@ -106,7 +106,7 @@ still on stderr for the human. `-h`/`--help` is documented as the one run that
 is not a result: the caller asked for the text, so the block stays on stderr and
 stdout stays empty.
 
-*Reproduced and now verified by `suites/cli/hyprland-editor-cli-test.sh`.*
+*Reproduced and now verified by `src/services/vibranium/tests/contract/vibranium-hypr-edit-test.sh`.*
 
 ### 5. (fixed) A failed unlock leaves the password in plain text on the lock screen
 
@@ -134,7 +134,7 @@ about the design, which is that `revealed` and `hidden` are two independent
 flags for one piece of state, so any path that resets one and not the other
 leaks.
 
-*Reproduced by `suites/qml/textinput-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`.*
 
 ### 6. (fixed) `FunctionGraph` draws one gridline per integer of domain, uncapped
 
@@ -168,7 +168,7 @@ advances while `xi <= Infinity` stays true.
 `ClipboardPreview.qml:315-319`) leave the domain at `[-10, 10]`, which is 21
 strokes and free. It goes live the moment a host widens the domain.**Fixed.** The vertical grid walks nice steps ({1,2,5}x10^k) bounded by the plot's width, so the gridline count is a function of the plot instead of the domain, and a non-finite or reversed domain returns before the loop.
 
-*Verified by `suites/qml/calendar-graph-test.sh`, which now asserts the bounded result: a 1e100-wide domain paints 21 lines, the infinite domain completes, and its step helper stays finite.*
+*Verified by `src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh`, which now asserts the bounded result: a 1e100-wide domain paints 21 lines, the infinite domain completes, and its step helper stays finite.*
 
 ---
 
@@ -192,7 +192,7 @@ extension would be typed PNG.
 
 **Fixed.** `MIME_EXT` maps `svg+xml` to `svg` and `jpg` to `jpeg` before the generic subtype strip, and a plus-sign subtype falls back to its base, so `snapshotPath` mints `t1-2.svg` and `mimeForExt` reads it back as `image/svg+xml`.
 
-*Verified by `suites/js/clipboard.test.mjs`.*
+*Verified by `shell/features/clipboard/tests/unit/clipboard.test.mjs`.*
 
 ### 7. (fixed) `UnitLib` cannot parse an inch source using the `in` keyword
 
@@ -215,7 +215,7 @@ tryConvert("1in")            => { ok: true, value: 1, ... }
 **Consequence:** `"5 in cm"` is the most natural spelling of the unit the
 header explicitly discusses, and it is the one that does not work.
 
-*Reproduced by `suites/js/math-calc-color.test.mjs`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs`.*
 
 ### 8. (fixed) `CalcLib` treats a signed number as a calc query, hiding the app list
 
@@ -230,7 +230,7 @@ so `-42`, `+42` and `- 42` are refused like `42`, while `-42+1` and `-(1)` keep
 passing and `--5` - a negation of a negation, which is an expression - is still
 accepted.
 
-*Reproduced and now verified by `suites/js/math-calc-color.test.mjs`.*
+*Reproduced and now verified by `src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs`.*
 
 ### 9. (fixed) `isBrowserPlayer` checks the wrong variable on its identity branch
 
@@ -257,7 +257,7 @@ isBrowserPlayer("...chrome.instance1", "Google Chrome")        => true   (right,
 preceding line first. A browser whose identity is a display name and whose
 dbus name is not `chrome` is not filtered out of the MPRIS player list.
 
-*Reproduced by `suites/js/bar-models.test.mjs`.*
+*Reproduced by `shell/features/bar/tests/unit/bar-models.test.mjs`.*
 
 This defect used to be recorded against two files: `common/NowPlaying.js` and
 an unimported partial copy at `features/bar/modules/NowPlaying/Model.js`, which
@@ -282,7 +282,7 @@ rebuildZoneOrder([a,b,c], ordered=[c,a],   ...) => ["c","a","c"]   duplicated
 `renderLayout` has no dedupe pass, so a duplicated id renders twice. Nothing
 enforces that `ordered` is exactly the movable set.
 
-*Reproduced by `suites/js/bar-models.test.mjs`.*
+*Reproduced by `shell/features/bar/tests/unit/bar-models.test.mjs`.*
 
 ### 11. (fixed) `filterPackages` throws on a null collection
 
@@ -306,7 +306,7 @@ filterPackages(pkgs, undefined) // silently filters for the string "undefined"
 elsewhere — "a delegate mid-teardown, a model swap" — so an unguarded read
 here takes the bar module down with it.
 
-*Reproduced by `suites/js/bar-models.test.mjs`.*
+*Reproduced by `shell/features/bar/tests/unit/bar-models.test.mjs`.*
 
 ### 12. (fixed) `PathPolicy` echoes `LEXICAL` instead of the requested verb
 
@@ -321,7 +321,7 @@ to `LEXICAL` only when the caller names no verb, so the echo is the request.
 **Consequence:** a caller cannot read back which verb it asked for, and two
 different verbs produce byte-identical results.
 
-*Reported by `suites/js/path-process-runtime.test.mjs`, recorded as a skip
+*Reported by `src/ui-kit/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs`, recorded as a skip
 there with the exact discrepancy.*
 
 ### 13. (fixed) `Registry` treats a prototype key as a registered service
@@ -347,7 +347,7 @@ write, so `constructor`/`__proto__` are ordinary own keys: `get("constructor")`
 answers `undefined`, `register("__proto__")` keys instead of reparenting, and
 `unregister` removes it.
 
-*Verified by `suites/qml/registry-bus-test.sh`, which also records that
+*Verified by `shell/common/tests/component/registry-bus-test.sh`, which also records that
 `Bus.publish` has no id guard where `Registry.register` does, so `publish(7, …)`
 and `publish("7", …)` are the same topic.*
 
@@ -367,7 +367,7 @@ both the unknown-key color and its zero-alpha form.
 unknown key comes back as `#000000`, not `undefined`. The `"transparent"` arm is
 therefore dead in the running shell.
 
-*Reproduced by `suites/qml/ui-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh`.*
 
 ### 15. (fixed) `FuncLib` documents `pix` as supported implicit multiplication
 
@@ -380,7 +380,7 @@ examples. It fails at two layers: the standalone-`x` regex rejects the trailing
 `unknown function: pix`. The same rule correctly rejects `xterm`, so the gate is
 right and the documented example is stale.
 
-*Reproduced by `suites/js/math-calc-color.test.mjs`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs`.*
 
 ### 16. (fixed) Stale counts and lists in the shell's own documentation
 
@@ -394,14 +394,14 @@ suite, so the drift is visible in the test output:
 
 | Claim | Says | Is | Asserted by |
 | --- | --- | --- | --- |
-| `shell/README.md:183` | 173 lint warnings | **167** | `suites/static/qmllint-test.sh` |
-| `shell/README.md:185` | 4 unresolved types | **5** (`AuthFlow` missing from the list) | `suites/static/qmllint-test.sh` |
-| `shell/services/weather/Model.js:429` | 15 weather icons | **16** (`weather-rain` missing) | `suites/js/services-calendar-weather.test.mjs` |
-| `shell/assets/icons/README.md:143` | 15 weather icons | **16** | `suites/static/assets-test.sh` |
-| `common/text/ImageExts.js:8` | a 21-entry table | **22** | `suites/js/text.test.mjs` |
-| `shell/README.md` (activation table) | 5 modes | **6** (`settings` accepted by the gate) | `suites/qml/unitgate-test.sh` |
-| `services/system/ipptool/README.md:25` | 3 variables | **4** (`$subid` undocumented) | `suites/static/ipptool-test.sh` |
-| `shell/assets/README.md` | cites `tests/run-all.sh`, `tests/shell.d/*` | none of those existed | `suites/static/assets-test.sh` |
+| `shell/README.md:183` | 173 lint warnings | **167** | `tools/checks/policy/static/qmllint.sh` |
+| `shell/README.md:185` | 4 unresolved types | **5** (`AuthFlow` missing from the list) | `tools/checks/policy/static/qmllint.sh` |
+| `shell/services/weather/Model.js:429` | 15 weather icons | **16** (`weather-rain` missing) | `shell/services/weather/tests/unit/services-calendar-weather.test.mjs` |
+| `shell/assets/icons/README.md:143` | 15 weather icons | **16** | `shell/common/tests/contract/assets-test.py` |
+| `common/text/ImageExts.js:8` | a 21-entry table | **22** | `src/ui-kit/Vibranium/Common/Core/tests/unit/text.test.mjs` |
+| `shell/README.md` (activation table) | 5 modes | **6** (`settings` accepted by the gate) | `shell/boot/tests/component/unitgate-test.sh` |
+| `services/system/ipptool/README.md:25` | 3 variables | **4** (`$subid` undocumented) | `shell/services/tools/tests/contract/ipptool-test.sh` |
+| `shell/assets/README.md` | cites `tests/run-all.sh`, `tests/shell.d/*` | none of those existed | `shell/common/tests/contract/assets-test.py` |
 
 ### 17. Eleven shipped icons are referenced by nothing
 
@@ -425,7 +425,7 @@ battery row says `0,1,3,4,5` while disk has `0,1,2,3`.
 fixing the battery row and renaming the files, are decisions about the product
 rather than facts for a test to assert.
 
-*Measured by `suites/static/assets-test.sh`.*
+*Measured by `shell/common/tests/contract/assets-test.py`.*
 
 ### 18. (fixed) Undeclared, redundant and untested helpers
 
@@ -443,7 +443,7 @@ not an accident.
   with a bare `=== 0`, so a tiny negative volume rounds to `-0` and reports
   "Silenced" while `-0.5` reports "Quiet".
 - `shell/common/settings/UnitIpc.js` was the one `.pragma library` in the tree
-  no suite read; it is now covered by `suites/js/modules-wallpaper.test.mjs`.
+  no suite read; it is now covered by `shell/common/tests/unit/modules-wallpaper.test.mjs`.
 
 *All recorded by the JS suites that own the files.*
 
@@ -489,7 +489,7 @@ bar) needs on its first keypress.
 **Latent:** no consumer sets `wrap: false` today - `grep 'wrap:'` finds only
 the declaration.
 
-*Reproduced by `suites/qml/list-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh`.*
 
 ### 20. (fixed) `List.restoreAt()` wrote the cursor onto a non-selectable row
 
@@ -511,7 +511,7 @@ isSelectable: () => false, 6 rows, restoreAt(4, 0)
 The highlight bar paints a row that cannot be selected, and `move()` returns
 `false` from there, so the cursor is stuck for the rest of the session.
 
-*Reproduced by `suites/qml/list-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh`.*
 
 ### 21. (fixed) `Calendar.stepMonth` discards input while the slide is in flight
 
@@ -534,7 +534,7 @@ from 2024/8: stepMonth(1) x3, stepMonth(-12), stepMonth(0)  in one turn
 repeat advance the calendar by one month with no feedback at all. The guard
 drops the pending delta rather than coalescing it - a one-line fix.
 
-*Reproduced by `suites/qml/calendar-graph-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh`.*
 
 ### 22. (fixed) `InputField.revealed` does not consult `revealable`
 
@@ -554,7 +554,7 @@ The echo now reads `root.revealed && root.revealable`, which makes the two
 flags describe one piece of state. The property stays writable; it just cannot
 unmask a field whose consumer refused the reveal.
 
-*Reproduced and now verified by `suites/qml/textinput-test.sh`.*
+*Reproduced and now verified by `src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`.*
 
 ### 23. (fixed) `Calendar.viewMonth` is a writable int with no normalisation
 
@@ -581,7 +581,7 @@ step read a derived pair: `viewMonthIndex` folds into 0..11 and
 renders January 2025 with all 31 January cells in month; `-1` renders December
 2023. The suite pins both, plus the declared values staying as written.
 
-*Reproduced and now verified by `suites/qml/calendar-graph-test.sh`.*
+*Reproduced and now verified by `src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh`.*
 
 ### 24. (fixed) The password glyph model logs one warning per character of every secret
 
@@ -602,7 +602,7 @@ so the departing rebind reads an empty string instead of `undefined`. The
 character stays read from the live input rather than mirrored into the model,
 which is what keeps a mid-string edit correct.
 
-*Reproduced by `suites/qml/textinput-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`.*
 
 ## Low
 
@@ -617,7 +617,7 @@ signal went stale on every `clear()`.
 `clear()` now emits `edited("")` after emptying the field, so the method and
 the affordance have one signal contract.
 
-*Reproduced and now verified by `suites/qml/textinput-test.sh`.*
+*Reproduced and now verified by `src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`.*
 
 ### 26. (fixed) `PasswordBox.busy` paints a border and does nothing else
 
@@ -632,7 +632,7 @@ busy gates input while an explicitly disabled box stays disabled. Both
 consumers see the same behavior they already had; a consumer that sets busy
 alone now gets the gate its name promises.
 
-*Reproduced and now verified by `suites/qml/textinput-test.sh`.*
+*Reproduced and now verified by `src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`.*
 
 ### 27. (fixed) A no-op `List.seatTo()` left a stale pursuit claim armed
 
@@ -648,7 +648,7 @@ own, so a claim surviving a no-op seat can let a pursuit re-aim a tween it does
 not own. `_seatEpoch` is still bumped, which is the part the deferred-retry
 guard relies on.
 
-*Reproduced by `suites/qml/list-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh`.*
 
 ### 28. (fixed) `FunctionGraph._niceStep` let `Infinity` through
 
@@ -666,7 +666,7 @@ Unreachable today because `yMin`/`yMax` come from FuncLib's percentile range
 over samples already clipped to |y| <= 1e6. Every other degenerate span is
 correct: 0 -> 1, -1000 -> 1, NaN -> 1.
 
-*Reproduced by `suites/qml/calendar-graph-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh`.*
 
 ### 29. (fixed) `Ui.tint`'s and `Icons.url`'s "pending binding" guards were unreachable
 
@@ -690,7 +690,7 @@ names - from a fallback map.
 Neither is a visible bug today, but both are comments promising a state the code
 cannot reach, which is how a future reader wastes an afternoon.
 
-*Reproduced by `suites/qml/ui-test.sh` and `suites/qml/ui-rest-test.sh`.*
+*Reproduced by `src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh` and `src/ui-kit/Vibranium/Common/Ui/tests/component/ui-rest-test.sh`.*
 
 ---
 
@@ -728,7 +728,7 @@ A four-`Item` model with no shell code reproduces it, so this is a
 `Behavior.enabled` first-change ordering effect. The comment's claim is simply
 not what the code does.
 
-*Reproduced by `suites/qml/host-button-test.sh`.*
+*Reproduced by `shell/common/tests/component/host-button-test.sh`.*
 
 ### 31. (fixed) A runtime `margin` change does not re-park the card
 
@@ -746,7 +746,7 @@ open the island, then margin = 20 (from the Ui.s default of 8)
 triggers, so the one-per-turn park path applies the new margin. The suite pins
 the new y (60) and x (20) offsets and the re-park when the margin is restored.
 
-*Reproduced and now verified by `suites/qml/host-button-test.sh`.*
+*Reproduced and now verified by `shell/common/tests/component/host-button-test.sh`.*
 
 ### 32. (fixed) A slot served by a shared `Component` is never frozen
 
@@ -770,7 +770,7 @@ under the new key: it is that component's own size, and it is the measurement
 the two change handlers would have taken. The suite pins the twin's 220x90
 footprint, the fifth store entry, and the closed card settling to 90.
 
-*Reproduced and now verified by `suites/qml/host-button-test.sh`.*
+*Reproduced and now verified by `shell/common/tests/component/host-button-test.sh`.*
 
 ---
 
@@ -801,7 +801,7 @@ different option set. `Paths.settingsBundlePath` - the path the menu
 opens to mean "the settings pages" - is the catalog's own
 `_index.jsonc`.
 
-*Reproduced by `suites/static/settings-catalog-test.sh`.*
+*Reproduced by `shell/common/tests/contract/settings-catalog-test.sh`.*
 
 ### 34. (fixed) Ten icon names the settings catalog declares resolve to nothing
 
@@ -818,7 +818,7 @@ Each now names a shipped asset: `hypr-animations`, `grid`, `hypr-blur`,
 `hypr-glow`, `hypr-layout-master`, `mice`, `mice`, `hypr-shadow`, `tool`,
 `grid`. The suite's missing-icon note is empty.
 
-*Reproduced and now verified by `suites/static/settings-catalog-test.sh`.*
+*Reproduced and now verified by `shell/common/tests/contract/settings-catalog-test.sh`.*
 
 ### 35. (fixed) A signal-strength tier that no input can reach
 
@@ -831,7 +831,7 @@ both document tier `0 = whole glyph`, but the lowest branch is `s < 0.25 -> 1`.
 **No input ever returns 0**; the reachable range is 1..4. So a zero-width signal
 renders as a one-tier icon rather than the documented full glyph.
 
-*Reproduced by `suites/js/modules-wallpaper.test.mjs`.*
+*Reproduced by `shell/common/tests/unit/modules-wallpaper.test.mjs`.*
 
 ### 36. (fixed) Bluetooth section headers interleave on a mixed device list
 
@@ -850,7 +850,7 @@ the sorted order and a header opens exactly at each tier boundary. The island's
 per-section lists keep their two titles unchanged, because a split list never
 contains a connected row beside an unconnected one.
 
-*Reproduced and now verified by `suites/js/modules-wallpaper.test.mjs`.*
+*Reproduced and now verified by `shell/common/tests/unit/modules-wallpaper.test.mjs`.*
 
 ### 37. (fixed) The pass browser surfaces an empty `.git` folder
 
@@ -864,7 +864,7 @@ three shapes require a slash, so a `find` line reading `d a/.git` matches none
 and the folder appears in the browser. Its *children* are filtered, so it reads
 as an empty directory rather than being hidden.
 
-*Reproduced by `suites/js/modules-wallpaper.test.mjs`.*
+*Reproduced by `shell/common/tests/unit/modules-wallpaper.test.mjs`.*
 
 ### 38. 125 of the 238 constructed types have never been built by any test
 
@@ -876,7 +876,7 @@ which is all of `qs.services` (18 entries) plus every feature that reads a
 service.
 
 That is one environmental fact with a very long reach, not 125 separate
-problems. `suites/qml/construction-test.sh` now attempts all 239 declared
+problems. `shell/boot/tests/component/construction-test.sh` now attempts all 239 declared
 entries and buckets the 238 constructible ones: **113 clean, 103
 needs-environment, 22 declared-but-uncreatable, 0 broken**.
 The `broken` bucket being empty is the load-bearing result: there is no genuine
@@ -887,4 +887,4 @@ The 22 uncreatable types root at 15 x `PanelWindow`, 6 x `Variants` and
 never used in a position `qmllint` flags, so `shell/README.md`'s list of four is
 incomplete.
 
-*Reproduced by `suites/qml/construction-test.sh`.*
+*Reproduced by `shell/boot/tests/component/construction-test.sh`.*

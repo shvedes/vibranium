@@ -58,7 +58,7 @@ class PolicyFixture(Scratch):
         self.write("governance.toml", GOV)
         self.write(".github/CODEOWNERS", "")
         self.write("tests/retirement.toml", "schema = 1\nretired = []\n")
-        self.write("tests/shell/suites/static/x-test.sh",
+        self.write("tests/shell/fixtures/static/x-test.sh",
                    'SRC="$(<"$VIBRANIUM_DIR/src/apps/x/Window.qml")\n')
         self.write("src/apps/x/Window.qml", "import QtQuick\nItem {}\n")
         self.write("src/apps/x/module.toml", '''schema = 1
@@ -184,14 +184,14 @@ class PolicyHarnessCase(unittest.TestCase):
         self.assertEqual(fx.status(), expected)
 
         # 1. New source-coupling call site is rejected by the permanent guard.
-        fx.write("tests/shell/suites/static/y-test.sh",
+        fx.write("tests/shell/fixtures/static/y-test.sh",
                  'cat "$VIBRANIUM_DIR/src/apps/x/Window.qml" >/dev/null\n')
         fx.restage()
         statuses = fx.status()
         self.assertEqual(statuses["source-coupling"], "FAIL", statuses)
 
         # Restore and check CODEOWNERS drift rejection.
-        (fx.root / "tests/shell/suites/static/y-test.sh").unlink()
+        (fx.root / "tests/shell/fixtures/static/y-test.sh").unlink()
         fx.restage()
         self.assertEqual(fx.status()["source-coupling"], "PASS")
         co = fx.root / ".github/CODEOWNERS"

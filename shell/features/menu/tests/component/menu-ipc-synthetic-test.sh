@@ -17,7 +17,7 @@ t_init "menu-ipc-synthetic" "synthetic-menu gateway: refs, guards, staged action
 
 require_qs
 
-PROBE="$VIBRANIUM_DIR/tests/shell/suites/qml/probes/menu-ipc-synthetic.qml"
+PROBE="$VIBRANIUM_DIR/tests/shell/fixtures/qml/probes/menu-ipc-synthetic.qml"
 if [[ ! -f $PROBE ]]; then
   t_block "the synthetic menu probe is missing"
 fi

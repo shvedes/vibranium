@@ -32,7 +32,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/qmlprobe.sh"
 t_init "paths-presence" "resolved XDG/Vibranium paths, the schema catalog, and the refcounted presence tracker"
 require_qs
 
-PROBE="$TESTS_SHELL_DIR/suites/qml/probes/paths-presence.qml"
+PROBE="$TESTS_SHELL_DIR/fixtures/qml/probes/paths-presence.qml"
 
 # The temp directory the probe works in, and the fixtures it reads. Three of the
 # four exist before the run with a known content; absent.txt never exists, which

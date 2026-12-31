@@ -79,7 +79,7 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("tests/retirement.toml", "bucket", "test-infrastructure")
         self.assertOwner("governance.toml", "bucket", "test-infrastructure")
         self.assertOwner("governance.toml", "bucket", "test-infrastructure")
-        self.assertOwner("tests/shell/suites/qml/fixtures/helper.py",
+        self.assertOwner("tests/shell/fixtures/qml/fixtures/helper.py",
                          "bucket", "test-infrastructure")
         self.assertOwner("tests/shell/catalog.toml", "bucket", "test-infrastructure")
         self.assertOwner("tests/benchmarks/file-manager-listing.py",

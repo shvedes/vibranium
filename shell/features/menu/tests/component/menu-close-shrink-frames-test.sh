@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../../tests/shell/lib/qmlprobe.s
 
 t_init "menu-close-shrink-frames" "a dropdown close carries the shrink in frames"
 
-if ! qp_run "$VIBRANIUM_DIR/tools/checks/policy/legacy-suites/qml/probes/menu-close-shrink-frames.qml" 20; then
+if ! qp_run "$VIBRANIUM_DIR/tests/shell/fixtures/qml/probes/menu-close-shrink-frames.qml" 20; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

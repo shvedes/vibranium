@@ -2,7 +2,7 @@
 """Run a converted legacy shell suite as a named policy check.
 
 The suite keeps its assertion implementation under
-``tools/checks/policy/legacy-suites``; this adapter supplies the repo-root
+``tools/checks/policy/static``; this adapter supplies the repo-root
 environment, captures the TSV assertion transport in private scratch, and
 mirrors each failure into the structured ``VB_POLICY_VIOLATION`` protocol.
 """
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
             "VB_REPO_ROOT": str(root),
             "TESTS_SHELL_DIR": str(root / "tests" / "shell"),
             "SHELL_TEST_RESULTS": results,
-            "VB_LEGACY_SUITE_DIR": str(root / "tests" / "shell" / "suites" / "static"),
+            "VB_LEGACY_SUITE_DIR": str(root / "tests" / "shell" / "fixtures" / "static"),
         })
         proc = subprocess.run(["bash", str(suite)], cwd=str(root), env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -16,7 +16,7 @@ records the concrete contracts consumers depend on.
 `duration: MotionPolicy.duration(root.ms)`. Consumers request pace with
 `ms:` — never `duration:` — because assigning `duration:` replaces the
 gate binding and animates with motion off. The `static/glide-gate` policy
-check (`tools/checks/policy/legacy-suites/static/glide-gate.sh`) enforces zero
+check (`tools/checks/policy/static/glide-gate.sh`) enforces zero
 `duration:` overrides outside the primitives themselves. `Ui`
 duration tokens stay pace-only (ungated) by deliberate decision: several
 read them as real delays (debounce/grace), and gating lives in the

@@ -379,7 +379,7 @@ def load_catalog(path, repo_root):
     # Every discovered executable suite must be registered. Helpers,
     # fixtures, probes and benches do not match the suite spellings
     # (*-test.sh, *.test.mjs, *-test.py).
-    suites_root = os.path.join(repo_root, "tests/shell/suites")
+    suites_root = os.path.join(repo_root, "tests/shell/fixtures")
     discovered = set()
     for root, _dirs, files in os.walk(suites_root):
         for name in files:
@@ -388,7 +388,7 @@ def load_catalog(path, repo_root):
                 discovered.add(os.path.normpath(
                     os.path.relpath(os.path.join(root, name), repo_root)))
     registered = {os.path.normpath(t.file) for t in cat.targets.values()
-                  if t.file.startswith("tests/shell/suites/")}
+                  if t.file.startswith("tests/shell/fixtures/")}
     for missing in sorted(discovered - registered):
         errors.append(f"unregistered executable test: {missing} "
                       "(add it to catalog.toml or remove it)")

@@ -540,7 +540,7 @@ t_section "a running copy can be cancelled from the request stream"
 # for exactly as long as the test needs, with an 8 MiB fixture, on any
 # filesystem, and no production copy path is slowed or altered.
 if cc -shared -fPIC -o "$TMP/file-manager-copy-stall.so" \
-    "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-copy-stall.c" \
+    "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-copy-stall.c" \
     -ldl 2>"$TMP/copy-stall-build.log"; then
   mkdir -p "$TMP/cancel-src" "$TMP/cancel-dst" "$TMP/runtime/vibranium"
   truncate -s 8M "$TMP/cancel-src/big.bin"
@@ -662,20 +662,20 @@ else
 fi
 
 t_section "interactive work stays responsive during a slow mount"
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-identity.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-identity.py" "$BIN"; then
   t_ok "byte-exact identity and listing continuation hold" "file-manager-identity.py"
 else
   t_no "byte-exact identity and listing continuation hold" "file-manager-identity.py"
 fi
 
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-cups-timeout.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-cups-timeout.py" "$BIN"; then
   t_ok "a silent CUPS endpoint has a deadline and does not block shutdown" "file-manager-cups-timeout.py"
 else
   t_no "a silent CUPS endpoint has a deadline and does not block shutdown" "file-manager-cups-timeout.py"
 fi
 
 if pkg-config --exists cups; then
-  if timeout 90s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-cups.py" "$BIN"; then
+  if timeout 90s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-cups.py" "$BIN"; then
     t_ok "CUPS status, capabilities, jobs and cancellation stay bounded" \
       "file-manager-cups.py"
   else
@@ -684,7 +684,7 @@ if pkg-config --exists cups; then
   fi
 fi
 
-if timeout 60s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-bulk-safety.py" "$BIN"; then
+if timeout 60s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-bulk-safety.py" "$BIN"; then
   t_ok "Bulk Rename protects names, permissions and its captured directory" \
     "file-manager-bulk-safety.py"
 else
@@ -692,25 +692,25 @@ else
     "file-manager-bulk-safety.py"
 fi
 
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-concurrency.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-concurrency.py" "$BIN"; then
   t_ok "navigation, pane watches, stalled output and safe replacement" "protocol fixture passed"
 else
   t_no "navigation, pane watches, stalled output and safe replacement" "protocol fixture failed"
 fi
 
-if timeout 15s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-watch-membership.py" "$BIN"; then
+if timeout 15s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-watch-membership.py" "$BIN"; then
   t_ok "watcher create, rename and delete report entries and raw removed keys" "protocol fixture passed"
 else
   t_no "watcher create, rename and delete report entries and raw removed keys" "protocol fixture failed"
 fi
 
-if timeout 20s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-git-watch.py" "$BIN"; then
+if timeout 20s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-git-watch.py" "$BIN"; then
   t_ok "git signs refresh live on worktree edits and repository metadata changes" "protocol fixture passed"
 else
   t_no "git signs refresh live on worktree edits and repository metadata changes" "protocol fixture failed"
 fi
 
-if timeout 20s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-git-actions.py" "$BIN"; then
+if timeout 20s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-git-actions.py" "$BIN"; then
   t_ok "git stage, unstage, restore and discard follow staged/unstaged status and repository roots" "protocol fixture passed"
 else
   t_no "git stage, unstage, restore and discard follow staged/unstaged status and repository roots" "protocol fixture failed"
@@ -718,7 +718,7 @@ fi
 
 if pkg-config --exists gio-2.0 gio-unix-2.0; then
   t_section "network browsing and transfers stay responsive and recoverable"
-  FIXTURES="$TESTS_SHELL_DIR/suites/static/fixtures"
+  FIXTURES="$TESTS_SHELL_DIR/fixtures/static/fixtures"
   if cc -shared -fPIC -o "$TMP/file-manager-gio.so" "$FIXTURES/file-manager-gio.c" \
       $(pkg-config --cflags --libs gio-2.0) -ldl &&
       timeout 30s python3 "$FIXTURES/file-manager-network.py" "$BIN" "$TMP/file-manager-gio.so"; then
@@ -729,7 +729,7 @@ if pkg-config --exists gio-2.0 gio-unix-2.0; then
 fi
 
 t_section "open with discovers, associates and launches applications"
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-open-with.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-open-with.py" "$BIN"; then
   t_ok "inventory filters, MIME associations, field codes and live invalidation" \
     "protocol fixture passed"
 else
@@ -738,23 +738,23 @@ else
 fi
 
 t_section "thumbnail decoders and cache"
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-thumbnails.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-thumbnails.py" "$BIN"; then
   t_ok "optional decoders, parallel results, zoom variants and cache clearing" "protocol fixture passed"
 else
   t_no "optional decoders, parallel results, zoom variants and cache clearing" "protocol fixture failed"
 fi
 
 t_section "archive creation and extraction"
-if timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-archives.py" "$BIN"; then
+if timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-archives.py" "$BIN"; then
   t_ok "archive formats, permissions, passwords, conflicts and cancellation" "protocol fixture passed"
 else
   t_no "archive formats, permissions, passwords, conflicts and cancellation" "protocol fixture failed"
 fi
 if pkg-config --exists libarchive; then
   if cc -shared -fPIC -o "$TMP/file-manager-archive-stall.so" \
-      "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-archive-stall.c" \
+      "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-archive-stall.c" \
       $(pkg-config --cflags libarchive) -ldl &&
-      timeout 30s python3 "$TESTS_SHELL_DIR/suites/static/fixtures/file-manager-archives.py" \
+      timeout 30s python3 "$TESTS_SHELL_DIR/fixtures/static/fixtures/file-manager-archives.py" \
         "$BIN" "$TMP/file-manager-archive-stall.so"; then
     t_ok "a stalled codec leaves browsing, file writes and cancellation responsive" "protocol fixture passed"
   else
@@ -832,7 +832,7 @@ start_udisks_fake() {
   VB_UDISKS2_UNLOCK_DELAY_MS="$delay" \
   VB_UDISKS2_SMART_MODE="$mode" \
   VB_UDISKS2_SMART_DELAY_MS="$smart_delay" \
-    python3 "$TESTS_SHELL_DIR/suites/cli/fixtures/udisks2-fake.py" \
+    python3 "$TESTS_SHELL_DIR/fixtures/cli/fixtures/udisks2-fake.py" \
       >"$UDISKS_ROOT/out-$tag" 2>"$UDISKS_ROOT/err-$tag" &
   UDISKS_PID=$!
   for _ in $(seq 1 100); do

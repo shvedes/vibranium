@@ -28,7 +28,7 @@ t_init "ui" "common/ui: layout, derived state, signals and animation, in a real 
 require_qs
 
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ui.qml" 25; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/ui.qml" 25; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

@@ -71,7 +71,7 @@ class CatalogCase(unittest.TestCase):
     def _synthetic_repo(self, toml_text, suite_files=()):
         root = tempfile.mkdtemp(prefix="vb-cat-test-")
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        os.makedirs(os.path.join(root, "tests/shell/suites/x"))
+        os.makedirs(os.path.join(root, "tests/shell/fixtures/x"))
         for rel in suite_files:
             path = os.path.join(root, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -86,7 +86,7 @@ class CatalogCase(unittest.TestCase):
 description = "h"
 [[target]]
 id = "x/one"
-file = "tests/shell/suites/x/one-test.sh"
+file = "tests/shell/fixtures/x/one-test.sh"
 description = "one"
 category = "static-data"
 mechanisms = ["bash"]
@@ -101,13 +101,13 @@ profiles = ["headless"]
 
     def test_duplicate_and_unknown_field_and_missing_file_rejected(self):
         root = self._synthetic_repo(self.BASE + self.BASE.split("[[target]]", 1)[1].join(["[[target]]", ""]),
-                                    ("tests/shell/suites/x/one-test.sh",))
+                                    ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("duplicate" in e for e in errors), errors)
 
         root = self._synthetic_repo(self.BASE.replace('id = "x/one"', 'id = "x/one"\nbogus_field = 1'),
-                                    ("tests/shell/suites/x/one-test.sh",))
+                                    ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("unknown field" in e for e in errors), errors)
@@ -119,8 +119,8 @@ profiles = ["headless"]
 
     def test_unregistered_suite_and_cycle_rejected(self):
         root = self._synthetic_repo(self.BASE,
-                                    ("tests/shell/suites/x/one-test.sh",
-                                     "tests/shell/suites/x/two-test.sh"))
+                                    ("tests/shell/fixtures/x/one-test.sh",
+                                     "tests/shell/fixtures/x/two-test.sh"))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("unregistered" in e for e in errors), errors)
@@ -129,7 +129,7 @@ profiles = ["headless"]
                                    'needs = ["x/two"]\nprofiles = ["headless"]') + '''
 [[target]]
 id = "x/two"
-file = "tests/shell/suites/x/two-test.sh"
+file = "tests/shell/fixtures/x/two-test.sh"
 description = "two"
 category = "static-data"
 mechanisms = ["bash"]
@@ -142,8 +142,8 @@ estimate_s = 1
 needs = ["x/one"]
 profiles = ["headless"]
 '''
-        root = self._synthetic_repo(cyclic, ("tests/shell/suites/x/one-test.sh",
-                                              "tests/shell/suites/x/two-test.sh"))
+        root = self._synthetic_repo(cyclic, ("tests/shell/fixtures/x/one-test.sh",
+                                              "tests/shell/fixtures/x/two-test.sh"))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("cycle" in e for e in errors), errors)
@@ -157,7 +157,7 @@ profiles = ["headless"]
         root = self._synthetic_repo(
             self.BASE.replace('profiles = ["headless"]',
                               'self_build = true\nprofiles = ["headless"]'),
-            ("tests/shell/suites/x/one-test.sh",))
+            ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("unknown field" in e and "self_build" in e
@@ -165,13 +165,13 @@ profiles = ["headless"]
 
     def test_unknown_meta_field_rejected(self):
         root = self._synthetic_repo('[meta]\ndescription = "x"\nbogus = 1\n' + self.BASE,
-                                    ("tests/shell/suites/x/one-test.sh",))
+                                    ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("meta" in e and "unknown field" in e
                             for e in errors), errors)
         root = self._synthetic_repo('[meta]\ndescription = "x"\n' + self.BASE,
-                                    ("tests/shell/suites/x/one-test.sh",))
+                                    ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertEqual(errors, [])
@@ -183,7 +183,7 @@ profiles = ["headless"]
             '[artifacts.two]\ncomponent = "src/apps/two-comp"\n'
             f'env_var = "{second_env_var}"\n')
         root = self._synthetic_repo(artifacts + self.BASE,
-                                    ("tests/shell/suites/x/one-test.sh",))
+                                    ("tests/shell/fixtures/x/one-test.sh",))
         for comp in ("one-comp", "two-comp"):
             comp_dir = os.path.join(root, "src/apps", comp)
             os.makedirs(comp_dir, exist_ok=True)
@@ -219,7 +219,7 @@ profiles = ["headless"]
             self.BASE.replace('profiles = ["headless"]',
                               'env = { VB_EXAMPLE_FLAG = "1" }\n'
                               'profiles = ["headless"]'),
-            ("tests/shell/suites/x/one-test.sh",))
+            ("tests/shell/fixtures/x/one-test.sh",))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertEqual(errors, [])
@@ -230,7 +230,7 @@ profiles = ["headless"]
                 self.BASE.replace('profiles = ["headless"]',
                                   f'env = {{ {key} = "/tmp/x" }}\n'
                                   'profiles = ["headless"]'),
-                ("tests/shell/suites/x/one-test.sh",))
+                ("tests/shell/fixtures/x/one-test.sh",))
             _cat, errors = catalog_mod.load_catalog(
                 os.path.join(root, "tests/shell/catalog.toml"), root)
             self.assertTrue(any("env key" in e and key in e for e in errors),
@@ -240,7 +240,7 @@ profiles = ["headless"]
         def two_target(profiles, extra=""):
             return (
                 '[[target]]\nid = "x/two"\n'
-                'file = "tests/shell/suites/x/two-test.sh"\n'
+                'file = "tests/shell/fixtures/x/two-test.sh"\n'
                 'description = "two"\ncategory = "static-data"\n'
                 'mechanisms = ["bash"]\ncapabilities = ["filesystem"]\n'
                 'services = []\nartifacts = []\nisolation = "target"\n'
@@ -254,8 +254,8 @@ profiles = ["headless"]
                                 'needs = ["x/two"]\nprofiles = ["headless"]')
             return self._synthetic_repo(
                 text + second,
-                ("tests/shell/suites/x/one-test.sh",
-                 "tests/shell/suites/x/two-test.sh"))
+                ("tests/shell/fixtures/x/one-test.sh",
+                 "tests/shell/fixtures/x/two-test.sh"))
 
         root = repo_with(two_target('["compositor"]'),
                          '[profiles.compositor]\ndescription = "c"\n')
@@ -279,8 +279,8 @@ profiles = ["headless"]
     def test_python_suite_discovery_requires_registration(self):
         root = self._synthetic_repo(
             self.BASE,
-            ("tests/shell/suites/x/one-test.sh",
-             "tests/shell/suites/x/two-test.py"))
+            ("tests/shell/fixtures/x/one-test.sh",
+             "tests/shell/fixtures/x/two-test.py"))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertTrue(any("unregistered" in e and "two-test.py" in e
@@ -289,7 +289,7 @@ profiles = ["headless"]
         registered = self.BASE + '''
 [[target]]
 id = "x/two"
-file = "tests/shell/suites/x/two-test.py"
+file = "tests/shell/fixtures/x/two-test.py"
 description = "two"
 category = "static-data"
 mechanisms = ["python"]
@@ -303,8 +303,8 @@ profiles = ["headless"]
 '''
         root = self._synthetic_repo(
             registered,
-            ("tests/shell/suites/x/one-test.sh",
-             "tests/shell/suites/x/two-test.py"))
+            ("tests/shell/fixtures/x/one-test.sh",
+             "tests/shell/fixtures/x/two-test.py"))
         _cat, errors = catalog_mod.load_catalog(
             os.path.join(root, "tests/shell/catalog.toml"), root)
         self.assertEqual(errors, [])

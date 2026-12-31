@@ -1,7 +1,7 @@
 // vibranium native unit suite: domain transactions, preservation,
 // last-good on malformed input, env golden, hypr/misc/theme/wallpaper
 // semantics, shadow mode, adoption, and the SettingsLib/HyprlandEditor
-// parity corpus (tests/shell/suites/native/fixtures/vibranium-parity).
+// parity corpus (tests/shell/fixtures/native/fixtures/vibranium-parity).
 //
 // Prints "<n> checks, <m> failed" (the native-unit wrapper contract);
 // exit status 0 only when nothing failed.
@@ -1198,7 +1198,7 @@ int main()
 
     // --- native parity corpus (SettingsLib/HyprlandEditor goldens) -----
     {
-        const std::string corpusPath = repo + "/tests/shell/suites/native/fixtures/vibranium-parity/corpus.json";
+        const std::string corpusPath = repo + "/tests/shell/fixtures/native/fixtures/vibranium-parity/corpus.json";
         bool exists = false;
         const std::string corpusText = fs::readFile(corpusPath, &exists);
         check(exists, "parity corpus readable");

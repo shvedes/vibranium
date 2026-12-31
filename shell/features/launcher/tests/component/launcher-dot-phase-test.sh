@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../../tests/shell/lib/qmlprobe.s
 t_init "launcher-dot-phase" "derived loading dots in LauncherEntry"
 require_qs
 trap_add qp_teardown
-if ! qp_run "$VIBRANIUM_DIR/tools/checks/policy/legacy-suites/qml/probes/launcher-dot-phase.qml" 20; then
+if ! qp_run "$VIBRANIUM_DIR/tests/shell/fixtures/qml/probes/launcher-dot-phase.qml" 20; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?
