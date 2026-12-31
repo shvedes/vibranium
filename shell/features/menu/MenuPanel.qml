@@ -639,7 +639,7 @@ Rectangle {
     list: list
     listBox: listBox
     grid: grid
-    searchField: searchField
+    searchField: panel.searchField
     widthAnim: widthAnim
     rowSync: rowSync
   }
@@ -654,7 +654,7 @@ Rectangle {
     list: list
     grid: grid
     focusCtrl: focusCtrl
-    searchField: searchField
+    searchField: panel.searchField
   }
 
   function rowSyncPlan(intent, rowCount, modeRestore) { return rowSync.rowSyncPlan(intent, rowCount, modeRestore) }
