@@ -24,7 +24,7 @@ t_init "registry-bus" "Registry and Bus: the service locator and the state bus"
 require_qs
 
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/registry-bus.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/registry-bus.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

@@ -647,14 +647,14 @@ class RootContractCase(unittest.TestCase):
     def test_catalog_optional_provenance_fields(self):
         root = tempfile.mkdtemp(prefix="vb-cat-prov-")
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        os.makedirs(os.path.join(root, "tests/shell/suites/x"))
-        with open(os.path.join(root, "tests/shell/suites/x/one-test.sh"), "w") as fh:
+        os.makedirs(os.path.join(root, "tests/shell/fixtures/x"))
+        with open(os.path.join(root, "tests/shell/fixtures/x/one-test.sh"), "w") as fh:
             fh.write(OK_SH)
         toml = '''[profiles.headless]
 description = "h"
 [[target]]
 id = "x/one"
-file = "tests/shell/suites/x/one-test.sh"
+file = "tests/shell/fixtures/x/one-test.sh"
 description = "one"
 category = "cli"
 mechanisms = ["bash"]

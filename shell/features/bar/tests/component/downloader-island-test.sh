@@ -14,7 +14,7 @@ t_init "downloader-island" "general Recent mode, empty-history placeholder and m
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/downloader-island.qml" 60; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/downloader-island.qml" 60; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

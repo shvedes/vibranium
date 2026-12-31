@@ -12,7 +12,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../../../../tests/shell/lib/qmlp
 
 t_init "list-follow-curve" "keyboard follow and reveal pick their own easing"
 
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/list-follow-curve.qml" 20; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/list-follow-curve.qml" 20; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
 else
   t_ok "the probe reached ##DONE##"

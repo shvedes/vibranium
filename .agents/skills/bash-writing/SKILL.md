@@ -3,8 +3,8 @@ name: bash-writing
 description: >-
   Write or review Vibranium Bash outside tests: src/commands/vb-* commands and vb-lib-*
   libraries, data/system/install/ phases, migrations/, ci/, and tools/ shell helpers. Use
-  for shell scripts in those locations. Don't use for ./tests, legacy-suites
-  fixtures, or Python files in src/commands/.
+  for shell scripts in those locations. Don't use for ./tests, shared test
+  fixtures under tests/shell/fixtures/, or Python files in src/commands/.
 ---
 
 # Bash

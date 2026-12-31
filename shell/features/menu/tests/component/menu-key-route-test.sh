@@ -23,7 +23,7 @@ cat > "$cfg/features/menu/MenuView.qml" <<'QML'
 import QtQuick
 Item { width: 1; height: 1 }
 QML
-if ! qp_run "$VIBRANIUM_DIR/tests/shell/suites/qml/probes/menu-key-route.qml" 30; then
+if ! qp_run "$VIBRANIUM_DIR/tests/shell/fixtures/qml/probes/menu-key-route.qml" 30; then
   t_no "key route probe reached ##DONE##" "$(qp_out)"
   t_summary
   exit 1

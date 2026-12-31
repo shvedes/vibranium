@@ -151,7 +151,7 @@ compositor-profile or manual target, which cannot run headless),
 forbidden target `env` keys (see below), compositor targets in the
 headless profile, manual targets in the headless profile, and
 **unregistered executable suites** (every `*-test.sh` /
-`*.test.mjs` / `*-test.py` under `suites/` must be registered;
+`*.test.mjs` / `*-test.py` under module `tests/` trees must be registered;
 helpers, probes, fixtures, benches and demos are not suites).
 
 Identity is the stable `id` (`<group>/<short-name>`, path-derived at
@@ -442,7 +442,7 @@ are not mistaken for regressions:
   not detected.
 - TextInput caps: frame coalescence beyond ~220 ms can still defeat
   the same-turn discriminator; documented in the driver
-  (`suites/qml/textinput-test.sh`).
+  (`src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh`).
 - Supervisor containment beyond the token/pgid fallback sweep
   (see Process supervision) and private compositor-based testing
   (see Compositor-dependent suites) remain deferred.

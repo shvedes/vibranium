@@ -4,7 +4,7 @@
 // pacman -Qu form is handled too). Canonical home of the parser that
 // lived inline in SystemUpdates.qml; the service delegates to it. Pure JS,
 // pragma library, no Qt imports - unit-tested in
-// tests/shell/suites/js/system-updates.test.mjs.
+// shell/services/system/tests/unit/system-updates.test.mjs.
 .pragma library
 
 // Parse one fetcher's stdout into package records

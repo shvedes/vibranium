@@ -14,9 +14,8 @@
 // `Variants` of `PanelWindow`, which has no backend under
 // QT_QPA_PLATFORM=offscreen. A `.pragma library` has no engine dependency, so
 // every rule here can be executed by a probe that imports this file alone,
-// which is the only way any of it is testable at all. No case under
-// tests/shell/suites/ drives it today, so the rules are verified by reading
-// this file.
+// which is the only way any of it is testable at all. No behavior suite
+// drives it today, so the rules are verified by reading this file.
 //
 // TWO INVARIANTS hold for everything below.
 //

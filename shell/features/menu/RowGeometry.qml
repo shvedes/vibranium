@@ -22,7 +22,7 @@ import Vibranium.Common.Ui 1.0
 // same string twice, which is what the per-string height cache existed for.
 // With the line pinned to ceil(FontMetrics.height), a rest height follows from
 // the row's KIND and its SCRIPT alone and neither side has to know what the
-// other shaped. MEASURED, NOT ASSERTED: `tests/shell/suites/qml/menu-row-height-test.sh`
+// other shaped. MEASURED, NOT ASSERTED: `shell/features/menu/tests/component/menu-row-height-test.sh`
 // measures both tokens against the engine's own line boxes at four font
 // scales, fallback faces included.
 //

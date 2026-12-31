@@ -8,7 +8,7 @@
 # a new synchronous load edge even when no hook method ever runs.
 #
 # Static parts (import closure, no hook reference outside a function body) are
-# covered by tests/shell/suites/js/unit-generation.test.mjs. This suite proves
+# covered by shell/common/tests/unit/unit-generation.test.mjs. This suite proves
 # the dynamic half in a live engine: before the first handler call both hook
 # properties are still null and the injected Boot stub has seen zero calls;
 # after the first call the real hook file has been loaded, cached, and driven

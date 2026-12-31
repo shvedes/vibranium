@@ -5,7 +5,7 @@
 // could not be unit-driven from there. The map lives here instead: pure JS,
 //.pragma library, no Qt imports, numbers only. No QML Item is read,
 // returned or retained, so the store survives in a plain.js test harness
-// (tests/shell/suites/js/collections.test.mjs) exactly as it does in
+// (src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs) exactly as it does in
 // Quickshell's engine.
 //
 // Copy on write: every accepted save returns a NEW store with a fresh

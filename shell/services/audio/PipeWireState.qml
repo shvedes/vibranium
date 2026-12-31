@@ -69,8 +69,7 @@ import Vibranium.Common.Core 1.0
 // and.defaultAudioSource are documented to "briefly become
 // null" on a device change, and a null that reaches a binding
 // list is a hole the tracker has to survive. The filter is the
-// tracker's own requirement, and no suite under
-// tests/shell/suites/ exercises it.
+// tracker's own requirement, and no suite exercises it directly.
 // no `enabled` PwObjectTracker has exactly one property, `objects`. There
 // is no enabled/disabled switch to set, so the object list
 // is the only release lever this type offers.

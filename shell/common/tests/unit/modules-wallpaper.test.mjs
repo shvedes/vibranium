@@ -4309,7 +4309,7 @@ group('the ledger itself is not asserting the wrong file', () => {
   ].filter((f) => selfSource.includes(f)).length, 6)
   eq('the six load calls are all present', [UI, BAT, BT, NET, PASS, WT].every((l) => l && Object.keys(l).length > 0), true)
   // The one library that is NOT here - it is covered as a subprocess by
-  // tests/shell/suites/cli/hyprland-editor-cli-test.sh - must not be loaded.
+  // src/services/vibranium/tests/contract/vibranium-hypr-edit-test.sh - must not be loaded.
   // Checked on the loadLib calls rather than on the whole file, because this
   // file's header comment legitimately names it.
   const loadCalls = (selfSource.match(/loadLib\([^)]*\)/g) || []).join('\n')

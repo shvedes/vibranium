@@ -8,7 +8,7 @@
 // Pure helpers for the Printers service and bar module: ipptool -tv report
 // parsing, state-label formatting, filtering. No Qt imports - node's vm
 // hosts it exactly like QJSEngine does (the
-// tests/shell/suites/js/services-calendar-weather.test.mjs harness).
+// shell/services/weather/tests/unit/services-calendar-weather.test.mjs harness).
 
 // Parse an `ipptool -tv` report. Returns rows for the objects the response
 // carries: response groups are delimited by `-- separator --` lines, every

@@ -3995,3 +3995,275 @@ to = ["src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh"]
 owner = "default"
 reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
 moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/cli/fixtures/clipboard-service.py"
+to = ["tests/shell/fixtures/cli/fixtures/clipboard-service.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/cli/fixtures/portal-impl.py"
+to = ["tests/shell/fixtures/cli/fixtures/portal-impl.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/cli/fixtures/portal-selection.py"
+to = ["tests/shell/fixtures/cli/fixtures/portal-selection.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/cli/fixtures/udisks2-fake.py"
+to = ["tests/shell/fixtures/cli/fixtures/udisks2-fake.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/calendar-graph.qml"
+to = ["tests/shell/fixtures/qml/probes/calendar-graph.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/file-picker-window.qml"
+to = ["tests/shell/fixtures/qml/probes/file-picker-window.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/list.qml"
+to = ["tests/shell/fixtures/qml/probes/list.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/textinput.qml"
+to = ["tests/shell/fixtures/qml/probes/textinput.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/ui-rest.qml"
+to = ["tests/shell/fixtures/qml/probes/ui-rest.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/qml/probes/yt-music-fake-backend.py"
+to = ["tests/shell/fixtures/qml/probes/yt-music-fake-backend.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/static/fixtures/file-manager-mount-point.py"
+to = ["tests/shell/fixtures/static/fixtures/file-manager-mount-point.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/static/fixtures/text-editor-native.py"
+to = ["tests/shell/fixtures/static/fixtures/text-editor-native.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tests/shell/suites/static/fixtures/yt-music-native.py"
+to = ["tests/shell/fixtures/static/fixtures/yt-music-native.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/cli/audio-coordinator.sh"
+to = ["shell/services/audio/tests/contract/audio-coordinator-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/cli/vb-shell-cli.sh"
+to = ["shell/boot/tests/contract/vb-shell-cli-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/cli/vibranium-hypr-edit.sh"
+to = ["src/services/vibranium/tests/contract/vibranium-hypr-edit-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/cli/video-downloader-cli.sh"
+to = ["shell/features/bar/tests/contract/video-downloader-cli-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/bar-models.mjs"
+to = ["shell/features/bar/tests/unit/bar-models.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/clipboard.mjs"
+to = ["shell/features/clipboard/tests/unit/clipboard.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/collections.mjs"
+to = ["src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/launcher.mjs"
+to = ["shell/features/launcher/tests/unit/launcher.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/log.mjs"
+to = ["shell/common/tests/unit/log.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/menu.mjs"
+to = ["src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/services-calendar-weather.mjs"
+to = ["shell/services/weather/tests/unit/services-calendar-weather.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/js/video-downloader-integration.mjs"
+to = ["shell/features/bar/tests/unit/video-downloader-integration.test.mjs"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/qml/file-manager-standalone.sh"
+to = ["src/apps/file-manager/tests/component/file-manager-standalone-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/qml/host-button.sh"
+to = ["shell/common/tests/component/host-button-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/qml/probes/host-button.qml"
+to = ["tests/shell/fixtures/qml/probes/host-button.qml"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/qml/textinput.sh"
+to = ["src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/qml/ui-rest.sh"
+to = ["src/ui-kit/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/static/boot-catalog.sh"
+to = ["shell/boot/tests/contract/boot-catalog-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/static/file-manager-contract.sh"
+to = ["src/apps/file-manager/tests/contract/file-manager-contract-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/static/media-player-motion.sh"
+to = ["src/apps/media-player/tests/contract/media-player-motion-test.sh"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "tools/checks/policy/legacy-suites/static/themes.py"
+to = ["shell/common/tests/contract/themes-test.py"]
+owner = "default"
+reason = "M16 per-module test relocation; size-baseline lineage preserved"
+moved_at = "2026-12-31"

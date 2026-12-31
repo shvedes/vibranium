@@ -48,14 +48,14 @@ with open(sys.argv[1], "wb") as fh:
 PY
 
 # Stand-in service on the private socket; it logs every line it gets.
-python3 "$(dirname "${BASH_SOURCE[0]}")/../../../../../tests/shell/suites/qml/fixtures/clipboard-stream-svc.py" "$WORK" &
+python3 "$(dirname "${BASH_SOURCE[0]}")/../../../../../tests/shell/fixtures/qml/fixtures/clipboard-stream-svc.py" "$WORK" &
 FAKE_PID=$!
 trap_add "kill $FAKE_PID 2>/dev/null"
 for _ in $(seq 1 50); do [[ -e "$WORK/svc.ready" ]] && break; sleep 0.1; done
 t_eq "the stand-in service listens" "true" "$([[ -S "$WORK/run/clipboard.sock" ]] && echo true || echo false)"
 
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/clipboard-overlay.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/clipboard-overlay.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

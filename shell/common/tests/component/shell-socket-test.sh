@@ -17,7 +17,7 @@ RUNTIME="$WORK/runtime"
 OUT="$WORK/shell.out"
 OBS="$WORK/observations.json"
 CFG="$(qp_setup)"
-cp "$TESTS_SHELL_DIR/suites/qml/probes/shell-socket.qml" "$CFG/__realprobe.qml"
+cp "$TESTS_SHELL_DIR/fixtures/qml/probes/shell-socket.qml" "$CFG/__realprobe.qml"
 
 cleanup() {
   for pid in ${PIDS:-}; do

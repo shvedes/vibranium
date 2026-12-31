@@ -35,7 +35,7 @@ t_init "list" "common/ui/List.qml: selection, keyboard steps and the scroll/velo
 require_qs
 
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/list.qml" 25; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/list.qml" 25; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

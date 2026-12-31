@@ -120,7 +120,7 @@ Shared design rules:
 - **Secret-free evidence.** Errors are typed (`ProviderError` style).
   Diagnostics never contain URLs, cookies or visitor ids.
 - **Tests:** pure logic gets unit tests with fixtures; end-to-end
-  behaviour gets a section in `tests/shell/suites/static/fixtures/yt-music-native.py`
+  behaviour gets a section in `tests/shell/fixtures/static/fixtures/yt-music-native.py`
   against loopback fakes. A live check is a separate, guarded procedure.
 
 ---

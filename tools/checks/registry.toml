@@ -122,7 +122,7 @@ id = "static/caffeine-idle-gate"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/caffeine-idle-gate.sh", "--name", "static/caffeine-idle-gate"]
+args = ["--suite", "tools/checks/policy/static/caffeine-idle-gate.sh", "--name", "static/caffeine-idle-gate"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -131,7 +131,7 @@ id = "static/card-ceiling"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/card-ceiling.sh", "--name", "static/card-ceiling"]
+args = ["--suite", "tools/checks/policy/static/card-ceiling.sh", "--name", "static/card-ceiling"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -140,7 +140,7 @@ id = "static/context-menu"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/context-menu.sh", "--name", "static/context-menu"]
+args = ["--suite", "tools/checks/policy/static/context-menu.sh", "--name", "static/context-menu"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -149,7 +149,7 @@ id = "static/glide-gate"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/glide-gate.sh", "--name", "static/glide-gate"]
+args = ["--suite", "tools/checks/policy/static/glide-gate.sh", "--name", "static/glide-gate"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -158,7 +158,7 @@ id = "static/grace-scenarios"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/grace-scenarios.sh", "--name", "static/grace-scenarios"]
+args = ["--suite", "tools/checks/policy/static/grace-scenarios.sh", "--name", "static/grace-scenarios"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -167,7 +167,7 @@ id = "static/idle-wizard"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/idle-wizard.sh", "--name", "static/idle-wizard"]
+args = ["--suite", "tools/checks/policy/static/idle-wizard.sh", "--name", "static/idle-wizard"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -176,7 +176,7 @@ id = "static/js-engine"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/js-engine.sh", "--name", "static/js-engine"]
+args = ["--suite", "tools/checks/policy/static/js-engine.sh", "--name", "static/js-engine"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -185,7 +185,7 @@ id = "static/layer-policy"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/layer-policy.sh", "--name", "static/layer-policy"]
+args = ["--suite", "tools/checks/policy/static/layer-policy.sh", "--name", "static/layer-policy"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -194,7 +194,7 @@ id = "static/lockscreen-grace"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/lockscreen-grace.sh", "--name", "static/lockscreen-grace"]
+args = ["--suite", "tools/checks/policy/static/lockscreen-grace.sh", "--name", "static/lockscreen-grace"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -203,7 +203,7 @@ id = "static/lockscreen-release-fade"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/lockscreen-release-fade.sh", "--name", "static/lockscreen-release-fade"]
+args = ["--suite", "tools/checks/policy/static/lockscreen-release-fade.sh", "--name", "static/lockscreen-release-fade"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -212,7 +212,7 @@ id = "static/lyrics-autonomous"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/lyrics-autonomous.sh", "--name", "static/lyrics-autonomous"]
+args = ["--suite", "tools/checks/policy/static/lyrics-autonomous.sh", "--name", "static/lyrics-autonomous"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -221,7 +221,7 @@ id = "static/mpris-display-text"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/mpris-display-text.sh", "--name", "static/mpris-display-text"]
+args = ["--suite", "tools/checks/policy/static/mpris-display-text.sh", "--name", "static/mpris-display-text"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -230,7 +230,7 @@ id = "static/playback-clock-reactive"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/playback-clock-reactive.sh", "--name", "static/playback-clock-reactive"]
+args = ["--suite", "tools/checks/policy/static/playback-clock-reactive.sh", "--name", "static/playback-clock-reactive"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -239,7 +239,7 @@ id = "static/player-view-meta-marquee"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/player-view-meta-marquee.sh", "--name", "static/player-view-meta-marquee"]
+args = ["--suite", "tools/checks/policy/static/player-view-meta-marquee.sh", "--name", "static/player-view-meta-marquee"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -248,7 +248,7 @@ id = "static/printers-dismiss"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/printers-dismiss.sh", "--name", "static/printers-dismiss"]
+args = ["--suite", "tools/checks/policy/static/printers-dismiss.sh", "--name", "static/printers-dismiss"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -257,7 +257,7 @@ id = "static/qmllint"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/qmllint.sh", "--name", "static/qmllint"]
+args = ["--suite", "tools/checks/policy/static/qmllint.sh", "--name", "static/qmllint"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -266,7 +266,7 @@ id = "static/row-metrics"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/row-metrics.sh", "--name", "static/row-metrics"]
+args = ["--suite", "tools/checks/policy/static/row-metrics.sh", "--name", "static/row-metrics"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -275,7 +275,7 @@ id = "static/tooltip"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/tooltip.sh", "--name", "static/tooltip"]
+args = ["--suite", "tools/checks/policy/static/tooltip.sh", "--name", "static/tooltip"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
 
@@ -284,6 +284,6 @@ id = "static/urgent-notification"
 owner = "test-infrastructure"
 scope = ["**"]
 entrypoint = "tools/checks/policy/run_suite_check.py"
-args = ["--suite", "tools/checks/policy/legacy-suites/static/urgent-notification.sh", "--name", "static/urgent-notification"]
+args = ["--suite", "tools/checks/policy/static/urgent-notification.sh", "--name", "static/urgent-notification"]
 description = "converted static repository policy check"
 non_vacuity = "tools/checks/selftests/test_static_triage.py"
