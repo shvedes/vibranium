@@ -69,6 +69,14 @@ case "$1" in
   -Syu) exit 0 ;;
 esac
 EOF
+cat > "$T/fakebin/yay" <<'EOF'
+#!/bin/bash
+printf 'yay %s\n' "$*" >> "$FAKE_LOG"
+case "$*" in
+  -Qum|-Qu) printf 'foo 1.0-1 -> 1.1-1\n' ;;
+esac
+exit 0
+EOF
 cat > "$T/fakebin/notify-send" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$FAKE_NOTIFY_LOG"
@@ -100,7 +108,7 @@ cat > "$T/fakebin/ping" <<'EOF'
 printf 'ping %s\n' "$*" >> "$FAKE_PING_LOG"
 exit 0
 EOF
-chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/notify-send"   "$T/fakebin/vb-cmd-reload" "$T/fakebin/vb-shell" "$T/fakebin/busctl" "$T/fakebin/ping"
+chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/yay" "$T/fakebin/notify-send"   "$T/fakebin/vb-cmd-reload" "$T/fakebin/vb-shell" "$T/fakebin/busctl" "$T/fakebin/ping"
 bsdtar_dir="$(dirname "$(command -v bsdtar)")"
 
 base_env() {
@@ -223,6 +231,17 @@ t_eq "vb-pkg-install embedded package mode succeeds" "0" "$?"
 t_contains "package mode install uses a full -Syu transaction" \
   "pacman --noconfirm --needed -Syu foo" "$(<"$T/log")"
 t_not_contains "package mode install never runs standalone -Sy" "pacman -Sy" "$(<"$T/log")"
+t_contains "package mode install tells the user the whole system is upgraded" \
+  "full system upgrade" "$(<"$T/inst-syu.out")"
+: > "$T/log"
+base_env VIBRANIUM_STATE="$T/state" FAKE_NO_VIBRANIUM_CORE=1 "$PKG_INSTALL" \
+  --embedded --no-ask --no-logo --no-dummy --no-systemd --skip-overview -- foo \
+  > "$T/inst-checkout.out" 2>&1
+t_eq "vb-pkg-install embedded checkout mode succeeds" "0" "$?"
+t_contains "checkout mode install keeps a plain -S transaction" \
+  "pacman --noconfirm --needed -S foo" "$(<"$T/log")"
+t_not_contains "checkout mode install does not upgrade the whole system" \
+  "-Syu" "$(<"$T/log")"
 : > "$T/log"
 base_pty VB_PACKAGE_MODE=1 "$PKG_UPDATE" --no-logo --no-dummy foo > "$T/pkgu-syu.out" 2>&1
 t_eq "vb-pkg-update package mode succeeds with an explicit target" "0" "$?"
@@ -231,6 +250,32 @@ t_contains "package mode update uses a full -Syu transaction" \
 t_eq "package mode update never runs standalone -Sy" "0" \
   "$(grep -c '^pacman -Sy$' "$T/log" || true)"
 t_not_contains "package mode update never runs a partial -S" "pacman -S " "$(<"$T/log")"
+: > "$T/log"
+base_pty FAKE_NO_VIBRANIUM_CORE=1 "$PKG_UPDATE" --no-logo --no-dummy foo \
+  > "$T/pkgu-checkout.out" 2>&1
+t_eq "vb-pkg-update checkout mode succeeds with an explicit official target" "0" "$?"
+t_contains "checkout mode updates one official package with plain -S" \
+  "pacman -S --needed --noconfirm foo" "$(<"$T/log")"
+t_not_contains "checkout mode selected official update does not upgrade the system" \
+  "-Syu" "$(<"$T/log")"
+: > "$T/log"
+base_pty FAKE_NO_VIBRANIUM_CORE=1 "$PKG_UPDATE" --aur --no-logo --no-dummy foo \
+  > "$T/pkgu-checkout-aur.out" 2>&1
+t_eq "vb-pkg-update checkout mode succeeds with an explicit AUR target" "0" "$?"
+t_contains "checkout mode updates one AUR package with plain -S" \
+  "yay -S --needed --noconfirm --sudoloop foo" "$(<"$T/log")"
+t_not_contains "checkout mode selected AUR update does not upgrade the system" \
+  "-Syu" "$(<"$T/log")"
+: > "$T/log"
+base_pty VB_PACKAGE_MODE=1 "$PKG_UPDATE" --aur --no-logo --no-dummy \
+  > "$T/pkgu-aur.out" 2>&1
+t_eq "vb-pkg-update package mode AUR update succeeds" "0" "$?"
+t_eq "package mode AUR update never runs standalone -Sy" "0" \
+  "$(grep -c '^pacman -Sy$' "$T/log" || true)"
+t_contains "package mode AUR update uses a full yay -Syu transaction" \
+  "yay -Syu --needed --noconfirm --sudoloop" "$(<"$T/log")"
+t_not_contains "package mode AUR update never runs a partial yay -Sua" \
+  "yay -Sua" "$(<"$T/log")"
 set +e
 out=$(base_env FAKE_NO_VIBRANIUM_CORE=1 VB_PKG_RELAUNCHED=1 "$PKG_INSTALL" --no-logo 2>&1)
 rc=$?
@@ -438,6 +483,9 @@ mkdir -p "$CHECKOUT/packaging/systemd/user" "$CHECKOUT/bin" \
 cp "$ROOT/packaging/compatibility.toml" "$CHECKOUT/packaging/compatibility.toml"
 cp "$ROOT/packaging/systemd/user/vibranium.service" \
   "$CHECKOUT/packaging/systemd/user/vibranium.service"
+mkdir -p "$CHECKOUT/tools/ci" "$CHECKOUT/src/commands"
+cp "$ROOT/tools/ci/run" "$ROOT/tools/ci/dev_overlay.py" "$CHECKOUT/tools/ci/"
+cp "$ROOT/src/commands/vb-lib-channel" "$CHECKOUT/src/commands/"
 printf '#!/bin/bash\nexit 0\n' > "$CHECKOUT/bin/vibranium"
 chmod +x "$CHECKOUT/bin/vibranium"
 printf 'live settings\n' > "$T/state/settings.json"
@@ -482,11 +530,27 @@ t_eq "an active overlay blocks package updates" "1" "$rc"
 t_contains "the block tells the user to disable the overlay" "vb-dev overlay off" "$out"
 t_not_contains "an active overlay prevents a package transaction" "pacman -U --noconfirm" \
   "$(<"$T/log")"
-dev_env "$DEV" overlay strike daemon > "$T/strike1.out" 2>&1
-dev_env "$DEV" overlay strike daemon > "$T/strike2.out" 2>&1
+dropin="$T/devconfig/systemd/user/vibranium.service.d/10-vibranium-dev-overlay.conf"
+stop_cmd="$(sed -n 's/^ExecStopPost=//p' "$dropin")"
+dropin_env=()
+while IFS= read -r line; do
+  case "$line" in
+    Environment=*) dropin_env+=("${line#Environment=}") ;;
+  esac
+done < "$dropin"
+run_stop_post() {
+  env -i PATH="$T/fakebin:$ROOT/src/commands:/usr/bin:/bin" \
+    HOME="$T/ephome" VB_DEV_NO_SYSTEMCTL=1 "${dropin_env[@]}" \
+    bash -c "$stop_cmd"
+}
+mkdir -p "$T/ephome"
+t_contains "drop-in strike command restores the live state dir" \
+  "VIBRANIUM_STATE=\"$T/state\"" "$stop_cmd"
+run_stop_post > "$T/strike1.out" 2>&1
+run_stop_post > "$T/strike2.out" 2>&1
 t_contains "first strike counts durably" "1/3" "$(<"$T/strike1.out")"
 t_contains "second strike counts durably" "2/3" "$(<"$T/strike2.out")"
-dev_env "$DEV" overlay strike daemon > "$T/strike3.out" 2>&1
+run_stop_post > "$T/strike3.out" 2>&1
 t_contains "third strike removes the crash-looping overlay" "removed crash-looping overlay" \
   "$(<"$T/strike3.out")"
 t_no_file "third strike deletes the managed drop-in" \
@@ -495,6 +559,8 @@ dev_env "$DEV" overlay status > "$T/overlay-status2.out" 2>&1
 t_contains "status reports no active overlay" "active: none" "$(<"$T/overlay-status2.out")"
 t_contains "strike count survives in durable state" '"daemon": 3' \
   "$(<"$T/overlay-status2.out")"
+t_no_file "strikes are not written under the copied settings dir" \
+  "$T/state/dev-overlay/settings/dev-overlay/strikes.json"
 # Re-enable, then verify explicit off is reversible.
 dev_env "$DEV" overlay on daemon --checkout "$CHECKOUT" >/dev/null 2>&1
 dev_env "$DEV" overlay off > "$T/overlay-off.out" 2>&1

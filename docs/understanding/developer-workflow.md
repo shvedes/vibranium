@@ -79,11 +79,13 @@ reset `ExecStart=` to the developer binary and point `VIBRANIUM`,
   migrate them in a disposable copy or omit `--live-data`.
 * **Durable 3-strike removal:** the managed drop-in runs
   `ExecStopPost=... overlay strike <component> --unit <unit>` after a failed
-  service exit, recording strikes in `$VIBRANIUM_STATE/dev-overlay/strikes.json`
-  (surviving reboots). On the third strike for an active component, its
-  managed drop-ins are removed, a recovery note is written, and the package
-  runtime is left intact. `StartLimitBurst=3`/`StartLimitIntervalSec=120`
-  live under `[Unit]` and mirror this for start failures.
+  service exit, restoring the live `$VIBRANIUM_STATE` even when the service
+  uses copied settings, and recording strikes in
+  `$VIBRANIUM_STATE/dev-overlay/strikes.json` (surviving reboots). On the
+  third strike for an active component, its managed drop-ins are removed, a
+  recovery note is written, and the package runtime is left intact.
+  `StartLimitBurst=3`/`StartLimitIntervalSec=120` live under `[Unit]` and
+  mirror this for start failures.
 * **`--restart`:** after writing the drop-ins, `vb-dev overlay on --restart`
   restarts the affected user units; otherwise it prints that a restart is
   required to apply them.

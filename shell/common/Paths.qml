@@ -124,6 +124,9 @@ Singleton {
       return root.vibraniumHome
     return root._join(root.generationRoot, "share/vibranium")
   }
+  // Installed packages root the shell at /usr/share/vibranium/shell; checkout
+  // generations and developer overlays always live under user paths.
+  readonly property bool packageMode: root.generationRoot === "/usr/share/vibranium"
 
   // The share-root catalog is used only when it actually exists: a
   // development checkout also presents as <root>/shell, but has no
