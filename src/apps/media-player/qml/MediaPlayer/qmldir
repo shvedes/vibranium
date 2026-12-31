@@ -12,6 +12,10 @@ MediaPlayerCropOverlay 1.0 MediaPlayerCropOverlay.qml
 MediaPlayerEditPanel 1.0 MediaPlayerEditPanel.qml
 MediaPlayerInfoPanel 1.0 MediaPlayerInfoPanel.qml
 VideoPlayback 1.0 VideoPlayback.qml
+MediaPlayerVideoTransport 1.0 MediaPlayerVideoTransport.qml
+MediaPlayerVideoSeekBar 1.0 MediaPlayerVideoSeekBar.qml
+MediaPlayerVideoTrimBar 1.0 MediaPlayerVideoTrimBar.qml
+MediaPlayerVideoVolumeSlider 1.0 MediaPlayerVideoVolumeSlider.qml
 VideoPreview 1.0 VideoPreview.qml
 VideoPreviewQueue 1.0 VideoPreviewQueue.qml
 MprisPublisher 1.0 MprisPublisher.qml
