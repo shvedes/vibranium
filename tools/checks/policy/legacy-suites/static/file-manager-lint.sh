@@ -14,6 +14,7 @@ if [[ -x $QMLLINT_BIN ]]; then
     FileManagerDiagnosticsDialog.qml
     FileManagerHeader.qml
     FileManagerNetworkDialog.qml
+    FileManagerNoticePile.qml
     FileManagerPaneTabBar.qml
     FileManagerPreviewPane.qml
     FileManagerPromptCard.qml
