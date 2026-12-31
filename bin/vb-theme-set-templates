@@ -7,7 +7,7 @@ source vb-lib-cli
 # built-in outputs according to precedence and force rules.
 
 # When invoked by vb-theme-set, rendering targets its private staging tree.
-TEMPLATES_DIR="$VIBRANIUM/default/themed"
+TEMPLATES_DIR="$(vb::asset default/themed)"
 USER_TEMPLATES_DIR="$XDG_CONFIG_HOME/vibranium/themed"
 NEXT_THEME_DIR="${VB_THEME_STAGE:-$VIBRANIUM_CACHE/next-theme}"
 COLORS_FILE="$NEXT_THEME_DIR/colors.list"

@@ -1,6 +1,7 @@
 #include "store/paths.h"
 
 #include "core/env.h"
+#include "core/fs.h"
 #include "vb/paths/paths.h"
 
 namespace vb {
@@ -47,9 +48,14 @@ Paths resolvePaths(bool shadow)
 
     p.officialThemesDir = p.vibraniumHome + "/themes";
     p.userThemesRoot = p.configHome + "/vibranium/themes";
-    p.defaultThemedDir = p.vibraniumHome + "/default/themed";
+    // Packages stage these under default/; a checkout keeps them under data/.
+    const auto shareAsset = [&](const std::string &installed, const std::string &checkout) {
+        const std::string checkoutPath = p.vibraniumHome + checkout;
+        return fs::isDir(checkoutPath) ? checkoutPath : p.vibraniumHome + installed;
+    };
+    p.defaultThemedDir = shareAsset("/default/themed", "/data/templates");
     p.userThemedDir = p.configHome + "/vibranium/themed";
-    p.defaultAnimationsDir = p.vibraniumHome + "/default/hypr/animations";
+    p.defaultAnimationsDir = shareAsset("/default/hypr/animations", "/data/hypr/animations");
     p.userAnimationsDir = p.configHome + "/hypr/animations";
     p.gtk3SettingsIni = p.configHome + "/gtk-3.0/settings.ini";
     p.gtk4SettingsIni = p.configHome + "/gtk-4.0/settings.ini";

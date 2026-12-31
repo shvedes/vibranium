@@ -121,7 +121,7 @@ t_contains "with the .canvas glob" '<glob pattern="*.canvas"/>' "$(<"$MIME_XML")
 t_contains "and the format magic at the start of the file" \
   '<match value="vibranium.canvas" type="string" offset="0:512"/>' "$(<"$MIME_XML")"
 t_contains "the post-install copies every application XML" \
-  'for pkg in "$VIBRANIUM"/applications/*.xml; do' "$(<"$MIME_INSTALL")"
+  'for pkg in "$VIBRANIUM"/data/skel/applications/*.xml; do' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the MIME database" 'update-mime-database' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the desktop database" 'update-desktop-database' "$(<"$MIME_INSTALL")"
 t_contains "and makes Canvas the default handler" \

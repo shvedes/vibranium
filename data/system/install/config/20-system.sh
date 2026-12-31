@@ -2,7 +2,7 @@
 
 helpers::log::info "Configuring system"
 
-for entry in "$VIBRANIUM"/extras/etc/*; do
+for entry in "$VIBRANIUM"/data/system/extras/etc/*; do
 	if ! [[ -e "$entry" ]]; then
 		continue
 	fi
@@ -25,7 +25,7 @@ polkit.addRule(function(action, subject) {
 });
 EOF2
 
-for entry in "$VIBRANIUM"/extras/usr/local/bin/*; do
+for entry in "$VIBRANIUM"/data/system/extras/usr/local/bin/*; do
 	if ! [[ -e "$entry" ]]; then
 		continue
 	fi
@@ -33,12 +33,12 @@ for entry in "$VIBRANIUM"/extras/usr/local/bin/*; do
 	helpers::copy "$entry" "$dest"
 done
 
-polkit_rule="$VIBRANIUM/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy"
+polkit_rule="$VIBRANIUM/data/system/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy"
 helpers::copy "$polkit_rule" "/usr/share/polkit-1/actions/"
 
 # udev and other filesystem-mirrored helpers under data/system/extras/usr.
 for tree in share lib; do
-	src_root="$VIBRANIUM/extras/usr/$tree"
+	src_root="$VIBRANIUM/data/system/extras/usr/$tree"
 	[[ -d "$src_root" ]] || continue
 	while IFS= read -r -d '' entry; do
 		rel="${entry#"$src_root"/}"

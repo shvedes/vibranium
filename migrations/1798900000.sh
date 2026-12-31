@@ -22,6 +22,19 @@ SELF="${0##*/}"
 SELF="${SELF/.sh/}"
 
 : "${VIBRANIUM:=$HOME/.local/share/vibranium}"
+if ! declare -F vb::asset >/dev/null 2>&1; then
+  for _vb_asset_lib in "${VIBRANIUM:-/usr/share/vibranium}/bin/vb-lib-asset" "${VIBRANIUM:-/usr/share/vibranium}/src/commands/vb-lib-asset"; do
+    if [[ -r $_vb_asset_lib ]]; then source "$_vb_asset_lib"; break; fi
+  done
+  if ! declare -F vb::asset >/dev/null 2>&1 && command -v vb-lib-asset >/dev/null 2>&1; then
+    source vb-lib-asset
+  fi
+  unset _vb_asset_lib
+  if ! declare -F vb::asset >/dev/null 2>&1; then
+    vb::asset() { local key=$1 root=${2:-${VIBRANIUM:-/usr/share/vibranium}}; printf '%s' "$root/$key"; }
+  fi
+fi
+
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -39,8 +52,8 @@ fail() {
 }
 
 run_equalizer() {
-	local source_unit="$VIBRANIUM/config/systemd/user/vibranium-equalizer.service"
-	local source_presets="$VIBRANIUM/config/vibranium/equalizer"
+	local source_unit="$(vb::asset config/systemd/user)/vibranium-equalizer.service"
+	local source_presets="$(vb::asset config)/vibranium/equalizer"
 	local preset_dir="$config_home/vibranium/equalizer"
 	local unit_dir="$config_home/systemd/user"
 	local enable_output wants_dir
@@ -122,7 +135,7 @@ run_media_player() {
 run_canvas_mime() {
 	local mime_dir="$data_home/mime"
 	local mime_packages="$mime_dir/packages"
-	local source_mime="$VIBRANIUM/applications/x-vibranium-canvas.xml"
+	local source_mime="$(vb::asset applications)/x-vibranium-canvas.xml"
 
 	if [[ ! -f "$source_mime" ]]; then
 		fail "Missing $source_mime"

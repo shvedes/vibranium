@@ -16,7 +16,7 @@ Options:
 EOF
 }
 
-SHADER="$VIBRANIUM/default/hypr/shaders/grayscale.glsl"
+SHADER="$(vb::asset default/hypr)/shaders/grayscale.glsl"
 CONFIG="$XDG_CONFIG_HOME/hypr/hyprland.conf.d/reading-mode.lua"
 
 while [[ $# -gt 0 ]]; do

@@ -750,7 +750,7 @@ int main()
         reply = withLock(*store, [&] { return store->dispatchLocked("hypr", "preset", obj({{"name", "bounce"}})); });
         check(reply.ok, "preset verb commits");
         const std::string animLink = hyprDir + "/animations.lua";
-        check(fs::isSymlink(animLink) && fs::symlinkTarget(animLink).ends_with("default/hypr/animations/bounce.lua"),
+        check(fs::isSymlink(animLink) && fs::symlinkTarget(animLink).ends_with("hypr/animations/bounce.lua"),
               "preset replaces the animations symlink atomically");
         check(json::equal(pending(), arr({"hypr.animations.preset", "hypr.general.border_size", "hypr.general.gaps_in"})),
               "preset adds its key to pending observation");

@@ -8,6 +8,17 @@ fi
 
 declare -gr _VB_LIB_CLI_LOADED=1
 
+_vb_cli_dir=${BASH_SOURCE[0]%/*}
+[[ $_vb_cli_dir == "${BASH_SOURCE[0]}" ]] && _vb_cli_dir=.
+if [[ -r $_vb_cli_dir/vb-lib-asset ]]; then
+  # shellcheck source=/dev/null
+  source "$_vb_cli_dir/vb-lib-asset"
+elif command -v vb-lib-asset >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source vb-lib-asset
+fi
+unset _vb_cli_dir
+
 VERBOSE=${VERBOSE:-false}
 
 log() {

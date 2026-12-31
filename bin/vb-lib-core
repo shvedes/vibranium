@@ -260,7 +260,7 @@ vb::file_picker_busy() {
 vb::media_player_busy() {
   _vb::app_control_busy org.vibranium.MediaPlayer /org/vibranium/MediaPlayer
 }
-_vb_core_dir=${BASH_SOURCE[0]%/*}; [[ $_vb_core_dir == "${BASH_SOURCE[0]}" ]] && _vb_core_dir=.; [[ -r $_vb_core_dir/vb-lib-busy ]] && source "$_vb_core_dir/vb-lib-busy" || true; unset _vb_core_dir
+_vb_core_dir=${BASH_SOURCE[0]%/*}; [[ $_vb_core_dir == "${BASH_SOURCE[0]}" ]] && _vb_core_dir=.; [[ -r $_vb_core_dir/vb-lib-busy ]] && source "$_vb_core_dir/vb-lib-busy" || true; if [[ -r $_vb_core_dir/vb-lib-asset ]]; then source "$_vb_core_dir/vb-lib-asset"; elif command -v vb-lib-asset >/dev/null 2>&1; then source vb-lib-asset; fi; unset _vb_core_dir
 term::cursor_hide() {
   if ! term::tty_available; then
     return 0
@@ -651,7 +651,7 @@ term::show_header() {
     else
       _banner+=$'\n'"$_banner_line"
     fi
-  done < "$VIBRANIUM/banner.txt"
+  done < "$(vb::asset banner.txt)"
   while [[ "$_banner" == *$'\n' ]]; do _banner="${_banner%$'\n'}"; done
   printf "\n%s%s%s\n\n" "${color:-$Y}" \
     "$_banner" "$RS"

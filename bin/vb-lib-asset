@@ -1,0 +1,40 @@
+#!/bin/bash
+# Layout-aware lookup for repository-homed assets.
+#
+# A checkout keeps the moved homes under data/ (data/hypr, data/templates,
+# data/skel, data/system), while packages and generations stage them under the
+# historical share names (default/hypr, default/themed, config, applications,
+# ...). Scripts run in both layouts, so resolve a logical asset once here.
+
+if [[ -n "${_VB_LIB_ASSET_LOADED:-}" ]]; then
+  return 0
+fi
+declare -gr _VB_LIB_ASSET_LOADED=1
+
+# vb::asset <logical-path> [root]
+# Prints an existing path below root (default $VIBRANIUM). The checkout path is
+# preferred when it exists, otherwise the installed name is returned.
+vb::asset() {
+  local key=$1
+  local root=${2:-${VIBRANIUM:-/usr/share/vibranium}}
+  local installed checkout
+  case "$key" in
+    default/hypr) installed=default/hypr; checkout=data/hypr ;;
+    default/themed) installed=default/themed; checkout=data/templates ;;
+    default/uwsm) installed=default/uwsm; checkout=data/system/uwsm ;;
+    default/hooks) installed=default/hooks; checkout=data/system/hooks ;;
+    config) installed=config; checkout=data/skel/config ;;
+    applications) installed=applications; checkout=data/skel/applications ;;
+    extras) installed=extras; checkout=data/system/extras ;;
+    install) installed=install; checkout=data/system/install ;;
+    awk) installed=awk; checkout=data/system/awk ;;
+    banner.txt) installed=banner.txt; checkout=data/system/banner.txt ;;
+    config/systemd/user) installed=config/systemd/user; checkout=data/system/systemd/user ;;
+    *) printf '%s' "$root/$key"; return 0 ;;
+  esac
+  if [[ -e "$root/$checkout" ]]; then
+    printf '%s' "$root/$checkout"
+  else
+    printf '%s' "$root/$installed"
+  fi
+}

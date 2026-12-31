@@ -226,6 +226,12 @@ def stage_common_data(share_dir: Path) -> None:
     copy_tree(ROOT / PATHS["SHELL_ASSETS"] / "icons", share_dir / "icons")
     copy_tree(ROOT / "migrations", share_dir / "migrations")
     copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "install/helpers", share_dir / "install/helpers")
+    for pkg_file in sorted((ROOT / PATHS["DATA_SYSTEM"] / "install").glob("vb-*.pkgs")):
+        if pkg_file.is_file():
+            shutil.copy2(pkg_file, share_dir / "install" / pkg_file.name)
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "awk", share_dir / "awk")
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "extras/vscode", share_dir / "extras/vscode")
+    shutil.copy2(ROOT / PATHS["DATA_SYSTEM"] / "banner.txt", share_dir / "banner.txt")
     shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
     shutil.copy2(ROOT / "packaging/compatibility.toml", share_dir / "compatibility.toml")
     (share_dir / "build-id").write_text(build_identity() + "\n", encoding="utf-8")

@@ -1,7 +1,13 @@
 -- ############################################################ --
 
 local vibranium_install = os.getenv("VIBRANIUM")
-local VIBRANIUM = vibranium_install .. "/default/hypr"
+local VIBRANIUM = vibranium_install .. "/data/hypr"
+local hypr_init = io.open(VIBRANIUM .. "/init.lua", "r")
+if hypr_init then
+    hypr_init:close()
+else
+    VIBRANIUM = vibranium_install .. "/default/hypr"
+end
 
 -- Module search path
 package.path = package.path .. ";" .. VIBRANIUM .. "/?.lua"
