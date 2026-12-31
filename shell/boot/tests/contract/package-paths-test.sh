@@ -47,10 +47,10 @@ t_no_file "the shell package has no nested qml/qml tree" \
 t_section "layout-aware asset lookup covers checkout and package"
 asset_expect() {
   local key=$1 checkout_rel=$2 installed_rel=$3 got
-  got="$(VIBRANIUM="$ROOT" bash -c 'source "$1/bin/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
+  got="$(VIBRANIUM="$ROOT" bash -c 'source "$1/src/commands/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
   t_eq "checkout resolves $key" "$ROOT/$checkout_rel" "$got"
   t_eq "the checkout $key home exists" "yes" "$([[ -e "$got" ]] && echo yes || echo no)"
-  got="$(VIBRANIUM="$USR/share/vibranium" bash -c 'source "$1/bin/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
+  got="$(VIBRANIUM="$USR/share/vibranium" bash -c 'source "$1/src/commands/vb-lib-asset"; vb::asset "$2"' _ "$ROOT" "$key")"
   t_eq "package resolves $key" "$USR/share/vibranium/$installed_rel" "$got"
   t_eq "the package $key home exists" "yes" "$([[ -e "$got" ]] && echo yes || echo no)"
 }
