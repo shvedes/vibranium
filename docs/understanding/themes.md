@@ -12,7 +12,9 @@ repository (theme format version 1) and are installed with the
 Checkout installs (`install.sh`), checkout updates (`vb-update`), package
 updates (`vb-update-packages`), CI and package builds all fetch that pin
 automatically. Local developers can override it with `VB_THEMES_DIR` /
-`--themes-dir` (or `VB_THEMES_REPO` for an alternate remote).
+`--themes-dir` (or `VB_THEMES_REPO` for an alternate remote). A `themes/`
+directory that is a git clone (for example for theme development) is never
+replaced by these fetches; point `VB_THEMES_DIR` at it or move it aside.
 
 Additional themes can be installed through **Vibranium Menu** -> **Install** -> **Theme**.  
 Community themes are distributed through repositories following the `vibranium-theme-*` naming scheme.

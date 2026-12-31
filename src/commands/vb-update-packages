@@ -91,7 +91,7 @@ fi
 # for explicit developer overrides.
 if [[ -z ${VB_THEMES_DIR:-} && -f "$source_dir/packaging/themes.commit" ]]; then
   themes_dir="$cache_dir/themes"
-  python3 "$source_dir/tools/package/themes_pin.py" --dest "$themes_dir" --force >/dev/null ||
+  python3 "$source_dir/tools/package/themes_pin.py" --dest "$themes_dir" >/dev/null ||
     die "could not fetch pinned vibranium-themes; system was not changed"
   export VB_THEMES_DIR="$themes_dir"
 fi
