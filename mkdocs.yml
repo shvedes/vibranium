@@ -59,6 +59,7 @@ markdown_extensions:
 
 # Repository-only engineering records are not published to the user docs site.
 exclude_docs: |
+  archive/
   design/
   decisions/
 
