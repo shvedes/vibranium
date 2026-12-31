@@ -5,6 +5,12 @@
 # network operation has a short timeout; offline is a clean no-op.
 set -euo pipefail
 
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
+
 statusbar_enabled() {
   local bin state
   bin="${VIBRANIUM_PATH:-/usr/bin}/vb-shell"
@@ -49,7 +55,7 @@ clear_marker() {
 }
 
 package_mode=false
-if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+if vb::channel::is_package_mode; then
   package_mode=true
 fi
 
@@ -65,9 +71,17 @@ if $package_mode; then
   fi
   channel="${VB_PACKAGE_CHANNEL:-}"
   if [[ -z "$channel" && -r "$state_dir/package-channel" ]]; then
-    channel="$(tr -d '[:space:]' < "$state_dir/package-channel" 2>/dev/null || true)"
+    if ! channel="$(vb::channel::resolve)"; then
+      # A stale developer channel in saved state must not drive package checks.
+      vb::channel::save release
+      channel="release"
+    fi
   fi
   channel="${channel:-release}"
+  if ! vb::channel::is_package_channel "$channel"; then
+    printf 'vb-update-fetch: %s\n' "$(vb::channel::developer_message "$channel")" >&2
+    exit 1
+  fi
   source_dir="${VB_PACKAGE_SOURCE:-}"
   if [[ -z "$source_dir" || ! -d "$source_dir" ]]; then
     source_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium/source"

@@ -1,0 +1,274 @@
+#!/bin/bash
+# tools/ci/run — local developer entrypoint and thin wrapper over the test/CI
+# runner so CI failures reproduce locally (issue #35 §3.5).
+#
+# Modes:
+#   run <app> [--print-env] [--live-data] [--checkout DIR] [-- COMMAND...]
+#   session [--print-env] [--live-data] [--checkout DIR] [-- COMMAND...]
+#   overlay on <component> [--live-data] [--checkout DIR]
+#   overlay off | overlay status | overlay strike <component> [--unit NAME]
+#   test [RUNNER_ARGS...] | test --affected [BASE..HEAD]
+#   install [--checkout DIR]
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+OVERLAY="$HERE/dev_overlay.py"
+RUNNER="$ROOT/tests/shell/run-all.sh"
+AFFECTED="$ROOT/tools/test-runner/affected.py"
+
+# shellcheck source=/dev/null
+source "$ROOT/src/commands/vb-lib-channel"
+
+usage() {
+  cat <<'EOF'
+Usage: vb-dev <MODE> [OPTION]... [ARG]...
+
+Modes:
+  run <app>          launch a build-folder app with private test settings
+  session            nested Hyprland/shell with private D-Bus and home
+  overlay on         reversible systemd drop-ins for a developer checkout
+  overlay off        remove all developer overlay drop-ins
+  overlay status     show overlay state and durable strike counts
+  overlay strike     record a failed overlay start (3 removes crash-looping drop-ins)
+  test [ARGS...]     run the tests/shell runner (--affected for changed modules)
+  install            build and install the same PKGBUILDs as a release update
+
+Options for run/session:
+  --print-env        print the private environment without launching
+  --live-data        use live settings (guarded against unreleased migrations)
+  --checkout DIR     developer checkout root (default: VB_DEV_CHECKOUT or repo root)
+  -- COMMAND         command to execute inside the private environment
+
+Channels: release and upstream are package channels. Branches and stashed
+local edits require this developer overlay or a local build; they never
+change the saved package channel.
+EOF
+}
+
+die() { printf 'vb-dev: %s\n' "$*" >&2; exit 1; }
+
+DEV_ENV=()
+load_env() {
+  DEV_ENV=()
+  local line key value
+  while IFS='=' read -r line; do
+    [[ -n "$line" ]] || continue
+    key=${line%%=*}
+    value=${line#*=}
+    DEV_ENV+=("$key=$value")
+  done < <(python3 -B "$OVERLAY" "$@")
+}
+
+app_binary() {
+  local app=$1 checkout=$2 binary
+  case "$app" in
+    text-editor) binary=vb-app-text-editor ;;
+    file-manager) binary=vb-app-file-manager ;;
+    audio-settings) binary=vb-app-audio-settings ;;
+    canvas) binary=vb-app-canvas ;;
+    document-viewer) binary=vb-app-document-viewer ;;
+    media-player) binary=vb-app-media-player ;;
+    mpd-player) binary=vb-app-mpd-player ;;
+    paint) binary=vb-app-paint ;;
+    yt-music) binary=vb-app-yt-music ;;
+    *) return 1 ;;
+  esac
+  local candidate
+  for candidate in \
+    "$checkout/src/apps/$app/build/$binary" \
+    "$checkout/src/apps/$app/build/bin/$binary" \
+    "$checkout/bin/$binary"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+affected_targets() {
+  local range=${1:-HEAD~1..HEAD} plan
+  plan="$ROOT/$(vb::channel::state_dir)/dev-affected-plan.json"
+  mkdir -p "$(dirname "$plan")"
+  python3 -B - "$ROOT" "$plan" <<'PY' || return 1
+import json, sys, tomllib
+from pathlib import Path
+root, out = Path(sys.argv[1]), Path(sys.argv[2])
+cat = tomllib.loads((root / "tests/shell/catalog.toml").read_text(encoding="utf-8"))
+targets = []
+for t in cat.get("target", []):
+    targets.append({
+        "id": t["id"],
+        "module": t.get("module"),
+        "adapter": t.get("adapter"),
+        "plane": t.get("plane"),
+    })
+items = []
+for m in sorted(root.glob("**/module.toml")):
+    if "tests" in m.parts or ".work" in m.parts:
+        continue
+    data = tomllib.loads(m.read_text(encoding="utf-8"))
+    if data.get("kind") != "bucket" and data.get("id"):
+        items.append({
+            "id": data["id"],
+            "root": data.get("root"),
+            "uses": list(data.get("uses") or []),
+        })
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps({"targets": targets, "module_targets": items}, sort_keys=True) + "\n",
+               encoding="utf-8")
+PY
+  local json
+  json="$(python3 -B "$AFFECTED" --root "$ROOT" --plan "$plan" --range "$range" --json)" || return 1
+  printf '%s\n' "$json" | python3 -B -c 'import json,sys; d=json.load(sys.stdin); print(",".join(d["selected"]))'
+}
+
+mode=${1:-help}
+shift || true
+
+case "$mode" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  run)
+    app=""
+    print_env=false
+    live_data=false
+    checkout="${VB_DEV_CHECKOUT:-$ROOT}"
+    cmd=()
+    while (($# > 0)); do
+      case "$1" in
+        --print-env) print_env=true; shift ;;
+        --live-data) live_data=true; shift ;;
+        --checkout) checkout=${2:-}; shift 2 ;;
+        --) shift; cmd=("$@"); break ;;
+        -*) die "unknown option for 'run': $1" ;;
+        *) [[ -z "$app" ]] || die "too many apps: $app and $1"; app="$1"; shift ;;
+      esac
+    done
+    [[ -n "$app" ]] || die "run needs an app name"
+    checkout="$(cd "$checkout" && pwd)"
+    local live_flag=()
+    if $live_data; then live_flag=(--live-data); fi
+    load_env run-env "$app" --checkout "$checkout" "${live_flag[@]}" || exit 1
+    if $print_env; then
+      printf '%s\n' "${DEV_ENV[@]}"
+      exit 0
+    fi
+    if ((${#cmd[@]} == 0)); then
+      exe="$(app_binary "$app" "$checkout")" ||
+        die "no build-folder binary for '$app'; build it in $checkout first (or pass -- COMMAND)"
+      cmd=("$exe")
+    fi
+    exec env "${DEV_ENV[@]}" "${cmd[@]}"
+    ;;
+  session)
+    print_env=false
+    live_data=false
+    checkout="${VB_DEV_CHECKOUT:-$ROOT}"
+    cmd=()
+    while (($# > 0)); do
+      case "$1" in
+        --print-env) print_env=true; shift ;;
+        --live-data) live_data=true; shift ;;
+        --checkout) checkout=${2:-}; shift 2 ;;
+        --) shift; cmd=("$@"); break ;;
+        -*) die "unknown option for 'session': $1" ;;
+        *) die "unexpected argument for 'session': $1" ;;
+      esac
+    done
+    checkout="$(cd "$checkout" && pwd)"
+    local live_flag=()
+    if $live_data; then live_flag=(--live-data); fi
+    load_env session-env --checkout "$checkout" "${live_flag[@]}" || exit 1
+    if $print_env; then
+      printf '%s\n' "${DEV_ENV[@]}"
+      exit 0
+    fi
+    if ((${#cmd[@]} == 0)); then
+      command -v Hyprland >/dev/null 2>&1 || die "Hyprland not found; pass -- COMMAND to run a nested command"
+      command -v dbus-run-session >/dev/null 2>&1 || die "dbus-run-session not found; private D-Bus required"
+      cmd=(Hyprland)
+      exec env "${DEV_ENV[@]}" dbus-run-session -- "${cmd[@]}"
+    fi
+    if command -v dbus-run-session >/dev/null 2>&1; then
+      exec env "${DEV_ENV[@]}" dbus-run-session -- "${cmd[@]}"
+    fi
+    exec env "${DEV_ENV[@]}" "${cmd[@]}"
+    ;;
+  overlay)
+    action=${1:-status}
+    shift || true
+    case "$action" in
+      on)
+        component=""
+        live_data=false
+        checkout="${VB_DEV_CHECKOUT:-$ROOT}"
+        while (($# > 0)); do
+          case "$1" in
+            --live-data) live_data=true; shift ;;
+            --checkout) checkout=${2:-}; shift 2 ;;
+            -*) die "unknown option for 'overlay on': $1" ;;
+            *) [[ -z "$component" ]] || die "too many components"; component="$1"; shift ;;
+          esac
+        done
+        [[ -n "$component" ]] || die "overlay on needs a component"
+        checkout="$(cd "$checkout" && pwd)"
+        live_flag=()
+        if $live_data; then live_flag=(--live-data); fi
+        exec python3 -B "$OVERLAY" overlay-on "$component" \
+          --checkout "$checkout" "${live_flag[@]}"
+        ;;
+      off) exec python3 -B "$OVERLAY" overlay-off ;;
+      status) exec python3 -B "$OVERLAY" overlay-status ;;
+      strike)
+        component=${1:-}
+        shift || true
+        [[ -n "$component" ]] || die "overlay strike needs a component"
+        exec python3 -B "$OVERLAY" overlay-strike "$component" "$@"
+        ;;
+      *) die "unknown overlay action: $action" ;;
+    esac
+    ;;
+  test)
+    affected=false
+    range="HEAD~1..HEAD"
+    extra=()
+    while (($# > 0)); do
+      case "$1" in
+        --affected)
+          affected=true
+          shift
+          if (($# > 0)) && [[ "$1" == *".."* ]]; then range="$1"; shift; fi
+          ;;
+        *) extra+=("$1"); shift ;;
+      esac
+    done
+    if $affected; then
+      only="$(affected_targets "$range")" || die "could not compute affected targets"
+      if [[ -n "$only" ]]; then
+        exec bash "$RUNNER" --only "$only" "${extra[@]}"
+      fi
+      printf 'vb-dev: no affected targets for %s\n' "$range"
+      exit 0
+    fi
+    exec bash "$RUNNER" "${extra[@]}"
+    ;;
+  install)
+    checkout="${VB_DEV_CHECKOUT:-$ROOT}"
+    while (($# > 0)); do
+      case "$1" in
+        --checkout) checkout=${2:-}; shift 2 ;;
+        *) break ;;
+      esac
+    done
+    checkout="$(cd "$checkout" && pwd)"
+    exec env VB_PACKAGE_SOURCE="$checkout" VB_DEV_LOCAL_BUILD=1 \
+      "$ROOT/src/commands/vb-update-packages" "$@"
+    ;;
+  *)
+    die "unknown mode: $mode (try 'vb-dev --help')"
+    ;;
+esac

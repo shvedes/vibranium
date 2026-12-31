@@ -63,7 +63,7 @@ case "$1" in
     if [[ "$2" == "vibranium-core" ]]; then echo "vibranium-core ${FAKE_INSTALLED_VERSION:-0.1.0-1}"; fi
     ;;
   -Qq)
-    if [[ "$2" == "vibranium-core" ]]; then exit 0; else exit 1; fi
+    if [[ "$2" == "vibranium-core" && "${FAKE_NO_VIBRANIUM_CORE:-0}" != 1 ]]; then exit 0; else exit 1; fi
     ;;
   -Syu) exit 0 ;;
 esac
@@ -174,30 +174,49 @@ base_env VIBRANIUM_STATE="$T/state" "$UPDATE" release > "$T/update-delegate.out"
 t_eq "vb-update in package mode delegates to the package updater" "0" "$?"
 t_eq "delegated update runs one transaction" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 
-t_section "package tools remain available in package mode"
+t_section "package tools are fenced in package mode"
 set +e
 base_env VB_PACKAGE_MODE=1 "$PKG_INSTALL" --help > "$T/inst.out" 2>&1
 inst_rc=$?
 set -e
-t_eq "vb-pkg-install keeps its help and feature in package mode" "0" "$inst_rc"
+t_eq "vb-pkg-install keeps its help in package mode" "0" "$inst_rc"
 base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" --help > "$T/pkgu.out" 2>&1
-t_eq "vb-pkg-update keeps its help and feature in package mode" "0" "$?"
+t_eq "vb-pkg-update keeps its help in package mode" "0" "$?"
 t_eq "no package tool process remains after help" "0" \
   "$(pgrep -fc "src/commands/vb-pkg-(install|update) --help" 2>/dev/null || true)"
+: > "$T/log"
 set +e
-out=$(base_env VB_PACKAGE_MODE=1 VB_PKG_RELAUNCHED=1 "$PKG_INSTALL" --no-logo 2>&1)
+out=$(base_env VB_PACKAGE_MODE=1 "$PKG_INSTALL" --no-logo 2>&1)
 rc=$?
 set -e
-t_eq "vb-pkg-install refuses a second terminal relaunch" "1" "$rc"
-t_contains "vb-pkg-install names the terminal requirement" "interactive terminal" "$out"
+t_eq "vb-pkg-install refuses its -Sy path in package mode" "1" "$rc"
+t_contains "vb-pkg-install names the package-mode fence" "fenced in package mode" "$out"
+t_contains "vb-pkg-install points to Update system" "pacman -Syu" "$out"
 set +e
-out=$(base_env VB_PACKAGE_MODE=1 VB_PKG_RELAUNCHED=1 "$PKG_UPDATE" --no-logo 2>&1)
+out=$(base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" --no-logo 2>&1)
 rc=$?
 set -e
-t_eq "vb-pkg-update refuses a second terminal relaunch" "1" "$rc"
-t_contains "vb-pkg-update names the terminal requirement" "interactive terminal" "$out"
+t_eq "vb-pkg-update refuses its -Sy path in package mode" "1" "$rc"
+t_contains "vb-pkg-update names the package-mode fence" "fenced in package mode" "$out"
+t_not_contains "the fenced tools never refresh repositories" "-Sy" "$(<"$T/log")"
+set +e
+out=$(base_env FAKE_NO_VIBRANIUM_CORE=1 VB_PKG_RELAUNCHED=1 "$PKG_INSTALL" --no-logo 2>&1)
+rc=$?
+set -e
+t_eq "vb-pkg-install still requires an interactive terminal in checkout mode" "1" "$rc"
+t_contains "checkout mode keeps the terminal requirement" "interactive terminal" "$out"
 out=$(base_env VB_PACKAGE_MODE=1 "$VERSION" -q)
 t_eq "vb-version reads the package version" "0.1.0" "$out"
+
+t_section "Update system uses the dedicated full -Syu action"
+: > "$T/log"
+base_env VB_PACKAGE_MODE=1 "$ROOT/src/commands/vb-update-system" > "$T/sysupdate.out" 2>&1
+t_eq "vb-update-system succeeds" "0" "$?"
+t_contains "Update system performs a full -Syu" "pacman -Syu" "$(<"$T/log")"
+t_not_contains "Update system never performs a partial -Sy" "pacman -Sy " "$(<"$T/log")"
+t_not_contains "Update system never performs a Vibranium-only -U" "pacman -U" "$(<"$T/log")"
+base_env VB_PACKAGE_MODE=1 "$ROOT/src/commands/vb-update-system" --help > "$T/syshelp.out" 2>&1
+t_eq "vb-update-system --help succeeds" "0" "$?"
 
 t_section "vb-update-fetch is bounded and package-aware"
 printf '0.2.0\n' > "$T/src/packaging/VERSION"
@@ -265,5 +284,185 @@ t_eq "the cached update list contains every row" "130" \
   "$(wc -l < "$T/cache/vibranium/pkg-updates.list" | tr -d ' ')"
 t_contains "the heavy-backlog notification is sent" "130 Packages" "$(<"$T/notify.log")"
 t_no_file "no update check uses a public-IP ping probe" "$T/ping.log"
+
+t_section "only release/upstream are package channels"
+rm -f "$T/state/package-channel"
+: > "$T/log"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" feature-branch 2>&1)
+rc=$?
+set -e
+t_eq "vb-update-packages refuses a named branch channel" "1" "$rc"
+t_contains "the refusal names developer overlay" "vb-dev overlay on" "$out"
+t_contains "the refusal names local build" "vb-dev install" "$out"
+t_not_contains "a refused branch never installs packages" "pacman -U --noconfirm" "$(<"$T/log")"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" "$UPDATE" feature-branch 2>&1)
+rc=$?
+set -e
+t_eq "vb-update refuses a named branch in package mode" "1" "$rc"
+t_contains "vb-update gives developer guidance" "vb-dev" "$out"
+t_no_file "a refused channel does not persist package-channel" "$T/state/package-channel"
+printf 'feature-branch\n' > "$T/state/package-channel"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" 2>&1)
+rc=$?
+set -e
+t_eq "a branch saved in package-channel is refused" "1" "$rc"
+t_contains "the saved-channel refusal names developer state" "not a package channel" "$out"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" VB_PACKAGE_CHANNEL=feature-branch \
+  "$FETCH" 2>&1)
+rc=$?
+set -e
+t_eq "vb-update-fetch refuses a branch passed by environment" "1" "$rc"
+t_contains "fetch names developer guidance" "vb-dev" "$out"
+base_env VIBRANIUM_STATE="$T/state" "$FETCH" >/dev/null 2>&1
+t_eq "fetch repairs an invalid saved channel to release" "release" \
+  "$(<"$T/state/package-channel")"
+
+t_section "vb-dev-switch-channel follows the authoritative channel policy"
+SWITCH="$ROOT/src/commands/vb-dev-switch-channel"
+rm -f "$T/state/package-channel"
+: > "$T/log"
+base_env VIBRANIUM_STATE="$T/state" "$SWITCH" upstream > "$T/switch.out" 2>&1
+t_eq "package-mode switch to upstream succeeds" "0" "$?"
+t_eq "package-mode switch saves upstream" "upstream" "$(<"$T/state/package-channel")"
+t_contains "package-mode switch asks for vb-update" "vb-update" "$(<"$T/switch.out")"
+t_not_contains "package-mode switch runs no package transaction" "pacman -U" "$(<"$T/log")"
+base_env VIBRANIUM_STATE="$T/state" "$SWITCH" release >/dev/null 2>&1
+t_eq "package-mode switch to release succeeds" "0" "$?"
+t_eq "package-mode switch saves release" "release" "$(<"$T/state/package-channel")"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" "$SWITCH" feature-branch 2>&1)
+rc=$?
+set -e
+t_eq "package-mode switch refuses a named branch" "1" "$rc"
+t_contains "the refusal directs to the developer overlay" "vb-dev overlay on" "$out"
+t_eq "a refused branch leaves the saved channel intact" "release" \
+  "$(<"$T/state/package-channel")"
+
+# A checkout with a stash must never be reinterpreted as a package channel.
+STASH_REPO="$T/stash-checkout"
+git init -q -b master "$STASH_REPO"
+git -C "$STASH_REPO" config user.email test@example.com
+git -C "$STASH_REPO" config user.name Test
+printf 'base\n' > "$STASH_REPO/file"
+git -C "$STASH_REPO" add file
+git -C "$STASH_REPO" commit -qm base
+printf 'stashed\n' > "$STASH_REPO/file"
+git -C "$STASH_REPO" stash push -q -m dev-work
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" VIBRANIUM="$STASH_REPO" \
+  VB_PACKAGE_MODE=1 "$SWITCH" release 2>&1)
+rc=$?
+set -e
+t_eq "stashed edits block a package-channel switch" "1" "$rc"
+t_contains "the stash refusal names developer state" "developer state" "$out"
+set +e
+out=$(base_env VIBRANIUM_STATE="$T/state" VIBRANIUM="$STASH_REPO" \
+  "$SWITCH" upstream 2>&1)
+rc=$?
+set -e
+t_eq "stashed edits block a checkout channel switch" "1" "$rc"
+t_contains "checkout stash refusal names the overlay" "vb-dev overlay on" "$out"
+
+t_section "vb-dev run/session use isolated private environments"
+DEV="$ROOT/src/commands/vb-dev"
+base_env VIBRANIUM_STATE="$T/state" "$DEV" --help > "$T/dev-help.out" 2>&1
+t_eq "vb-dev --help succeeds" "0" "$?"
+t_contains "vb-dev help lists overlay" "overlay on" "$(<"$T/dev-help.out")"
+base_env VIBRANIUM_STATE="$T/state" "$DEV" run text-editor --print-env > "$T/dev-run.out" 2>&1
+t_eq "vb-dev run --print-env succeeds" "0" "$?"
+t_contains "run uses a private home" "VB_DEV_ISOLATED=1" "$(<"$T/dev-run.out")"
+t_contains "run sets VB_DEV_MODE=run" "VB_DEV_MODE=run" "$(<"$T/dev-run.out")"
+t_not_contains "run never inherits a live session bus" "DBUS_SESSION_BUS_ADDRESS" \
+  "$(<"$T/dev-run.out")"
+base_env VIBRANIUM_STATE="$T/state" "$DEV" session --print-env > "$T/dev-session.out" 2>&1
+t_eq "vb-dev session --print-env succeeds" "0" "$?"
+t_contains "session requests private D-Bus" "VB_DEV_PRIVATE_DBUS=1" \
+  "$(<"$T/dev-session.out")"
+t_contains "session requests a private home" "VB_DEV_PRIVATE_HOME=1" \
+  "$(<"$T/dev-session.out")"
+t_contains "session sets VB_DEV_MODE=session" "VB_DEV_MODE=session" \
+  "$(<"$T/dev-session.out")"
+
+t_section "vb-dev overlay is reversible with durable 3-strike removal"
+CHECKOUT="$T/dev-checkout"
+mkdir -p "$CHECKOUT/packaging/systemd/user" "$CHECKOUT/bin" \
+  "$CHECKOUT/shell" "$CHECKOUT/data/skel/config" "$CHECKOUT/migrations" \
+  "$T/state/migrations" "$T/devconfig"
+cp "$ROOT/packaging/compatibility.toml" "$CHECKOUT/packaging/compatibility.toml"
+cp "$ROOT/packaging/systemd/user/vibranium.service" \
+  "$CHECKOUT/packaging/systemd/user/vibranium.service"
+printf '#!/bin/bash\nexit 0\n' > "$CHECKOUT/bin/vibranium"
+chmod +x "$CHECKOUT/bin/vibranium"
+printf 'live settings\n' > "$T/state/settings.json"
+printf '#!/bin/bash\n' > "$CHECKOUT/migrations/1999999999.sh"
+dev_env() {
+  base_env VIBRANIUM_STATE="$T/state" XDG_CONFIG_HOME="$T/devconfig" \
+    VB_DEV_NO_SYSTEMCTL=1 "$@"
+}
+set +e
+out=$(dev_env "$DEV" overlay on daemon --checkout "$CHECKOUT" --live-data 2>&1)
+rc=$?
+set -e
+t_eq "--live-data refuses unreleased migrations" "1" "$rc"
+t_contains "the live-data refusal names the migration" "1999999999.sh" "$out"
+dev_env "$DEV" overlay on daemon --checkout "$CHECKOUT" > "$T/overlay-on.out" 2>&1
+t_eq "overlay on succeeds with copied settings" "0" "$?"
+t_contains "overlay on reports the drop-in" "1 drop-in(s)" "$(<"$T/overlay-on.out")"
+t_file_contains "drop-in resets ExecStart" "ExecStart=" \
+  "$T/devconfig/systemd/user/vibranium.service.d/10-vibranium-dev-overlay.conf"
+t_file_contains "drop-in points VIBRANIUM_STATE at copied settings" \
+  "dev-overlay/settings" \
+  "$T/devconfig/systemd/user/vibranium.service.d/10-vibranium-dev-overlay.conf"
+t_eq "settings were copied" "live settings" \
+  "$(<"$T/state/dev-overlay/settings/settings.json")"
+dev_env "$DEV" overlay status > "$T/overlay-status.out" 2>&1
+t_contains "overlay status reports active" "active: daemon" "$(<"$T/overlay-status.out")"
+# An active overlay blocks package updates.
+: > "$T/log"
+set +e
+out=$(dev_env "$UPDATE_PACKAGES" 2>&1)
+rc=$?
+set -e
+t_eq "an active overlay blocks package updates" "1" "$rc"
+t_contains "the block tells the user to disable the overlay" "vb-dev overlay off" "$out"
+t_not_contains "an active overlay prevents a package transaction" "pacman -U --noconfirm" \
+  "$(<"$T/log")"
+dev_env "$DEV" overlay strike daemon > "$T/strike1.out" 2>&1
+dev_env "$DEV" overlay strike daemon > "$T/strike2.out" 2>&1
+t_contains "first strike counts durably" "1/3" "$(<"$T/strike1.out")"
+t_contains "second strike counts durably" "2/3" "$(<"$T/strike2.out")"
+dev_env "$DEV" overlay strike daemon > "$T/strike3.out" 2>&1
+t_contains "third strike removes the crash-looping overlay" "removed crash-looping overlay" \
+  "$(<"$T/strike3.out")"
+t_no_file "third strike deletes the managed drop-in" \
+  "$T/devconfig/systemd/user/vibranium.service.d/10-vibranium-dev-overlay.conf"
+dev_env "$DEV" overlay status > "$T/overlay-status2.out" 2>&1
+t_contains "status reports no active overlay" "active: none" "$(<"$T/overlay-status2.out")"
+t_contains "strike count survives in durable state" '"daemon": 3' \
+  "$(<"$T/overlay-status2.out")"
+# Re-enable, then verify explicit off is reversible.
+dev_env "$DEV" overlay on daemon --checkout "$CHECKOUT" >/dev/null 2>&1
+dev_env "$DEV" overlay off > "$T/overlay-off.out" 2>&1
+t_eq "overlay off succeeds" "0" "$?"
+t_contains "overlay off reports removed drop-in" "removed 1 drop-in(s)" \
+  "$(<"$T/overlay-off.out")"
+t_no_file "overlay off deletes the managed drop-in" \
+  "$T/devconfig/systemd/user/vibranium.service.d/10-vibranium-dev-overlay.conf"
+dev_env "$DEV" overlay off > "$T/overlay-off2.out" 2>&1
+t_eq "overlay off is idempotent" "0" "$?"
+
+t_section "vb-dev install uses release PKGBUILDs without saving a channel"
+rm -f "$T/state/package-channel"
+: > "$T/log"
+base_env VIBRANIUM_STATE="$T/state" "$DEV" install --checkout "$T/src" \
+  > "$T/dev-install.out" 2>&1
+t_eq "vb-dev install succeeds" "0" "$?"
+t_eq "local build performs one transaction" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
+t_no_file "a developer local build never saves a package channel" \
+  "$T/state/package-channel"
 
 t_summary

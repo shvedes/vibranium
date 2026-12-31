@@ -1,0 +1,26 @@
+#!/bin/bash
+# Thin entrypoint for developer tooling (issue #35 §3.5). All behavior lives
+# in tools/ci/run so local developer failures reproduce the CI runner path.
+set -uo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/../.." && pwd)"
+runner=""
+
+for candidate in \
+  "${VB_DEV_ROOT:-}/tools/ci/run" \
+  "${VIBRANIUM:-}/tools/ci/run" \
+  "$repo_root/tools/ci/run" \
+  "$HOME/.local/share/vibranium/tools/ci/run"; do
+  if [[ -n "$candidate" && -f "$candidate" ]]; then
+    runner="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$runner" ]]; then
+  printf 'vb-dev: tools/ci/run not found; vb-dev requires a developer checkout (set VB_DEV_ROOT)\n' >&2
+  exit 1
+fi
+
+exec bash "$runner" "$@"

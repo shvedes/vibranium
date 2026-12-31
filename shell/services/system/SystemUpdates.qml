@@ -143,18 +143,19 @@ Singleton {
   function triggerUpdate(aur, pkgNames) {
     if (updateProc.running) return
     const names = root._asNames(pkgNames)
-    let inner = "vb-launch-tui -- vb-pkg-update"
+    let inner = "vb-launch-tui -- vb-update-system"
     if (aur) inner += " --aur"
     inner += " " + root._quotedNames(names)
     root._launchUpdate(inner)
   }
 
-  // Official + AUR in one pass: vb-pkg-update --both runs yay over repos
-  // and AUR together, so a full-system update needs a single sync cycle.
+  // Official + AUR in one pass: vb-update-system --both syncs the system with
+  // pacman -Syu and then runs yay -Su for repos and AUR together, so a
+  // full-system update never performs a partial -Sy upgrade.
   function triggerUpdateBoth(pkgNames) {
     if (updateProc.running) return
     const names = root._asNames(pkgNames)
-    const inner = "vb-launch-tui -- vb-pkg-update --both " + root._quotedNames(names)
+    const inner = "vb-launch-tui -- vb-update-system --both " + root._quotedNames(names)
     root._launchUpdate(inner)
   }
 
@@ -179,7 +180,7 @@ Singleton {
   // variant) is unrepresentable here rather than worked around.
   function _launchUpdate(inner) {
     updateProc.command = ["bash", "-c",
-      inner + "; while pidof vb-pkg-update >/dev/null; do sleep 1; done"]
+      inner + "; while pidof vb-update-system >/dev/null; do sleep 1; done"]
     updateProc.running = true
   }
 
@@ -405,11 +406,11 @@ Singleton {
     id: updateProc
 
     // Default command (both triggers overwrite it via _launchUpdate):
-    // launch, then hold while the vb-pkg-update terminal lives (exact-name
+    // launch, then hold while the vb-update-system terminal lives (exact-name
     // pidof match, never command text). Non-zero exit surfaces as
     // errorText instead of a silent refresh.
     command: ["bash", "-c",
-      "vb-launch-tui -- vb-pkg-update; while pidof vb-pkg-update >/dev/null; do sleep 1; done"]
+      "vb-launch-tui -- vb-update-system; while pidof vb-update-system >/dev/null; do sleep 1; done"]
     stdout: StdioCollector {}
     stderr: StdioCollector {}
     onExited: (code, status) => {

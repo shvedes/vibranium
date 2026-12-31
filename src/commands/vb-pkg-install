@@ -80,10 +80,8 @@ _spinner() {
 	done
 }
 
-# Discovers systemd units exposed by FILTERED packages. The pure-bash parser
-# below categorizes .service/.socket files from pacman -Ql output; aligned
-# arrays retain package, type, scope, and unit basename in priority order:
-# user socket, user service, system socket, system service.
+# Discovers systemd units from pacman -Ql; aligned arrays hold package, type,
+# scope and unit basename in priority order (user socket/service, system socket/service).
 _handle_systemd() {
 	log Info "Checking systemd units for ${#FILTERED[@]} packages"
 	local pkg
@@ -267,9 +265,8 @@ pkg_prepare_result() {
 	fi
 }
 
-# Result helpers normalize terminal state for normal and embedded callers.
-# Conservative mode still restores input when a terminal has disabled input,
-# but bypasses the user-facing operation result and its wait behavior.
+# Result helpers normalize terminal state; conservative mode restores input
+# without the user-facing result/wait.
 pkg_result() {
 	local outcome="$1"
 	shift
@@ -308,10 +305,8 @@ pkg_signal_canceled() {
 	exit 1
 }
 
-# Filters out already-installed packages from PACKAGES and populates FILTERED.
-# Candidate preparation uses pacman -Qq so already-installed names can leave
-# the candidate set. FORCE_INST bypasses this filter, and the package-manager
-# --needed flag independently protects the non-forced path.
+# Populates FILTERED from PACKAGES via pacman -Qq; FORCE_INST bypasses the
+# filter while --needed independently protects the non-forced path.
 _filter_packages() {
 	log Info "Filtering ${#PACKAGES[@]} package(s), force=$FORCE_INST"
 	if [[ "$FORCE_INST" == true ]]; then
@@ -596,6 +591,14 @@ _cleanup() {
 	fi
 }
 
+# Package mode (0012 §3): fence -Sy before terminal relaunch; --help stays available.
+case " $* " in *" --help "*|*" -h "*) ;; *)
+  # shellcheck source=/dev/null
+  { source vb-lib-channel 2>/dev/null || source "$(dirname "$0")/vb-lib-channel"; } &&
+    vb::channel::is_package_mode &&
+    { log Error "vb-pkg-install is fenced in package mode ('pacman -Sy'); use 'vb-update' or 'pacman -Syu'."; exit 1; } ;;
+esac
+
 # Pre-scan help/embedded so --help works headless and embedded spawns no terminal.
 _no_terminal=false
 for _arg in "$@"; do
@@ -715,11 +718,7 @@ if [[ "$AUR_MODE" == true ]]; then
 	)
 fi
 
-# Single preview entry point for the fzf package list: repository metadata
-# when the package exists in the official repos, AUR metadata otherwise.
-# Keeps FZF_FLAGS below static while preserving per-mode behavior (official
-# info in repo mode, AUR info in AUR mode). Exported so fzf's preview
-# subshell (bash -c) can call it.
+# fzf preview helper (exported for its subshell): repo or AUR package info.
 _pkg_info() {
 	local pkg=$1
 	if pacman -Si "$pkg" 2> /dev/null; then

@@ -50,6 +50,26 @@ code to `sudo bash`.
    proof; until then `BLOCK` is explicit gate debt (informational through
    Step 5 per #35 §5, blocking or waived before Step 8).
 
+## Finalized channel and developer-overlay contract (M16)
+
+`src/commands/vb-lib-channel` is the single policy owner:
+
+- `release` and `upstream` are the only package channels; all channel status
+  reads, writes and package-mode detection go through it.
+- In package mode `vb-dev-switch-channel release|upstream` only saves
+  `$VIBRANIUM_STATE/package-channel`; `vb-update` / `vb-update-packages`
+  build and install it. Named branches and stashed/uncommitted local edits
+  are refused as channel state and require `vb-dev overlay on` or
+  `vb-dev install` (local build).
+- `vb-pkg-update` and `vb-pkg-install` are fenced in package mode
+  (`--help` remains available); `Update system` is full `-Syu`.
+- `vb-dev` (thin wrapper over `tools/ci/run`) owns `run <app>`, `session`,
+  `overlay on/off/status/strike`, `test` and `install`, with copied settings
+  by default, a `--live-data` guard against unreleased migrations, and a
+  durable three-strike removal of crash-looping drop-ins. An active overlay
+  blocks package updates. See [Developer workflow](../understanding/developer-workflow.md)
+  for modes, caveats and the headless verification boundary.
+
 ## Consequences
 
 - The local update story is explicit and keeps updates to Vibranium packages
