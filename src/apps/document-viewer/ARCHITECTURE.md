@@ -62,12 +62,15 @@ The application exposes:
 `DocumentViewerWindow.qml` remains the single authoritative state owner and
 public verb surface. Its visual chrome, keyboard shortcuts, context-menu /
 OCR helpers, signature actions, hit-testing/resize geometry, pointer handlers,
-text-selection requests, document actions and preferences are split into
+text-selection requests, document actions, preferences, document/tab lifecycle,
+session checkpoints and file actions are split into
 `DocumentViewerWindowChrome.qml`, `DocumentViewerShortcuts.qml`,
 `DocumentViewerMenus.qml`, `DocumentViewerSignatures.qml`,
 `DocumentViewerHitTesting.qml`, `DocumentViewerPointerActions.qml`,
-`DocumentViewerSelection.qml`, `DocumentViewerDocumentActions.qml` and
-`DocumentViewerPreferences.qml` (registered in `qml/DocumentViewer/qmldir`).
+`DocumentViewerSelection.qml`, `DocumentViewerDocumentActions.qml`,
+`DocumentViewerPreferences.qml`, `DocumentViewerDocumentLifecycle.qml`,
+`DocumentViewerSession.qml` and `DocumentViewerFileActions.qml` (registered in
+`qml/DocumentViewer/qmldir`).
 Each receives `win: root` and reads/writes state only through the holder;
 chrome item references are published back as readonly properties so holder
 functions keep one path to live objects. The holder retains thin delegating

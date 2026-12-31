@@ -166,7 +166,8 @@ QtObject {
     // through thin delegating wrappers.
     const extracted = [
       "hitTesting", "pointerActions", "selectionActions",
-      "documentActions", "preferences"
+      "documentActions", "preferences", "documentLifecycle",
+      "session", "fileActions"
     ]
     for (const name of extracted) {
       const part = holder[name]
@@ -211,6 +212,54 @@ QtObject {
     holder.setCopyOnSelect(true)
     if (holder.copyOnSelect !== true)
       failures.push("setCopyOnSelect did not update preference")
+    // Document lifecycle, session and file action verbs stay reachable through
+    // thin holder wrappers while authoritative properties remain on the holder.
+    holder.pageSizes = [{ width: 200, height: 100 }, { width: 100, height: 300 }]
+    holder.pageCount = 2
+    holder.viewRotation = 90
+    holder._computeMaxDims()
+    if (Math.round(holder.maxPageW) !== 300 || Math.round(holder.maxPageH) !== 200)
+      failures.push("_computeMaxDims did not apply view rotation")
+    holder.pageCount = 0
+    holder.currentPage = 2
+    holder.zoomMode = "custom"
+    holder.customZoom = 1.25
+    const view = holder._sessionView()
+    if (view.page !== 2 || view.zoomMode !== "custom" || view.customZoom !== 1.25)
+      failures.push("_sessionView diverged from holder state")
+    holder.editedPages = { 1: true, 3: true }
+    if (!holder.isPageEdited(1) || !holder.isPageEdited(3))
+      failures.push("isPageEdited did not read edited pages")
+    holder._shiftEditedAfterInsert(2)
+    if (!holder.isPageEdited(1) || holder.isPageEdited(2) || !holder.isPageEdited(4))
+      failures.push("_shiftEditedAfterInsert did not remap edited pages")
+    holder._shiftEditedAfterDelete(2)
+    if (holder.isPageEdited(2) || !holder.isPageEdited(3))
+      failures.push("_shiftEditedAfterDelete did not remap edited pages")
+    holder._remapEditedAfterMove(3, 1)
+    if (!holder.isPageEdited(1) || holder.isPageEdited(3))
+      failures.push("_remapEditedAfterMove did not remap edited pages")
+    holder._clearEditedPages()
+    if (Object.keys(holder.editedPages).length !== 0)
+      failures.push("_clearEditedPages did not reset edited pages")
+    if (holder._lastPageFor("") !== -1 || holder._tabPinned("") !== false)
+      failures.push("empty path lookup did not gate")
+    holder.lastPages = { "/tmp/a.pdf": 4 }
+    if (holder._lastPageFor("/tmp/a.pdf") !== 4)
+      failures.push("_lastPageFor did not return the remembered page")
+    if (holder.togglePinnedTab("/tmp/a.pdf") !== true || !holder._tabPinned("/tmp/a.pdf"))
+      failures.push("togglePinnedTab did not pin the path")
+    if (holder.togglePinnedTab("/tmp/a.pdf") !== true || holder._tabPinned("/tmp/a.pdf"))
+      failures.push("togglePinnedTab did not unpin the path")
+    holder._pickerId = 1
+    if (holder._startPicker("t", [], "/tmp/x.pdf", true, function() {}) !== false)
+      failures.push("_startPicker ignored an already-open picker")
+    holder._pickerId = 0
+    holder._pickerAccept = function() {}
+    holder._cancelPicker()
+    if (holder._pickerId !== 0 || holder._pickerAccept !== null)
+      failures.push("_cancelPicker did not clear picker state")
+    holder._scheduleSessionSave()
     holder._askConfirm("Delete page", "message", "Delete", "deletePage", { page: 0 })
     if (holder.activeDialog !== "confirm" || holder.dialogData.action !== "deletePage")
       failures.push("_askConfirm did not initialize the confirmation dialog")
