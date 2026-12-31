@@ -37,7 +37,7 @@ export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_CONFIG_DIRS="/etc/xdg"
 
 export VIBRANIUM_RUNTIME="$XDG_RUNTIME_DIR/vibranium"
-export VIBRANIUM_PATH="$XDG_DATA_HOME/vibranium/bin"
+export VIBRANIUM_PATH="$XDG_DATA_HOME/vibranium/src/commands"
 export VIBRANIUM_STATE="$XDG_STATE_HOME/vibranium"
 export VIBRANIUM_CACHE="$XDG_CACHE_HOME/vibranium"
 export VIBRANIUM_NATIVE_ROOT="$HOME/.local/lib/vibranium"
@@ -48,7 +48,7 @@ export VIBRANIUM="$XDG_DATA_HOME/vibranium"
 path_add "$HOME/.local/bin"
 path_add "$VIBRANIUM_NATIVE_ROOT/current/scripts"
 path_add "$HOME/.local/bin/vibranium"
-path_add "$VIBRANIUM/bin"
+path_add "$VIBRANIUM/src/commands"
 
 # Theming
 # https://wiki.archlinux.org/title/Cursor_themes#Environment_variable

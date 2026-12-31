@@ -17,7 +17,7 @@ t_init "file-manager-backend" "the native File Manager protocol and its runtime 
 require_tools awk c++ cc dbus-daemon git grep jq make mkfifo pkg-config python3 readelf sed seq sort timeout truncate
 
 FM_BACKEND="$VIBRANIUM_DIR/src/apps/file-manager"
-BUILD="$VIBRANIUM_DIR/bin/vb-native"
+BUILD="$VIBRANIUM_DIR/src/commands/vb-native"
 
 t_section "the native backend builds cleanly"
 TMP="$(mktemp -d)"

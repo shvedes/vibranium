@@ -272,7 +272,7 @@ PipeWire/Pulse/CUPS/GVFS discovery inputs, native-binary overrides,
 inside the environment is an empty private directory; real binaries
 resolve only through this run's artifact plan (`VIBRANIUM_*_BACKEND`
 env vars) and `VIBRANIUM` points at the checkout for source-relative
-catalog reads. The checkout's own `bin/` is the only non-system PATH
+catalog reads. The checkout's own `src/commands/` is the only non-system PATH
 entry; host-home PATH directories, including the installed
 `~/.local/bin/vibranium`, are dropped. QML probes additionally get a per-probe mirror config
 and portal socket (`lib/qmlprobe.sh`).

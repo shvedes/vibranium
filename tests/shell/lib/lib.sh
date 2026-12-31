@@ -65,7 +65,7 @@ if [[ -z ${VB_TEST_RUN_ID:-} && -z ${VB_TEST_ISOLATED:-} ]]; then
   export VIBRANIUM_CACHE="$_VB_AUTO_ROOT/cache/vibranium"
   export VIBRANIUM_RUNTIME="$_VB_AUTO_ROOT/run/vibranium"
   export QT_QPA_PLATFORM=offscreen
-  export PATH="$VIBRANIUM_DIR/bin:$PATH"
+  export PATH="$VIBRANIUM_DIR/src/commands:$PATH"
   unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE
   trap_add 'rm -rf "$_VB_AUTO_ROOT"'
 fi

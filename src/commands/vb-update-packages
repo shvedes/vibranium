@@ -10,12 +10,12 @@ info() { printf 'vb-update-packages: %s\n' "$*"; }
 
 # Load the shared busy checks without requiring a checkout.
 lib_root="${VB_PACKAGE_SOURCE:-${VIBRANIUM:-}}"
-if [[ -n "$lib_root" && -f "$lib_root/bin/vb-lib-core" ]]; then
+if [[ -n "$lib_root" && -f "$lib_root/src/commands/vb-lib-core" ]]; then
   # shellcheck source=/dev/null
-  source "$lib_root/bin/vb-lib-core"
-elif [[ -f "$HOME/.local/share/vibranium/bin/vb-lib-core" ]]; then
+  source "$lib_root/src/commands/vb-lib-core"
+elif [[ -f "$HOME/.local/share/vibranium/src/commands/vb-lib-core" ]]; then
   # shellcheck source=/dev/null
-  source "$HOME/.local/share/vibranium/bin/vb-lib-core"
+  source "$HOME/.local/share/vibranium/src/commands/vb-lib-core"
 elif command -v vb-lib-core >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   source "$(command -v vb-lib-core)"

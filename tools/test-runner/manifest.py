@@ -1160,9 +1160,9 @@ def validate_repo(root: Path) -> tuple[list[ModuleSpec], Governance, dict, list[
                         errors.append(
                             f"tests/retirement.toml: moved file destination missing: {dest}"
                         )
-                    elif dest in all_files and not any(_matches(dest, m.source) for m in modules):
+                    elif dest in all_files and ownership_mod.classify(dest)[1] is not None:
                         errors.append(
-                            f"tests/retirement.toml: moved file destination not source-owned: {dest}"
+                            f"tests/retirement.toml: moved file destination not owned: {dest}"
                         )
             elif kind == "module":
                 if src_norm in by_id:

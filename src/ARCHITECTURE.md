@@ -104,9 +104,9 @@ Related infrastructure outside this directory:
 
 | Path | Responsibility |
 | --- | --- |
-| `bin/vb-native` | Discover, build, validate, install and clean native components |
-| `bin/vb-lib-core` | Common paths, locking and legacy environment translation |
-| `bin/vb-update` | Production update orchestration |
+| `src/commands/vb-native` | Discover, build, validate, install and clean native components |
+| `src/commands/vb-lib-core` | Common paths, locking and legacy environment translation |
+| `src/commands/vb-update` | Production update orchestration |
 | `data/system/uwsm/env` (staged to `default/uwsm/env`) | Session environment and native executable PATH |
 | `data/system/install/post-install/43-native.sh` | Fresh-install native build and validation |
 
@@ -169,7 +169,7 @@ Default runtime layout (environment overrides may change these paths):
       Vibranium/Common/       # one copy per generation
     qmlcache/                 # compiled QML, written at install (--vb-precompile)
     shell/                    # Quickshell config, staged from shell/ (G5)
-    scripts/                  # bin/vb-* scripts the shell and units execute (G5)
+    scripts/                  # src/commands/vb-* scripts the shell and units execute (G5)
     libexec/<program>/        # program-private helpers, when any
     plugins/<type>/           # Qt plugins, when any
     metadata/                 # per-component env, incl. qml_roots=
@@ -187,7 +187,7 @@ Default runtime layout (environment overrides may change these paths):
 ~/.local/bin/vibranium/<exe> -> ~/.local/lib/vibranium/current/bin/<exe>
 ```
 
-A generation is one self-contained tree built from one checkout. Program independence comes from the generation path: a process resolves its QML (`<exe-dir>/../qml`), compiled cache (`<exe-dir>/../qmlcache`) and helpers through `/proc/self/exe`, so it keeps them while `current` moves, and pruning skips any generation a process still uses. There are no per-program copies (the former `bundles/<program>/` tree duplicated Vibranium.Common ten times and every binary twice). The shell configuration and the `bin/vb-*` scripts the shell and units execute are staged in `shell/` and `scripts/`. `vb-native` rewrites `~/.config/systemd/user/vibranium-shell.service.d/generation.conf` with the resolved generation's `QS_CONFIG_PATH` and `QML_IMPORT_PATH` on every switch and rollback, then runs `systemctl --user daemon-reload`. `data/system/uwsm/env` adds `$VIBRANIUM_NATIVE_ROOT/current/scripts` to PATH. A running shell keeps its environment until `vb-cmd-reload` restarts it, so an update may move the checkout and run data migrations without mixing versions under it. Every successful switch marks the new generation as the trial generation; `Boot.qml` calls `vb-native confirm` when the played entrance fires the trace endpoint, and the unit's `ExecStopPost` hook runs `vb-native shell-exit`. Three failed starts within two minutes roll back to `previous`, including activation links and the shell drop-in, and schedule one shell restart. Install-time rules:
+A generation is one self-contained tree built from one checkout. Program independence comes from the generation path: a process resolves its QML (`<exe-dir>/../qml`), compiled cache (`<exe-dir>/../qmlcache`) and helpers through `/proc/self/exe`, so it keeps them while `current` moves, and pruning skips any generation a process still uses. There are no per-program copies (the former `bundles/<program>/` tree duplicated Vibranium.Common ten times and every binary twice). The shell configuration and the `src/commands/vb-*` scripts the shell and units execute are staged in `shell/` and `scripts/`. `vb-native` rewrites `~/.config/systemd/user/vibranium-shell.service.d/generation.conf` with the resolved generation's `QS_CONFIG_PATH` and `QML_IMPORT_PATH` on every switch and rollback, then runs `systemctl --user daemon-reload`. `data/system/uwsm/env` adds `$VIBRANIUM_NATIVE_ROOT/current/scripts` to PATH. A running shell keeps its environment until `vb-cmd-reload` restarts it, so an update may move the checkout and run data migrations without mixing versions under it. Every successful switch marks the new generation as the trial generation; `Boot.qml` calls `vb-native confirm` when the played entrance fires the trace endpoint, and the unit's `ExecStopPost` hook runs `vb-native shell-exit`. Three failed starts within two minutes roll back to `previous`, including activation links and the shell drop-in, and schedule one shell restart. Install-time rules:
 
 - **Sharing.** Before a new generation is placed, every file byte-identical to the same path in `current` or `previous` becomes a hardlink to it, so an update stores only what changed. Generations stay complete trees: `rm` of one never affects another.
 - **Seal.** All generation files are made read-only after install, because an inode may be shared by several generations. Nothing edits a generation in place.
@@ -219,7 +219,7 @@ A generation is an installed snapshot of the entire native component set, not a 
 Installation follows this sequence:
 
 1. Build components and collect runtime artifacts and metadata.
-2. Create and validate a staged generation under the installation root's `.staging/<gid>` from the components, `shell/` and `bin/vb-*`; remaining copies use `--reflink=auto`.
+2. Create and validate a staged generation under the installation root's `.staging/<gid>` from the components, `shell/` and `src/commands/vb-*`; remaining copies use `--reflink=auto`.
 3. Record pending installation state.
 4. Validate and move the staged generation into the generations directory.
 5. Check public executable-link ownership and collisions.
@@ -237,7 +237,7 @@ Use existing locking and pending-state mechanisms; do not bypass them with manua
 Run from the Vibranium checkout, normally `~/.local/share/vibranium`. If the session has not exported `VIBRANIUM`, set it to the checkout path.
 
 ```sh
-./bin/vb-native install
+./src/commands/vb-native install
 systemctl --user restart vibranium-shell
 ```
 
@@ -262,7 +262,7 @@ Use `install`, not `prepare`, `commit`, `reconcile` or `vb-update`, to test unco
 For direct backend testing:
 
 ```sh
-./bin/vb-native build
+./src/commands/vb-native build
 printf '%s\n' '{"id":1,"cmd":"ping"}' |
   src/apps/file-manager/build/bin/vb-app-file-manager
 ```
@@ -316,7 +316,7 @@ services (Audio Settings' backend is facade-owned for exactly that reason).
 
 The Text Editor runs its document service in-process on a dedicated worker `QThread` inside the GUI process: `TextEditorBackendBridge` is registered as the typed `TextEditorNativeBackend` QML singleton by the `TextEditor` QML module, and `TextEditorBackend.qml` calls its typed methods instead of building command strings. The app is built by the module's CMake project (`qt_add_qml_module` generates `qmldir`/`.qmltypes`; the legacy Makefile remains until packaging proves the package build). Presentation uses the shared `AppWindowLoader`: a lightweight `TextEditorSurface` maps while the retained, precompiled editor content attaches, so backend readiness never gates the first frame. The service is the authoritative owner of every document (text, history, Vim state, saved snapshot, file identity, journal and cursor positions) and speaks protocol 2 internally; the window keeps a rendering projection, sends revision-checked editing intentions through one ordered pipeline, and applies the authoritative changes replies carry back. See `src/apps/text-editor/ARCHITECTURE.md` and `docs/design/text-editor-pilot.md` for the protocol, limits and pilot evidence.
 
-The File Manager, Text Editor, Media Player and File Picker portal report busy state through their existing session-bus interfaces: each app's `AppControl1.Status` carries `busy`/`dirty`/`detail`, and the portal's `FileChooser` adaptor exposes a read-only `Busy` property. The File Manager reports mutations in flight from `Dispatcher::activity()`; the Text Editor reports unsaved documents and writes in flight from `Service::busy()`; the Media Player reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`; the File Picker portal reports a presented or queued request. `vb::file_manager_busy`, `vb::text_editor_busy`, `vb::media_player_busy` and `vb::file_picker_busy` live in `bin/vb-lib-core`, and `vb::all_busy` in `bin/vb-lib-busy` (sourced by the core library) adds the remaining apps and the daemon; all query those interfaces without activating an app (`busctl --user --auto-start=no`). `vb-update-packages` checks them before changing the runtime and again before reloading the shell. No owner on the bus means that application is not running; an unexpected D-Bus error is reported as busy (`busy: unknown`) so the guard fails closed.
+The File Manager, Text Editor, Media Player and File Picker portal report busy state through their existing session-bus interfaces: each app's `AppControl1.Status` carries `busy`/`dirty`/`detail`, and the portal's `FileChooser` adaptor exposes a read-only `Busy` property. The File Manager reports mutations in flight from `Dispatcher::activity()`; the Text Editor reports unsaved documents and writes in flight from `Service::busy()`; the Media Player reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`; the File Picker portal reports a presented or queued request. `vb::file_manager_busy`, `vb::text_editor_busy`, `vb::media_player_busy` and `vb::file_picker_busy` live in `src/commands/vb-lib-core`, and `vb::all_busy` in `src/commands/vb-lib-busy` (sourced by the core library) adds the remaining apps and the daemon; all query those interfaces without activating an app (`busctl --user --auto-start=no`). `vb-update-packages` checks them before changing the runtime and again before reloading the shell. No owner on the bus means that application is not running; an unexpected D-Bus error is reported as busy (`busy: unknown`) so the guard fails closed.
 
 The Media Player follows the same shape with `vb-app-media-player` (protocol 1): `MediaPlayerBackend.qml` resolves it through `VIBRANIUM_MEDIA_PLAYER_BACKEND` or the native root's `current/bin/vb-app-media-player`, the controller starts it lazily with the window and stops it on teardown (encode jobs are retained inside the backend until they land). Playback, navigation and interactive editing stay in QML/Qt Multimedia; the backend owns metadata/artwork, video previews, export composition, trim encodes and the derived MPRIS publisher. Its `AppControl1.Status` reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`. See `src/apps/media-player/ARCHITECTURE.md`. MediaInfo facts and the full JSON dump are shared as `src/lib/mediainfo`; libvips probing/thumbnail/tile/compose primitives are shared as `src/lib/image` (the File Manager keeps its dlopen-based thumbnail decoder for now). Static archives from shared libs live under each component's obj dir, never the staged `lib/` dir, so generation staging cannot collide.
 
@@ -345,9 +345,9 @@ Keep production update orchestration in the updater and native build/deployment 
 ## Diagnostics and recovery
 
 ```sh
-./bin/vb-native status
-./bin/vb-native install
-./bin/vb-native verify --required
+./src/commands/vb-native status
+./src/commands/vb-native install
+./src/commands/vb-native verify --required
 journalctl --user -u vibranium-shell -f
 ```
 

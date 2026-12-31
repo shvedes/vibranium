@@ -37,7 +37,7 @@ if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
   APP_BIN="${VB_MEDIA_PLAYER_APP_BIN:-}"
   if [[ -z "$APP_BIN" || ! -x "$APP_BIN" ]]; then
     ROOT="${VB_TEST_ARTIFACT_MEDIA_PLAYER:-}"
-    [[ -n "$ROOT" && -x "$ROOT/bin/vb-app-media-player" ]] && APP_BIN="$ROOT/bin/vb-app-media-player"
+    [[ -n "$ROOT" && -x "$ROOT/src/commands/vb-app-media-player" ]] && APP_BIN="$ROOT/src/commands/vb-app-media-player"
   fi
   TE_APP_BIN=""
   if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
@@ -157,7 +157,7 @@ if [[ -z ${FM_BIN:-} ]]; then
     t_block "file manager app not prepared (in-tree build missing): $FM_BIN"
   fi
 fi
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
 t_true "vb-shell is present" test -x "$VB_SHELL"
 
 t_section "scratch world and activation service"

@@ -10,9 +10,9 @@ t_init "package-migration" "migration runner, vb-setup dotfile updates and per-h
 require_tools bash env grep mkdir mktemp python3 rm sleep
 
 ROOT="$VIBRANIUM_DIR"
-MIGRATE="$ROOT/bin/vb-update-migrate"
-SETUP="$ROOT/bin/vb-setup"
-FIRSTRUN="$ROOT/bin/vb-util-first-run"
+MIGRATE="$ROOT/src/commands/vb-update-migrate"
+SETUP="$ROOT/src/commands/vb-setup"
+FIRSTRUN="$ROOT/src/commands/vb-util-first-run"
 T="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-mig.XXXXXX")"
 trap_add 'rm -rf "$T"'
 
@@ -379,11 +379,11 @@ chmod +x "$T/startup-fakebin/vb-util-first-run" "$T/startup-fakebin/app2unit" \
 printf '[Desktop Entry]\nExec=example-app --flag\n' \
   > "$T/startup-home/.config/autostart/example.desktop"
 : > "$T/startup-home/.local/state/vibranium/first-run"
-env -i PATH="$T/startup-fakebin:$ROOT/bin:/usr/bin:/bin" HOME="$T/startup-home" \
+env -i PATH="$T/startup-fakebin:$ROOT/src/commands:/usr/bin:/bin" HOME="$T/startup-home" \
   XDG_CONFIG_HOME="$T/startup-home/.config" \
   VIBRANIUM="$T/startup-root" VIBRANIUM_STATE="$T/startup-home/.local/state/vibranium" \
   VIBRANIUM_CACHE="$T/startup-cache" VIBRANIUM_RUNTIME="$T/startup-runtime" \
-  "$ROOT/bin/vb-core-startup" >/dev/null 2>&1
+  "$ROOT/src/commands/vb-core-startup" >/dev/null 2>&1
 for _ in $(seq 1 30); do
   [[ -f "$T/startup-home/autostart-ran" && -f "$T/startup-home/startup-hook-ran" ]] && break
   sleep 0.1

@@ -73,14 +73,14 @@ chassis=""
 
 # The helper lives in the checkout, which is not on PATH outside a uwsm
 # session; the commands it needs (git, make, jq) still come from PATH.
-PATH="$VIBRANIUM/bin:$PATH"
+PATH="$VIBRANIUM/src/commands:$PATH"
 export PATH
 
 if [[ "$chassis" != vm ]]; then
   # wshift ships its own user unit. The setup step installs the binary and
   # the unit together, so an older install without the unit is refreshed.
   if [[ ! -x "$HOME/.local/bin/wshift" || ! -f "$HOME/.local/share/systemd/user/wshift.service" ]]; then
-    "$VIBRANIUM/bin/vb-setup-wshift" || {
+    "$VIBRANIUM/src/commands/vb-setup-wshift" || {
       note "Could not build wshift; run vb-setup-wshift after installing base-devel, git, json-c and wayland"
       exit 1
     }
@@ -91,8 +91,8 @@ if [[ "$chassis" != vm ]]; then
 
   # The daemon starts from defaults; converge it on the stored settings so
   # the filter state survives the switch even when the shell is not running.
-  if [[ -x "$VIBRANIUM/bin/vb-cmd-nightshift" ]]; then
-    "$VIBRANIUM/bin/vb-cmd-nightshift" --apply > /dev/null 2>&1 || \
+  if [[ -x "$VIBRANIUM/src/commands/vb-cmd-nightshift" ]]; then
+    "$VIBRANIUM/src/commands/vb-cmd-nightshift" --apply > /dev/null 2>&1 || \
       note "Could not apply the night light settings; the shell will converge on its next write"
   fi
 fi

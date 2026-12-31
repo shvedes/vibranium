@@ -11,7 +11,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "clipboard-copy-ipc" "wl-copy argv/bytes, MIME validation, ping gate and no-leak rules"
 
-CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
+CLIENT="$VIBRANIUM_DIR/src/commands/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 PYCACHE="${TMPDIR:-/tmp}/opencode/clipboard-copy-ipc-pycache"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-clipboard-copy.XXXXXX")"

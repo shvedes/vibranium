@@ -1,7 +1,7 @@
 # Package-compatible user-session paths (M10)
 
 This record documents the package-mode layout staged by
-`tools/package/stage.py` and installed by package files + `bin/vb-setup`,
+`tools/package/stage.py` and installed by package files + `src/commands/vb-setup`,
 following decisions `0009` and `0010`. Checkout/generation mode remains the
 default developer path; package mode uses static `/usr` roots and does not read
 a Git checkout or `$HOME/.local/share/vibranium`.
@@ -23,7 +23,7 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 | `/usr/share/xdg-desktop-portal/portals/` | Vibranium portal declaration |
 | `/usr/share/libalpm/hooks/vibranium-desktop.hook` | Path-triggered database refresh hook |
 
-`bin/vb-setup` is the only user-home writer: it installs missing dotfiles,
+`src/commands/vb-setup` is the only user-home writer: it installs missing dotfiles,
 `~/.config/uwsm/env`, user desktop shadows overrides, MIME XML and first-run
 MIME defaults; it records managed files in
 `$VIBRANIUM_STATE/setup/installed.tsv` and keeps pristine copies for update

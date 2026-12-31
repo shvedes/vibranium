@@ -383,8 +383,8 @@ PTY_STATUS=0
 env HOME="$UPDATE_HOME" VIBRANIUM="$UPDATE_REPO" VIBRANIUM_RUNTIME="$FIX/run/vibranium" \
   VIBRANIUM_NATIVE_ROOT="$TMP/update-native" VIBRANIUM_NATIVE_CACHE="$TMP/update-cache" \
   VIBRANIUM_STATE="$UPDATE_STATE" VB_LOCK_TIMEOUT=5 \
-  PATH="$VIBRANIUM_DIR/bin:$PATH" TERM=xterm \
-  python3 - "$VIBRANIUM_DIR/bin/vb-update" "$TMP/update.log" <<'PY' || PTY_STATUS=$?
+  PATH="$VIBRANIUM_DIR/src/commands:$PATH" TERM=xterm \
+  python3 - "$VIBRANIUM_DIR/src/commands/vb-update" "$TMP/update.log" <<'PY' || PTY_STATUS=$?
 import errno, os, pty, select, sys, time
 
 cmd, log_path = sys.argv[1:3]

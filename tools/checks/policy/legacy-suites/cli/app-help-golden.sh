@@ -8,7 +8,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "app-help-golden" "four byte-exact app help pages and no Output sections"
 
-CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
+CLIENT="$VIBRANIUM_DIR/src/commands/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-app-help.XXXXXX")"
 trap_add 'rm -rf "$WORK"'

@@ -42,7 +42,7 @@ printf '%s\n' "$*" >> "$FAKE_TERM_LOG"
 exit 0
 EOF
 chmod +x "$T/fakebin/systemd-run" "$T/fakebin/xdg-terminal-exec"
-AP2="$ROOT/bin/app2unit"
+AP2="$ROOT/src/commands/app2unit"
 set +e
 out=$(env -i PATH="$T/fakebin:/usr/bin:/bin" FAKE_SYSTEMD_LOG="$T/systemd.log" \
   "$AP2" -S both -s app-graphical.slice -- xdg-open "a path" 2>&1)
@@ -85,7 +85,7 @@ t_contains "the failure names xdg-terminal-exec" "xdg-terminal-exec" "$out"
 
 t_section "wshift stays optional until pinned"
 set +e
-out=$(env -i PATH="$ROOT/bin:/usr/bin:/bin" "$ROOT/bin/vb-setup-wshift" 2>&1)
+out=$(env -i PATH="$ROOT/src/commands:/usr/bin:/bin" "$ROOT/src/commands/vb-setup-wshift" 2>&1)
 rc=$?
 set -e
 t_true "vb-setup-wshift does not perform an unpinned install" test "$rc" -ne 0

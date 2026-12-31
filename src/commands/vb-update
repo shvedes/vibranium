@@ -132,7 +132,7 @@ _native_run() {
 
 	NATIVE_OUTPUT=""
 
-	"$VIBRANIUM/bin/vb-native" "$@" 2>&1 | tee "$tmp" | while IFS= read -r line || [[ -n "$line" ]]; do
+	"$VIBRANIUM/src/commands/vb-native" "$@" 2>&1 | tee "$tmp" | while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ -n "$line" ]] || continue
 		# vb-native already prefixes its own lines. Re-prefixing would produce
 		# `[*] [*] Built ...`; only diagnostics without a marker get the wrapper.
@@ -266,7 +266,7 @@ _require_fast_forward() {
 _finish_update() {
 	local target=$1
 	_pending_write migrating "$target"
-	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
+	if ! "$VIBRANIUM/src/commands/vb-update-migrate"; then
 		_fail "Update to ${target:0:12} succeeded but migration failed. The next vb-update run retries it."
 	fi
 	_pending_write verifying "$target"
@@ -301,7 +301,7 @@ _recover_up_to_date() {
 		needs_reload=1
 	fi
 	_pending_write migrating "$target"
-	if ! "$VIBRANIUM/bin/vb-update-migrate"; then
+	if ! "$VIBRANIUM/src/commands/vb-update-migrate"; then
 		_fail "Migration failed. The next vb-update run retries it."
 	fi
 	_pending_write verifying "$target"

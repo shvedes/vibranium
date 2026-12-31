@@ -7,7 +7,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "vb-shell-help" "exact help snapshots, widths, aliases and JSON shapes"
 
-CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
+CLIENT="$VIBRANIUM_DIR/src/commands/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-help.XXXXXX")"
 export PATH="$FIXTURE:$PATH"

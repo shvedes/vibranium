@@ -20,7 +20,7 @@ fi
 CHASSIS_TYPE="$(hostnamectl chassis)"
 export CHASSIS_TYPE
 export VIBRANIUM="$HOME/.local/share/vibranium"
-export VIBRANIUM_PATH="$VIBRANIUM/bin"
+export VIBRANIUM_PATH="$VIBRANIUM/src/commands"
 export PATH="$PATH:$VIBRANIUM_PATH"
 
 # ========================================== #

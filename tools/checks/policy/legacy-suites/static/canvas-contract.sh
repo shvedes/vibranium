@@ -18,7 +18,7 @@ require_tools awk sed grep sort tr wc cut file
 
 CANVAS="$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas"
 QMLDIR="$CANVAS/qmldir"
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
 DESKTOP="$VIBRANIUM_DIR/src/apps/canvas/share/org.vibranium.Canvas.desktop"
 MIME_XML="$VIBRANIUM_DIR/data/skel/applications/x-vibranium-canvas.xml"
 MIME_INSTALL="$VIBRANIUM_DIR/data/system/install/post-install/14-mime-packages.sh"

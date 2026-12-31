@@ -9,7 +9,7 @@ t_init "native-lifecycle" "native component lifecycle and recovery"
 
 require_tools bash flock clang++ git make python3 readelf sort tar timeout wc
 
-VIBRANIUM_BIN="$VIBRANIUM_DIR/bin"
+VIBRANIUM_BIN="$VIBRANIUM_DIR/src/commands"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-native-lifecycle.XXXXXX")"
 trap_add 'rm -rf "$TMP"'
 REPO="$TMP/repo"
@@ -18,7 +18,7 @@ FAKE_RUNTIME="$TMP/runtime/vibranium"
 FAKE_BIN="$TMP/bin"
 COUNTER="$TMP/migration-count"
 mkdir -p "$REPO/src/apps/fake/src" "$REPO/src/apps/fake/qml/FakeApp" "$REPO/src/build" \
-  "$REPO/bin" "$REPO/migrations" "$REPO/shell" "$REPO/qml/Vibranium/Common" \
+  "$REPO/src/commands" "$REPO/migrations" "$REPO/shell" "$REPO/qml/Vibranium/Common" \
   "$REPO/qml/Vibranium/Host" "$FAKE_HOME" "$FAKE_RUNTIME" "$FAKE_BIN"
 printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
 printf 'module Vibranium.Common\n' > "$REPO/qml/Vibranium/Common/qmldir"
@@ -31,7 +31,7 @@ printf 'module FakeApp\n' > "$REPO/src/apps/fake/qml/FakeApp/qmldir"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 cp "$VIBRANIUM_BIN/vb-native" "$VIBRANIUM_BIN/vb-lib-core" \
-  "$VIBRANIUM_BIN/vb-update-migrate" "$REPO/bin/"
+  "$VIBRANIUM_BIN/vb-update-migrate" "$REPO/src/commands/"
 cat > "$REPO/migrations/100-update-recovery.sh" << EOF
 #!/bin/bash
 printf 'ran\n' >> "$TMP/update-migration"
@@ -382,12 +382,12 @@ exec {update_hold}> "$REPO/.git/vibranium-update.lock"
 flock "$update_hold"
 t_status "the update lock ignores a state override" 1 env HOME="$FAKE_HOME" VIBRANIUM="$REPO" \
   VIBRANIUM_RUNTIME="$FAKE_RUNTIME" VIBRANIUM_STATE="$TMP/state-other" VB_LOCK_TIMEOUT=1 \
-  bash -c 'source "$1/bin/vb-lib-core"; vb::lock_update' _ "$VIBRANIUM_DIR"
+  bash -c 'source "$1/src/commands/vb-lib-core"; vb::lock_update' _ "$VIBRANIUM_DIR"
 flock -u "$update_hold"
 exec {update_hold}>&-
 t_status "the update lock is available after release" 0 env HOME="$FAKE_HOME" VIBRANIUM="$REPO" \
   VIBRANIUM_RUNTIME="$FAKE_RUNTIME" VIBRANIUM_STATE="$TMP/state-other" VB_LOCK_TIMEOUT=1 \
-  bash -c 'source "$1/bin/vb-lib-core"; vb::lock_update' _ "$VIBRANIUM_DIR"
+  bash -c 'source "$1/src/commands/vb-lib-core"; vb::lock_update' _ "$VIBRANIUM_DIR"
 
 t_section "a generation used by a process is retained"
 IN_USE="$(current_generation)"

@@ -4,7 +4,7 @@
 
 ## Context
 
-`bin/vb-native` stages sealed generations under
+`src/commands/vb-native` stages sealed generations under
 `$VIBRANIUM_NATIVE_ROOT` with `current`/`previous`, trial confirmation, a
 three-failure rollback and `shell-exit`; start-up promotes the generation on
 first paint. The trial design is accepted and must be preserved (the option
@@ -65,9 +65,10 @@ assets through `vb::paths`.
 6. **`vb-lib-*` resolution contract.** `source vb-lib-*` is a PATH-resolved
    contract: packages install the libraries in `/usr/bin` (generation mode
    keeps its scripts directory on `PATH`), and `vb-native`'s `BASH_SOURCE`
-   fallback remains for direct invocation. Moving `bin/` to `src/commands`
-   must either preserve that PATH contract or rewrite every `source` with the
-   same fallback; no partial move is allowed.
+   fallback remains for direct invocation. The move of `bin/` to
+   `src/commands` preserves that PATH contract and keeps `vb-native`'s
+   `BASH_SOURCE` fallback resolving from the new home; no partial move is
+   allowed.
 
 ## Consequences
 

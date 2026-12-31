@@ -11,7 +11,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "vb-shell-cli" "argv preservation, wire contract, rendering and paging"
 
-CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
+CLIENT="$VIBRANIUM_DIR/src/commands/vb-shell"
 FIXTURE="$TESTS_SHELL_DIR/suites/cli/fixtures"
 PYCACHE="${TMPDIR:-/tmp}/opencode/vb-shell-cli-pycache"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-cli.XXXXXX")"
@@ -720,13 +720,13 @@ print(json.dumps([request['kind'], request['path']]))
 PY
 )"
 
-t_eq "bin/vb-shell is the Python client" "1" \
-  "$(head -1 "$VIBRANIUM_DIR/bin/vb-shell" | grep -Ec '^#!/usr/bin/env (-S )?python3([[:space:]]|$)')"
+t_eq "src/commands/vb-shell is the Python client" "1" \
+  "$(head -1 "$VIBRANIUM_DIR/src/commands/vb-shell" | grep -Ec '^#!/usr/bin/env (-S )?python3([[:space:]]|$)')"
 t_eq "the client has no Bash opt-in flag" "0" \
-  "$(grep -c 'VB_SHELL_IPC' "$VIBRANIUM_DIR/bin/vb-shell")"
+  "$(grep -c 'VB_SHELL_IPC' "$VIBRANIUM_DIR/src/commands/vb-shell")"
 echo ok >"$FAKE_QS_MODE_FILE"
 t_eq "the client reaches the fake transport" "ok" \
-  "$("$VIBRANIUM_DIR/bin/vb-shell" state ping 2>/dev/null)"
+  "$("$VIBRANIUM_DIR/src/commands/vb-shell" state ping 2>/dev/null)"
 
 cli "$WORK/ping-a" "$WORK/err" ok state ping
 cli "$WORK/ping-b" "$WORK/err" ok state ping
@@ -766,8 +766,8 @@ import sys
 source, work = map(Path, sys.argv[1:])
 checkout = work / "bytecode"
 checkout.mkdir()
-script = checkout / "bin" / "vb-shell"
-script.parent.mkdir()
+script = checkout / "src" / "commands" / "vb-shell"
+script.parent.mkdir(parents=True)
 script.write_bytes(source.read_bytes())
 script.chmod(0o700)
 runtime = work / "bytecode-runtime"

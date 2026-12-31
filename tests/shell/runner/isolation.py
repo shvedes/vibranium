@@ -171,11 +171,11 @@ def build_build_env(base_env, root, *, token="", extra=None):
 
     Same single policy as `build_env` (ALLOWLIST + sanitized PATH,
     private HOME/XDG/TMPDIR under `root`), specialised for builds:
-    the repo's `bin/` is deliberately NOT prepended to PATH. Builds
+    the repo's `src/commands/` is deliberately NOT prepended to PATH. Builds
     invoke the production Makefiles, which resolve `make`, the
-    compiler and `pkg-config` from the system PATH; repo `bin/`
+    compiler and `pkg-config` from the system PATH; repo `src/commands/`
     holds user-facing helpers that could shadow system tools.
-    (Target jobs get repo `bin/` prepended by the scheduler for
+    (Target jobs get repo `src/commands/` prepended by the scheduler for
     suite-helper resolution — a different contract.)
 
     No host session variables and no build-affecting variables

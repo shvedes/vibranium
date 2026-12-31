@@ -200,12 +200,12 @@ run_portal() {
 	# The edit itself lives in vb-lib-core so the migration and the
 	# portal-selection probe cannot drift; the generation links and the
 	# broker reload below stay local to this section.
-	_lib_core="$VIBRANIUM/bin/vb-lib-core"
+	_lib_core="$VIBRANIUM/src/commands/vb-lib-core"
 	if [[ ! -f "$_lib_core" ]]; then
-		_lib_core="$(dirname -- "$0")/../bin/vb-lib-core"
+		_lib_core="$(dirname -- "$0")/../src/commands/vb-lib-core"
 	fi
 	if [[ ! -f "$_lib_core" ]]; then
-		fail "cannot find vb-lib-core ($VIBRANIUM/bin/vb-lib-core); cannot register the FileChooser backend."
+		fail "cannot find vb-lib-core ($VIBRANIUM/src/commands/vb-lib-core); cannot register the FileChooser backend."
 	fi
 	# shellcheck source=/dev/null
 	source "$_lib_core"

@@ -55,7 +55,7 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("data/system/uwsm/env", "bucket", "data-defaults")
         self.assertOwner("data/system/systemd/user/vibranium.service", "bucket", "data-defaults")
         self.assertOwner("migrations/1798900000.sh", "bucket", "data-defaults")
-        self.assertOwner("bin/vb-shell", "bucket", "commands-legacy")
+        self.assertOwner("src/commands/vb-shell", "bucket", "commands-legacy")
         self.assertOwner("data/system/awk/vb-pkg-parse-systemd.awk", "bucket", "commands-legacy")
         self.assertOwner("themes/nightfox/theme.info", "bucket", "themes")
         self.assertOwner(".github/workflows/test.yml", "bucket", "ci")

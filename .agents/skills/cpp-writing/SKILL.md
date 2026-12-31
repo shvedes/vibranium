@@ -70,7 +70,7 @@ include ../../lib/ipc/build.mk
 ## Runtime contracts
 
 - **JSON-lines backends:** stdout is protocol only; stderr is diagnostics. Reuse `src/lib/ipc` (`vb::ipc::JsonChannel`, `Reply`, request framing); correlate by `id`; honor `COMPONENT_PROTOCOL` handshake. Do not block the GUI/event thread; preserve worker lanes, cancellation tokens, and generation/ownership checks. Backend owns authoritative state; QML sends intentions. Window-scoped backends stop with the window; a facade-owned backend (Audio Settings) may outlive it only by documented design.
-- Publish busy/dirty via `org.vibranium.AppControl1.Status` (or portal `Busy`); `vb::*_busy` guards in `bin/vb-lib-core` expect that. Dev override is `VIBRANIUM_<APP>_BACKEND`; do not hardcode checkout paths. In-process services (yt-music) must keep bridge ownership explicit and avoid unintended background activation.
+- Publish busy/dirty via `org.vibranium.AppControl1.Status` (or portal `Busy`); `vb::*_busy` guards in `src/commands/vb-lib-core` expect that. Dev override is `VIBRANIUM_<APP>_BACKEND`; do not hardcode checkout paths. In-process services (yt-music) must keep bridge ownership explicit and avoid unintended background activation.
 - **Paths:** use `vb::paths` (`home`, `configHome`, `state/Cache/Runtime`, `appState`, `generationRoot`, `asset`). Missing/relative `XDG_RUNTIME_DIR` is an error, never `/tmp`. Never read checkout/cwd/`~/.local/share/vibranium` at runtime or hardcode `shell/assets`/`catalog.jsonc`; installed generations are sealed and immutable. Use `vb-native` locking/activation/cleanup; do not bypass with manual symlinks or edits.
 - Reuse `src/lib/{host,paths,session,ipc,image,mediainfo,worker,daemonclient,portalclient,cli,lyrics,layershell}` or extend it instead of duplicating path, transport, session, or image logic. Keep app policy in the app; preserve real concurrency/isolation boundaries.
 
@@ -95,10 +95,10 @@ No `.clang-format` exists and `clang-format`'s defaults (2-space, attached brace
 
 ```sh
 make -C src/apps/<app>                  # component-local build
-./bin/vb-native build                   # build live tree, no install
-./bin/vb-native install                 # build/install/activate live tree
+./src/commands/vb-native build                   # build live tree, no install
+./src/commands/vb-native install                 # build/install/activate live tree
 systemctl --user restart vibranium-shell  # apply native changes
-./bin/vb-native verify --required       # validate installed generation
+./src/commands/vb-native verify --required       # validate installed generation
 ```
 
 - Use `install`, not `prepare`/`commit`/`reconcile`/`vb-update`, for uncommitted work. Direct backend dev builds live under the component `build/`; temporary override uses `systemctl --user set-environment VIBRANIUM_<APP>_BACKEND=...` and remove it afterward.

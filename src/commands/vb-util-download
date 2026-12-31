@@ -50,7 +50,7 @@ option_requires_value() {
 SELF_PATH="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null \
   || printf '%s' "${BASH_SOURCE[0]}")"
 SELF_DIR="$(cd -- "$(dirname -- "$SELF_PATH")" && pwd)"
-CLASSIFIER="$SELF_DIR/../shell/features/bar/modules/Downloader/DownloadsLib.js"
+CLASSIFIER="$SELF_DIR/../../shell/features/bar/modules/Downloader/DownloadsLib.js"
 
 source vb-lib-core
 

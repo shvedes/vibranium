@@ -37,10 +37,10 @@ from typing import Iterable
 # Product source roots the guard treats as source text. Production data
 # (settings catalog, themes, IPP templates, ...) is deliberately separate
 # and is expected to be read through declared loaders in behavior tests.
-SOURCE_ROOTS = ("src/", "shell/", "qml/", "bin/", "migrations/")
+SOURCE_ROOTS = ("src/", "shell/", "qml/", "migrations/")
 SOURCE_ROOT_VARS = ("VIBRANIUM_DIR", "SHELL_DIR", "REPO", "ROOT", "ROOT_DIR", "VIBRANIUM")
 PRODUCT_PATH_HINT = re.compile(
-    r"""["'](?:\./)?(?:src|shell|qml|bin|migrations)/[^"'\n]+["']"""
+    r"""["'](?:\./)?(?:src|shell|qml|migrations)/[^"'\n]+["']"""
 )
 
 LEDGER_FIELDS = {"target", "file", "kind", "site", "owner", "reason", "expires"}

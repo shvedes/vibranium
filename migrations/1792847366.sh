@@ -32,7 +32,7 @@ apps_source="$(vb::asset applications)"
 _tryexec_present() {
   [[ -z "$1" ]] && return 0
   command -v "$1" > /dev/null && return 0
-  [[ -x "$VIBRANIUM/bin/$1" ]] && return 0
+  [[ -x "$VIBRANIUM/src/commands/$1" ]] && return 0
   return 1
 }
 

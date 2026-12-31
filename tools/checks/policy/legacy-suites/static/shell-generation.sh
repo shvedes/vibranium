@@ -1,6 +1,6 @@
 #!/bin/bash
 # Suite: static/shell-generation - the shell and the scripts it runs ship in
-# the generation. vb-native stages shell/ and bin/vb-* into <gen>/shell and
+# the generation. vb-native stages shell/ and src/commands/vb-* into <gen>/shell and
 # <gen>/scripts and writes the resolved generation path into the user unit
 # drop-in. A lazily loaded component in a running shell keeps its generation
 # even after the checkout changes, and a restart from the rewritten drop-in
@@ -37,7 +37,7 @@ trap_add cleanup
 
 mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
   "$REPO/src/build" "$REPO/qml/Vibranium/Common/Core" \
-  "$REPO/qml/Vibranium/Host" "$REPO/bin" \
+  "$REPO/qml/Vibranium/Host" "$REPO/src/commands" \
   "$REPO/shell" "$REPO/migrations" "$FAKE_HOME/.config" "$FAKE_HOME/.local/share" \
   "$FAKE_HOME/.local/state" "$FAKE_HOME/.cache" "$FAKE_RUNTIME" \
   "$FAKE_BIN" "$TMP/run"
@@ -46,13 +46,13 @@ chmod 700 "$TMP/run"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 for script in vb-native vb-lib-cli vb-lib-core vb-update vb-update-migrate vb-cmd-reload vb-shell; do
-  cp -a "$VIBRANIUM_DIR/bin/$script" "$REPO/bin/$script"
+  cp -a "$VIBRANIUM_DIR/src/commands/$script" "$REPO/src/commands/$script"
 done
-cat > "$REPO/bin/vb-stage-probe" <<'EOF'
+cat > "$REPO/src/commands/vb-stage-probe" <<'EOF'
 #!/bin/bash
 printf 'stage-probe\n'
 EOF
-chmod +x "$REPO/bin/vb-stage-probe"
+chmod +x "$REPO/src/commands/vb-stage-probe"
 
 cat > "$REPO/src/apps/fakeapp/Makefile" <<'EOF'
 COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -161,7 +161,7 @@ run_native() {
     PKG_CONFIG="$FAKE_BIN/pkg-config" \
     VB_NATIVE_JOBS=1 \
     PATH="$FAKE_BIN:$VIBRANIUM_DIR/bin:$PATH" \
-    "$VIBRANIUM_DIR/bin/vb-native" "$@"
+    "$VIBRANIUM_DIR/src/commands/vb-native" "$@"
 }
 
 current_generation() {
@@ -312,8 +312,8 @@ env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
   XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
   VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
   VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_STATE="$TMP/state" \
-  PATH="$FAKE_BIN:$REPO/bin:$PATH" \
-  bash "$REPO/bin/vb-cmd-reload" --quiet >"$TMP/reload-cmd.log" 2>&1 || RELOAD_STATUS=$?
+  PATH="$FAKE_BIN:$REPO/src/commands:$PATH" \
+  bash "$REPO/src/commands/vb-cmd-reload" --quiet >"$TMP/reload-cmd.log" 2>&1 || RELOAD_STATUS=$?
 t_eq "vb-cmd-reload succeeds" "0" "$RELOAD_STATUS"
 t_contains "vb-cmd-reload re-reads units before restarting the shell" \
   'systemctl -q --user daemon-reload' "$(<"$TMP/systemctl.log")"
@@ -376,8 +376,8 @@ env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
   VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state" \
   VB_NATIVE_ACTIVATION_RELOAD=1 VB_LOCK_TIMEOUT=10 \
   PKG_CONFIG="$FAKE_BIN/pkg-config" VB_NATIVE_JOBS=1 TERM=xterm \
-  PATH="$FAKE_BIN:$REPO/bin:$PATH" \
-  python3 - "$REPO/bin/vb-update" "$TMP/update.log" <<'PY' || PTY_STATUS=$?
+  PATH="$FAKE_BIN:$REPO/src/commands:$PATH" \
+  python3 - "$REPO/src/commands/vb-update" "$TMP/update.log" <<'PY' || PTY_STATUS=$?
 import errno, os, pty, select, sys, time
 
 cmd, log_path = sys.argv[1:3]

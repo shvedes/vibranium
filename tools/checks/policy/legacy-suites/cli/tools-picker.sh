@@ -7,7 +7,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "tools-picker" "a standalone region pick via the public CLI"
 
-CLIENT="$VIBRANIUM_DIR/bin/vb-shell"
+CLIENT="$VIBRANIUM_DIR/src/commands/vb-shell"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vb-tools-picker.XXXXXX")"
 export PATH="$TESTS_SHELL_DIR/suites/cli/fixtures:$PATH"
 export VIBRANIUM="$VIBRANIUM_DIR"

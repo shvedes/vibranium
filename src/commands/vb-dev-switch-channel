@@ -178,10 +178,10 @@ TARGET=""
 IFS= read -r TARGET < <(git -C "$VIBRANIUM" rev-parse HEAD) || true
 [[ -n "$TARGET" ]] || die "cannot resolve the new HEAD"
 _pending_write committing "$TARGET"
-if ! "$VIBRANIUM/bin/vb-native" reconcile "$TARGET"; then
+if ! "$VIBRANIUM/src/commands/vb-native" reconcile "$TARGET"; then
   die "failed to install native components for $TARGET"
 fi
-if ! "$VIBRANIUM/bin/vb-native" verify --required "$TARGET"; then
+if ! "$VIBRANIUM/src/commands/vb-native" verify --required "$TARGET"; then
   die "native verification failed for $TARGET"
 fi
 if _busy_detail=$(vb::file_manager_busy); then
