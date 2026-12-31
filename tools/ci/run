@@ -38,6 +38,7 @@ Options for run/session:
   --print-env        print the private environment without launching
   --live-data        use live settings (guarded against unreleased migrations)
   --checkout DIR     developer checkout root (default: VB_DEV_CHECKOUT or repo root)
+  --restart          with 'overlay on', restart the affected user units
   -- COMMAND         command to execute inside the private environment
 
 Channels: release and upstream are package channels. Branches and stashed
@@ -51,13 +52,23 @@ die() { printf 'vb-dev: %s\n' "$*" >&2; exit 1; }
 DEV_ENV=()
 load_env() {
   DEV_ENV=()
-  local line key value
+  local tmp rc line key value
+  tmp="$(mktemp "${TMPDIR:-/tmp}/vb-dev-env.XXXXXX")" || return 1
+  python3 -B "$OVERLAY" "$@" > "$tmp"
+  rc=$?
+  if ((rc != 0)); then
+    rm -f "$tmp"
+    return "$rc"
+  fi
   while IFS='=' read -r line; do
     [[ -n "$line" ]] || continue
     key=${line%%=*}
     value=${line#*=}
     DEV_ENV+=("$key=$value")
-  done < <(python3 -B "$OVERLAY" "$@")
+  done < "$tmp"
+  rm -f "$tmp"
+  # Fail closed: an empty environment must never fall back to live HOME.
+  ((${#DEV_ENV[@]} > 0))
 }
 
 app_binary() {
@@ -89,7 +100,7 @@ app_binary() {
 
 affected_targets() {
   local range=${1:-HEAD~1..HEAD} plan
-  plan="$ROOT/$(vb::channel::state_dir)/dev-affected-plan.json"
+  plan="$(vb::channel::state_dir)/dev-affected-plan.json"
   mkdir -p "$(dirname "$plan")"
   python3 -B - "$ROOT" "$plan" <<'PY' || return 1
 import json, sys, tomllib
@@ -150,9 +161,9 @@ case "$mode" in
     done
     [[ -n "$app" ]] || die "run needs an app name"
     checkout="$(cd "$checkout" && pwd)"
-    local live_flag=()
+    live_flag=()
     if $live_data; then live_flag=(--live-data); fi
-    load_env run-env "$app" --checkout "$checkout" "${live_flag[@]}" || exit 1
+    load_env run-env "$app" --checkout "$checkout" "${live_flag[@]}" || die "could not build the isolated run environment; refusing to run with live data"
     if $print_env; then
       printf '%s\n' "${DEV_ENV[@]}"
       exit 0
@@ -180,9 +191,9 @@ case "$mode" in
       esac
     done
     checkout="$(cd "$checkout" && pwd)"
-    local live_flag=()
+    live_flag=()
     if $live_data; then live_flag=(--live-data); fi
-    load_env session-env --checkout "$checkout" "${live_flag[@]}" || exit 1
+    load_env session-env --checkout "$checkout" "${live_flag[@]}" || die "could not build the isolated session environment; refusing to run with live data"
     if $print_env; then
       printf '%s\n' "${DEV_ENV[@]}"
       exit 0
@@ -205,10 +216,12 @@ case "$mode" in
       on)
         component=""
         live_data=false
+        restart=false
         checkout="${VB_DEV_CHECKOUT:-$ROOT}"
         while (($# > 0)); do
           case "$1" in
             --live-data) live_data=true; shift ;;
+            --restart) restart=true; shift ;;
             --checkout) checkout=${2:-}; shift 2 ;;
             -*) die "unknown option for 'overlay on': $1" ;;
             *) [[ -z "$component" ]] || die "too many components"; component="$1"; shift ;;
@@ -218,8 +231,10 @@ case "$mode" in
         checkout="$(cd "$checkout" && pwd)"
         live_flag=()
         if $live_data; then live_flag=(--live-data); fi
+        restart_flag=()
+        if $restart; then restart_flag=(--restart); fi
         exec python3 -B "$OVERLAY" overlay-on "$component" \
-          --checkout "$checkout" "${live_flag[@]}"
+          --checkout "$checkout" "${live_flag[@]}" "${restart_flag[@]}"
         ;;
       off) exec python3 -B "$OVERLAY" overlay-off ;;
       status) exec python3 -B "$OVERLAY" overlay-status ;;

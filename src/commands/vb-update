@@ -637,9 +637,8 @@ if [[ -d "$VIBRANIUM/bin" && ! -d "$VIBRANIUM/src/commands" ]] ||
 fi
 
 # Checkout updates must not fight an active developer overlay either.
-overlay_state="$VIBRANIUM_STATE/dev-overlay/state.json"
-if [[ -f "$overlay_state" ]] && grep -q '"active"[[:space:]]*:[[:space:]]*true' "$overlay_state" 2>/dev/null; then
-	vb::print "$R" "Developer overlay is active ($overlay_state). Run 'vb-dev overlay off' before updating the checkout." >&2
+if vb::channel::overlay_active; then
+	vb::print "$R" "Developer overlay is active. Run 'vb-dev overlay off' before updating the checkout." >&2
 	exit 1
 fi
 

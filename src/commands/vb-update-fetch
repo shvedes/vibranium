@@ -55,6 +55,12 @@ clear_marker() {
 }
 
 package_mode=false
+if vb::channel::overlay_active; then
+  # Background checks in an overlaid shell must not save a channel into the
+  # copied settings directory.
+  exit 0
+fi
+
 if vb::channel::is_package_mode; then
   package_mode=true
 fi

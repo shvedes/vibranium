@@ -6073,14 +6073,14 @@
                             "label": "OS",
                             "sub": "Update system packages",
                             "icon": "archlinux",
-                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-update-system -- vb-update-system"
+                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-pkg-update -- vb-pkg-update"
                         },
                         {
                             "type": "action",
                             "label": "AUR",
                             "sub": "Update AUR packages",
                             "icon": "package-aur",
-                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-update-system-aur -- vb-update-system --aur"
+                            "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-pkg-update-aur -- vb-pkg-update --aur"
                         },
                         {
                             "type": "separator"
@@ -6336,14 +6336,14 @@
                     "label": "OS",
                     "sub": "Update system packages",
                     "icon": "archlinux",
-                    "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-update-system -- vb-update-system"
+                    "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-pkg-update -- vb-pkg-update"
                 },
                 {
                     "type": "action",
                     "label": "AUR",
                     "sub": "Update AUR packages",
                     "icon": "package-aur",
-                    "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-update-system-aur -- vb-update-system --aur"
+                    "command": "vb-launch-terminal --app-id=org.vb.term.float --title=vb-pkg-update-aur -- vb-pkg-update --aur"
                 },
                 {
                     "type": "separator"

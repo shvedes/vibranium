@@ -1,49 +1,6 @@
 #!/bin/bash
-# Update system: the distinct full-system upgrade action (decision 0012 §3).
-# Package mode fences vb-pkg-update/vb-pkg-install because they use -Sy and
-# targeted installs; this command owns the full -Syu transaction instead.
+# Compatibility alias for the Update system action. All flow (result window,
+# hooks, cached count refresh, restart prompt, full -Syu transaction) lives in
+# vb-pkg-update; menu and bar call vb-pkg-update directly.
 set -euo pipefail
-
-usage() {
-  cat <<'EOF'
-Usage: vb-update-system [--aur | --both] [PACKAGE...]
-
-Update system packages with a full 'pacman -Syu' (no partial upgrade).
---aur runs AUR upgrades with yay -Sua; --both runs pacman -Syu then yay -Su.
-EOF
-}
-
-aur=false
-both=false
-while (($# > 0)); do
-  case "$1" in
-    -h | --help) usage; exit 0 ;;
-    --aur) aur=true; shift ;;
-    --both) both=true; shift ;;
-    --) shift; break ;;
-    -*) printf 'vb-update-system: unknown option: %s\n' "$1" >&2; exit 1 ;;
-    *) break ;;
-  esac
-done
-
-if $both && $aur; then
-  printf 'vb-update-system: --aur and --both are mutually exclusive\n' >&2
-  exit 1
-fi
-
-if ! $aur; then
-  sudo -v || exit 1
-  sudo -n pacman -Syu "$@" || exit 1
-fi
-
-if $aur || $both; then
-  command -v yay >/dev/null 2>&1 || {
-    printf 'vb-update-system: yay is required for AUR updates\n' >&2
-    exit 1
-  }
-  if $both; then
-    yay -Su "$@" || exit 1
-  else
-    yay -Sua "$@" || exit 1
-  fi
-fi
+exec "$(dirname "$0")/vb-pkg-update" "$@"
