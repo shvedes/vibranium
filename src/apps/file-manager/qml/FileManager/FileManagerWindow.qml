@@ -12279,6 +12279,8 @@ QtObject {
   // Drag and drop routing lives in FileManagerDragRouting.qml (pure rules in
   // FileManagerDragDrop.js); the window stays the single owner of every drag
   // fact and forwards these entry points to the router.
+  property bool _externalDragActive: false
+
   function _pathNestsIn(path, folder) {
     return DragDrop.pathNestsIn(path, folder, FilePickerModel.normalizePath)
   }
@@ -15114,6 +15116,7 @@ QtObject {
       property alias splitSearchField: header.splitSearchField
       property alias pathField: header.pathField
       property alias splitPathField: header.splitPathField
+      property alias dragRouting: dragRouting
 
       function scrollCrumbs() { header.scrollCrumbs() }
 
@@ -18895,6 +18898,7 @@ QtObject {
       // Drag/drop routing and the tab dwell timer live here, inside the
       // content scope where all pane, tab and rubber-band ids resolve.
       FileManagerDragRouting {
+        id: dragRouting
         window: root
         content: content
         listingArea: listingArea
