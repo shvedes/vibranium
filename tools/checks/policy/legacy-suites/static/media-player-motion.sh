@@ -80,6 +80,9 @@ PAINT_SRC="$(<"$PAINT")"
 SLIDER_SRC="$(<"$SLIDER")"
 TOOLTIP_SRC="$(<"$TOOLTIP")"
 COMMON_QLDIR_SRC="$(<"$COMMON_QLDIR")"
+SHORTCUTS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerShortcuts.qml"; SHORTCUTS_SRC="$(<"$SHORTCUTS")"
+WELCOME="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcome.qml"; WELCOME_SRC="$(<"$WELCOME")"
+OVERLAYS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerOverlays.qml"; OVERLAYS_SRC="$(<"$OVERLAYS")"
 
 t_section "the holder exposes one gate read from the global switch"
 t_contains "the holder declares animOn from MotionPolicy" "readonly property bool animOn: MotionPolicy.enabled" "$SRC"
@@ -159,17 +162,13 @@ t_contains "the shallow band starts at the dock's edge" "const overEditDock = po
 t_not_contains "the edit dock is no longer cut out by x alone" "root.hoverNearTop = point.position.x < dockLeft" "$SRC"
 t_contains "the strip needs a picture reveal or a pinned chrome" \
   "&& (root.chromePinned || root.stripHovered || root.hoverNearStrip)" "$SRC"
-t_contains "an open popover also holds the bar" \
-  "|| root.stripHovered || root.slideOpen)" "$SRC"
+t_contains "an open popover also holds the bar" "|| root.stripHovered || root.slideOpen)" "$SRC"
 t_contains "the status bar reveals on the bottom edge" \
   "&& (root.chromePinned || root.hoverNearBottom || root.statusbarHovered)" "$SRC"
 t_contains "the edge probe is passive" "HoverHandler {" "$SRC"
-t_contains "the strip reveal is the toolbar band, not the image top" \
-  "&& point.position.y < root.topBarH" "$SRC"
-t_contains "the reveal band is the whole status bar height" \
-  "readonly property int edgeRevealBottom: root.statusBarH" "$SRC"
-t_contains "the whole bottom band reveals the status bar" \
-  "point.position.y >= content.height - root.edgeRevealBottom" "$SRC"
+t_contains "the strip reveal is the toolbar band, not the image top" "&& point.position.y < root.topBarH" "$SRC"
+t_contains "the reveal band is the whole status bar height" "readonly property int edgeRevealBottom: root.statusBarH" "$SRC"
+t_contains "the whole bottom band reveals the status bar" "point.position.y >= content.height - root.edgeRevealBottom" "$SRC"
 t_contains "the edit dock's footer is not a status-bar reveal zone" \
   "root.hoverNearBottom = point.position.x < dockLeft" "$SRC"
 t_contains "the toolbar tracks its own hover" \
@@ -187,7 +186,7 @@ t_contains "the eye toggle is active in auto-hide mode" \
 t_contains "the toggle explains its current action" \
   'tip: root.autoHideChrome ? "Keep bars visible (Ctrl+H)"' "$SRC"
 t_contains "Ctrl+H drives that same auto-hide toggle" \
-  "onActivated: root.autoHideChrome = !root.autoHideChrome" "$SRC"
+  "onActivated: root.holder.autoHideChrome = !root.holder.autoHideChrome" "$SHORTCUTS_SRC"
 t_contains "the preference is written with the edit settings" \
   "autoHide: root.autoHideChrome" "$SRC"
 
@@ -401,11 +400,11 @@ t_not_contains "the edit toggle no longer snaps the image" \
   "_snapViewScale" "$EDIT_BLOCK"
 
 t_section "R and the toolbar restore fit and rotation"
-t_contains "R is bound to the reset view" "case Qt.Key_R: root.resetViewFit(); break" "$SRC"
+t_contains "R is bound to the reset view" "case Qt.Key_R: root.holder.resetViewFit(); break" "$SHORTCUTS_SRC"
 t_contains "Home goes to the startup page" \
-  'sequence: "Home"' "$SRC"
+  'sequence: "Home"' "$SHORTCUTS_SRC"
 t_contains "Home is claimed by the startup action" \
-  "onActivated: root.requestHome()" "$SRC"
+  "onActivated: root.holder.requestHome()" "$SHORTCUTS_SRC"
 GO_HOME_BLOCK="$(awk '/function _goHomeNow\(\)/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$WINDOW")"
 t_not_contains "Home keeps the pinned info rail preference" \
   "root.infoOpen = false" "$GO_HOME_BLOCK"
@@ -416,7 +415,7 @@ t_contains "the info toggle is only lit with a picture" \
 t_contains "Home yields to an active text field" \
   "&& !(root.editMode && editPanel.pickerOpen && editPanel.codeFocused)" "$SRC"
 t_contains "Home stands down during screenshot annotation" \
-  "enabled: root.hasFile && root.dialogMode === \"\" && !root.annotateSession" "$SRC"
+  "enabled: root.holder.hasFile && root.holder.dialogMode === \"\" && !root.holder.annotateSession" "$SHORTCUTS_SRC"
 t_contains "the reset function returns to fit" \
   "function resetViewFit()" "$SRC"
 t_contains "resetting chooses the nearest upright angle" \
@@ -522,7 +521,7 @@ t_contains "the panel builds every tool from the catalog" \
 t_not_contains "no tool action selects an empty pan id" \
   'root.toolSelected("")' "$PANEL_SRC"
 t_contains "the window dispatches tool keys through the catalog" \
-  "AnnotationCatalog.toolForShortcut(event.text)" "$SRC"
+  "AnnotationCatalog.toolForShortcut(event.text)" "$SHORTCUTS_SRC"
 t_not_contains "tool keys are not a second switch table" \
   "case Qt.Key_D:" "$SRC"
 t_contains "the annotation surface takes a blurred plate" \
@@ -582,8 +581,8 @@ t_contains "a copy keeps the edit session alive" \
   "if (isCopy) return" "$SRC"
 
 t_section "undo, redo and clear are visible and icon-led"
-t_contains "Ctrl+Shift+Z redoes" 'sequence: "Ctrl+Shift+Z"' "$SRC"
-t_contains "Ctrl+Z undoes" 'sequence: "Ctrl+Z"' "$SRC"
+t_contains "Ctrl+Shift+Z redoes" 'sequence: "Ctrl+Shift+Z"' "$SHORTCUTS_SRC"
+t_contains "Ctrl+Z undoes" 'sequence: "Ctrl+Z"' "$SHORTCUTS_SRC"
 t_contains "the undo action uses Lucide undo-2" 'icon: "undo-2"' "$PANEL_SRC"
 t_contains "the redo action uses Lucide redo-2" 'icon: "redo-2"' "$PANEL_SRC"
 t_contains "the clear action carries its own icon" 'icon: "clear"' "$PANEL_SRC"
@@ -789,7 +788,7 @@ t_contains "small actions ease their hover fill" \
   "ColorAnimation { duration: Ui.fastMs }" "$PANEL_SRC"
 t_contains "the dock's action buttons share the hover clock" \
   "enabled: MotionPolicy.enabled" "$PANEL_SRC"
-DIALOG_BLOCK="$(awk '/component DialogButton:/ { inside = 1 } inside { print } inside && /Accessible.name: db.label/ { exit }' "$WINDOW")"
+DIALOG_BLOCK="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerDialogButton.qml")"
 t_contains "dialog buttons ease their hover fill" \
   "Behavior on color {" "$DIALOG_BLOCK"
 t_contains "dialog hover easing follows the motion policy" \
@@ -936,21 +935,21 @@ t_contains "the event is refused while the prompt is up" \
   "close.accepted = false" "$SRC"
 t_contains "a dirty close opens the prompt" "root._requestClosePrompt()" "$SRC"
 t_contains "a clean close goes through the facade" "root._closeWindowNow()" "$SRC"
-t_contains "the unsaved prompt offers Save" "root._promptSaveAndClose()" "$SRC"
-t_contains "the unsaved prompt offers Discard" "root._promptDiscard()" "$SRC"
+t_contains "the unsaved prompt offers Save" "root.holder._promptSaveAndClose()" "$OVERLAYS_SRC"
+t_contains "the unsaved prompt offers Discard" "root.holder._promptDiscard()" "$OVERLAYS_SRC"
 t_contains "edits are judged without requiring the edit dock" \
   "return annotations.dirty || annotations.textActive" "$SRC"
 t_contains "the close prompt commits a live text field first" \
   "if (annotations.textActive) annotations._finishText(true)" "$SRC"
-t_contains "the prompt is a real in-window modal" "id: dialogCard" "$SRC"
+t_contains "the prompt is a real in-window modal" "id: dialogCard" "$OVERLAYS_SRC"
 t_contains "the modal mounts before its entrance finishes" \
-  "visible: root._dialogMounted" "$SRC"
+  "visible: root.holder._dialogMounted" "$OVERLAYS_SRC"
 t_contains "a dismissed modal takes no input" \
-  'enabled: root.dialogMode !== "" || root.dialogReveal > 0' "$SRC"
+  'enabled: root.holder.dialogMode !== "" || root.holder.dialogReveal > 0' "$OVERLAYS_SRC"
 t_contains "the modal fades with the reveal value" \
-  "opacity: root.dialogReveal" "$SRC"
+  "opacity: root.holder.dialogReveal" "$OVERLAYS_SRC"
 t_contains "the card lifts into place" \
-  "scale: 0.97 + 0.03 * root.dialogReveal" "$SRC"
+  "scale: 0.97 + 0.03 * root.holder.dialogReveal" "$OVERLAYS_SRC"
 t_contains "the copy survives the close fade" \
   "root.dialogKind = root.dialogMode" "$SRC"
 t_contains "the modal unmounts only after the exit" \
@@ -975,15 +974,15 @@ t_contains "Save asks before replacing the source" \
   "return root.requestOverwrite(root.currentPath)" "$SRC"
 t_contains "the overwrite prompt has its own mode" 'root.dialogMode = "overwrite"' "$SRC"
 t_contains "confirming starts the export" "function _confirmOverwrite()" "$SRC"
-t_contains "the dialog names Overwrite" 'label: "Overwrite"' "$SRC"
-t_contains "the dialog names the target" "SU.basename(root.pendingOverwriteTarget)" "$SRC"
+t_contains "the dialog names Overwrite" 'label: "Overwrite"' "$OVERLAYS_SRC"
+t_contains "the dialog names the target" "SU.basename(root.holder.pendingOverwriteTarget)" "$OVERLAYS_SRC"
 
 t_section "Save As is an aligned in-window form"
 t_not_contains "the platform FileDialog block is gone" "id: saveDialog" "$SRC"
 t_not_match "the dialogs import is gone" '^import QtQuick\.Dialogs' "$SRC"
 t_contains "the save form opens in the same modal" 'root.dialogMode = "save"' "$SRC"
-t_contains "the folder is a labelled field" "id: saveFolderInput" "$SRC"
-t_contains "the file name is a labelled field" "id: saveNameInput" "$SRC"
+t_contains "the folder is a labelled field" "id: folderField" "$OVERLAYS_SRC"
+t_contains "the file name is a labelled field" "id: nameField" "$OVERLAYS_SRC"
 t_contains "the form validates an absolute folder" \
   "root._normalizeSaveFolder(root.saveFolder)" "$SRC"
 t_contains "the form checks an existing target through VbHost.statPath" \
@@ -993,9 +992,9 @@ t_contains "a failed stat reports an error instead of sticking" \
 t_contains "the form asks before replacing a found target" \
   "root.requestOverwrite(path)" "$SRC"
 t_eq "both save fields paint the accent selection" "2" \
-  "$(grep -c 'selectionColor: Ui.solid("accent")' "$WINDOW")"
+  "$(grep -c 'selectionColor: Ui.solid("accent")' "$OVERLAYS")"
 t_eq "both save fields keep selected text readable" "2" \
-  "$(grep -c 'selectedTextColor: Ui.solid("background_0")' "$WINDOW")"
+  "$(grep -c 'selectedTextColor: Ui.solid("background_0")' "$OVERLAYS")"
 
 t_section "the edit dock fills the hidden bars instead of looking cut off"
 t_contains "the panel exposes a top inset" "property real topInset: 0" "$PANEL_SRC"
@@ -1125,15 +1124,15 @@ t_contains "the desktop execs the app binary with the opened file" \
 t_not_contains "the desktop never names the old wrapper" \
   "vb-app-imageviewer" "$DESKTOP_SRC"
 t_contains "the empty state still invites a drop" \
-  'text: "Drop an image, video or audio file here"' "$SRC"
+  'text: "Drop an image, video or audio file here"' "$WELCOME_SRC"
 t_not_contains "the keycap hints are gone" "KeyCap" "$SRC"
-t_contains "the welcome screen is a recent shelf" 'text: "RECENT MEDIA"' "$SRC"
-t_contains "the shelf reads the incremental model" "model: root.recentModel" "$SRC"
+t_contains "the welcome screen is a recent shelf" 'text: "RECENT MEDIA"' "$WELCOME_SRC"
+t_contains "the shelf reads the incremental model" "model: root.holder.recentModel" "$WELCOME_SRC"
 t_contains "a recent card opens its file" "recentCard.openPath(recentCard.path)" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "folders opened from the welcome are recorded" \
   "root._noteRecentFolder(request.dir)" "$SRC"
 t_contains "folders persist under their own key" 'ShellState.updateSection("mediaPlayer", { folders: next })' "$SRC"
-t_contains "folders get their own recent shelf" 'text: "RECENT FOLDERS"' "$SRC"
+t_contains "folders get their own recent shelf" 'text: "RECENT FOLDERS"' "$WELCOME_SRC"
 t_contains "a recent folder opens its folder" "folderCard.openFolder(folderCard.path)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder uses the picture card's plate" \
   "size: Math.round(folderCard.width * 0.23)" "$(<"$RECENT_FOLDER_CARD")"
@@ -1160,10 +1159,10 @@ t_contains "the end slices overhang the clipped plate" \
 t_contains "the sheared fan is anti-aliased" "layer.samples: 4" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "an empty folder falls back to its glyph" \
   "visible: folderPlate.previewCount === 0" "$(<"$RECENT_FOLDER_CARD")"
-RECENT_IMAGES_HEAD="$(awk '/text: "RECENT MEDIA"/ { inside = 1 } inside { print } inside && /Layout.fillWidth: true/ { exit }' "$WINDOW")"
+RECENT_IMAGES_HEAD="$(awk '/text: "RECENT MEDIA"/ { inside = 1 } inside { print } inside && /Layout.fillWidth: true/ { exit }' "$WELCOME")"
 t_contains "the recent-image heading rules off to the edge" \
   "Layout.fillWidth: true" "$RECENT_IMAGES_HEAD"
-RECENT_FOLDERS_HEAD="$(awk '/text: "RECENT FOLDERS"/ { inside = 1 } inside { print } inside && /Layout.fillWidth: true/ { exit }' "$WINDOW")"
+RECENT_FOLDERS_HEAD="$(awk '/text: "RECENT FOLDERS"/ { inside = 1 } inside { print } inside && /Layout.fillWidth: true/ { exit }' "$WELCOME")"
 t_contains "the recent-folder heading rules off to the edge" \
   "Layout.fillWidth: true" "$RECENT_FOLDERS_HEAD"
 t_contains "a recent picture fills the whole card" \
@@ -1214,29 +1213,29 @@ t_contains "the preview queue admits only one decode at a time" \
   "root.decodingThumbnail !== null" "$THUMB_QUEUE_SRC"
 t_contains "the shelf is capped at eight previews" \
   "list.length > CAP ? list.slice(0, CAP)" "$RECENT_LIB_SRC"
-t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.recentFiles.length))" "$SRC"
+t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.holder.recentFiles.length))" "$WELCOME_SRC"
 t_not_contains "recent entries have no delete glyph" 'name: "remove"' "$SRC"
 t_contains "a folder session stays out of the file shelf" \
   "if (root._folderSession || root.slideActive || root.annotateSession) return" "$SRC"
 t_contains "opening a folder starts a folder session" \
   "root._folderSession = true" "$SRC"
 t_contains "the folder shelf reads an incremental projection of saved state" \
-  "model: root.recentFolderModel" "$SRC"
+  "model: root.holder.recentFolderModel" "$WELCOME_SRC"
 t_contains "every shown file is recorded once, newest first" \
   'ShellState.updateSection("mediaPlayer", { recent: next })' "$SRC"
 t_contains "Open keeps the default surface" \
-  'label: "Open"' "$SRC"
+  'label: "Open"' "$WELCOME_SRC"
 t_not_match "Open is not accent-filled" \
   'DialogButton \{[^}]*label: "Open"[^}]*primary: true' "$SRC"
 t_contains "Open carries its glyph" 'icon: "image"' "$SRC"
 t_contains "Open folder carries its glyph" 'icon: "file-folder"' "$SRC"
-t_contains "Paste carries its glyph" 'icon: "clipboard"' "$SRC"
+t_contains "Paste carries its glyph" 'icon: "clipboard"' "$WELCOME_SRC"
 t_contains "welcome glyphs resolve through the shared theme Icon" \
-  "name: db.icon" "$SRC"
+  "name: root.icon" "$DIALOG_BLOCK"
 t_not_contains "the Image does not read its own source" \
   "source: icon._source" "$ICON_SRC"
 t_contains "Paste is gated by the clipboard state" \
-  "enabled: root.canPasteClipboard" "$SRC"
+  "enabled: root.holder.canPasteClipboard" "$WELCOME_SRC"
 t_contains "Open uses the shared chooser" \
   "root.picker.open({" "$SRC"
 t_contains "the picker offers the viewer's media types" \
@@ -1264,9 +1263,9 @@ t_contains "the welcome screen rechecks the clipboard on activation" \
 t_contains "the welcome column sits above the view pointer surface" \
   "          z: 2" "$SRC"
 t_contains "the title and subtitle are one tight group" \
-  "            spacing: 4" "$SRC"
+  "    spacing: 4" "$WELCOME_SRC"
 t_contains "Ctrl+V asks for a clipboard image" \
-  'sequence: "Ctrl+V"' "$SRC"
+  'sequence: "Ctrl+V"' "$SHORTCUTS_SRC"
 t_contains "the shortcut waits for the asynchronous probe" \
   "function requestPaste()" "$SRC"
 t_contains "the probe completes the pending paste" \
@@ -1274,9 +1273,9 @@ t_contains "the probe completes the pending paste" \
 t_contains "a failed Ctrl+V explains itself" \
   'Exec.notify("Media Player", "Clipboard has no media"' "$SRC"
 t_contains "the dialog shadow follows the close fade" \
-  "opacity: root.dialogReveal" "$SRC"
+  "opacity: root.holder.dialogReveal" "$OVERLAYS_SRC"
 t_contains "the dialog shadow disappears with the card" \
-  "visible: root.dialogReveal > 0" "$SRC"
+  "visible: root.holder.dialogReveal > 0" "$OVERLAYS_SRC"
 
 
 t_section "the clipboard helpers share the viewer's image table"
@@ -1373,7 +1372,7 @@ t_contains "the code field always releases focus" \
   "code.releaseFocus()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "picking a color leaves a focused code field" \
   "if (code.focused) root.settle()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
-t_contains "R is a window-wide verb" 'sequence: "R"' "$SRC"
+t_contains "R is a window-wide verb" 'sequence: "R"' "$SHORTCUTS_SRC"
 t_contains "a focused picker keeps the letter" \
   "editPanel.pickerOpen && editPanel.codeFocused" "$SRC"
 t_not_contains "scrolling no longer skips the close handoff" \
@@ -1385,26 +1384,26 @@ t_contains "focus returns to the viewer key handler" \
 
 t_section "chromeless, info and rotation have window shortcuts"
 t_contains "Ctrl+H drives the auto-hide toggle" \
-  "onActivated: root.autoHideChrome = !root.autoHideChrome" "$SRC"
+  "onActivated: root.holder.autoHideChrome = !root.holder.autoHideChrome" "$SHORTCUTS_SRC"
 t_not_contains "Info keeps Ctrl+I free" \
   'sequence: "Ctrl+I"' "$SRC"
-t_contains "Info toggles from I" 'sequence: "I"' "$SRC"
+t_contains "Info toggles from I" 'sequence: "I"' "$SHORTCUTS_SRC"
 t_contains "the rotation tips name their chords" \
   'tip: "Rotate left (Ctrl+Shift+R)"' "$SRC"
 t_contains "the clockwise turn names Ctrl+R" \
   'tip: "Rotate right (Ctrl+R)"' "$SRC"
 t_contains "Alt+arrows rotate instead of browsing" \
-  "if ((event.modifiers & Qt.AltModifier)" "$SRC"
+  "if ((event.modifiers & Qt.AltModifier)" "$SHORTCUTS_SRC"
 t_contains "both turns share the edit rotation verb" \
-  "root.rotateEdit(event.key === Qt.Key_Left ? -1 : 1)" "$SRC"
+  "root.holder.rotateEdit(event.key === Qt.Key_Left ? -1 : 1)" "$SHORTCUTS_SRC"
 t_contains "a plain arrow still browses photos" \
-  "case Qt.Key_Left: if (!root.isMedia) root.prevImage(); break" "$SRC"
+  "case Qt.Key_Left: if (!root.holder.isMedia) root.holder.prevImage(); break" "$SHORTCUTS_SRC"
 t_contains "modified keys never fall through to the tool letters" \
-  "if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return" "$SRC"
+  "if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return" "$SHORTCUTS_SRC"
 t_not_contains "there is no second interface-hide button" \
   'tip: root.uiHidden ? "Show interface' "$SRC"
 t_contains "Ctrl+H is the existing auto-hide toggle" \
-  'sequence: "Ctrl+H"' "$SRC"
+  'sequence: "Ctrl+H"' "$SHORTCUTS_SRC"
 
 t_section "the image strip previews the folder under the toolbar"
 t_contains "the strip is an explicit toggle" "property bool stripOpen: editPrefs.strip === true" "$SRC"
@@ -1515,7 +1514,7 @@ t_contains "the strip reports hover from its own surface" \
 t_contains "the strip cards read the window's thumbnail queue" \
   "queue: root.thumbnails" "$STRIP_SRC"
 t_contains "Escape dismisses the slideshow popover first" \
-  "if (root.slideOpen) {" "$SRC"
+  "if (root.holder.slideOpen) {" "$SHORTCUTS_SRC"
 t_contains "the toolbar carries the strip button" \
   "Image strip is unavailable while annotating" "$SRC"
 t_contains "a disabled strip says why" \
@@ -1624,7 +1623,7 @@ t_contains "the toolbar carries the button" \
 t_contains "the button reflects the open panel and the running state" \
   "active: root.slideOpen || root.slideActive" "$SRC"
 t_contains "the panel starts and stops the show" \
-  'label: root.slideActive ? "Stop" : "Start"' "$SRC"
+  'label: root.holder.slideActive ? "Stop" : "Start"' "$OVERLAYS_SRC"
 t_contains "entering Edit stops the timer" "root.stopSlideshow()" "$SRC"
 t_file "the play glyph is shipped" "$ICONS/player/play.svg"
 t_file "the pause glyph is shipped" "$ICONS/player/pause.svg"
@@ -1661,11 +1660,11 @@ t_contains "idle slides use the images glyph" \
 t_file "the images glyph is shipped" "$ICONS/images.svg"
 t_not_contains "the panel has no title of its own" 'text: "SLIDESHOW"' "$SRC"
 t_contains "a chosen folder is accented" \
-  'color: root.slideFolder !== "" ? Ui.solid("accent")' "$SRC"
+  'color: root.holder.slideFolder !== "" ? Ui.solid("accent")' "$OVERLAYS_SRC"
 t_eq "all four popover buttons share one width" "4" \
-  "$(grep -c 'width: (parent.width - parent.spacing) / 2' "$WINDOW")"
-t_contains "the popover owns hover while it is open" "z: 24.1" "$SRC"
-t_contains "the hover catcher takes no button" "acceptedButtons: Qt.NoButton" "$SRC"
+  "$(grep -c 'width: (parent.width - parent.spacing) / 2' "$OVERLAYS")"
+t_contains "the popover owns hover while it is open" "z: 24.1" "$OVERLAYS_SRC"
+t_contains "the hover catcher takes no button" "acceptedButtons: Qt.NoButton" "$OVERLAYS_SRC"
 
 t_section "Home unloads the picture, not the viewer"
 t_contains "the toolbar ends with Home" 'tip: "Home"' "$SRC"
@@ -1673,7 +1672,7 @@ t_contains "Home asks the window to unload" "onClicked: root.requestHome()" "$SR
 t_contains "the request is a real function" "function requestHome()" "$SRC"
 t_contains "a dirty picture opens the unsaved prompt" "root._homePending = true" "$SRC"
 t_contains "the prompt names leaving the image" \
-  "before leaving this image?" "$SRC"
+  "before leaving this image?" "$OVERLAYS_SRC"
 t_contains "discard lands on the welcome page" "root._goHomeNow()" "$SRC"
 t_contains "unloading clears the picture" "root.currentFile = \"\"" "$SRC"
 t_contains "unloading stops a show" "root.stopSlideshow()" "$SRC"
@@ -1706,8 +1705,8 @@ t_contains "Home refuses to leave an annotation session" \
 t_file "the home glyph is shipped" "$ICONS/home.svg"
 
 t_section "the welcome page can open a whole folder"
-t_contains "the shelf has an Open folder action" 'label: "Open folder"' "$SRC"
-t_contains "it opens the directory picker" "onClicked: root.openFolderPicker()" "$SRC"
+t_contains "the shelf has an Open folder action" 'label: "Open folder"' "$WELCOME_SRC"
+t_contains "it opens the directory picker" "onClicked: root.holder.openFolderPicker()" "$WELCOME_SRC"
 t_contains "the folder picker carries its title" 'title: "Open Folder"' "$SRC"
 t_contains "a chosen folder is listed" "function openFolder(dir)" "$SRC"
 t_contains "the ready model opens its first frame" "root._settleFolderRequest" "$SRC"
@@ -1752,8 +1751,8 @@ t_contains "the holder hands the computed floor to the window" \
 t_section "the slideshow popover hangs from its own icon"
 t_contains "the icon is addressable" "id: slideBtn" "$SRC"
 t_contains "the panel maps to the button's centre" \
-  "toolbar.x + toolbarRow.x + slideBtn.x + slideBtn.width / 2" "$SRC"
-SLIDE_PANEL_BLOCK="$(awk '/id: slidePanel/ { inside = 1 } inside { print } inside && /^      }$/ { exit }' "$WINDOW")"
+  "root.toolbar.x + root.toolbarRow.x + root.slideBtn.x + root.slideBtn.width / 2" "$OVERLAYS_SRC"
+SLIDE_PANEL_BLOCK="$(awk '/id: slidePanel/ { inside = 1 } inside { print } inside && /^  }$/ { exit }' "$OVERLAYS")"
 t_not_contains "the panel no longer hugs the window's right edge" \
   "anchors.right: parent.right" "$SLIDE_PANEL_BLOCK"
 
@@ -1789,7 +1788,7 @@ t_contains "the page follows the shift only during a home fade" \
   "readonly property real pageShift: root._homeTransition" "$SRC"
 t_contains "the image stage fades with the page" \
   "opacity: 1 - root.pageShift" "$SRC"
-t_contains "the welcome fades in place" "opacity: root.pageShift" "$SRC"
+t_contains "the welcome fades in place" "opacity: root.holder.pageShift" "$WELCOME_SRC"
 t_contains "the welcome no longer slides in" "x: 0" "$SRC"
 t_not_contains "the stage no longer slides" \
   "transform: Translate { x: -root.pageShift * viewport.width }" "$SRC"
@@ -1799,13 +1798,13 @@ t_contains "a loaded picture always means the viewer page" \
   "? root.homeShift : (root.hasFile ? 0 : 1)" "$SRC"
 t_contains "a file landing snaps the shift" "root.homeShift = 0" "$SRC"
 t_contains "the welcome hides as soon as a file lands" \
-  "visible: !root.hasFile || root._homeTransition" "$SRC"
+  "visible: !root.holder.hasFile || root.holder._homeTransition" "$WELCOME_SRC"
 t_contains "the welcome page is centred when it lands" \
-  "x: (parent.width - width) / 2" "$SRC"
+  "x: (parent.width - width) / 2" "$WELCOME_SRC"
 t_contains "a short window can scroll to the folder shelf" \
-  "id: welcomePage" "$SRC"
+  "id: welcomePage" "$WELCOME_SRC"
 t_contains "the welcome page only scrolls when it must" \
-  "interactive: contentHeight > height" "$SRC"
+  "interactive: contentHeight > height" "$WELCOME_SRC"
 t_contains "the landing is deferred until the slide ends" \
   "onFinished: root._finishHome()" "$SRC"
 t_contains "the delayed end clears the picture" "function _finishHome()" "$SRC"
@@ -1868,11 +1867,11 @@ t_contains "the seekbar receives buffer progress" \
 t_contains "the seekbar paints the buffered remainder" \
   "root.bufferedRatio > root.shownRatio" "$VIDEO_SRC"
 t_contains "Ctrl+R rotates clockwise everywhere" \
-  'sequence: "Ctrl+R"' "$SRC"
+  'sequence: "Ctrl+R"' "$SHORTCUTS_SRC"
 t_contains "Ctrl+Shift+R rotates counter-clockwise everywhere" \
-  'sequence: "Ctrl+Shift+R"' "$SRC"
+  'sequence: "Ctrl+Shift+R"' "$SHORTCUTS_SRC"
 t_contains "both rotation chords share one router" \
-  "root.rotateWithShortcut(1)" "$SRC"
+  "root.holder.rotateWithShortcut(1)" "$SHORTCUTS_SRC"
 t_contains "the trim save control waits for the picker" \
   "enabled: root.canSaveTrim && !root.trimPickerBusy" "$VIDEO_SRC"
 t_contains "the trim reset control waits for the picker" \

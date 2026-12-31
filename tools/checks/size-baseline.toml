@@ -451,7 +451,7 @@ lines = 977
 
 [[file]]
 path = "src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
-lines = 6372
+lines = 5365
 
 [[file]]
 path = "src/apps/media-player/qml/MediaPlayer/VideoPlayback.qml"
@@ -771,7 +771,7 @@ lines = 924
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/static/media-player-motion.sh"
-lines = 1883
+lines = 1882
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/static/themes.py"
