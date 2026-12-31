@@ -64,12 +64,12 @@ declare -A COMPONENT_SRC_DIR=()
 declare -A COMPONENT_ROOT=()
 declare -A COMPONENT_EXECUTABLES_OF=()
 
-readonly -a DAEMON_ASSETS=(
-	shell/common/settings/catalog.jsonc
-	themes
-	default/themed
-	default/hypr/animations
-)
+# Single-source path homes from default/path-constants.conf; defaults keep a
+# standalone copied vb-native working without it.
+declare -A VB_PATHS=([COMMANDS_LEGACY]=bin [DEFAULT_HYPR]=default/hypr [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
+_vb_path_conf="$_NATIVE_SCRIPT_DIR/../default/path-constants.conf"
+if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
+readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" default/themed "${VB_PATHS[DEFAULT_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
 
 _say() {
 	printf '%s\n' "$*"
@@ -864,7 +864,7 @@ _stage_qml() {
 		done
 	fi
 
-	common_src="${COMPONENT_ROOT[$id]}/qml/Vibranium/Common"
+	common_src="${COMPONENT_ROOT[$id]}/${VB_PATHS[COMMON_QML]}"
 	if [[ ! -d "$stage/qml/Vibranium/Common" ]]; then
 		if [[ -d "$common_src" ]]; then
 			_copy_payload "$common_src" "$stage/qml/Vibranium/Common" || return 1
@@ -978,16 +978,16 @@ _stage_shell() {
 	fi
 
 	mkdir -p "$stage/scripts"
-	if [[ -d "$source_root/bin" ]]; then
+	if [[ -d "$source_root/${VB_PATHS[COMMANDS_LEGACY]}" ]]; then
 		while IFS= read -r -d '' file; do
 			name=${file##*/}
 			cp -a --reflink=auto -- "$file" "$stage/scripts/$name" || return 1
-		done < <(find "$source_root/bin" -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z)
+		done < <(find "$source_root/${VB_PATHS[COMMANDS_LEGACY]}" -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z)
 	fi
 }
 
 _stage_generation() {
-	local target=$1 gid=$2 source_root=$3 stage id
+	local target=$1 gid=$2 source_root=$3 stage id _i _d
 
 	stage="$ROOT/.staging/$gid"
 	_PARTIAL_STAGE=$stage
@@ -997,17 +997,14 @@ _stage_generation() {
 	mkdir -p "$stage/bin" "$stage/lib" "$stage/metadata"
 	: > "$stage/components"
 
-	if [[ -d "$source_root/shell/assets/icons" ]]; then
+	if [[ -d "$source_root/${VB_PATHS[SHELL_ASSETS]}/icons" ]]; then
 		mkdir -p "$stage/share/vibranium"
-		cp -a --reflink=auto -- "$source_root/shell/assets/icons" "$stage/share/vibranium/icons" ||
+		cp -a --reflink=auto -- "$source_root/${VB_PATHS[SHELL_ASSETS]}/icons" "$stage/share/vibranium/icons" ||
 			_die "cannot stage assets for $gid"
 	fi
 	if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 		mkdir -p "$stage/share/vibranium"
-		(
-			cd "$source_root" &&
-				cp -a --parents --reflink=auto -- "${DAEMON_ASSETS[@]}" "$stage/share/vibranium"
-		) || _die "cannot stage daemon assets for $gid"
+		for _i in "${!DAEMON_ASSETS[@]}"; do _d="$stage/share/vibranium/${DAEMON_INSTALL[$_i]}"; mkdir -p "${_d%/*}"; cp -a --reflink=auto -- "$source_root/${DAEMON_ASSETS[$_i]}" "$_d" || _die "cannot stage daemon assets for $gid"; done
 	fi
 
 	for id in "${COMPONENT_ORDER[@]}"; do

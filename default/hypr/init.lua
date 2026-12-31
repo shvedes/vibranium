@@ -10,7 +10,25 @@ local VIBRANIUM_ROOT = os.getenv("VIBRANIUM")
 if not VIBRANIUM_ROOT or VIBRANIUM_ROOT == "" then
   VIBRANIUM_ROOT = home .. "/.local/share/vibranium"
 end
-local VIBRANIUM = VIBRANIUM_ROOT .. "/default/hypr"
+-- Single-source path homes (default/path-constants.conf beside default/hypr).
+local function path_constant(key, fallback)
+  local file = io.open(VIBRANIUM_ROOT .. "/default/path-constants.conf", "r")
+  if not file then
+    return fallback
+  end
+  local value
+  for line in file:lines() do
+    local k, v = line:match("^%s*([%w_]+)%s*=%s*(%S+)%s*$")
+    if k == key then
+      value = v
+      break
+    end
+  end
+  file:close()
+  return value or fallback
+end
+
+local VIBRANIUM = VIBRANIUM_ROOT .. "/" .. path_constant("DEFAULT_HYPR", "default/hypr")
 local STATE = os.getenv("VIBRANIUM_STATE")
   or (os.getenv("XDG_STATE_HOME") or home .. "/.local/state") .. "/vibranium"
 local HYPR = home .. "/.config/hypr"

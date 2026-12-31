@@ -25,29 +25,47 @@ import {
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const GOLDEN = 'tests/shell/fixtures/unit-catalog/golden.json'
-const CATALOG_REL = 'shell/boot/Units.catalog.js'
-const DISCOVERY_ROOTS = Object.freeze([
-  'shell/common', 'shell/features', 'shell/services', 'shell/boot'
-])
-const GENERATED_DIRS = Object.freeze([
-  'shell/boot/generated/floor',
-  'shell/boot/generated/services',
-  'shell/boot/generated/features',
-  'shell/boot/generated/bar',
-  'shell/boot/generated/demand'
-])
 
 function fail(message) {
   throw new Error(message)
 }
 
+// Single-source path homes live in default/path-constants.conf beside shell/.
+// The fallback keeps a copied standalone generator usable without that file.
+function loadPathConstants(root) {
+  const conf = path.join(root, 'default', 'path-constants.conf')
+  const values = {}
+  if (!fs.existsSync(conf)) return values
+  for (const raw of fs.readFileSync(conf, 'utf8').split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const eq = line.indexOf('=')
+    if (eq < 1) fail(`invalid path constant in ${conf}: ${line}`)
+    values[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
+  }
+  return values
+}
+
+const PATHS = loadPathConstants(DEFAULT_ROOT)
+const SHELL_BOOT = PATHS.SHELL_BOOT || 'shell/boot'
+const CATALOG_REL = `${SHELL_BOOT}/Units.catalog.js`
+const DISCOVERY_ROOTS = Object.freeze([
+  PATHS.SHELL_COMMON || 'shell/common',
+  PATHS.SHELL_FEATURES || 'shell/features',
+  PATHS.SHELL_SERVICES || 'shell/services',
+  SHELL_BOOT
+])
+const GENERATED_DIRS = Object.freeze(
+  PROVIDERS.map((provider) => `${SHELL_BOOT}/generated/${provider}`)
+)
+
 function usage(rc = 0) {
   const text = `Usage: node shell/scripts/gen-units.mjs [options]
 
-  Discovers *.unit.json under shell/common, shell/features, shell/services and
-  shell/boot, builds the __head__-anchored chain of declarations, verifies
+  Discovers *.unit.json under ${DISCOVERY_ROOTS.slice(0, -1).join(', ')} and
+  ${DISCOVERY_ROOTS.at(-1)}, builds the __head__-anchored chain of declarations, verifies
   the golden and digest, and writes six outputs: Units.catalog.js plus one
-  handlers type for each of floor, services, features, bar and demand.
+  handlers type for each of ${PROVIDERS.join(', ')}.
 
   --root <dir>   use an isolated tree laid out like the repository
   --check        regenerate into a temporary tree and compare bytes; no writes

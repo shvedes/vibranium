@@ -11,7 +11,7 @@ lines = 1140
 
 [[file]]
 path = "bin/vb-native"
-lines = 2344
+lines = 2341
 
 [[file]]
 path = "bin/vb-pkg-install"

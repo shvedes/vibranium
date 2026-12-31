@@ -1367,8 +1367,8 @@ _BUCKET_CODEOWNERS = {
     "packaging": ["/install/", "/install.sh", "/extras/", "/applications/",
                   "/packaging/"],
     "data-defaults": ["/default/", "/config/", "/migrations/", "/data/"],
-    "commands-legacy": ["/bin/", "/awk/"],
-    "themes": ["/themes/"],
+    "commands-legacy": [f"/{ownership_mod.PATHS['COMMANDS_LEGACY']}/", "/awk/"],
+    "themes": [f"/{ownership_mod.PATHS['THEMES']}/"],
     "top-tests": ["/tests/integration/", "/tests/package/", "/tests/session/"],
     "test-infrastructure": [
         "/tools/", "/tests/shell/", "/tests/benchmarks/",
