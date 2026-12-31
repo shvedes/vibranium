@@ -85,6 +85,7 @@ RUN set -eu; \
       wayland-protocols \
       xdg-desktop-portal \
       xdg-desktop-portal-gtk \
+      xdg-terminal-exec \
       xz; do \
       attempt=$((attempt + 1)); \
       if [ "$attempt" -ge 4 ]; then \
