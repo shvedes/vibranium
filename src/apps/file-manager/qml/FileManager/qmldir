@@ -36,6 +36,8 @@ internal FileManagerDialogs FileManagerDialogs.qml
 internal FileManagerHeader FileManagerHeader.qml
 internal FileManagerNoticePile FileManagerNoticePile.qml
 internal FileManagerSidebar FileManagerSidebar.qml
+internal FileManagerDragRouting FileManagerDragRouting.qml
+internal FileManagerDragFeedback FileManagerDragFeedback.qml
 internal FileManagerSettingsDialog FileManagerSettingsDialog.qml
 internal FileManagerToolbarButton FileManagerToolbarButton.qml
 internal FileManagerToolbarSeparator FileManagerToolbarSeparator.qml
