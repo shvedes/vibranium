@@ -27,9 +27,10 @@ CHANNEL must be one of:
   <branch>        named remote branch (developer checkout/overlay only)
 
 In package mode, release and upstream only select the saved package channel;
-use 'vb-update' to build and install them. A named branch or stashed local
-edits require 'vb-dev overlay on' or 'vb-dev install' (local build) from a
-developer checkout and never change the package channel.
+use 'vb-update' to build and install them. A named branch requires
+'vb-dev overlay on' or a developer local build from a checkout and never
+changes the package channel. Uncommitted local edits must be committed or
+stashed before a checkout channel switch; old stashes do not block it.
 EOF
 }
 
@@ -115,15 +116,12 @@ _pending_clear() {
   rm -f "$VIBRANIUM_STATE/pending.json"
 }
 
-# Stashed edits are developer state, never a channel. Check both the working
-# tree and the stash list before any checkout mutation.
+# Only a dirty working tree blocks a channel switch: unrelated or old stashes
+# are developer state, not a channel, and must never dead-end a clean checkout.
 _require_clean_checkout() {
   local st
   if ! git -C "$VIBRANIUM" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     return 0
-  fi
-  if [[ -n "$(git -C "$VIBRANIUM" stash list 2>/dev/null)" ]]; then
-    die "stashed local edits are developer state, not a channel; use 'vb-dev overlay on' or 'vb-dev install' (local build)"
   fi
   CURRENT=""
   IFS= read -r CURRENT < <(git -C "$VIBRANIUM" branch --show-current) || true
@@ -132,7 +130,7 @@ _require_clean_checkout() {
   [[ -z "$CURRENT" ]] && return 0
   mapfile -t _st < <(git -C "$VIBRANIUM" status --porcelain)
   if ((${#_st[@]} > 0)); then
-    die "uncommitted local edits are developer state, not a channel; commit them, or use 'vb-dev overlay on' or 'vb-dev install' (local build)"
+    die "you have unsaved changes. Commit them first or stash them with: git stash"
   fi
 }
 
@@ -142,12 +140,8 @@ if vb::channel::is_package_mode; then
   if [[ "$CHANNEL" != release && "$CHANNEL" != upstream ]]; then
     die "$(vb::channel::developer_message "$CHANNEL")"
   fi
-  # A local checkout with stashed edits must not be silently reinterpreted as
-  # a package channel either.
-  if [[ -n "${VIBRANIUM:-}" ]]; then
-    if [[ -n "$(git -C "$VIBRANIUM" stash list 2>/dev/null)" ]]; then
-      die "stashed local edits in $VIBRANIUM are developer state; use 'vb-dev overlay on' or 'vb-dev install' (local build)"
-    fi
+  if vb::channel::overlay_active; then
+    die "developer overlay is active; run 'vb-dev overlay off' before changing the package channel"
   fi
   vb::channel::save "$CHANNEL" || die "failed to save package channel"
   rm -f "$VIBRANIUM_STATE/update.available" 2>/dev/null || true

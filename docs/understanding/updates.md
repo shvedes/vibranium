@@ -39,12 +39,13 @@ locally from the selected source and installs only Vibranium packages:
    activation configuration, invalidate the old per-user QML cache, and
    remove `$VIBRANIUM_STATE/update.available`.
 
-`vb-update` delegates here automatically when package mode is active. The
-`vb-pkg-install` and `vb-pkg-update` commands are fenced in package mode
-because they rely on `pacman -Sy` / targeted installs; **Update system** uses
-`vb-update-system` (full `pacman -Syu`, with `--aur`/`--both` for AUR), and
-**Update Vibranium** uses only the single transaction above. `--help` remains
-available on the fenced commands.
+`vb-update` delegates here automatically when package mode is active.
+`vb-pkg-install` and `vb-pkg-update` stay available for the menu actions and
+use full `pacman -Syu --needed` (or `yay -Syu`) transactions in package mode
+so installing or updating selected packages never performs a partial
+upgrade; **Update system** runs that full-system action through
+`vb-pkg-update` (`vb-update-system` is a compatibility alias), while
+**Update Vibranium** uses only the single transaction above.
 
 ### Compatibility
 
@@ -165,10 +166,10 @@ to a repo/AUR metadata query and never blocks boot.
 `release` and `upstream` are the only package channels. In package mode
 `vb-dev-switch-channel release|upstream` only records the choice in
 `$VIBRANIUM_STATE/package-channel`; run `vb-update` to build and install it.
-`vb-dev-switch-channel <branch>` is refused in package mode, and stashed or
-uncommitted local edits are refused as channel state in both modes: both
-require [`vb-dev` overlay or a local build](developer-workflow.md). A branch
-or stashed value found in `package-channel` is rejected by
+`vb-dev-switch-channel <branch>` is refused in package mode, and
+uncommitted local edits in a checkout block switching (old stash entries do
+not): branch work requires [`vb-dev` overlay or a local build](developer-workflow.md).
+A branch value found in `package-channel` is rejected by
 `vb-update`, `vb-update-packages` and `vb-update-fetch` rather than being
 built into packages; `vb-update-fetch` resets an invalid saved channel to
 `release`.

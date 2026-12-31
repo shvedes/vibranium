@@ -14,17 +14,21 @@ policy in `src/commands/vb-lib-channel`:
 * in package mode, `vb-dev-switch-channel release|upstream` writes
   `$VIBRANIUM_STATE/package-channel`; `vb-update` builds and installs it;
 * a named branch (`vb-dev-switch-channel <branch>`) is refused in package
-  mode, with guidance to `vb-dev overlay on` or `vb-dev install`;
-* stashed or uncommitted local edits are developer state, never a channel, and
-  are refused by channel switching in either mode;
+  mode, with guidance to `vb-dev overlay on` or a developer local build;
+* uncommitted local edits in a checkout block channel switching (commit or
+  stash first); an old or unrelated stash entry is developer state but does
+  not block switching;
 * `vb-update` / `vb-update-packages` refuse a branch argument or a branch
   saved in `package-channel` before building or calling sudo. A developer
   local build (`vb-dev install`) uses the same PKGBUILDs without saving a
   package channel.
 
-Package-mode `vb-pkg-install` and `vb-pkg-update` are fenced because they use
-`pacman -Sy` / targeted installs. Use `vb-update` for Update Vibranium and
-`vb-update-system` (full `pacman -Syu`) for Update system.
+In package mode `vb-pkg-install` and `vb-pkg-update` keep their menu and
+installation features but use a full `pacman -Syu --needed` (or `yay -Syu`)
+transaction, so they never cause a partial upgrade. `vb-update-system` is a
+compatibility alias for `vb-pkg-update`, which remains the owner of the
+Update system flow (result window, hooks, counts refresh, restart prompt).
+Use `vb-update` for Update Vibranium; Update system stays a separate action.
 
 ## Modes
 
@@ -38,7 +42,11 @@ into that private state; the live desktop settings, session bus and
 generation/package roots are not used. `--print-env` prints the exact
 environment for inspection; `-- COMMAND` executes a command in that
 environment instead of the app binary. `VIBRANIUM`, `QS_CONFIG_PATH` and
-`QML_IMPORT_PATH` point at the checkout.
+`QML_IMPORT_PATH` point at the checkout (`QML_IMPORT_PATH` lists
+`src/ui-kit`, the root containing the `Vibranium` namespace). The private
+runtime directory is mode 0700 and a relative `WAYLAND_DISPLAY` is resolved
+to the absolute host socket path. If the isolated environment cannot be
+built, `run`/`session` fail closed instead of falling back to live data.
 
 ### `vb-dev session`
 
@@ -66,13 +74,22 @@ reset `ExecStart=` to the developer binary and point `VIBRANIUM`,
   `VIBRANIUM_STATE` there so the live settings store is untouched.
 * **`--live-data`:** uses the live settings store instead, but refuses when
   the checkout contains any migration basename not yet applied in
-  `$VIBRANIUM_STATE/migrations/`. Such unreleased migrations could alter live
-  data; migrate them in a disposable copy or omit `--live-data`.
-* **Durable 3-strike removal:** `vb-dev overlay strike <component>` records
-  failed starts in `$VIBRANIUM_STATE/dev-overlay/strikes.json` (surviving
-  reboots). On the third strike for an active component, its managed drop-ins
-  are removed, a recovery note is written, and the package runtime is left
-  intact. Systemd's `StartLimitBurst=3` mirrors this for start failures.
+  `$VIBRANIUM_STATE/migrations/`. The same guard covers `overlay on`,
+  `run` and `session`. Such unreleased migrations could alter live data;
+  migrate them in a disposable copy or omit `--live-data`.
+* **Durable 3-strike removal:** the managed drop-in runs
+  `ExecStopPost=... overlay strike <component> --unit <unit>` after a failed
+  service exit, recording strikes in `$VIBRANIUM_STATE/dev-overlay/strikes.json`
+  (surviving reboots). On the third strike for an active component, its
+  managed drop-ins are removed, a recovery note is written, and the package
+  runtime is left intact. `StartLimitBurst=3`/`StartLimitIntervalSec=120`
+  live under `[Unit]` and mirror this for start failures.
+* **`--restart`:** after writing the drop-ins, `vb-dev overlay on --restart`
+  restarts the affected user units; otherwise it prints that a restart is
+  required to apply them.
+* The copied settings directory carries `.vb-dev-overlay-state` pointing at
+  the live overlay state, so updates started from an overlaid shell still
+  detect the active overlay and refuse to change the package channel.
 * **`overlay off`** removes only drop-ins carrying the
   `# Managed by vb-dev overlay` marker and resets overlay state; it is
   idempotent and never deletes user-owned drop-ins. While an overlay is

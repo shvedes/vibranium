@@ -27,10 +27,13 @@ code to `sudo bash`.
    with one password prompt. Refuse if the transaction would touch another
    package or the system versions do not match; offer `Update system`
    instead. Never refresh system repos or perform a partial upgrade.
-3. **`Update system` stays full `-Syu`.** `vb-pkg-update` and `vb-pkg-install`
-   are fenced/removed in package mode so the two update actions cannot be
-   confused. `release`/`upstream` map to package channels; branch/stashed
-   developer state uses the developer overlay or local build.
+3. **`Update system` stays full `-Syu`.** `vb-pkg-update` remains the Update
+   system flow; in package mode it and `vb-pkg-install` use full
+   `pacman -Syu --needed` (or `yay -Syu`) transactions instead of partial
+   refreshes/targeted installs, so the menu features survive without partial
+   upgrades. `vb-update-system` is a compatibility alias for `vb-pkg-update`.
+   `release`/`upstream` map to package channels; branch/stashed developer
+   state uses the developer overlay or local build.
 4. **Fetch/timer contract.** Replace the git-based `vb-update-fetch` timer
    contract and the `8.8.8.8` ping loop with bounded metadata/version checks
    that do not block boot; `vibranium-update.service` must not retry
@@ -61,8 +64,9 @@ code to `sudo bash`.
   build and install it. Named branches and stashed/uncommitted local edits
   are refused as channel state and require `vb-dev overlay on` or
   `vb-dev install` (local build).
-- `vb-pkg-update` and `vb-pkg-install` are fenced in package mode
-  (`--help` remains available); `Update system` is full `-Syu`.
+- `vb-pkg-update` and `vb-pkg-install` stay available in package mode and use
+  full `pacman -Syu --needed` (or `yay -Syu`) transactions; `Update system`
+  stays full `-Syu` through `vb-pkg-update` (`vb-update-system` alias).
 - `vb-dev` (thin wrapper over `tools/ci/run`) owns `run <app>`, `session`,
   `overlay on/off/status/strike`, `test` and `install`, with copied settings
   by default, a `--live-data` guard against unreleased migrations, and a

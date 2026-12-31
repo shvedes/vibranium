@@ -44,8 +44,10 @@ cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium"
 mkdir -p "$state_dir" "$cache_dir"
 channel_file="$(vb::channel::file)"
 if [[ -z "$channel" && -r "$channel_file" ]]; then
-  if ! channel="$(vb::channel::resolve)"; then
-    die "saved package channel is not a package channel; remove $channel_file or use 'vb-dev overlay on' / 'vb-dev install' for developer state"
+  if [[ "${VB_DEV_LOCAL_BUILD:-0}" != 1 ]]; then
+    if ! channel="$(vb::channel::resolve)"; then
+      die "saved package channel is developer state; remove or reset $channel_file to release/upstream before updating packages"
+    fi
   fi
 fi
 [[ -n "$channel" ]] || channel="${VB_PACKAGE_CHANNEL:-release}"
@@ -63,9 +65,8 @@ trap 'flock -u "$vb_update_lock" 2>/dev/null || true' EXIT
 
 # A developer overlay owns the installed systemd units until it is turned
 # off. Package updates must not clobber it silently.
-overlay_state="$state_dir/dev-overlay/state.json"
-if [[ -f "$overlay_state" ]] && grep -q '"active"[[:space:]]*:[[:space:]]*true' "$overlay_state" 2>/dev/null; then
-  die "developer overlay is active ($overlay_state); run 'vb-dev overlay off' before updating packages"
+if vb::channel::overlay_active; then
+  die "developer overlay is active; run 'vb-dev overlay off' before updating packages"
 fi
 
 if declare -F vb::all_busy >/dev/null 2>&1; then

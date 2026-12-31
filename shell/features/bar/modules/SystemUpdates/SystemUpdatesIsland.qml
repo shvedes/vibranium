@@ -586,7 +586,7 @@ Item {
           Notice {
             width: parent.width
             tone: "warning"
-            message: "Partial upgrades are not supported by Arch Linux."
+            message: "Partial upgrades are not supported on Arch: updating selected packages also syncs and upgrades the whole system."
           }
 
           DropdownButton {

@@ -96,11 +96,12 @@ _perform_update() {
     for entry in "${PKG_LIST[@]}"; do
       names+=("${entry%% *}")
     done
-    if [[ "$BOTH_MODE" == true ]]; then
-      # yay resolves repo and AUR names in one run.
-      yes | yay -S --needed --noconfirm --sudoloop "${names[@]}"
-    elif [[ "$AUR_MODE" == true ]]; then
-      yes | yay -S --needed --noconfirm --sudoloop "${names[@]}"
+    if [[ "$BOTH_MODE" == true || "$AUR_MODE" == true ]]; then
+      # yay -Syu syncs and upgrades the whole system in one pass, avoiding a
+      # partial upgrade even when the user picked a single AUR package.
+      yes | yay -Syu --needed --noconfirm --sudoloop "${names[@]}"
+    elif $PACKAGE_MODE; then
+      sudo pacman -Syu --needed --noconfirm "${names[@]}"
     else
       sudo pacman -S --needed --noconfirm "${names[@]}"
     fi
@@ -108,10 +109,13 @@ _perform_update() {
   fi
 
   if [[ "$BOTH_MODE" == true ]]; then
-    # yay -Su upgrades repos and AUR together in a single pass.
-    yes | yay -Su --needed --noconfirm --sudoloop
+    # yay -Syu upgrades repos and AUR together in a single pass.
+    yes | yay -Syu --needed --noconfirm --sudoloop
   elif [[ "$AUR_MODE" == true ]]; then
     yes | yay -Sua --noconfirm --sudoloop
+  elif $PACKAGE_MODE; then
+    # Full -Syu: never a partial upgrade in package mode.
+    sudo pacman -Syu --noconfirm
   else
     sudo pacman -Su --noconfirm
   fi
@@ -138,23 +142,13 @@ _check_important() {
 # in a terminal window. Help is answered before the terminal check, and the
 # relaunched process carries a guard so a second headless environment stops
 # with an error instead of spawning another terminal window.
-# Package mode (decision 0012 §3): -Sy / targeted installs belong to Update
-# system, never to the Vibranium update action. Fence before any terminal
-# relaunch; --help remains available for diagnostics.
-_case_args=" $* "
-case "$_case_args" in
-  *" --help "*|*" -h "*) ;;
-  *)
-    # shellcheck source=/dev/null
-    if source vb-lib-channel 2>/dev/null || source "$(dirname "$0")/vb-lib-channel"; then
-      if vb::channel::is_package_mode; then
-        log Error "vb-pkg-update is fenced in package mode because it uses 'pacman -Sy'."
-        log Error "Use 'vb-update' for Update Vibranium, or 'pacman -Syu' for Update system."
-        exit 1
-      fi
-    fi
-    ;;
-esac
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
+PACKAGE_MODE=false
+vb::channel::is_package_mode && PACKAGE_MODE=true
 
 _no_terminal=false
 for _arg in "$@"; do
@@ -262,9 +256,11 @@ fi
 term::disable_input
 
 # The selected update transaction follows this independent official metadata
-# synchronization. AUR-only and combined modes still use pacman for this
-# shared prerequisite.
-sudo pacman -Sy
+# synchronization unless the full -Syu transaction below already owns it
+# (package mode, including --both). Checkout and AUR-only paths keep it.
+if ! $PACKAGE_MODE || [[ "$AUR_MODE" == true ]]; then
+  sudo pacman -Sy
+fi
 
 # Specific targets were passed on the command line - skip the scan and
 # install exactly those. Otherwise check what is available to update.
