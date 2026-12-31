@@ -1,0 +1,93 @@
+#!/bin/bash
+# Single authoritative channel policy shared by package updates, background
+# checks and developer branch switching (decision 0012, issue #35 §3.4/§3.5).
+#
+# release / upstream are the only package channels. Named branches and stashed
+# local edits belong to the developer overlay or a local build; they never
+# select or persist a package channel.
+set -uo pipefail
+
+vb::channel::state_dir() {
+  printf '%s\n' "${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+}
+
+vb::channel::is_package_mode() {
+  if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]]; then
+    return 0
+  fi
+  if command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+vb::channel::file() {
+  printf '%s/package-channel\n' "$(vb::channel::state_dir)"
+}
+
+vb::channel::is_package_channel() {
+  case "${1:-}" in
+    release | upstream) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# One-line guidance for developer-only channel state.
+vb::channel::developer_message() {
+  local channel=${1:-<branch>}
+  printf '%s' "channel '$channel' is a developer state, not a package channel; use 'vb-dev overlay on' or 'vb-dev install' (local build) from a developer checkout"
+}
+
+# Read the saved package channel. An absent, empty or non-package value never
+# selects a package channel: return 0 with "release" as the default and print
+# the rejected value on stderr when it must be reported by the caller.
+vb::channel::saved() {
+  local file value=""
+  file="$(vb::channel::file)"
+  if [[ -r "$file" ]]; then
+    IFS= read -r value < "$file" || true
+    value="$(printf '%s' "$value" | tr -d '[:space:]')"
+  fi
+  if [[ -z "$value" ]]; then
+    printf 'release\n'
+    return 0
+  fi
+  if ! vb::channel::is_package_channel "$value"; then
+    printf 'vb-lib-channel: invalid saved package channel %q (expected release or upstream)\n' "$value" >&2
+    printf 'release\n'
+    return 1
+  fi
+  printf '%s\n' "$value"
+}
+
+# Resolve the effective package channel: explicit argument wins, then saved
+# state, then release. Any non-package channel is an error so a named branch
+# can never silently become a package channel.
+vb::channel::resolve() {
+  local explicit=${1:-} saved="" status=0
+  if [[ -n "$explicit" ]]; then
+    if ! vb::channel::is_package_channel "$explicit"; then
+      printf '%s\n' "$(vb::channel::developer_message "$explicit")" >&2
+      return 1
+    fi
+    printf '%s\n' "$explicit"
+    return 0
+  fi
+  saved="$(vb::channel::saved)" || status=$?
+  if ((status != 0)); then
+    printf '%s\n' "$(vb::channel::developer_message "$(tr -d '[:space:]' < "$(vb::channel::file)" 2>/dev/null || true)")" >&2
+    return 1
+  fi
+  printf '%s\n' "$saved"
+}
+
+vb::channel::save() {
+  local channel=$1 file tmp state_dir
+  vb::channel::is_package_channel "$channel" || return 1
+  state_dir="$(vb::channel::state_dir)"
+  file="$(vb::channel::file)"
+  mkdir -p "$state_dir"
+  tmp="$file.$$"
+  printf '%s\n' "$channel" > "$tmp"
+  mv -f "$tmp" "$file"
+}

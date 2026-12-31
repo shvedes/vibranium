@@ -138,6 +138,24 @@ _check_important() {
 # in a terminal window. Help is answered before the terminal check, and the
 # relaunched process carries a guard so a second headless environment stops
 # with an error instead of spawning another terminal window.
+# Package mode (decision 0012 §3): -Sy / targeted installs belong to Update
+# system, never to the Vibranium update action. Fence before any terminal
+# relaunch; --help remains available for diagnostics.
+_case_args=" $* "
+case "$_case_args" in
+  *" --help "*|*" -h "*) ;;
+  *)
+    # shellcheck source=/dev/null
+    if source vb-lib-channel 2>/dev/null || source "$(dirname "$0")/vb-lib-channel"; then
+      if vb::channel::is_package_mode; then
+        log Error "vb-pkg-update is fenced in package mode because it uses 'pacman -Sy'."
+        log Error "Use 'vb-update' for Update Vibranium, or 'pacman -Syu' for Update system."
+        exit 1
+      fi
+    fi
+    ;;
+esac
+
 _no_terminal=false
 for _arg in "$@"; do
   case "$_arg" in

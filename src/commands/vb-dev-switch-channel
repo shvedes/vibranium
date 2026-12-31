@@ -1,7 +1,14 @@
 #!/bin/bash
-
+# Channel switching with one authoritative policy (decision 0012, issue #35
+# §3.4/§3.5): release and upstream are package channels; named branches and
+# stashed local edits belong to the developer overlay or a local build.
 source vb-lib-cli
 source vb-lib-core
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
 
 VERBOSE=${VERBOSE:-false}
 
@@ -15,9 +22,14 @@ Switch the Vibranium update channel to CHANNEL.
 
 CHANNEL must be one of:
 
-  release         detach HEAD to the latest release tag
-  upstream        switch to the upstream branch
-  <branch>        switch to the named remote branch
+  release         latest release tag (package channel)
+  upstream        latest upstream state (package channel)
+  <branch>        named remote branch (developer checkout/overlay only)
+
+In package mode, release and upstream only select the saved package channel;
+use 'vb-update' to build and install them. A named branch or stashed local
+edits require 'vb-dev overlay on' or 'vb-dev install' (local build) from a
+developer checkout and never change the package channel.
 EOF
 }
 
@@ -58,7 +70,7 @@ fi
 
 case "$CHANNEL" in
   release | upstream) ;;
-  *" "* | "")
+  *" "*) 
     log Error "Invalid channel: $CHANNEL"
     log Error "Try '${0##*/} --help' for more information."
     exit 1
@@ -77,7 +89,7 @@ notify() {
   fi
 }
 
-# die converts a failed Git mutation into a user-visible notification when
+# die converts a failed channel mutation into a user-visible notification when
 # stdout is noninteractive, then gives the caller a nonzero status.
 die() {
   log Error "$*"
@@ -103,8 +115,50 @@ _pending_clear() {
   rm -f "$VIBRANIUM_STATE/pending.json"
 }
 
-# Switching is a checkout mutation. Hold the same checkout/native locks as
-# vb-update so a channel switch cannot interleave with a merge or install.
+# Stashed edits are developer state, never a channel. Check both the working
+# tree and the stash list before any checkout mutation.
+_require_clean_checkout() {
+  local st
+  if ! git -C "$VIBRANIUM" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -n "$(git -C "$VIBRANIUM" stash list 2>/dev/null)" ]]; then
+    die "stashed local edits are developer state, not a channel; use 'vb-dev overlay on' or 'vb-dev install' (local build)"
+  fi
+  CURRENT=""
+  IFS= read -r CURRENT < <(git -C "$VIBRANIUM" branch --show-current) || true
+  # A detached HEAD (release) skips the dirty check so untracked files do not
+  # block switching from a read-only checkout.
+  [[ -z "$CURRENT" ]] && return 0
+  mapfile -t _st < <(git -C "$VIBRANIUM" status --porcelain)
+  if ((${#_st[@]} > 0)); then
+    die "uncommitted local edits are developer state, not a channel; commit them, or use 'vb-dev overlay on' or 'vb-dev install' (local build)"
+  fi
+}
+
+# Package mode: the installed packages own the runtime. release/upstream only
+# update the saved package channel; named branches are refused entirely.
+if vb::channel::is_package_mode; then
+  if [[ "$CHANNEL" != release && "$CHANNEL" != upstream ]]; then
+    die "$(vb::channel::developer_message "$CHANNEL")"
+  fi
+  # A local checkout with stashed edits must not be silently reinterpreted as
+  # a package channel either.
+  if [[ -n "${VIBRANIUM:-}" ]]; then
+    if [[ -n "$(git -C "$VIBRANIUM" stash list 2>/dev/null)" ]]; then
+      die "stashed local edits in $VIBRANIUM are developer state; use 'vb-dev overlay on' or 'vb-dev install' (local build)"
+    fi
+  fi
+  vb::channel::save "$CHANNEL" || die "failed to save package channel"
+  rm -f "$VIBRANIUM_STATE/update.available" 2>/dev/null || true
+  log Info "Package channel set to $CHANNEL"
+  echo "Package channel set to $CHANNEL. Run 'vb-update' to build and install it."
+  notify "" "Package channel set to $CHANNEL"
+  exit 0
+fi
+
+# Checkout mode: git channel switch + native reconcile. This is a developer
+# checkout/local build, so it never writes the package channel.
 if ! vb::lock_update; then
   die "another update is already running for this checkout"
 fi
@@ -113,31 +167,7 @@ if ! vb::lock_native; then
 fi
 trap '_release_locks' EXIT
 
-# An empty branch name is treated as detached state. A failed git query can
-# also produce an empty result, so the dirty-worktree check is skipped in
-# either case.
-CURRENT=""
-IFS= read -r CURRENT < <(git -C "$VIBRANIUM" branch --show-current) || true
-
-# Skip dirty check when detached (release) so untracked files don't
-# block switching from a read-only checkout.
-if [[ -n "$CURRENT" ]]; then
-  # Porcelain output is captured as an array because each status record is one
-  # element; the count detects any tracked, staged, or untracked change without
-  # parsing filenames. Process-substitution failure can leave _st empty,
-  # which this code treats as a clean worktree.
-  mapfile -t _st < <(git -C "$VIBRANIUM" status --porcelain)
-  CHANGES=${#_st[@]}
-
-  if ((CHANGES > 0)); then
-    MSG="you have unsaved changes. Commit them first or stash them with: git stash"
-    log Error "$MSG"
-    if [[ ! -t 2 ]]; then
-      notify-send -r 4 -a "Vibranium" -u critical -t 7000 "Vibranium" "$MSG"
-    fi
-    exit 1
-  fi
-fi
+_require_clean_checkout
 
 case "$CHANNEL" in
   release)

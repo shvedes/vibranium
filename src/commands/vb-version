@@ -33,7 +33,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+# shellcheck source=/dev/null
+if source vb-lib-channel 2>/dev/null || source "$(dirname "$0")/vb-lib-channel"; then
+  vb_pkg_mode=false
+  vb::channel::is_package_mode && vb_pkg_mode=true
+else
+  vb_pkg_mode=false
+fi
+if $vb_pkg_mode; then
   version=""
   if command -v pacman >/dev/null 2>&1; then
     version="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//')"
