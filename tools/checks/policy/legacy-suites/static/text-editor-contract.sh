@@ -29,6 +29,9 @@ DIALOGS="$EDITOR/TextEditorDialogs.qml"
 SHORTCUTS="$EDITOR/TextEditorShortcuts.qml"
 ACTIONS="$EDITOR/TextEditorViewSettings.qml"
 PAINT="$EDITOR/TextEditorCanvasPaint.qml"
+VIMKEYS="$EDITOR/TextEditorVimKeys.qml"
+MUTATION="$EDITOR/TextEditorMutation.qml"
+KEYS="$EDITOR/TextEditorKeys.js"
 BACKEND_QML="$EDITOR/TextEditorBackend.qml"
 NATIVE="$VIBRANIUM_DIR/src/apps/text-editor"
 MODEL="$EDITOR/TextEditorModel.mjs"
@@ -48,11 +51,11 @@ t_contains "it declares the text editor module" "module TextEditor" "$(<"$QMLDIR
 
 DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" { print $1 }' "$QMLDIR" | LC_ALL=C sort | paste -sd' ' -)"
 t_eq "the qmldir declares the controller, surface, window and shims" \
-  "AppWindow Icons Paths ShellState TextEditorAppMenu TextEditorBackend TextEditorCanvasPaint TextEditorController TextEditorDialogs TextEditorFindBar TextEditorPipeline TextEditorSettingsPanel TextEditorShortcuts TextEditorStatusBar TextEditorSurface TextEditorTopBar TextEditorViewSettings TextEditorWindow VirtualTextEdit" "$DECLARED"
+  "AppWindow Icons Paths ShellState TextEditorAppMenu TextEditorBackend TextEditorCanvasPaint TextEditorController TextEditorDialogs TextEditorFindBar TextEditorMutation TextEditorPipeline TextEditorSettingsPanel TextEditorShortcuts TextEditorStatusBar TextEditorSurface TextEditorTopBar TextEditorViewSettings TextEditorVimKeys TextEditorWindow VirtualTextEdit" "$DECLARED"
 t_eq "every entry is version 1.0" "0" \
   "$(awk '$1 == "singleton" && $3 != "1.0" { n++ } $1 != "singleton" && $1 != "internal" && NF && $1 != "module" && $2 != "1.0" { n++ } END { print n + 0 }' "$QMLDIR")"
 
-for file in AppWindow TextEditorAppMenu TextEditorBackend TextEditorCanvasPaint TextEditorController TextEditorDialogs TextEditorFindBar TextEditorPipeline TextEditorSettingsPanel TextEditorShortcuts TextEditorStatusBar TextEditorSurface TextEditorTopBar TextEditorViewSettings TextEditorWindow VirtualTextEdit; do
+for file in AppWindow TextEditorAppMenu TextEditorBackend TextEditorCanvasPaint TextEditorController TextEditorDialogs TextEditorFindBar TextEditorMutation TextEditorPipeline TextEditorSettingsPanel TextEditorShortcuts TextEditorStatusBar TextEditorSurface TextEditorTopBar TextEditorViewSettings TextEditorVimKeys TextEditorWindow VirtualTextEdit; do
   t_file "$file.qml exists" "$EDITOR/$file.qml"
 done
 t_eq "the shims and the service client are the four singletons" \
@@ -156,7 +159,7 @@ t_contains "settings lists Vim" 'settingLabel: "Vim mode"' "$(<"$SETTINGS")"
 t_contains "tabs are spaces by default" "property bool tabsAsSpaces: true" "$(<"$WINDOW")"
 t_contains "tab replacement is a settings row" 'settingId: "tabsAsSpaces"' "$(<"$SETTINGS")"
 t_contains "tab replacement is labelled" 'settingLabel: "Replace tabs with spaces"' "$(<"$SETTINGS")"
-t_contains "a literal tab is inserted when replacement is off" 'root.tabsAsSpaces ? "  " : "\t"' "$(<"$WINDOW")"
+t_contains "a literal tab is inserted when replacement is off" 'editor.insert(editor.cursorPosition, root.host.tabsAsSpaces ? "  " : "\t")' "$(<"$VIMKEYS")"
 t_contains "tab indicators are opt-in" "property bool tabIndicators: false" "$(<"$WINDOW")"
 t_contains "tab indicators are a settings row" 'settingId: "tabIndicators"' "$(<"$SETTINGS")"
 t_contains "tab indicators are labelled" 'settingLabel: "Indicate tabs"' "$(<"$SETTINGS")"
@@ -167,8 +170,8 @@ t_contains "gutter numbers pin to the moving edge" "x: parent.width - width" "$(
 t_contains "auto indent is on by default" "property bool autoIndent: true" "$(<"$WINDOW")"
 t_contains "auto indent is a settings row" 'settingId: "autoIndent"' "$(<"$SETTINGS")"
 t_contains "auto indent is labelled" 'settingLabel: "Auto indent"' "$(<"$SETTINGS")"
-t_contains "enter copies the previous line indent" 'root._replaceRange(from, end, "\n" + indent,' "$(<"$WINDOW")"
-t_contains "auto indent can be switched off" 'if (!root.autoIndent) return false' "$(<"$WINDOW")"
+t_contains "enter copies the previous line indent" 'root._replaceRange(from, end, "\n" + indent,' "$(<"$VIMKEYS")"
+t_contains "auto indent can be switched off" 'if (!root.host.autoIndent) return false' "$(<"$VIMKEYS")"
 t_contains "the settings card exists" 'objectName: "textEditorSettings"' "$(<"$SETTINGS")"
 t_contains "settings toggles dispatch to the view functions" "function toggleSetting(id)" "$(<"$WINDOW")"
 t_contains "settings use the shared card" "SettingsCard {" "$(<"$SETTINGS")"
@@ -325,10 +328,10 @@ t_contains "invalid commands flash in the status bar" "function flashStatus(text
 t_contains "the flash lasts three seconds" "interval: 3000" "$(<"$WINDOW")"
 t_contains "the command line edits words" 'key == QLatin1String("C-w") || key == QLatin1String("C-d")' "$(<"$VIM_KEYS")"
 t_contains "Backspace edits the command line" "command.remove(at - 1, 1)" "$(<"$VIM_KEYS")"
-t_contains "Ctrl+Shift+V pastes the system clipboard" "if (shift) root._pasteClipboard()" "$(<"$WINDOW")"
-t_contains "plain Ctrl+V is swallowed" "if (ctrl && event.key === Qt.Key_V)" "$(<"$WINDOW")"
+t_contains "Ctrl+Shift+V pastes the system clipboard" 'return { handled: true, key: "", paste: mods.shift }' "$(<"$KEYS")"
+t_contains "plain Ctrl+V is swallowed" 'if (mods.ctrl && key === qt.Key_V)' "$(<"$KEYS")"
 t_contains "the clipboard read is native" "vbTextEditor.clipboardText" "$(<"$WINDOW")"
-t_contains "command-mode paste stays on the command line" "root.vimState.mode === \"command\"" "$(<"$WINDOW")"
+t_contains "command-mode paste stays on the command line" 'root.host.vimState.mode !== "command"' "$(<"$VIMKEYS")"
 t_eq "the old floating command bar is gone" "0" "$(grep -c 'objectName: "textEditorVimCommand"' "$WINDOW")"
 t_contains "command mode forces the status bar open" "root.showStatusBar || root.vimCommandMode" "$(<"$WINDOW")"
 t_contains "command mode leaves focus mode" "root.focusMode = false" "$(<"$WINDOW")"
@@ -370,7 +373,7 @@ t_contains "replace all records one transaction" "spanStart, removed, outcome->j
 t_contains "undo journals are bounded in memory" "history::MemoryBudget" "$(<"$SERVICE")"
 t_contains "a large document's history has a budget" "MemoryBudget = 16000000" "$(<"$NATIVE/src/history.h")"
 t_contains "go to line" "function goToLine()" "$(<"$FINDBAR")"
-t_contains "tab indents with the configured unit" 'editor.insert(editor.cursorPosition, root.tabsAsSpaces ? "  " : "\t")' "$(<"$WINDOW")"
+t_contains "tab indents with the configured unit" 'editor.insert(editor.cursorPosition, root.host.tabsAsSpaces ? "  " : "\t")' "$(<"$VIMKEYS")"
 t_contains "undo" "function undo()" "$(<"$WINDOW")"
 t_contains "redo" "function redo()" "$(<"$WINDOW")"
 t_contains "zoom in and out share the model ladder" "Model.stepFontSize(root.host.fontSize, direction)" "$(<"$ACTIONS")"
@@ -398,7 +401,7 @@ t_contains "the settings expose scrolloff" 'objectName: "textEditorScrolloffRow"
 t_contains "the settings expose undo depth" 'objectName: "textEditorUndoRow"' "$(<"$SETTINGS")"
 t_contains "pending keys are in the status bar" 'objectName: "textEditorVimPending"' "$(<"$STATUSBAR")"
 t_contains "scrolloff is vertical only" "const horizontalPad = 20" "$(<"$PAINT")"
-t_contains "yanks announce themselves to the clipboard" "result.clipboard" "$(<"$WINDOW")"
+t_contains "yanks announce themselves to the clipboard" "result.clipboard" "$(<"$MUTATION")"
 t_contains "tab documents keep their own viewport" "scrollY: view.contentY" "$(<"$WINDOW")"
 t_contains "opening a file already in a tab activates it" "return root._activateTab(existing)" "$(<"$WINDOW")"
 t_contains "a dirty tab guards its close" 'root.pendingAction = "closeTab"' "$(<"$WINDOW")"
@@ -435,12 +438,12 @@ t_not_contains "the window no longer spawns a Node analysis process" \
 t_eq "the window spawns no Node at all" "0" "$(grep -c 'command: \["node"' "$WINDOW")"
 t_eq "the three per-keystroke status scans are gone" "0" "$(grep -c 'Model\.\(lineStarts\|utf8Size\|wordCount\)(editor.text)' "$WINDOW")"
 t_eq "the find shortcut yields to Vim page motion" "1" "$(grep -c 'root.host.shortcutsEnabled && !root.host.vimActive' "$SHORTCUTS")"
-t_contains "paste goes through the mutation pipeline" 'kind: "paste"' "$(<"$WINDOW")"
+t_contains "paste goes through the mutation pipeline" 'kind: "paste"' "$(<"$VIMKEYS")"
 t_contains "visual paste replaces the selected range" "pasteSystemText" "$(<"$SERVICE")"
-t_contains "save-and-quit waits for the write" "root._closeAfterSave = true" "$(<"$WINDOW")"
+t_contains "save-and-quit waits for the write" "root.host._closeAfterSave = true" "$(<"$VIMKEYS")"
 t_eq "Vim state is replaced, never field-mutated" "0" "$(grep -c 'root\.vimState\.cursor *=' "$WINDOW")"
-t_contains "the frontend cursor syncs into the Vim engine" "hasCursor" "$(<"$WINDOW")"
-t_contains "Vim set commands reuse settings toggles" "if (name === \"wrap\" && root.wordWrap !== value) root.toggleWordWrap()" "$(<"$WINDOW")"
+t_contains "the frontend cursor syncs into the Vim engine" "hasCursor" "$(<"$VIMKEYS")"
+t_contains "Vim set commands reuse settings toggles" 'if (name === "wrap" && root.host.wordWrap !== value) root.host.toggleWordWrap()' "$(<"$VIMKEYS")"
 t_contains "the close guard is keyboard complete" 'onActivated: root.host.confirmSave()' "$(<"$SHORTCUTS")"
 t_contains "focus mode has a Shortcut" 'sequence: "F11"' "$(<"$SHORTCUTS")"
 t_contains "the open filter reaches source files" '"*.py", "*.js", "*.mjs"' "$(<"$WINDOW")"
@@ -542,7 +545,8 @@ if [[ -x $QMLLINT_BIN ]]; then
   TE_LINT_OUT="$TE_LINT_DIR/qmllint.txt"
   TE_LINT_RC=0
   "$QMLLINT_BIN" -I "$TE_LINT_DIR" \
-    "$FINDBAR" "$SETTINGS" "$STATUSBAR" "$TOPBAR" >"$TE_LINT_OUT" 2>&1 || TE_LINT_RC=$?
+    "$FINDBAR" "$SETTINGS" "$STATUSBAR" "$TOPBAR" "$ACTIONS" "$PAINT" \
+    "$MUTATION" "$VIMKEYS" >"$TE_LINT_OUT" 2>&1 || TE_LINT_RC=$?
   t_eq "qmllint accepts the split Text Editor components" "0" "$TE_LINT_RC"
   t_empty "the split components have no unqualified accesses" \
     "$(grep 'Unqualified access' "$TE_LINT_OUT" || true)"

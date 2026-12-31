@@ -30,6 +30,7 @@ tests = [
   "src/apps/text-editor/tests/component/text-editor-standalone-test.sh",
   "src/apps/text-editor/tests/contract/text-editor-contract-test.sh",
   "src/apps/text-editor/tests/contract/text-editor-native-test.sh",
+  "src/apps/text-editor/tests/unit/text-editor-keys.test.mjs",
   "src/apps/text-editor/tests/unit/text-editor-model.test.mjs",
   "tests/shell/wrappers/native-unit.py",
 ]
@@ -75,6 +76,15 @@ artifacts = ["app/text-editor"]
 profiles = ["headless", "all", "clean-build"]
 deadline_s = 600
 initial_estimate_s = 20
+
+[[target]]
+id = "app/text-editor/unit/text-editor-keys"
+file = "src/apps/text-editor/tests/unit/text-editor-keys.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
 
 [[target]]
 id = "app/text-editor/unit/text-editor-model"
