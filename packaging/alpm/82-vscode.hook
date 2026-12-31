@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Install
+Target = visual-studio-code-bin
+Type = Package
+
+[Action]
+Description = Installing Vibranium theme for VS Code
+When = PostTransaction
+Exec = /usr/libexec/vibranium/vb-libalpm-hook editor-vscode

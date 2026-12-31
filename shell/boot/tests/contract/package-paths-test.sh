@@ -65,6 +65,21 @@ asset_expect install data/system/install install
 asset_expect awk data/system/awk awk
 asset_expect banner.txt data/system/banner.txt banner.txt
 
+t_section "packaged editor theme copies from the staged extras home"
+EDITOR_WORLD="$TMP/editor-world"
+mkdir -p "$EDITOR_WORLD/home" "$EDITOR_WORLD/state"
+env -i PATH="$USR/bin:/usr/bin:/bin" HOME="$EDITOR_WORLD/home" \
+  VIBRANIUM="$USR/share/vibranium" VIBRANIUM_STATE="$EDITOR_WORLD/state" \
+  "$USR/bin/vb-libalpm-editor-theme" code > "$EDITOR_WORLD/theme.log" 2>&1
+t_eq "the packaged editor-theme helper succeeds from package roots" "0" "$?"
+t_file "the VS Code extension is copied from the staged extras home" \
+  "$EDITOR_WORLD/home/.vscode-oss/extensions/vibranium.theme/package.json"
+t_true "the generated theme entry links to package state" \
+  test -L "$EDITOR_WORLD/home/.vscode-oss/extensions/vibranium.theme/themes/vibranium.json"
+t_eq "the theme link targets the package state payload" \
+  "$EDITOR_WORLD/state/theme/vscode.json" \
+  "$(readlink "$EDITOR_WORLD/home/.vscode-oss/extensions/vibranium.theme/themes/vibranium.json")"
+
 t_section "package-owned layout"
 t_file "the shell unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium-shell.service"
 t_file "the daemon unit is under /usr/lib/systemd/user" "$USR/lib/systemd/user/vibranium.service"
@@ -87,6 +102,18 @@ t_file "the package version file is staged" "$USR/share/vibranium/version"
 t_file "the QML cache key is staged" "$USR/share/vibranium/qml-cache-key"
 t_file "the udisks/udev rule ships from /usr/lib" "$USR/lib/udev/rules.d/99-backlight.rules"
 t_no_file "su-bridge is retired" "$USR/local/bin/su-bridge"
+t_file "the packaged user-hook helper is installed" "$USR/libexec/vibranium/vb-libalpm-hook"
+for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
+  t_file "the packaged $hook hook is installed" "$USR/share/libalpm/hooks/$hook.hook"
+done
+t_contains "the editor hook uses the fixed packaged helper" \
+  "Exec = /usr/libexec/vibranium/vb-libalpm-hook editor-code" \
+  "$(<"$USR/share/libalpm/hooks/81-vscode-oss.hook")"
+t_contains "the packaged helper rejects unknown actions" "unknown action" \
+  "$("$USR/libexec/vibranium/vb-libalpm-hook" bogus 2>&1 || true)"
+out="$("$USR/libexec/vibranium/vb-libalpm-hook" editor-code 2>&1)" || hook_rc=$?
+t_true "the packaged helper refuses direct non-root invocation" test "${hook_rc:-0}" -ne 0
+t_contains "the refusal explains the hook invocation" "root" "$out"
 
 t_section "paths contain no checkout or home leftovers"
 HELLO="$USR/lib/systemd/user/vibranium-shell.service"

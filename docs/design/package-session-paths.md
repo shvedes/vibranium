@@ -77,7 +77,7 @@ binaries.
 ## Verification
 
 `shell/boot/tests/contract/package-paths-test.sh` stages a disposable
-`<prefix>/usr` tree with a prepared Text Editor artifact and runs 81 checks:
+`<prefix>/usr` tree with a prepared Text Editor artifact and runs 142 checks:
 layout/ownership of units, presets, QML, desktop entries, D-Bus/portal files,
 ALPM hook, package env and vb-setup; it launches the staged Text Editor with an
 empty HOME and no `VIBRANIUM`, `QML_IMPORT_PATH` or checkout, checks
@@ -102,11 +102,19 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   write the backup/confirmation sentinel, without touching user homes.
 * `vb-setup` no longer needs root: package-mode system changes go through the
   fixed-subcommand `/usr/libexec/vibranium/vb-sys` invoked with sudo and a
-  caller-derived target user. Checkout installs still retain the existing
-  `data/system/extras/` helpers, foreign-package hooks and remote-code installers until
-  the open removals in #35 are settled; those files are not staged into the
-  packages. Udev/ALPM/polkit files ship from `/usr/share` and `/usr/lib`,
-  never `/etc`.
+  caller-derived target user. Checkout installs keep the restored
+  `data/system/extras/` helpers for their own install path.
+* Package-only installs keep the editor ALPM integration without the unsafe
+  checkout `su-bridge`: `packaging/alpm/*.hook` ships under
+  `/usr/share/libalpm/hooks/` and invokes the fixed-subcommand
+  `/usr/libexec/vibranium/vb-libalpm-hook <action>` (allowlisted editor
+  actions only, active session user derived from logind, sanitized user
+  environment), while `extras/vscode` is staged under
+  `/usr/share/vibranium/extras/vscode` for `vb-libalpm-editor-theme`.
+  Udev/ALPM/polkit files ship from `/usr/share` and `/usr/lib`, never `/etc`.
+* Checkout-only installers (`data/system/install/`) and their remote setup
+  helpers remain on the checkout path; package publication stays on hold per
+  decision 0012 and no switch-over tooling exists.
 * The migration runner is non-interactive with content-hash identity, lock,
   process-group timeout, quota-bounded atomic backups (per-theme wallpapers
   excluded; failed backups leave no temp archive), terminal retention and
