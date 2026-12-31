@@ -3728,7 +3728,7 @@ QtObject {
         anchors.fill: parent
         holder: root
         playback: videoPlayback
-        annotations: annotations
+        annotations: root.annotations
         editPanel: editPanel
       }
 

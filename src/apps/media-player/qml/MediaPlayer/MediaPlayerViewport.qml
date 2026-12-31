@@ -101,31 +101,6 @@ Item {
       font.pixelSize: Ui.fontM
     }
 
-    MediaPlayerImageStage {
-      id: imageStageHost
-      anchors.fill: parent
-      holder: root.holder
-      viewport: stageViewport
-    }
-
-    // Welcome, with the recent shelf. MediaPlayerWelcome owns the
-    // scrollable page, its actions and the recent cards; the holder owns
-    // the lists, the thumbnail queue, the open verbs and the page fade.
-    MediaPlayerWelcome {
-      holder: root.holder
-    }
-
-    Text {
-      anchors.centerIn: parent
-      // The frontend decoder's Error, unless the backend took over
-      // this file (then a TileGrid failure is the error to show).
-      visible: root.holder.hasFile && root.holder._loadFailed
-      text: "failed to load: " + root.holder.currentFileName
-      color: Ui.solid("red")
-      font.pixelSize: 14
-      font.family: Ui.fontFamily
-    }
-
     // drag-over highlight. The warning state is live while the pointer
     // is still over the window, so an unsupported video or text file never
     // reaches the decoder and never produces a load-error line afterwards.
@@ -163,12 +138,38 @@ Item {
       }
     }
 
+    MediaPlayerImageStage {
+      id: imageStageHost
+      anchors.fill: parent
+      holder: root.holder
+      viewport: stageViewport
+    }
+
+    // Welcome, with the recent shelf. MediaPlayerWelcome owns the
+    // scrollable page, its actions and the recent cards; the holder owns
+    // the lists, the thumbnail queue, the open verbs and the page fade.
+    MediaPlayerWelcome {
+      holder: root.holder
+    }
+
+    Text {
+      anchors.centerIn: parent
+      // The frontend decoder's Error, unless the backend took over
+      // this file (then a TileGrid failure is the error to show).
+      visible: root.holder.hasFile && root.holder._loadFailed
+      text: "failed to load: " + root.holder.currentFileName
+      color: Ui.solid("red")
+      font.pixelSize: 14
+      font.family: Ui.fontFamily
+    }
+
     // The middle button always pans. With a markup tool selected, the
     // drawing surface still owns the left button.
     MouseArea {
       readonly property bool moveTool: !root.holder.editMode || root.holder.editTool === "pan"
 
       anchors.fill: parent
+      z: -1
       // With no file there is nothing to pan. Leaving this surface live
       // put it above the welcome column and swallowed every Open/Paste
       // press; the disabled area lets those buttons receive the click.
