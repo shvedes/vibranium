@@ -733,14 +733,14 @@ t_file_contains "a rejecting default queue is not offered for Print" \
   'defaultRecord.accepting !== false' "$WINDOW"
 t_file_contains "the plain Print action sends no options" \
   'printer: printer, paths: selection.targets, options: {}' "$WINDOW"
-t_file_contains "the plain action reports acceptance, not pages" \
-  '"Sent " + documents' "$WINDOW"
-t_file_contains "the window refreshes printer status after submission" \
-  "root._refreshPrintStatus()" "$WINDOW"
-t_file_contains "the print surface is loaded on demand" \
-  "id: printDialogLoader" "$WINDOW"
-t_file_contains "the print loader starts idle" \
-  "active: false" "$WINDOW"
+DIALOGS="$FM/FileManagerDialogs.qml"
+t_file_contains "the plain action reports acceptance, not pages" '"Sent " + documents' "$DIALOGS"
+t_file_contains "the dialogs refresh printer status after submission" \
+  "root.window._refreshPrintStatus()" "$DIALOGS"
+t_file_contains "the print surface is loaded on demand" "id: printDialogLoaderItem" "$DIALOGS"
+t_file_contains "the print loader starts idle" "active: false" "$DIALOGS"
+t_file_contains "the dialog overlays route state through window" 'required property var window' "$DIALOGS"
+t_file_contains "the window owns the dialog claim" 'root.window._beginDialog("archive")' "$DIALOGS"
 t_file_contains "the print dialog lives behind the loader" \
   "readonly property var printDialog: printDialogLoader.item" "$WINDOW"
 t_file_contains "print discovery starts when the app opens" \
