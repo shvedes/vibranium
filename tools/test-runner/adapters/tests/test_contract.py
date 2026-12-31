@@ -92,6 +92,16 @@ fi
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["cases"], ["static/a", "static/b"])
 
+    def test_bash_contract_list_fails_closed_on_legacy_suite(self):
+        # A legacy suite ignores --list and executes its assertions instead.
+        suite = self.write("legacy-test.sh", """
+printf 'PASS\\tlegacy\\tassertion\\t\\n' >>"$SHELL_TEST_RESULTS"
+""", executable=True)
+        proc = run_adapter("bash_contract.py",
+                           ["--list", "--file", str(suite)])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertNotIn('"cases"', proc.stdout)
+
     def test_bash_contract_malformed_row_fails_closed(self):
         suite = self.write("malformed-test.sh", "echo 'NOT_A_TSV_ROW' >\"$SHELL_TEST_RESULTS\"\n")
         proc = run_adapter("bash_contract.py", [
