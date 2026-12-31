@@ -4528,6 +4528,7 @@ QtObject {
         id: chrome
 
         anchors.fill: parent
+        z: 6
         holder: root
         playback: videoPlayback
       }
