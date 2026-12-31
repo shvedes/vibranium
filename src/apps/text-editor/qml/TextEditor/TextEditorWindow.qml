@@ -579,6 +579,11 @@ QtObject {
     if (!root._closing && editor !== null && editor !== undefined) editor.forceActiveFocus()
   }
 
+  // Native clipboard access stays on the holder so the split controllers have
+  // no context-property or C++ singleton dependencies.
+  function _setClipboardText(value) { VbHost.setClipboardText(value) }
+  function _readClipboardText() { return vbTextEditor.clipboardText }
+
   function prepareForUnload() {
     root._closing = true
     root._reportPosition()
@@ -1401,16 +1406,8 @@ QtObject {
     return writeView.writeOk
   }
 
-  function undo() {
-    if (root._closing || root.activeTabId === "") return false
-    root._enqueueMutation({ kind: "undo", doc: root.activeTabId, count: 1 })
-    return true
-  }
-  function redo() {
-    if (root._closing || root.activeTabId === "") return false
-    root._enqueueMutation({ kind: "redo", doc: root.activeTabId, count: 1 })
-    return true
-  }
+  function undo() { return root._vimKeys.undo() }
+  function redo() { return root._vimKeys.redo() }
 
   // Settings, view and zoom actions live in TextEditorViewSettings; the
   // window forwards its public surface so shortcuts, menu and bindings
@@ -1913,653 +1910,55 @@ QtObject {
     root._refreshLargeSearch()
   }
 
-  function _editorKeyPressed(event) {
-    if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) {
-      if (event.matches(StandardKey.Redo)) root.redo()
-      else root.undo()
-      event.accepted = true
-      return
-    }
-    root._historyCursor = editor.cursorPosition
-    if (root.vimActive && root._vimHandleEvent(event)) {
-      event.accepted = true
-      return
-    }
-    const copyModifier = (event.modifiers
-      & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
-    if (copyModifier && event.key === Qt.Key_C && editor.selectedText !== "") {
-      if (root._copyToClipboard(editor.selectedText)) {
-        event.accepted = true
-        return
-      }
-    }
-    if (event.key === Qt.Key_Escape) {
-      if (root.conflictOpen) {
-        root._conflictAction("keep")
-        event.accepted = true
-      } else if (findBar.findOpen) {
-        findBar.closeFind()
-        event.accepted = true
-      } else if (root.settingsOpen) {
-        root.closeSettings()
-        event.accepted = true
-      } else if (root.menuOpen) {
-        root.menuOpen = false
-        root._focusEditor()
-        event.accepted = true
-      }
-      return
-    }
-    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-      root._indent(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) !== 0)
-      event.accepted = true
-    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      if (root._autoIndentReturn()) event.accepted = true
-      else if (!root._useVirtualEditor) {
-        root._keyEditCursor = root._historyCursor
-        Qt.callLater(root._finishKeyEdit)
-      }
-    } else if (!root._useVirtualEditor) {
-      root._keyEditCursor = root._historyCursor
-      Qt.callLater(root._finishKeyEdit)
-    }
-  }
+  // Vim key routing and option/action handling live in TextEditorVimKeys.
+  function _editorKeyPressed(event) { return root._vimKeys._editorKeyPressed(event) }
+  function vimKey(key) { return root._vimKeys.vimKey(key) }
+  function _vimHandleEvent(event) { return root._vimKeys._vimHandleEvent(event) }
+  function _copyToClipboard(text) { return root._vimKeys._copyToClipboard(text) }
+  function _pasteClipboard() { return root._vimKeys._pasteClipboard() }
+  function _vimPress(key) { return root._vimKeys._vimPress(key) }
+  function _vimReplaceEvent(event) { return root._vimKeys._vimReplaceEvent(event) }
+  function lineStartAt(offset) { return root._vimKeys.lineStartAt(offset) }
+  function lineEndAt(offset) { return root._vimKeys.lineEndAt(offset) }
+  function _vimAction(action) { return root._vimKeys._vimAction(action) }
+  function _applyVimOption(name, value) { return root._vimKeys._applyVimOption(name, value) }
+  function _initialVimProjection() { return root._vimKeys._initialVimProjection() }
 
-  // ---------------------------------------------------------------- vim
-
-  function vimKey(key) {
-    if (!root.vimEnabled) return false
-    return root._vimPress(String(key))
-  }
-
-  function _vimHandleEvent(event) {
-    if (findBar.findOpen) return false
-    const state = root.vimState
-    const ctrl = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
-    const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-    const alt = (event.modifiers & Qt.AltModifier) !== 0
-    // Vim uses Ctrl+Shift+V for the system clipboard. Plain Ctrl+V is not a
-    // paste and must not fall through to TextEdit's native binding.
-    if (ctrl && event.key === Qt.Key_V) {
-      if (shift) root._pasteClipboard()
-      return true
-    }
-    if (state.mode === "insert") {
-      if (event.key === Qt.Key_Escape) {
-        root._vimPress("Escape")
-        return true
-      }
-      // Insert-mode Ctrl+W deletes the word before the caret.
-      if (ctrl && event.key === Qt.Key_W) {
-        root._vimPress("C-w")
-        return true
-      }
-      if (state.replace === true) return root._vimReplaceEvent(event)
-      return false
-    }
-    if (state.mode === "command") {
-      let commandKey = ""
-      if (event.key === Qt.Key_Escape) commandKey = "Escape"
-      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-        commandKey = shift ? "S-Enter" : "Enter"
-      }
-      else if (event.key === Qt.Key_Backspace) commandKey = "Backspace"
-      else if (event.key === Qt.Key_Delete) commandKey = "Delete"
-      else if (event.key === Qt.Key_Left) commandKey = "Left"
-      else if (event.key === Qt.Key_Right) commandKey = "Right"
-      else if (event.key === Qt.Key_Home) commandKey = "Home"
-      else if (event.key === Qt.Key_End) commandKey = "End"
-      else if (ctrl) {
-        if (event.key === Qt.Key_W) commandKey = "C-w"
-        else if (event.key === Qt.Key_D) commandKey = "C-d"
-        else if (event.key === Qt.Key_A) commandKey = "C-a"
-        else if (event.key === Qt.Key_E) commandKey = "C-e"
-        else if (event.key === Qt.Key_B) commandKey = "C-b"
-        else if (event.key === Qt.Key_F) commandKey = "C-f"
-      } else if (alt) {
-        if (event.key === Qt.Key_B) commandKey = "A-b"
-        else if (event.key === Qt.Key_A || event.key === Qt.Key_F) commandKey = "A-f"
-      } else {
-        commandKey = String(event.text || "")
-      }
-      if (commandKey === "") return true
-      root._vimPress(commandKey)
-      return true
-    }
-    let key = ""
-    if (ctrl) {
-      if (event.key === Qt.Key_R) key = "C-r"
-      else if (event.key === Qt.Key_F) key = "C-f"
-      else if (event.key === Qt.Key_B) key = "C-b"
-      if (key === "") return false
-    } else if (event.key === Qt.Key_Escape) key = "Escape"
-    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      key = (event.modifiers & Qt.ShiftModifier) !== 0 ? "S-Enter" : "Enter"
-    }
-    else if (event.key === Qt.Key_Backspace) key = "h"
-    else if (event.key === Qt.Key_Delete) key = "x"
-    else if (event.key === Qt.Key_Left) key = "Left"
-    else if (event.key === Qt.Key_Right) key = "Right"
-    else if (event.key === Qt.Key_Up) key = "Up"
-    else if (event.key === Qt.Key_Down) key = "Down"
-    else if (event.key === Qt.Key_Home) key = "Home"
-    else if (event.key === Qt.Key_End) key = "End"
-    else if (event.key === Qt.Key_PageUp) key = "PageUp"
-    else if (event.key === Qt.Key_PageDown) key = "PageDown"
-    else if (event.key === Qt.Key_Tab) key = "Tab"
-    else key = String(event.text || "")
-    if (key === "") return true
-    root._vimPress(key)
-    return true
-  }
-
-  function _copyToClipboard(text) {
-    const value = String(text === undefined || text === null ? "" : text)
-    if (value === "") return false
-    VbHost.setClipboardText(value)
-    // One feedback path for every way text reaches the clipboard: native
-    // Ctrl+C, visual y, yy/Y and operator yanks. The count is the same word
-    // analysis the status bar uses, so the message matches the document.
-    if (value.length > root.largeDocumentChars) {
-      root.notify("Copied selection")
-    } else {
-      const words = Model.countWords(value)
-      root.notify(words + (words === 1 ? " word copied" : " words copied"))
-    }
-    return true
-  }
-
-  function _pasteClipboard() {
-    const text = String(vbTextEditor.clipboardText || "")
-    if (text === "") return false
-    const hasCursor = root._vimCursorDirty
-      && root.vimState.mode !== "visual" && root.vimState.mode !== "visualLine"
-      && root.vimState.mode !== "command"
-    root._enqueueMutation({
-      kind: "paste", doc: root.activeTabId, text: text,
-      cursor: editor.cursorPosition, hasCursor: hasCursor
-    })
-    root._vimCursorDirty = false
-    return true
-  }
-
-  function _vimPress(key) {
-    const mode = root.vimState.mode
-    const inVisual = mode === "visual" || mode === "visualLine"
-    const hasCursor = root._vimCursorDirty && !inVisual && mode !== "command"
-    // Viewport line bounds are presentation facts the engine's H/M/L and
-    // page motions are defined against; capture them with the key.
-    const top = editor.positionAt(editor.x + 2, Math.max(0, view.contentY - editor.y))
-    const bottom = editor.positionAt(editor.x + 2,
-      Math.max(0, view.contentY - editor.y + view.height - 2))
-    root._enqueueMutation({
-      kind: "vim", doc: root.activeTabId, key: String(key),
-      cursor: editor.cursorPosition, hasCursor: hasCursor,
-      viewTopLine: Model.lineForOffset(root._lineStarts, top),
-      viewBottomLine: Model.lineForOffset(root._lineStarts, bottom)
-    })
-    root._vimCursorDirty = false
-    return true
-  }
-
-  function _vimReplaceEvent(event) {
-    if (event.key === Qt.Key_Escape) {
-      root._vimPress("Escape")
-      return true
-    }
-    if (event.key === Qt.Key_Backspace) {
-      root._vimPress("Backspace")
-      return true
-    }
-    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-      root._vimPress("Enter")
-      return true
-    }
-    const text = String(event.text || "")
-    if (text === "") return false
-    root._vimPress(text)
-    return true
-  }
-
-  function lineStartAt(offset) {
-    return Model.offsetForLineStarts(root._lineStarts,
-      Model.lineForOffset(root._lineStarts, offset))
-  }
-
-  function lineEndAt(offset) {
-    const line = Model.lineForOffset(root._lineStarts, offset)
-    return line < root._lineStarts.length
-      ? Math.max(root.lineStartAt(offset), Model.lineOffset(root._lineStarts, line) - 1)
-      : editor.length
-  }
-
-  function _vimAction(action) {
-    // Undo/redo actions are executed by the service before the reply is
-    // sent; only desktop-integration actions reach the window.
-    if (action.type === "save") root.save()
-    else if (action.type === "saveAs") {
-      if (action.path && action.path !== "") root.saveTo(action.path)
-      else root.saveAs()
-    }
-    else if (action.type === "saveQuit") {
-      if (!root.save()) return
-      // The write is a service round trip now. Close once the save settles,
-      // not on the stale clean flag the next tick has not received yet.
-      if (root.dirty || TextEditorBackend.savePending) root._closeAfterSave = true
-      else root.requestClose()
-    }
-    else if (action.type === "quit") {
-      if (action.force) {
-        root.savedText = root._documentText()
-        root.dirty = false
-        root._closeNow()
-      } else root.requestClose()
-    }
-    else if (action.type === "open") {
-      if (root.dirty) root.notify("E37: No write since last change")
-      else if (action.path && action.path !== "") root.openFile(action.path)
-    }
-    else if (action.type === "option") root._applyVimOption(action.name, action.value)
-  }
-
-  function _applyVimOption(name, value) {
-    // A command and a Settings toggle express the same intent. Route the
-    // command through the toggle so persistence, repaint and cursor reveal
-    // happen in one place.
-    if (name === "lineNumbers" && root.showLineNumbers !== value) root.toggleLineNumbers()
-    else if (name === "wrap" && root.wordWrap !== value) root.toggleWordWrap()
-    else if (name === "ruledLines" && root.showRuledLines !== value) root.toggleRuledLines()
-    else if (name === "cursorLine" && root.highlightCurrentLine !== value) {
-      root.toggleCurrentLine()
-    }
-    else if (name === "scrolloff") root.setVimScrolloff(value)
-    else if (name === "undolevels") root.setUndoLimit(value)
-  }
-
-  function _initialVimProjection() {
-    return {
-      mode: "normal", cursor: 0, anchor: 0, count: "", operator: "",
-      opCount: 1, pending: "", pendingArg: "", desiredColumn: -1,
-      registerName: "", register: "", registerLinewise: false,
-      command: "", commandCursor: 0, commandPrefix: ":", lastSearch: "",
-      lastSearchDirection: 1, highlightSearch: "", replace: false,
-      yankSerial: 0, message: ""
-    }
-  }
-
-  function _tabById(id) {
-    for (let i = 0; i < root.tabs.length; i++) {
-      if (root.tabs[i].id === id) return root.tabs[i]
-    }
-    return null
-  }
-
-  // Apply one authoritative metadata reply to its tab record and, for the
-  // active tab, to the window mirrors the chrome binds to.
-  function _applyMeta(docId, result) {
-    if (result === null || result === undefined) return
-    if (docId === root.activeTabId) {
-      if (typeof result.seq === "number") root._docSeq = result.seq
-      if (typeof result.dirty === "boolean" && !root._loading) root.dirty = result.dirty
-      if (typeof result.undoDepth === "number") root._undoDepth = result.undoDepth
-      if (typeof result.redoDepth === "number") root._redoDepth = result.redoDepth
-      if (typeof result.conflict === "boolean") root._activeConflict = result.conflict
-      return
-    }
-    const index = root.tabs.findIndex(function(tab) { return tab.id === docId })
-    if (index < 0) return
-    const tab = root.tabs[index]
-    const updated = Object.assign({}, tab, {
-      seq: typeof result.seq === "number" ? result.seq : tab.seq,
-      dirty: typeof result.dirty === "boolean" ? result.dirty : tab.dirty,
-      undoDepth: typeof result.undoDepth === "number" ? result.undoDepth : tab.undoDepth || 0,
-      redoDepth: typeof result.redoDepth === "number" ? result.redoDepth : tab.redoDepth || 0,
-      conflict: typeof result.conflict === "boolean" ? result.conflict : tab.conflict === true
-    })
-    const next = root.tabs.slice()
-    next[index] = updated
-    root.tabs = next
-  }
-
-  function _enqueueMutation(entry) {
-    root._pipeline.enqueue(entry)
-  }
-
-  function _mutationFailed(entry) {
-    // The ready handler reseeds from the projections when the service
-    // returns; queued intentions behind this one were dropped with it.
-    if (entry.kind === "replaceAll") root._replacePending = false
-  }
-
-  // One authoritative reply landed. Plain edits are already in the local
-  // projection (optimistic), so only their metadata applies; every other
-  // mutation's changes splice into the projection here, in order.
-  function _mutationDone(entry, result) {
-    if (entry.kind === "replaceAll") root._replacePending = false
-    if (root._closing) return
-    const docId = entry.doc
-    if (result && result.stale === true) {
-      if (entry.kind === "edit") root._resyncDoc(docId, "local")
-      root._pipeline.pump()
-      return
-    }
-    root._applyMeta(docId, result)
-    if (docId !== root.activeTabId) {
-      root._pipeline.pump()
-      return
-    }
-    if (entry.kind === "vimSetEnabled") {
-      if (result && result.vim) root.vimState = result.vim
-      root._pipeline.pump()
-      return
-    }
-    if (result && result.needsFetch === true) {
-      root._fetchDocText(docId, (text, fetched) => {
-        if (docId !== root.activeTabId || root._closing) return
-        root._installBackendText(docId, text, root.currentPath, result, entry.kind === "resolve")
-        root._pipeline.pump()
-      })
-      return
-    }
-    const changes = result && Array.isArray(result.changes) ? result.changes : []
-    if (changes.length > 0) root._applyChanges(changes)
-    if (entry.kind !== "edit") {
-      root._vimApplying = true
-      if (result && result.selectionStart >= 0) {
-        editor.select(result.selectionStart, result.selectionEnd)
-      } else if (result && typeof result.cursor === "number") {
-        editor.cursorPosition = Math.max(0, Math.min(editor.length, result.cursor))
-        editor.deselect()
-      }
-      root._vimApplying = false
-      root._vimCursorDirty = false
-    }
-    if (result && result.vim) root.vimState = result.vim
-    if (result && result.clipboard !== undefined) root._copyToClipboard(result.clipboard)
-    if (result && result.invalid === true)
-      root.notify(result.message || "Undo history no longer matches this file and was cleared")
-    if (result && result.action) root._vimAction(result.action)
-    if (result && result.vim && /^E\d/.test(result.vim.message || ""))
-      root.flashStatus(result.vim.message)
-    if (entry.kind === "replaceAll") {
-      root._replaceCount = result.count
-      if (result.count > 0) {
-        root.notify(result.count + (result.count === 1 ? " replacement" : " replacements"))
-      } else {
-        root.notify("No matches for \"" + entry.query + "\"")
-      }
-    }
-    root._commitDocument()
-    // Cursor-only replies (Vim motions) move the caret without touching
-    // text; the reveal follows the caret either way.
-    if (changes.length > 0 || entry.kind !== "edit") Qt.callLater(root._revealCursor)
-    if (root.vimState.mode === "command" && root.focusMode) root.focusMode = false
-    if (root.vimState.mode === "insert") root._focusEditor()
-    root._pipeline.pump()
-  }
-
-  function _applyChanges(changes) {
-    root._loading = true
-    root._vimApplying = true
-    try {
-      for (const change of changes)
-        root._spliceEditor(change[0], change[0] + change[1], change[2])
-    } finally {
-      root._loading = false
-      root._vimApplying = false
-    }
-  }
-
-  function _collectDocParts(docId, onDone) {
-    root._loadPending = true
-    let gen = root._backendGen
-    let parts = []
-    let at = 0
-    const step = () => {
-      TextEditorBackend.getRange(docId, at, at + 262144, result => {
-        if (gen !== root._backendGen) {
-          gen = root._backendGen
-          parts = []
-          at = 0
-          step()
-          return
-        }
-        parts.push(result.text)
-        at = result.end
-        if (at < result.length) step()
-        else {
-          root._loadPending = false
-          const collected = parts
-          parts = []
-          onDone(collected, result)
-        }
-      }, () => { root._loadPending = false })
-    }
-    step()
-  }
-
-  function _fetchDocParts(docId, onDone) {
-    root._collectDocParts(docId, onDone)
-  }
-
-  function _fetchDocText(docId, onDone) {
-    // Collect chunks and join once: repeated string concatenation over
-    // a whole document copies the growing prefix per chunk and balloons
-    // the JS heap transiently (measured: ~10x the document size). The
-    // parts are released before the callback installs the joined text,
-    // so install allocations can reuse their heap instead of stacking
-    // a second whole-document copy on top of them.
-    root._collectDocParts(docId, (parts, result) => {
-      const joined = parts.join("")
-      parts.length = 0
-      onDone(joined, result)
-    })
-  }
-
-  // Install backend-fetched text as the active projection. `cleanLoad`
-  // marks the cases where the fetched text is also the saved snapshot
-  // (fresh open, conflict reload); resyncs keep the tab's savedText.
+  // Document mutation/reply pipeline lives in TextEditorMutation; every
+  // public and internal entry point stays reachable through the window.
+  function _tabById(id) { return root._mutation._tabById(id) }
+  function _applyMeta(docId, result) { return root._mutation._applyMeta(docId, result) }
+  function _enqueueMutation(entry) { return root._mutation._enqueueMutation(entry) }
+  function _mutationFailed(entry) { return root._mutation._mutationFailed(entry) }
+  function _mutationDone(entry, result) { return root._mutation._mutationDone(entry, result) }
+  function _applyChanges(changes) { return root._mutation._applyChanges(changes) }
+  function _collectDocParts(docId, onDone) { return root._mutation._collectDocParts(docId, onDone) }
+  function _fetchDocParts(docId, onDone) { return root._mutation._fetchDocParts(docId, onDone) }
+  function _fetchDocText(docId, onDone) { return root._mutation._fetchDocText(docId, onDone) }
   function _installBackendText(docId, text, path, meta, cleanLoad) {
-    root._loading = true
-    root._cursorGlide = false
-    root._installDocument(text)
-    root.currentPath = String(path || "")
-    if (cleanLoad) {
-      root.savedText = text
-      root._savedParts = null
-    }
-    root._loading = false
-    editor.cursorPosition = 0
-    root._historyCursor = 0
-    editor.deselect()
-    scrollAnimation.stop()
-    root._cursorGlide = true
-    if (meta) root._applyMeta(docId, meta)
-    if (meta && typeof meta.cursor === "number" && meta.cursor > 0) {
-      editor.cursorPosition = Math.min(text.length, meta.cursor)
-      root._historyCursor = editor.cursorPosition
-      root._vimCursorDirty = true
-      Qt.callLater(root._revealCursor)
-    } else {
-      view.contentX = 0
-      view.contentY = 0
-      root._scrollTarget = 0
-    }
-    root.vimState = root._initialVimProjection()
-    root._vimCursorDirty = true
-    root._syncActiveTab()
-    root._refreshDocumentAnalysis(text)
-    root._repaintDecorations()
-    Qt.callLater(root._focusEditor)
-    root._traceDocumentPainted(docId)
+    return root._mutation._installBackendText(docId, text, path, meta, cleanLoad)
   }
-
-  // Parts twin of _installBackendText for a fresh large open: the fetched
-  // parts become both the buffer storage and (on a clean load) the saved
-  // snapshot, so no joined string exists for this document.
   function _installBackendParts(docId, parts, totalLength, path, meta, cleanLoad) {
-    root._loading = true
-    root._cursorGlide = false
-    root._installDocumentParts(parts, totalLength)
-    root.currentPath = String(path || "")
-    if (cleanLoad) {
-      root.savedText = ""
-      root._savedParts = parts.slice()
-    }
-    root._loading = false
-    editor.cursorPosition = 0
-    root._historyCursor = 0
-    editor.deselect()
-    scrollAnimation.stop()
-    root._cursorGlide = true
-    if (meta) root._applyMeta(docId, meta)
-    if (meta && typeof meta.cursor === "number" && meta.cursor > 0) {
-      editor.cursorPosition = Math.min(totalLength, meta.cursor)
-      root._historyCursor = editor.cursorPosition
-      root._vimCursorDirty = true
-      Qt.callLater(root._revealCursor)
-    } else {
-      view.contentX = 0
-      view.contentY = 0
-      root._scrollTarget = 0
-    }
-    root.vimState = root._initialVimProjection()
-    root._vimCursorDirty = true
-    root._syncActiveTab()
-    root._refreshDocumentAnalysis("")
-    root._repaintDecorations()
-    Qt.callLater(root._focusEditor)
-    root._traceDocumentPainted(docId)
+    return root._mutation._installBackendParts(docId, parts, totalLength, path, meta, cleanLoad)
   }
+  function _resyncDoc(docId, mode) { return root._mutation._resyncDoc(docId, mode) }
+  function _reportPosition() { return root._mutation._reportPosition() }
+  function flushHistoryNow() { return root._mutation.flushHistoryNow() }
 
-  // Recovery from a stale rejection or a tab switch mid-flight. "local"
-  // keeps whatever the user typed locally and re-sends it as one edit;
-  // "adopt" trusts the backend text wholesale.
-  function _resyncDoc(docId, mode) {
-    if (docId !== root.activeTabId) return
-    const localText = mode === "local" ? root._documentText() : null
-    const localCursor = editor.cursorPosition
-    root._fetchDocText(docId, (text, fetched) => {
-      if (docId !== root.activeTabId || root._closing) return
-      root._installBackendText(docId, text, root.currentPath,
-        { seq: fetched.seq, dirty: root._isDocumentDirty() }, false)
-      if (mode === "local" && localText !== null && localText !== text) {
-        const range = Model.changedRange(text, localText)
-        if (range !== null) {
-          root._loading = true
-          try { root._spliceEditor(0, editor.length, localText) } finally { root._loading = false }
-          editor.cursorPosition = Math.min(editor.length, localCursor)
-          root._enqueueMutation({
-            kind: "edit", doc: docId,
-            start: range.start, end: range.oldEnd,
-            removed: text.slice(range.start, range.oldEnd),
-            text: localText.slice(range.start, range.newEnd),
-            cursorBefore: range.start, cursorAfter: range.newEnd,
-            standalone: false
-          })
-          return
-        }
-      }
-      editor.cursorPosition = Math.min(editor.length, localCursor)
-      root._historyCursor = editor.cursorPosition
-      const index = root.tabs.findIndex(function(tab) { return tab.id === docId })
-      if (index >= 0) {
-        const next = root.tabs.slice()
-        next[index] = Object.assign({}, next[index], { needsResync: false })
-        root.tabs = next
-      }
-      Qt.callLater(root._revealCursor)
-    })
-  }
-
-  function _reportPosition() {
-    if (root.activeTabId === "" || root._closing || !TextEditorBackend.ready) return
-    TextEditorBackend.reportPosition(root.activeTabId, root.cursorLine)
-  }
-
-  function flushHistoryNow() {
-    if (root.activeTabId !== "") TextEditorBackend.flushHistory(root.activeTabId)
-  }
-
+  // Conflict and Vim-enable mutations live in TextEditorVimKeys.
   function _sendVimSetEnabled(enabled, cursor) {
-    root._enqueueMutation({
-      kind: "vimSetEnabled", doc: root.activeTabId,
-      enabled: enabled === true, cursor: cursor
-    })
+    return root._vimKeys._sendVimSetEnabled(enabled, cursor)
   }
+  function _onBackendConflict(payload) { return root._vimKeys._onBackendConflict(payload) }
+  function _showConflictPopup(docId) { return root._vimKeys._showConflictPopup(docId) }
+  function _conflictAction(action, path) { return root._vimKeys._conflictAction(action, path) }
 
-  function _onBackendConflict(payload) {
-    const tab = root._tabById(payload.doc)
-    if (tab !== null && tab.conflict !== true) {
-      const index = root.tabs.findIndex(function(t) { return t.id === payload.doc })
-      if (index >= 0) {
-        const next = root.tabs.slice()
-        next[index] = Object.assign({}, next[index], { conflict: true })
-        root.tabs = next
-      }
-    }
-    if (payload.doc === root.activeTabId) {
-      root._activeConflict = true
-      root._showConflictPopup(payload.doc)
-    }
-  }
-
-  function _showConflictPopup(docId) {
-    root._conflictDocId = docId
-    root._conflictPath = root.currentPath
-    root._conflictDirty = root.dirty
-    root.conflictOpen = true
-  }
-
-  function _conflictAction(action, path) {
-    root.conflictOpen = false
-    root._enqueueMutation({
-      kind: "resolve", doc: root._conflictDocId,
-      action: action, path: path || ""
-    })
-  }
-
-  function _nativeTextEdited() {
-    if (root._loading) return
-    const before = root._indexedText
-    const after = nativeInput.text
-    const range = Model.changedRange(before, after)
-    if (!range) return
-    const cursor = root._keyEditCursor < 0 ? root._historyCursor : root._keyEditCursor
-    root._finishKeyEdit()
-    root._textEdited([range.start, before.slice(range.start, range.oldEnd),
-      after.slice(range.start, range.newEnd)], cursor, range.newEnd)
-  }
-
-  function _finishKeyEdit() { root._keyEditCursor = -1 }
-
-  function _spliceEditor(start, end, text) {
-    if (root._useVirtualEditor) {
-      virtualInput.replaceRange(start, end, text)
-    } else {
-      if (end > start) nativeInput.remove(start, end)
-      if (text !== "") nativeInput.insert(start, text)
-    }
-  }
-
+  // Key-driven local edits live in TextEditorVimKeys.
+  function _nativeTextEdited() { return root._vimKeys._nativeTextEdited() }
+  function _finishKeyEdit() { return root._vimKeys._finishKeyEdit() }
+  function _spliceEditor(start, end, text) { return root._vimKeys._spliceEditor(start, end, text) }
   function _replaceRange(start, end, text, cursor, standalone) {
-    text = text.replace(/\r\n?/g, "\n")
-    const removed = editor.getText(start, end)
-    if (removed === text) return false
-    const before = editor.cursorPosition
-    const length = editor.length
-    const loading = root._loading
-    root._loading = true
-    try {
-      root._spliceEditor(start, end, text)
-      editor.cursorPosition = Math.min(editor.length, cursor)
-    } finally {
-      root._loading = loading
-    }
-    const inserted = editor.getText(start, start + editor.length - length + end - start)
-    if (inserted === removed) return false
-    root._textEdited([start, removed, inserted], before, editor.cursorPosition, standalone)
-    return true
+    return root._vimKeys._replaceRange(start, end, text, cursor, standalone)
   }
   function wheelDelta(event) {
     const angle = event.angleDelta
@@ -2642,57 +2041,11 @@ QtObject {
     }
   }
 
-  // The ticker passes no argument and reads its own frame clock. Tests may
-  // pass a synthetic step: the offscreen harness runs no compositor frame
-  // clock, so an observed tween has to advance by hand.
-  // end of a very long line must not copy that line just to find its indent.
-  function _indentBefore(start, position) {
-    let at = start
-    let indent = ""
-    while (at < position) {
-      const chunk = editor.getText(at, Math.min(position, at + 64))
-      const run = /^[ \t]*/.exec(chunk)[0]
-      indent += run
-      at += run.length
-      if (run.length < chunk.length || run.length === 0) break
-    }
-    return indent
-  }
-
-  function _autoIndentReturn() {
-    if (!root.autoIndent) return false
-    const selected = editor.selectedText !== ""
-    const from = selected ? Math.min(editor.selectionStart, editor.selectionEnd)
-      : editor.cursorPosition
-    const end = selected ? Math.max(editor.selectionStart, editor.selectionEnd) : from
-    const start = root.lineStartAt(from)
-    const indent = root._indentBefore(start, from)
-    if (indent.length === 0) return false
-    root._replaceRange(from, end, "\n" + indent, from + 1 + indent.length)
-    return true
-  }
-
-  function _indent(outdent) {
-    if (!outdent) {
-      editor.insert(editor.cursorPosition, root.tabsAsSpaces ? "  " : "\t")
-      return
-    }
-    const position = editor.cursorPosition
-    const start = root.lineStartAt(position)
-    // Outdent accepts either indentation style: a leading tab is one step, a
-    // space-indented line loses its two-space step.
-    if (position > start && editor.getText(start, start + 1) === "\t") {
-      editor.remove(start, start + 1)
-      editor.cursorPosition = Math.max(start, position - 1)
-      return
-    }
-    let remove = 0
-    while (remove < 2 && start + remove < position
-           && editor.getText(start + remove, start + remove + 1) === " ") remove++
-    if (remove === 0) return
-    editor.remove(start, start + remove)
-    editor.cursorPosition = Math.max(start, position - remove)
-  }
+  // Indentation helpers live in TextEditorVimKeys; the window only forwards
+  // the entry points used by the surface tree and the probe.
+  function _indentBefore(start, position) { return root._vimKeys._indentBefore(start, position) }
+  function _autoIndentReturn() { return root._vimKeys._autoIndentReturn() }
+  function _indent(outdent) { return root._vimKeys._indent(outdent) }
 
   function _revealActiveTab() {
     topBar.revealActiveTab()
@@ -2839,6 +2192,15 @@ QtObject {
     dialogs: dialogs
     findBar: findBar
   }
+  property TextEditorMutation _mutation: TextEditorMutation {
+    host: root
+    surface: surfaceContent
+  }
+  property TextEditorVimKeys _vimKeys: TextEditorVimKeys {
+    host: root
+    surface: surfaceContent
+    findBar: findBar
+  }
 
   property Item surfaceContent:
     Item {
@@ -2849,6 +2211,8 @@ QtObject {
       focus: true
 
       readonly property Item viewItem: view
+      readonly property TextEdit nativeInputItem: nativeInput
+      readonly property Item virtualInputItem: virtualInput
       readonly property FontMetrics editorMetricsItem: editorMetrics
       readonly property Item gutterCanvasItem: gutterCanvas
       readonly property Item diffCanvasItem: diffCanvas

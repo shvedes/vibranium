@@ -400,15 +400,26 @@ item, each bound to the window through `host` with no shadowed ids:
 - `TextEditorShortcuts.qml` owns the global `Shortcut` bindings and routes
   every activation back to `host`, the find bar or the settings panel.
 
-Two host-bound `QtObject` controllers share the window's logic without owning
+Host-bound `QtObject` controllers share the window's logic without owning
 state:
 
 - `TextEditorViewSettings.qml` owns the view, settings, Vim-prompt, zoom and
   preference actions; `TextEditorCanvasPaint.qml` owns canvas decoration
-  painting, tab-dot projection and wheel/caret viewport scrolling. Both write
-  `host` state and reach the visual tree through read-only geometry handles on
-  the `content` surface; the window forwards every public function so the
-  single surface contract and keyboard routing are unchanged.
+  painting, tab-dot projection and wheel/caret viewport scrolling.
+- `TextEditorVimKeys.qml` owns Vim/keyboard routing, clipboard integration,
+  Vim actions/options, conflict popup enqueueing and key-driven local edits
+  (splice, indent, replace range); pure key translation lives in
+  `TextEditorKeys.js` (`node-vm` suite `app/text-editor/unit/text-editor-keys`).
+- `TextEditorMutation.qml` owns the serialized mutation/reply pipeline:
+  metadata application, change splicing, chunked backend fetch/install,
+  stale-rejection resync, position/history reporting and conflict event
+  routing.
+
+All four write `host` state and reach the visual tree through read-only
+geometry handles on the `content` surface; native clipboard/singleton access
+and every `Connections` object stay on the holder. The window forwards every
+public function so the single surface contract and keyboard routing are
+unchanged.
 
 All state (menu, prompt, conflict, toast, settings, tab and document state)
 and every decision stay owned by `TextEditorWindow.qml`; the split
