@@ -384,6 +384,26 @@ The window owns the following presentation responsibilities:
 - menus, dialogs, pickers, clipboard integration (a yank's text arrives
   in the reply and is copied locally), preferences and settings.
 
+The window's chrome is split into sibling components inside its `content`
+item, each bound to the window through `host` with no shadowed ids:
+
+- `TextEditorTopBar.qml` renders the tab strip and toolbar and owns
+  `revealActiveTab()` over `tabsScroll`/`tabsRow` (the window forwards
+  `_revealActiveTab()` to it);
+- `TextEditorStatusBar.qml` renders the Vim command line and cursor/path
+  readouts;
+- `TextEditorFindBar.qml` renders find/replace/goto;
+- `TextEditorSettingsPanel.qml` renders the Settings card at `z: 490`,
+  above `TextEditorAppMenu` (`z: 270`, scrim, app `ContextMenu` and toast)
+  and below `TextEditorDialogs` (`z: 700`, Vim onboarding, unsaved-changes
+  and conflict cards plus the picker shield);
+- `TextEditorShortcuts.qml` owns the global `Shortcut` bindings and routes
+  every activation back to `host`, the find bar or the settings panel.
+
+All state (menu, prompt, conflict, toast, settings, tab and document state)
+and every decision stay owned by `TextEditorWindow.qml`; the split
+components are presentation and keyboard routing only.
+
 `TextEditorBackend.qml` is a thin adapter: chunked uploads, one helper
 per command, unsolicited-event forwarding (`conflict`, `journal`,
 `saveError`). `TextEditorModel.mjs` retains only projection geometry,
