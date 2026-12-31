@@ -12,7 +12,6 @@
 # empty (tests/shell/README.md), so there is no screen to attach the window to
 # and no probe can construct it. Every assertion below is therefore a static
 # read of the real source; each names that limitation where it is made.
-
 source "$VB_REPO_ROOT/tests/shell/lib/lib.sh"
 source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
