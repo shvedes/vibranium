@@ -23,13 +23,13 @@ below transcribes the licence column and attribution/source facts of those
 files verbatim in substance; `CREDITS.md` remains the authoritative notice and
 must be shipped alongside the wallpapers it covers (0008 §2–§3).
 
-The fixture `tools/checks/policy/legacy-suites/static/fixtures/themes-golden.json`
+The fixture `shell/common/tests/contract/fixtures/themes-golden.json`
 captures the 50 directory names, every regular file's relative path, byte size
 and MD5, plus the parsed text of `theme.info`, `colors.list` and `neovim.lua`.
 It is regenerated from a `vibranium-themes` checkout with
-`python3 tools/checks/policy/legacy-suites/static/gen_themes_fixture.py --themes-dir <checkout>`
+`python3 shell/common/tests/contract/gen_themes_fixture.py --themes-dir <checkout>`
 (or `VB_THEMES_DIR`) and pinned by MD5 in
-`tools/checks/policy/legacy-suites/static/themes.py`, so the static suite
+`shell/common/tests/contract/themes-test.py`, so the static suite
 asserts the same invariants without reading a live themes tree.
 
 ## Themes with source-provided notices
@@ -84,7 +84,7 @@ an explicit provenance gap rather than evidence of a licence.
   metadata cover every theme; 0012 §1 keeps publication on hold. Local
   `makepkg` development builds are unaffected.
 - The format-1 contract asserted by
-  `tools/checks/policy/legacy-suites/static/themes.py` is the three required
+  `shell/common/tests/contract/themes-test.py` is the three required
   components in `docs/understanding/making-your-own-theme.md`
   (`colors.list`, `theme.info` with `FAMILY`/`VARIANT`/`LIGHT`, and at least
   one image in `backgrounds/`), the 14-color palette and the

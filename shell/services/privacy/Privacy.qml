@@ -44,7 +44,7 @@ import Vibranium.Common.Ui 1.0
 // everything with a lifetime: the RequestGate generation per (app,key) pair,
 // the ProcessRegistry jobs and their timeouts, the watchdog, the severed map
 // itself, the classification predicates (QML functions of this file; no suite
-// under tests/shell/suites/ drives them) and the IPC surface.
+// under tests/shell/fixtures/ drives them) and the IPC surface.
 //
 // The redaction bound for every surface in this file, and the strictest
 // part of it: no pw-dump body, no node id, no link quad, no port, and no

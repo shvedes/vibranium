@@ -1,5 +1,5 @@
 # Test driver for the host/session libraries. Builds one binary
-# (host-driver) used by tests/shell/suites/native/host-unit.
+# (host-driver) used by tests/shell/fixtures/native/host-unit.
 #
 #   make                build into ./build
 #   make BUILD_DIR=...  build somewhere else

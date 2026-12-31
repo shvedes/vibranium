@@ -65,7 +65,7 @@ class SourceCouplingSemanticsCase(unittest.TestCase):
     def setUp(self):
         self.fx = Fixture()
         self.addCleanup(self.fx.close)
-        self.rel = "tests/shell/suites/static/x-test.sh"
+        self.rel = "tests/shell/fixtures/static/x-test.sh"
         self.fx.write(self.rel, 'SRC="$(<"$VIBRANIUM_DIR/src/apps/x/Window.qml")"\n')
         self.findings = sc.scan_repo(self.fx.root)
         self.assertEqual(len(self.findings), 1)
@@ -168,12 +168,12 @@ class SourceCouplingEscapesCase(unittest.TestCase):
         return sc.scan_repo(self.fx.root)
 
     def test_escape_qml_relative_is_detected(self):
-        f = self.findings("tests/shell/suites/qml/probes/x.qml",
+        f = self.findings("tests/shell/fixtures/qml/probes/x.qml",
                           'function f() { const s = read("../../shell/features/x/X.qml") }\n')
         self.assertEqual([x.kind for x in f], ["qml-source-read"])
 
     def test_escape_shell_provenance_chain_and_declare_are_detected(self):
-        f = self.findings("tests/shell/suites/static/x-test.sh", '''A="$VIBRANIUM_DIR"
+        f = self.findings("tests/shell/fixtures/static/x-test.sh", '''A="$VIBRANIUM_DIR"
 B="$A/src"
 C="$B/apps"
 D="$C/x"
@@ -185,13 +185,13 @@ cat "$F"
         self.assertEqual([x.kind for x in f], ["shell-source-read", "shell-source-read"])
 
     def test_escape_py_annotated_assignment_is_detected(self):
-        f = self.findings("tests/shell/suites/static/x-test.py",
+        f = self.findings("tests/shell/fixtures/static/x-test.py",
                           'from pathlib import Path\nREPO = Path(".")\nBASE: Path = REPO / "src"\n'
                           'with open(BASE / "apps/x/main.cpp") as fh: pass\n')
         self.assertEqual([x.kind for x in f], ["python-source-read"])
 
     def test_escape_node_constructor_is_detected(self):
-        f = self.findings("tests/shell/suites/js/x.test.mjs",
+        f = self.findings("tests/shell/fixtures/js/x.test.mjs",
                           'const evil = Object.getPrototypeOf(fn).constructor("return 1")()\n')
         self.assertEqual([x.kind for x in f], ["node-introspection"])
 

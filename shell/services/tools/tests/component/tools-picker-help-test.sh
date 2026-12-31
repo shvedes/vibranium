@@ -9,7 +9,7 @@ t_init "tools-picker-help" "the pick leaf documents its options without notes"
 require_qs
 
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/tools-picker-help.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/tools-picker-help.qml" 30; then
   t_no "the probe reached ##DONE##" "probe did not finish. $(qp_out)"
   t_summary
   exit $?

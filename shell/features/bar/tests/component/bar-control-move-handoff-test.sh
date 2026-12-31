@@ -18,7 +18,7 @@ export XDG_CACHE_HOME="$WORK/cache"
 export XDG_DATA_HOME="$WORK/data"
 export VIBRANIUM_RUNTIME="$WORK/run/vibranium"
 trap_add 'qp_teardown; rm -rf "$WORK"'
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/bar-control-move-handoff.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/bar-control-move-handoff.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

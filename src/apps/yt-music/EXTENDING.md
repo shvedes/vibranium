@@ -109,7 +109,7 @@ Read this before changing `src/`. Related documents:
    side effect.
 3. Document it in ARCHITECTURE.md "Frontend-facing contract" with its
    arguments, reply and error codes.
-4. Add a driver section in `tests/shell/suites/static/fixtures/yt-music-native.py`
+4. Add a driver section in `tests/shell/fixtures/static/fixtures/yt-music-native.py`
    that runs the real daemon against a loopback fake.
 
 ### Add a browse kind (a new page)

@@ -165,7 +165,7 @@ Fixtures under `src/apps/yt-music/fixtures/` are synthetic. They reproduce relev
 
 The initial fixtures (`home.json`, `search.json`, `artist.json`) cover basic renderer dispatch and metadata parsing. Later `live-*.json` fixtures model the structures observed during the live metadata investigation, including album inheritance and playlist continuations. Player fixtures exercise playback-response interpretation.
 
-Permanent regression coverage belongs in `tests/unit_main.cpp` and the provider-contract section of `tests/shell/suites/static/fixtures/yt-music-native.py`. Offline tests should remain independent of live service availability. Live acceptance is a separate, explicitly enabled activity using isolated resources and authorized sources.
+Permanent regression coverage belongs in `tests/unit_main.cpp` and the provider-contract section of `tests/shell/fixtures/static/fixtures/yt-music-native.py`. Offline tests should remain independent of live service availability. Live acceptance is a separate, explicitly enabled activity using isolated resources and authorized sources.
 
 ## Research history
 

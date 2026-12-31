@@ -501,7 +501,7 @@ kill "$FAKE_PID" 2>/dev/null || true
 
 t_section "ytMusic: status stopped, openUri, toggle, close (fake socket backend)"
 mkdir -p "$FIX/run/vibranium"
-python3 "$TESTS_SHELL_DIR/suites/qml/probes/yt-music-fake-backend.py" \
+python3 "$TESTS_SHELL_DIR/fixtures/qml/probes/yt-music-fake-backend.py" \
   "$FIX/run/vibranium/yt-music.sock" > "$FIX/fake-yt.log" 2>&1 &
 YT_FAKE_PID=$!
 OWN_PIDS+=("$YT_FAKE_PID")

@@ -199,7 +199,7 @@ The following checks apply to the executed move:
    `src/commands/vb-lib-core`, `src/commands/vb-pkg-remove`,
    `data/hypr/init.lua`, `shell/common/Paths.qml`, `shell/scripts/gen-units.mjs`,
    `src/build/component.mk`, `tools/test-runner/manifest.py` and
-   `tools/test-runner/ownership.py`, plus `tools/checks/policy/legacy-suites`
+   `tools/test-runner/ownership.py`, plus `tools/checks/policy/static`
    fixtures that copy `banner.txt`.
 
 ## Remaining follow-ups

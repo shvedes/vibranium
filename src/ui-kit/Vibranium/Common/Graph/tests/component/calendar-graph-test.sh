@@ -39,7 +39,7 @@ t_init "calendar-graph" "Calendar's month grid and FunctionGraph's plot: the wra
 require_qs
 
 trap_add qp_teardown
-PROBE="$TESTS_SHELL_DIR/suites/qml/probes/calendar-graph.qml"
+PROBE="$TESTS_SHELL_DIR/fixtures/qml/probes/calendar-graph.qml"
 
 # ---------------------------------------------------------------------------
 # Run 1: the main probe.

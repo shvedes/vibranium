@@ -34,9 +34,11 @@ scratch (`tools/checks/selftests/policy_fixture.py`).
 | `static/size-ratchet` | Rule 2 phase 1 | `check_size_ratchet.py` + `size-baseline.toml` |
 
 Exact file/type-count inventories were replaced with relational invariants and
-small ratchet allowlists. The 19 remaining static policy-candidate suites are
-now promoted to named registry checks (`static/*`) executed through
-`policy/run_suite_check.py` and their duplicate behavior targets are retired.
+small ratchet allowlists. The static policy checks live under `policy/static/` and are registered
+as named `static/*` checks executed through `policy/run_suite_check.py`.
+The centralized `tests/shell/suites/` and `tools/checks/policy/legacy-suites/`
+homes are retired; their suite implementations, probes and fixtures were
+relocated into owning module `tests/` trees and `tests/shell/fixtures/`.
 Every converted check has delta-based mutation fixtures in
 `tools/checks/selftests/test_policy_checks.py` and
 `test_no_workarounds.py`.
@@ -59,9 +61,10 @@ python3 tools/checks/source_coupling.py --root . \
 
 Exemption ledger: **136 delegated-suite entries** (one per catalog wrapper
 under `tests/**` that delegates to an implementation in
-`tools/checks/policy/legacy-suites/`). The detector follows one level of
+`tools/checks/policy/static/`). The detector follows one level of
 wrapper delegation and records a content-addressed `delegated-legacy-suite`
-finding per wrapper: changing the delegated implementation in a way that
+finding; a separate `retired-test-home` finding permanently forbids either
+retired centralized home from returning per wrapper: changing the delegated implementation in a way that
 alters its source-read sites changes the site hash and fails until the
 wrapper is converted or retired. Direct call sites elsewhere still fail
 immediately. `tools/checks/static-triage.toml` classifies every static suite

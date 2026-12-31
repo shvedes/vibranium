@@ -151,7 +151,7 @@ together with their consumers.
 
 `settingslib.*` and `hypreditor.*` are line-by-line ports of
 `SettingsLib.js` and `HyprlandEditor.js`; their output bytes are pinned
-by `tests/shell/suites/native/fixtures/vibranium-parity/corpus.json`
+by `tests/shell/fixtures/native/fixtures/vibranium-parity/corpus.json`
 and by `js/daemon-parity`.
 
 ## Extending

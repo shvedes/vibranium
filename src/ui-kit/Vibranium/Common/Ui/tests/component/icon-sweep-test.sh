@@ -10,7 +10,7 @@ t_init "icon-sweep" "IconSweep: forced downward phase travel and idle parking"
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/icon-sweep.qml" 40; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/icon-sweep.qml" 40; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

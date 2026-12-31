@@ -8,7 +8,7 @@ t_init "lyrics-offstate" "Lyrics owner exists with no bar runtime attached"
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/lyrics-offstate.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/lyrics-offstate.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

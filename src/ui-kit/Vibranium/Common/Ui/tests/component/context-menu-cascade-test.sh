@@ -9,7 +9,7 @@ t_init "context-menu-cascade" "nested menus, 100ms hover, chevrons and dynamic s
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/context-menu-cascade.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/context-menu-cascade.qml" 30; then
   t_no "the context-menu cascade probe reached ##DONE##" \
     "$(printf 'probe did not finish.\n%s' "$(qp_out | tail -40)")"
   t_summary

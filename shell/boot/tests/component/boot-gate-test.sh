@@ -10,7 +10,7 @@ t_init "boot-gate" "BootGate: one fire per path, and a single-milestone ready fl
 
 require_qs
 trap_add qp_teardown
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-gate.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/boot-gate.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

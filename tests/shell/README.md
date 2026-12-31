@@ -16,7 +16,7 @@ bash tests/shell/run-all.sh --baseline         # expected-failure and quarantine
 bash tests/shell/run-all.sh --cache-mode cold  # rebuild native artifacts fresh
 bash tests/shell/run-all.sh --profile clean-build --cache-mode cold  # verify clean native compilation (6 targets)
 bash tests/shell/run-all.sh --results-dir ./test-results
-bash tests/shell/suites/js/menu.test.mjs       # one suite, directly
+bash tests/shell/fixtures/js/menu.test.mjs       # one suite, directly
 ```
 
 The runner is the Python package in `runner/` behind that launcher;
@@ -88,9 +88,9 @@ grepping the suites for a filename, which a single comment can fake.
 | `.qml` behaviorally exercised | **32/272 (12%)** | constructed in a live Quickshell, driven, result read back |
 | `.qml` statically analysed | **272/272 (100%)** | imports, module declarations, lint, construction |
 | Launcher plugins | **7/7** | through the real `PluginInstance.qml` host contract |
-| Settings catalog | 32 config entries | `suites/static/settings-catalog-test.sh` |
-| Themes (golden fixture) | 44 | `suites/static/themes-test.py` (fixture-backed; external `vibranium-themes` source) |
-| JS engine load | 64/64 libraries | every `.pragma library` file imported by a live Quickshell, `suites/static/js-engine-test.sh` |
+| Settings catalog | 32 config entries | `shell/common/tests/contract/settings-catalog-test.sh` |
+| Themes (golden fixture) | 44 | `shell/common/tests/contract/themes-test.py` (fixture-backed; external `vibranium-themes` source) |
+| JS engine load | 64/64 libraries | every `.pragma library` file imported by a live Quickshell, `tools/checks/policy/static/js-engine.sh` |
 
 **The honest headline is the QML line.** Every `.qml` file is checked for import
 correctness, module-boundary correctness, `singleton` declaration agreement, and
@@ -156,7 +156,7 @@ Chip { id: chip; text: "abc"; boxed: true }
 // chip.implicitWidth evaluates. The layout pass ran.
 ```
 
-`suites/qml/ui-test.sh` does exactly that against the real `common/ui`
+`src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh` does exactly that against the real `common/ui`
 components, and asserts the things a source read cannot reach:
 
 - **Layout as a function of input.** `Chip` is `35.84` wide with the box on;
@@ -204,20 +204,18 @@ tests/shell/
     qmlloader.mjs       node loader for QML .pragma library scripts
     assert.mjs          JS assertion kit
     qmlprobe.sh         headless Quickshell probe runner
-  suites/
-    architecture/       layer rules, import resolution, qmldir, the kit itself
-    js/                 one .test.mjs per library area
-    qml/                one probe .qml plus its driver, per component area
+  fixtures/           shared probes and fixture helpers (cli/, js/, native/, qml/, static/)
+  <module>/tests/     module-owned suites, probes and fixtures (M16 relocation)
     static/             boot catalog, ipptool, qmllint, assets, catalog, themes,
                         js-engine (load every JS library in the engine)
     cli/                the Hyprland editor CLI
 ```
 
 Registration is declarative: every `<name>-test.sh` /
-`<name>-test.py` / `<name>.test.mjs` under `suites/` must appear
+`<name>-test.py` / `<name>.test.mjs` under the owning module's `tests/` tree must appear
 in `catalog.toml` (validation rejects unregistered suites before
 anything runs), plus the template-engine, native-unit and runner
-self-test targets that live outside `suites/`. A target's
+self-test targets that live outside module test trees. A target's
 **identity** is its stable catalog
 id (`qml/context-menu`, `static/context-menu`), which keeps
 same-named suites apart; the short name remains a `--only` handle
@@ -227,12 +225,12 @@ manual-profile targets, never regression coverage. A suite that
 records **no meaningful assertions** is reported `EMPTY` and fails
 the run (exit 2) — a suite that asserts nothing has not demonstrated
 anything, and that must never be able to pass silently.
-`suites/architecture/harness-test.sh` exists for the same reason one level up:
+`tools/checks/registry.toml (architecture/harness)` exists for the same reason one level up:
 it tests the kit, so a broken harness cannot report a green run.
 
 ## How each kind of suite works
 
-### JS library suites — `suites/js/*.test.mjs`
+### JS library suites — `<module>/tests/unit/*.test.mjs`
 
 A `.pragma library` file is not a node module: it has no exports, and its
 `.import "x.js" as Y` lines are QML syntax. `lib/qmlloader.mjs` reproduces
@@ -243,7 +241,7 @@ so a `var` in one library cannot collide with the same name in another.
 same `section`/`group` vocabulary, same TSV result file, same
 `PASS`/`FAIL`/`SKIP` vocabulary.
 
-### QML probes — `suites/qml/`
+### QML probes — `tests/shell/fixtures/qml/probes/` and `<module>/tests/component/`
 
 A QML singleton cannot be unit-tested from node, but it can be *observed* from
 a live Quickshell. `lib/qmlprobe.sh` mirrors the shell tree into a throwaway
@@ -482,7 +480,7 @@ one of the 71 skipped assertions in the suite carries its reason inline.
 - **No window backend.** `PanelWindow`-backed types cannot be constructed:
   `IslandHost` and `ScrimWindow` both fail with "No PanelWindow backend loaded",
   at component-compile time, so a probe that merely *mentions* one never
-  loads. `suites/qml/host-button-test.sh` therefore reads the **real**
+  loads. `shell/common/tests/component/host-button-test.sh` therefore reads the **real**
   `IslandHost.qml` over `XMLHttpRequest` and rewrites only the window surface -
   the root type, twelve window/layershell property lines, one handler, and the
   `HyprlandFocusGrab` block (removed so the suite can never dispatch a real

@@ -731,7 +731,7 @@ lines = 1046
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/js/menu.mjs"
-lines = 4518
+lines = 4517
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/js/services-calendar-weather.mjs"

@@ -28,7 +28,7 @@ fx() {
   ' "$FIXDIR/$1" "$2"
 }
 
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/boot-lease-audit.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/boot-lease-audit.qml" 30; then
   t_no "the probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
   exit $?

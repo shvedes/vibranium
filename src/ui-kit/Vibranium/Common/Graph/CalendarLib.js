@@ -1,7 +1,7 @@
 // Pure calendar and date math for the Calendar widget (qs.common).
 //
 // Everything here is locale- and Qt-free so it can be unit tested under
-// node (tests/shell/suites/js/services-calendar-weather.test.mjs); the QML
+// node (tests/shell/fixtures/js/services-calendar-weather.test.mjs); the QML
 // owns day/month naming through Qt.locale. Month indices follow JS Date
 // conventions (0 = January).
 // Weekday indices match JS Date.getDay and QML Locale enums

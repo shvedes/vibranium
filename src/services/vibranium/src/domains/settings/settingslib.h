@@ -3,7 +3,7 @@
 // Native port of shell/common/settings/SettingsLib.js plus the daemon
 // bridge composition (resolve -> per-op validate/commit -> cross-key
 // checks -> composeManaged + renderEnv). Output bytes are pinned by the
-// parity corpus in tests/shell/suites/native/fixtures/vibranium-parity
+// parity corpus in tests/shell/fixtures/native/fixtures/vibranium-parity
 // and by js/daemon-parity; change the algorithm only together with the
 // JS original.
 

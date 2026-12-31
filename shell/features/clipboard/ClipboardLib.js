@@ -893,7 +893,7 @@ function buildWatchCmd() {
 // <history>` that creates the history node at its final mode. Its literal has
 // to stay spelled in the controller, where the create-before-write gate
 // lives: the history node is created at 0600 and every write is held back
-// until the mode has been confirmed. No case under tests/shell/suites/
+// until the mode has been confirmed. No case under tests/shell/fixtures/
 // asserts that gate, so it is verified by reading Clipboard.qml.
 function buildEnsurePrivateDirsCmd(cacheDir, imgDir) {
   return ["install", "-d", "-m", "0700", "--", String(cacheDir), String(imgDir)]

@@ -79,7 +79,7 @@ if [[ -L $CFG/features ]]; then
   cp -a "$STUB/shell/features" "$CFG/features"
 fi
 
-if ! qp_run "$TESTS_SHELL_DIR/suites/qml/probes/ipc-c-completion.qml" 30; then
+if ! qp_run "$TESTS_SHELL_DIR/fixtures/qml/probes/ipc-c-completion.qml" 30; then
   t_no "the probe reached ##DONE##" "probe did not finish. $(qp_out)"
   t_summary
   exit $?

@@ -143,7 +143,7 @@ def _is_test_file(rel: str, root: Path) -> bool:
         name.endswith(("-test.sh", "-test.py", ".test.mjs", ".test.js"))
         or (name.startswith("tst_") and name.endswith(".qml"))
     )
-    if p.startswith("tests/shell/suites/"):
+    if p.startswith("tests/shell/fixtures/"):
         if name.endswith(("-test.sh", ".test.mjs", "-test.py")):
             return True
         if "/probes/" in p and name.endswith(".qml"):
@@ -503,10 +503,40 @@ def _delegated_findings(root: Path, rel: str, target: str) -> list[Finding]:
     return out
 
 
+# Permanent retirement guard: the centralized legacy suite homes must never
+# return. Their contents were relocated into module test trees and shared
+# runner fixtures under tests/shell/fixtures/ (M16).
+RETIRED_TEST_HOMES = (
+    "tests/shell/suites/",
+    "tools/checks/policy/legacy-suites/",
+)
+
+
+def _retired_home_findings(root: Path) -> list[Finding]:
+    out: list[Finding] = []
+    for home in RETIRED_TEST_HOMES:
+        base = root / home
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            out.append(Finding(
+                target="policy/retired-test-home",
+                file=rel,
+                kind="retired-test-home",
+                site=_fingerprint("retired-test-home", rel, 0),
+                line=1,
+                excerpt=f"centralized legacy home {home} is retired; relocate into the owning module test tree",
+            ))
+    return out
+
+
 def scan_repo(root: Path) -> list[Finding]:
     catalog_map = _targets_from_catalog(root)
     occurrences: dict[tuple[str, str], int] = {}
-    findings: list[Finding] = []
+    findings: list[Finding] = _retired_home_findings(root)
     for rel in _walk_tests(root):
         target = _target_for(rel, catalog_map)
         findings.extend(scan_file(root, rel, target, occurrences))
