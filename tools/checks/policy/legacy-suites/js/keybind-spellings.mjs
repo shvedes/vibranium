@@ -9,8 +9,8 @@ import { suite, section, group, contains, notContains, SHELL_DIR } from '../../.
 
 const ROOT_DIR = path.dirname(SHELL_DIR)
 const read = (...parts) => fs.readFileSync(path.join(ROOT_DIR, ...parts), 'utf8')
-const DEFAULT = read('default', 'hypr', 'binds.lua')
-const USER = read('config', 'hypr', 'hyprland.conf.d', 'binds.lua')
+const DEFAULT = read('data', 'hypr', 'binds.lua')
+const USER = read('data', 'skel', 'config', 'hypr', 'hyprland.conf.d', 'binds.lua')
 
 suite('keybind-spellings', 'audio keybinds use the nested verbs')
 
