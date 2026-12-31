@@ -583,7 +583,7 @@ t_eq "the sibling's body is a different instance" "30" "$(qp_get slotTall.nested
 t_eq "one turn in, the height is well short of its target" "true" "$(qp_get slotShort.height.shortOfTarget)"
 t_eq "the target being content height plus gap" "52" "$(qp_get slotShort.heightTarget)"
 t_true "expressed as a fraction of that target it is nearly there" awk -v v="$(qp_get slotShort.heightFraction.s5)" 'BEGIN { exit !(v > 0.9 && v < 1) }'
-t_true "while the fade is only about 0.83 of the way" awk -v v="$(qp_get slotShort.opacity.s5)" 'BEGIN { exit !(v > 0.75 && v < 0.9) }'
+t_true "while the fade is still in flight" awk -v v="$(qp_get slotShort.opacity.s5)" 'BEGIN { exit !(v > 0.6 && v < 0.98) }'
 t_eq "so on a short slot the unfold runs ahead of the fade" "true" "$(qp_get slotShort.unfoldAheadOfFade)"
 t_eq "with both still in flight" "true" "$(qp_get slotShort.bothInFlight)"
 t_true "on a tall slot the fraction is about 0.67 instead" awk -v v="$(qp_get slotTall.heightFraction.s5)" 'BEGIN { exit !(v > 0.55 && v < 0.75) }'

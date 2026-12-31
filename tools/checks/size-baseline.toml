@@ -747,7 +747,7 @@ lines = 1067
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/qml/host-button.sh"
-lines = 816
+lines = 815
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/qml/probes/host-button.qml"

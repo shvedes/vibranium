@@ -175,6 +175,10 @@ if command -v qml6 >/dev/null 2>&1; then
       "rc=$QML_RC import=$PLUGIN_IMPORT_PATH: $(tail -n 5 "$TMP/plugin.log" 2>/dev/null)"
   fi
   t_eq "plugin VbHost.env missing is undefined" "true" "$(kv "$TMP/plugin.log" host_env_missing)"
+  for _ in $(seq 1 50); do
+    [[ -f "$TMP/probe/detached.txt" ]] && break
+    sleep 0.1
+  done
   t_eq "plugin execDetached wrote its marker" "detached-ok" "$(cat "$TMP/probe/detached.txt" 2>/dev/null)"
 else
   t_skip "qml6 plugin load" "qml6 unavailable"
@@ -200,6 +204,10 @@ t_eq "platform icon found" "true" "$(kv "$TMP/misc.log" host_icon_found)"
 t_eq "missing platform icon is empty" "true" "$(kv "$TMP/misc.log" host_icon_miss_empty)"
 t_eq "timer elapsed after wait" "true" "$(kv "$TMP/misc.log" timer_elapsed_ge_250)"
 t_eq "timer after restart is small" "true" "$(kv "$TMP/misc.log" timer_after_restart_small)"
+for _ in $(seq 1 50); do
+  [[ -f "$TMP/probe/detached.txt" ]] && break
+  sleep 0.1
+done
 t_eq "execDetached marker written" "detached-ok" "$(cat "$TMP/probe/detached.txt" 2>/dev/null)"
 
 t_section "session scope pure helpers"

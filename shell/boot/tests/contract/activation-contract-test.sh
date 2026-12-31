@@ -703,7 +703,6 @@ def stop_owner(proc, graceful=False):
         pass
     return proc.returncode
 
-
 class Poller(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
@@ -863,7 +862,8 @@ for name, fn, args in (
         base_ok = False
     print("stress base %s: %s %s" % (name, "PASS" if ok else "FAIL", info))
 
-rng = random.Random()
+seed = int(os.environ.get("VB_STRESS_SEED", "20261231")); print("stress seed=%d" % seed)
+rng = random.Random(seed)
 repeat_ok = True
 min_gap = 1.0
 max_gap = 0.0
