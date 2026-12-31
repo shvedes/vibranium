@@ -13,6 +13,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "tests/shell"))
 
 from runner import aggregate as agg  # noqa: E402
+from runner import collector as coll  # noqa: E402
 
 
 class AggregateCase(unittest.TestCase):
@@ -35,9 +36,12 @@ class AggregateCase(unittest.TestCase):
 
     def results(self, records, name="results.jsonl"):
         p = self.root / name
+        prov = dict(self.plan["provenance"])
+        prov["plan_digest"] = self.plan["digest"]
         with p.open("w", encoding="utf-8") as fh:
             for r in records:
-                fh.write(json.dumps({"type": "result", **r}) + "\n")
+                merged = {**prov, **r, "type": "result"}
+                fh.write(json.dumps(merged) + "\n")
         return p
 
     def test_plan_digest_and_shard_exact_once(self):
@@ -63,6 +67,97 @@ class AggregateCase(unittest.TestCase):
         path.write_text(json.dumps(p), encoding="utf-8")
         _, errs = agg.load_plan(path)
         self.assertTrue(any("no targets" in e for e in errs), errs)
+
+    def test_interface_version_provenance_and_headless_skip_rejected(self):
+        bad = dict(self.plan)
+        bad["interface_version"] = agg.CI_INTERFACE_VERSION + 1
+        bad["digest"] = agg.canonical_plan_digest(bad)
+        path = self.root / "bad-interface.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("interface_version" in e for e in errs), errs)
+
+        # A versionless digest-valid plan is the legacy shape emitted by a
+        # pre-interface trusted base, so shard loading stays compatible while
+        # the producer rolls out.
+        legacy = dict(self.plan)
+        legacy.pop("interface_version")
+        legacy["digest"] = agg.canonical_plan_digest(legacy)
+        path = self.root / "no-interface.json"
+        path.write_text(json.dumps(legacy), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertEqual(errs, [])
+
+        missing = dict(self.plan)
+        missing["provenance"] = dict(self.plan["provenance"])
+        missing["provenance"].pop("bundle_digest")
+        missing["digest"] = agg.canonical_plan_digest(missing)
+        path = self.root / "no-provenance.json"
+        path.write_text(json.dumps(missing), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("bundle_digest" in e for e in errs), errs)
+
+        ids = [t["id"] for t in self.plan["targets"]]
+        recs = [{"id": tid, "status": "SKIP" if i == 0 else "OK"}
+                for i, tid in enumerate(ids)]
+        code, summary, errors = agg.aggregate(self.plan, [self.results(recs)])
+        self.assertEqual(code, 2)
+        self.assertTrue(any("headless target" in e for e in errors), errors)
+
+        # An empty profiles list is malformed, not a non-gate target: it
+        # must not dodge the skipped-headless rejection.
+        empty_profiles = json.loads(json.dumps(self.plan))
+        empty_profiles["targets"][0]["profiles"] = []
+        empty_profiles["digest"] = agg.canonical_plan_digest(empty_profiles)
+        path = self.root / "empty-profiles.json"
+        path.write_text(json.dumps(empty_profiles), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("empty profiles" in e for e in errs), errs)
+
+        # Optional provenance fields the producer emits are format-checked
+        # by the aggregate as well, and unknown plan-provenance keys fail.
+        dirty = json.loads(json.dumps(self.plan))
+        dirty["provenance"]["clean_build"] = "bogus"
+        dirty["provenance"]["build_manifest_digest"] = "zz"
+        dirty["digest"] = agg.canonical_plan_digest(dirty)
+        path = self.root / "dirty-provenance.json"
+        path.write_text(json.dumps(dirty), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("clean_build" in e for e in errs), errs)
+        self.assertTrue(any("build_manifest_digest" in e for e in errs), errs)
+
+        unknown = json.loads(json.dumps(self.plan))
+        unknown["provenance"]["surprise"] = "x"
+        unknown["digest"] = agg.canonical_plan_digest(unknown)
+        path = self.root / "unknown-provenance.json"
+        path.write_text(json.dumps(unknown), encoding="utf-8")
+        _, errs = agg.load_plan(path)
+        self.assertTrue(any("unknown field" in e for e in errs), errs)
+
+    def test_collector_skip_record_carries_run_plan_digest(self):
+        # Regression: hand-built SKIP rows carry make_record's empty
+        # plan_digest default; emit must bind the run's digest instead of
+        # letting the empty default clobber it, or the aggregate rejects
+        # every run containing a skipped non-headless target.
+        import os
+        plan = agg.make_plan([
+            {"id": "x/unit/a", "file": "a", "profiles": ["headless", "all"],
+             "initial_estimate_s": 5},
+            {"id": "x/unit/b", "file": "b", "profiles": ["all"],
+             "initial_estimate_s": 5},
+        ])
+        out = self.root / "collector.jsonl"
+        prov = dict(plan["provenance"])
+        prov["plan_digest"] = plan["digest"]
+        collector = coll.Collector(out, "run-1", "test", quiet=True,
+                                   provenance=prov)
+        collector.emit(coll.make_record("x/unit/a", status="OK"))
+        collector.emit(coll.make_record("x/unit/b", status="SKIP",
+                                        reason="not selected"))
+        os.close(collector._fd)
+        code, summary, errors = agg.aggregate(plan, [out])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(summary["skipped_non_gate"], ["x/unit/b"])
 
     def test_exact_once_and_status_precedence(self):
         ids = [t["id"] for t in self.plan["targets"]]

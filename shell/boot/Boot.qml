@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import "BootTrace.js" as BootTrace
+import "BootConfirm.js" as BootConfirm
 import "../common/text/IpcProtocol.js" as Protocol
 import "Units.catalog.js" as Units
 import "Units.adapter.js" as Adapter
@@ -53,16 +54,11 @@ Item {
 
   function nowMs(): real { return bootMono.elapsedMs() - boot.bootOriginMs }
 
-  // A generation that reaches the played entrance is healthy. Confirming it
-  // clears the trial marker, so a later stop no longer counts as a failed boot.
+  // A generation/package that reaches the played entrance is healthy.
   function _confirmGeneration() {
-    const root = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
-    if (root === "") {
-      Log.debug("boot: VIBRANIUM_NATIVE_ROOT is not set; generation confirm skipped")
-      return
-    }
-    const argv = [root + "/current/scripts/vb-native", "confirm"]
-    if (!Exec.detached(argv)) Log.debug("boot: could not start the generation confirm")
+    const argv = BootConfirm.command(Quickshell.env("VIBRANIUM_NATIVE_ROOT"),
+      Quickshell.env("VIBRANIUM"), Quickshell.env("QS_CONFIG_PATH"), Quickshell.env("VIBRANIUM_PATH"))
+    if (argv !== null && !Exec.detached(argv)) Log.debug("boot: could not start the runtime confirm")
   }
 
   Connections {

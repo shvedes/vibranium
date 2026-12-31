@@ -1,9 +1,11 @@
 # Dropdowns
 
-`shell/common/ui/Dropdown.qml`, `shell/common/ui/DropdownField.qml`,
-`shell/common/ui/FieldLabel.qml` and `shell/common/ui/DropdownPlace.js` are the
-shell's dropdowns. A surface declares one `Dropdown` and as many
-`DropdownField`s as it has list-shaped options; a field requests the list, the
+`qml/Vibranium/Common/Ui/Dropdown.qml`,
+`qml/Vibranium/Common/Ui/DropdownField.qml`,
+`qml/Vibranium/Common/Ui/FieldLabel.qml` and
+`qml/Vibranium/Common/Ui/DropdownPlace.js` are the shell's dropdowns. A
+surface declares one `Dropdown` and as many `DropdownField`s as it has
+list-shaped options; a field requests the list, the
 list owns everything about being open.
 
 ## Components
@@ -119,5 +121,5 @@ its trigger disagreeing.
   host's own state, then let the list close itself.
 - No per-instance placement overrides, timers, or duplicate open flags.
 
-`shell/features/apps/fileManager/FileManagerPrintDialog.qml` is the reference
-consumer.
+`src/apps/file-manager/qml/FileManager/FileManagerPrintDialog.qml` is the
+reference consumer.

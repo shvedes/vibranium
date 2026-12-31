@@ -17,7 +17,6 @@ user_services=(
 
 if [[ "$CHASSIS_TYPE" != vm ]]; then
 	system_services+=("bluetooth")
-	user_services+=("wshift")
 fi
 
 if [[ "$CHASSIS_TYPE" == vm && "$(systemd-detect-virt 2> /dev/null)" == vmware ]]; then

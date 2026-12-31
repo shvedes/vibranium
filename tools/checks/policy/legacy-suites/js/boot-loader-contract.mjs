@@ -15,6 +15,9 @@ import path from 'node:path'
 import {
   suite, section, group, eq, match, contains, notContains, finish, SHELL_DIR
 } from '../../../../../tests/shell/lib/assert.mjs'
+import { loadLib } from '../../../../../tests/shell/lib/qmlloader.mjs'
+
+const BC = loadLib(path.join(SHELL_DIR, 'boot/BootConfirm.js'))
 
 const read = (rel) => fs.readFileSync(path.join(SHELL_DIR, rel), 'utf8')
 const stripComments = (src) => src
@@ -96,6 +99,23 @@ const loaderSrc = stripComments(read('boot/AsyncLoader.qml'))
 const qmldir = stripComments(read('boot/qmldir'))
 
 suite('boot-loader', 'two Boot-owned loaders, inline creation removed, startup order preserved, trace hygiene')
+
+// --- package confirmation selection -------------------------------------------
+section('BootConfirm picks the package confirm before a stale native root')
+
+group('package mode wins over VIBRANIUM_NATIVE_ROOT', () => {
+  const pkg = BC.command('/home/user/.local/lib/vibranium',
+    '/usr/share/vibranium', '/usr/share/vibranium/shell', '/usr/bin')
+  eq('package mode confirms through vb-pkg-confirm',
+    JSON.stringify(pkg), '["/usr/bin/vb-pkg-confirm"]')
+  const checkout = BC.command('/home/user/.local/lib/vibranium', '/home/user/vibranium',
+    '/home/user/.local/lib/vibranium/current/shell', '/home/user/vibranium/bin')
+  eq('checkout confirms through the staged native script',
+    JSON.stringify(checkout),
+    '["/home/user/.local/lib/vibranium/current/scripts/vb-native","confirm"]')
+  const neither = BC.command('', '', '', '')
+  eq('neither layout leaves the confirm disabled', neither, null)
+})
 
 // --- module and ownership ----------------------------------------------------
 section('qs.boot exports the loader and Boot owns one per late half')

@@ -16,11 +16,13 @@ from a checkout.
 The standalone GUI (`org.vibranium.TextEditor`) runs `qml/TextEditor/`
 under a Qt host with a pinned `Vibranium.Common` bundle. App-local
 adapters provide `AppWindow`, `Paths`, `ShellState` and `Icons`.
-`TextEditorBackend.qml` talks to the in-process
-`TextEditorBackendBridge` (`vbTextEditorBackend`), which hosts `Service`
+`TextEditorBackend.qml` talks to the typed `TextEditorNativeBackend`
+singleton (`TextEditorBackendBridge`, registered through `QML_ELEMENT`/
+`QML_SINGLETON` by the `TextEditor` QML module), which hosts `Service`
 on a dedicated worker `QThread` inside the GUI process. The shipped app
 starts no backend child, resolves no backend executable and has no
-backend mode flags.
+backend mode flags. The QML facade curries the bridge's typed methods
+only; protocol command names and argument maps stay inside the bridge.
 
 The application owns one tabbed window and enforces a single instance
 through its D-Bus name. `Open(uris)` adds tabs. `AppControl1` reports
@@ -94,10 +96,12 @@ trimming is used.
 ## Process and protocol
 
 The shipped app and backend are one process. `TextEditorBackendBridge`
-creates the `Service` on its worker `QThread`; the QML facade sends the
-same protocol-2 request/event message shapes to the bridge as
-`QVariantMap`s. The bridge reports service busy state to `AppControl1.Status`; the
-update guard still refuses a busy editor.
+creates the `Service` on its worker `QThread`; the QML facade calls typed
+bridge methods (open, edit, search, save, history, ...) and the bridge
+builds the same protocol-2 request/event message shapes as
+`QVariantMap`s internally. The test-only stdio harness keeps the JSON
+boundary. The bridge reports service busy state to `AppControl1.Status`;
+the update guard still refuses a busy editor.
 
 The test-only `tests/backend_harness.cpp` target `backend-harness` reads
 one JSON object per line on stdin and writes one per line on stdout

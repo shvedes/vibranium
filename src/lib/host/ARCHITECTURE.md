@@ -54,16 +54,18 @@ The QML wrapper over `vb::paths` (`src/lib/paths`): the single path
 resolver shared by apps, the picker, the daemon, the clipboard and the
 host. Properties: `home`, `configHome`, `stateHome`, `cacheHome`,
 `dataHome`, `runtimeBase`, `vibraniumState`, `vibraniumRuntime`,
-`vibraniumCache`, `generationRoot`. Methods: `appState(appId) -> string`,
-`asset(relative) -> string`.
+`vibraniumCache`, `generationRoot`, `binRoot`, `libRoot`, `shareRoot`.
+Methods: `appState(appId) -> string`, `asset(relative) -> string`.
 
 `VIBRANIUM_STATE`, `VIBRANIUM_RUNTIME` and `VIBRANIUM_CACHE` name the
 Vibranium directories themselves. `runtimeBase` is empty when
 `XDG_RUNTIME_DIR` is missing or relative; there is no `/tmp` fallback.
 `generationRoot` is derived from `/proc/self/exe`, and `asset(relative)`
-returns `<generation>/share/vibranium/<relative>`. The singleton reads
+returns `<generation>/share/vibranium/<relative>` (empty when no
+generation root could be derived). `binRoot`, `libRoot` and `shareRoot`
+are the generation's three roots. The singleton reads
 the same values as `vb::paths` for identical environments (checked by
-`host-driver paths-parity`).
+`host-driver paths-parity`, including the generation roots).
 
 ### `VbElapsedTimer`
 

@@ -33,6 +33,7 @@ USER_THEMES_PATH="$XDG_CONFIG_HOME/vibranium/themes"
 HOOK_DIR="$XDG_CONFIG_HOME/vibranium/hooks/theme"
 
 SELF="${0##*/}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 FORCE=false
 
 # $XDG_CONFIG_HOME/vibranium/settings.advanced can provide family, variant, or
@@ -545,7 +546,7 @@ unset _ts_is_light
 log Info "running theme-set-* scripts"
 # Theme setters are detached; the template renderer is skipped because
 # the daemon commit already rendered the staged tree.
-for f in "$VIBRANIUM"/bin/vb-theme-set-*; do
+for f in "$SCRIPT_DIR"/vb-theme-set-*; do
   if [[ "${f##*/}" =~ templates$ ]]; then
     continue
   fi

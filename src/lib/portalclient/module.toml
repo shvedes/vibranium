@@ -4,7 +4,9 @@ id = "lib/portalclient"
 kind = "lib"
 summary = "lib/portalclient module"
 owner = "default"
-api = []
+api = [
+  "src/lib/portalclient/include/vb/portalclient/vbchooser.h",
+]
 uses = []
 root = "src/lib/portalclient"
 source = [

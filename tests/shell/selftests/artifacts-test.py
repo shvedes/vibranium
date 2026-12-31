@@ -354,10 +354,85 @@ class ComponentFingerprintCase(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class CmakeFingerprintCase(unittest.TestCase):
+    """CMake artifact identity covers the staged shared trees and toolchain."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="vb-cmake-fp-")
+        self.repo = os.path.join(self.tmp, "repo")
+        self.component = os.path.join(self.repo, "src", "apps", "fake")
+        for base in (self.component, os.path.join(self.repo, "src", "lib"),
+                     os.path.join(self.repo, "qml", "Vibranium", "Common"),
+                     os.path.join(self.repo, "shell", "assets", "icons")):
+            os.makedirs(base, exist_ok=True)
+        self.write("src/apps/fake/CMakeLists.txt", "project(fake)\n")
+        self.write("src/apps/fake/main.cpp", "int main() { return 0; }\n")
+        self.write("src/lib/shared.cpp", "int shared() { return 1; }\n")
+        self.write("qml/Vibranium/Common/Core/x.js", "// qml v1\n")
+        self.write("shell/assets/icons/a.svg", "<svg/>\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, text):
+        path = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+
+    def digest(self):
+        return artifacts_mod._cmake_fingerprint(self.component, [])[0]
+
+    def test_shared_qml_icon_and_lib_changes_invalidate(self):
+        base = self.digest()
+        for rel, text in (("qml/Vibranium/Common/Core/x.js", "// qml v2\n"),
+                          ("shell/assets/icons/a.svg", "<svg id='v2'/>\n"),
+                          ("src/lib/shared.cpp", "int shared() { return 2; }\n")):
+            self.write(rel, text)
+            changed = self.digest()
+            self.assertNotEqual(base, changed, rel)
+            base = changed
+
+    def test_compiler_and_qt_version_change_invalidate(self):
+        tool = os.path.join(self.tmp, "fake-cxx")
+        version = os.path.join(self.tmp, "version")
+        with open(version, "w") as fh:
+            fh.write("v1\n")
+        with open(tool, "w") as fh:
+            fh.write("#!/bin/sh\n"
+                     "if [ \"$1\" = --version ]; then cat \"" + version + "\"; exit 0; fi\n"
+                     "echo x86_64-fake\n")
+        os.chmod(tool, 0o755)
+        pkg = os.path.join(self.tmp, "fake-pkg")
+        with open(pkg, "w") as fh:
+            fh.write("#!/bin/sh\necho 6.12.1\n")
+        os.chmod(pkg, 0o755)
+        saved = {k: os.environ.get(k) for k in ("CXX", "PKG_CONFIG")}
+        try:
+            os.environ["CXX"] = tool
+            os.environ["PKG_CONFIG"] = pkg
+            base = self.digest()
+            with open(version, "w") as fh:
+                fh.write("v2\n")
+            self.assertNotEqual(base, self.digest())
+            base = self.digest()
+            with open(pkg, "w") as fh:
+                fh.write("#!/bin/sh\necho 6.13.0\n")
+            self.assertNotEqual(base, self.digest())
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
 def main():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(ArtifactCase)
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(
         ComponentFingerprintCase))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(
+        CmakeFingerprintCase))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     out = os.environ.get("SHELL_TEST_RESULTS", "")
     # Fail closed on a zero-case run: success with no cases

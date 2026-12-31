@@ -1,0 +1,45 @@
+# 0008 — Licensing, inbound terms and package metadata
+
+**Status:** Accepted (Phase 1, 2026-12-30)
+
+## Context
+
+The repository has no root `LICENSE`; the only GPL-3 text is
+`.github/LICENSE`. Seven themes carry `CREDITS.md` (`kintsugi`, `lapis`,
+`mosaic`, `verdigris`, `tyrian`, `impasto`, `lollipop`), with CC BY-SA rows
+in four (`kintsugi`, `lapis`, `mosaic`, `verdigris`) and `tyrian` carrying
+CC BY-SA only in prose while its rows are CC0/PD. Third-party assets include
+the yt-music solver (`src/apps/yt-music/assets/decipher_solver.js`,
+Unlicense/MIT/ISC), search-engine logos (`shell/assets/search-engines/`,
+Apache-2.0/PD with trademark caveats) and the Canvas font
+(`src/apps/canvas/qml/Canvas/assets/PatrickHand-Regular.ttf` with adjacent
+`OFL.txt`, SIL OFL 1.1). No package metadata exists yet.
+
+## Decision
+
+1. **Project code is GPL-3.0-or-later.** Copy `.github/LICENSE` to the root
+   `LICENSE` when packaging work starts, install it as
+   `/usr/share/licenses/vibranium/LICENSE`, and declare
+   `license=('GPL-3.0-or-later')` in the core/daemon/shell/apps packages.
+2. **Inbound assets keep their own terms.** Do not relicense or strip
+   notices: ship the yt-music solver notice, the search-engine README and
+   Apache license copy, and the Canvas `OFL.txt` with their packages. The
+   Canvas font remains in the apps package, not the themes package.
+3. **Themes ship as a separately licensed package.** Keep each theme's
+   `CREDITS.md` and add a themes-package license/notice index; CC BY-SA,
+   CC BY, CC0 and PD components remain identified per file/theme. Resolve the
+   `tyrian` prose ambiguity from its credits rows before extraction. The
+   `vibranium` meta package always depends on the same themes package, and
+   `Update Vibranium` updates both together.
+4. **Licensing gates release, not local proof.** Local `makepkg` builds for
+   development may proceed, but publishing packages or extracting themes
+   waits until the root license, notice files and package `license=` metadata
+   are in place.
+
+## Consequences
+
+- Local packaging and the Text Editor pilot can proceed without a legal
+  blocker; public distribution has an explicit, checkable metadata baseline.
+- All third-party terms and attribution files remain alongside the assets
+  they cover; reviewers can verify a package's license inventory from the
+  repository.

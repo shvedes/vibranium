@@ -1,0 +1,26 @@
+#!/bin/sh
+# Root-side ALPM hook helper: refresh system desktop/MIME/icon caches after a
+# Vibranium transaction. User units and user-home overrides stay with
+# vb-setup/user services; a sentinel is left for a user-side refresh consumer.
+set -eu
+if command -v update-desktop-database >/dev/null 2>&1 && [ -d /usr/share/applications ]; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v update-mime-database >/dev/null 2>&1 && [ -d /usr/share/mime ]; then
+  update-mime-database /usr/share/mime || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d /usr/share/icons/hicolor ]; then
+  gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+fi
+if [ "$(id -u)" = 0 ]; then
+  if [ -d /run ]; then
+    mkdir -p /run/vibranium
+    : > /run/vibranium/system-updated
+  fi
+  # World-writable sticky drop directory used by the per-user session
+  # confirmation (vb-pkg-confirm) so the root PreTransaction snapshot knows
+  # whether the installed version was ever confirmed by a healthy paint.
+  snapshot_root="${VB_SNAPSHOT_ROOT:-/var/lib/vibranium}"
+  mkdir -p "$snapshot_root/confirmed.d"
+  chmod 1777 "$snapshot_root/confirmed.d" 2>/dev/null || true
+fi

@@ -1,0 +1,46 @@
+#!/bin/bash
+# All Vibranium app buses and the daemon. No owner means not running; a
+# D-Bus error is treated as busy/unknown so the guard fails closed.
+vb::all_busy() {
+  local _fn _detail
+  for _fn in file_manager_busy text_editor_busy file_picker_busy media_player_busy; do
+    if _detail=$("vb::$_fn"); then
+      printf '%s\n' "$_detail"
+      return 0
+    fi
+  done
+  local _pair _name _path
+  for _pair in \
+    "org.vibranium.AudioSettings:/org/vibranium/AudioSettings" \
+    "org.vibranium.Canvas:/org/vibranium/Canvas" \
+    "org.vibranium.DocumentViewer:/org/vibranium/DocumentViewer" \
+    "org.vibranium.MpdPlayer:/org/vibranium/MpdPlayer" \
+    "org.vibranium.Paint:/org/vibranium/Paint" \
+    "org.vibranium.YtMusic:/org/vibranium/YtMusic" \
+    "org.vibranium.Clipboard:/org/vibranium/Clipboard"; do
+    _name=${_pair%%:*}
+    _path=${_pair#*:}
+    if _detail=$(_vb::app_control_busy "$_name" "$_path"); then
+      printf '%s\n' "$_detail"
+      return 0
+    fi
+  done
+  if command -v busctl >/dev/null 2>&1; then
+    local _out
+    if _out=$(timeout 2 busctl --user --auto-start=no --json=short call \
+        org.vibranium.Daemon /org/vibranium/Daemon1 org.vibranium.Daemon1 Snapshot 2>&1); then
+      :
+    else
+      case "$_out" in
+        *"does not exist"*|*"Destination does not exist"*|*"not owned"*|*"No such name"*|*"no such name"*|*"ServiceUnknown"*)
+          :
+          ;;
+        *)
+          printf 'busy: daemon unknown\n'
+          return 0
+          ;;
+      esac
+    fi
+  fi
+  return 1
+}

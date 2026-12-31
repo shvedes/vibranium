@@ -20,7 +20,8 @@ for migration in 1798900000; do
   if [[ -f "$VIBRANIUM/migrations/$migration.sh" ]]; then
     if ! bash "$VIBRANIUM/migrations/$migration.sh"; then
       helpers::log::warn "$migration failed during fresh install; its marker was removed so the next update retries it"
-      rm -f "$MIGRATION_STATE/$migration.sh" "$MIGRATION_STATE/skipped/$migration.sh"
+      rm -f "$MIGRATION_STATE/$migration.sh" "$MIGRATION_STATE/skipped/$migration.sh" \
+        "$MIGRATION_STATE/.hashes/$migration.sh"
     fi
   fi
 done

@@ -2,7 +2,7 @@
 
 #include <QNetworkRequest>
 
-// Google account session (HANDOFF.md): cookie intake and
+// Google account session (docs/design/yt-music.md): cookie intake and
 // validation, SAPISIDHASH request signing, session-probe
 // classification, and the signed-in session state. This module owns
 // the identity; the provider applies the signing helpers in its
@@ -57,7 +57,7 @@ QString authorizationHeader(qint64 ts, const QByteArray &sapisid, const QString 
 // of sha1(sapisid). Pure and deterministic; never a credential.
 QString accountHashFor(const QByteArray &sapisid);
 
-// Verdict of the session probe (browse VLLM, see HANDOFF.md).
+// Verdict of the session probe (browse VLLM, see docs/design/yt-music.md).
 enum class SessionProbe { SignedIn, SignedOut, Unknown };
 
 // Classifies a browse VLLM response. Rule, in order:
@@ -213,7 +213,7 @@ private:
     qint64 _signedInSinceMs = 0;
 };
 
-// Signed-session renewal (HANDOFF.md). Google keeps one part of a
+// Signed-session renewal (docs/design/yt-music.md). Google keeps one part of a
 // session short-lived (`__Secure-*PSIDTS`) and browsers renew it by
 // calling accounts.google.com/RotateCookies while a tab is open. A pasted
 // session copy lapses without that, so the rotator does what the browser

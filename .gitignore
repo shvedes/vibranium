@@ -3,6 +3,7 @@ site/
 .freebuff/
 .opencode/
 .claude/
+.work/
 specs/
 docs/.obsidian/
 bin/__pycache__/

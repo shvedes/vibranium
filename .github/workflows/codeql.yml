@@ -59,8 +59,11 @@ jobs:
             build-mode: none
 
     steps:
+      # actions/checkout v7.0.1
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       # QML JavaScript libraries are not plain ECMAScript. Comment out their
       # `.pragma` / `.import` directive lines so CodeQL can parse them.
@@ -74,8 +77,9 @@ jobs:
             sed -i -E 's#^([[:space:]]*)\.(pragma|import)\b#\1// .\2#' "${files[@]}"
           fi
 
+      # github/codeql-action v4.39.7
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -117,17 +121,82 @@ jobs:
         if: matrix.language == 'c-cpp'
         run: |
           set -euo pipefail
-          # Every shipped native component. Shared libraries are built once
-          # through VB_SHARED_DIR; layershell has no component consumer yet
-          # but still builds and ships on its own.
-          for dir in src/apps/*/ src/services/*/ src/tools/*/ src/lib/layershell/; do
-            echo "::group::make ${dir}"
-            make -C "$dir" -j"$(nproc)" BUILD_DIR="$RUNNER_TEMP/src/$(basename "$dir")" \
-              VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"
+          # Components come from the validated module manifests: one build
+          # declaration per module, never a hand-maintained directory glob.
+          # Components are written to a file first so a derivation failure
+          # fails this step loudly (process substitution would swallow the
+          # python exit status and only the empty check would notice).
+          components_file="$(mktemp)"
+          python3 - > "$components_file" <<'PY'
+          import subprocess, tomllib
+          from pathlib import Path
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          components = set()
+          for rel in files:
+              if rel != "module.toml" and not rel.endswith("/module.toml"):
+                  continue
+              data = tomllib.loads(Path(rel).read_text(encoding="utf-8"))
+              build = data.get("build")
+              if not build:
+                  continue
+              builder = build.get("builder", "make")
+              if builder not in ("make", "cmake"):
+                  raise SystemExit(f"{rel}: unsupported CodeQL build builder {builder!r}")
+              component = build.get("component")
+              if not component:
+                  raise SystemExit(f"{rel}: build component missing")
+              components.add(component)
+          if not components:
+              raise SystemExit("no manifest build components found")
+          # Every shipped component directory must be traced: an app/service/
+          # tool Makefile with no manifest build component is silent CodeQL
+          # coverage loss, so fail here instead of building around it.
+          Makefile_dirs = {
+              str(Path(rel).parent) for rel in files
+              if Path(rel).name == "Makefile"
+              and rel.startswith(("src/apps/", "src/services/", "src/tools/"))
+              and len(Path(rel).parts) == 4
+          }
+          missing = sorted(Makefile_dirs - components)
+          if missing:
+              raise SystemExit(
+                  "component Makefiles without a manifest build component: "
+                  + ", ".join(missing))
+          # BUILD_DIR names flatten '/' to '-'; two components must never
+          # flatten to the same directory.
+          flattened = {}
+          for component in sorted(components):
+              key = component.replace("/", "-")
+              if key in flattened:
+                  raise SystemExit(
+                      f"CodeQL BUILD_DIR collision: {flattened[key]!r} and "
+                      f"{component!r} both flatten to {key!r}")
+              flattened[key] = component
+          for component in sorted(components):
+              print(component)
+          PY
+          mapfile -t components < "$components_file"
+          rm -f "$components_file"
+          if [ "${#components[@]}" -eq 0 ]; then
+            echo "no manifest build components found" >&2
+            exit 1
+          fi
+          for dir in "${components[@]}"; do
+            echo "::group::build ${dir}"
+            if [ -f "$dir/CMakeLists.txt" ]; then
+              cmake -S "$dir" -B "$RUNNER_TEMP/src/${dir//\//-}-cmake" \
+                -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$RUNNER_TEMP/src/${dir//\//-}-cmake" -j"$(nproc)"
+            else
+              make -C "$dir" -j"$(nproc)" \
+                BUILD_DIR="$RUNNER_TEMP/src/${dir//\//-}" \
+                VB_SHARED_DIR="$RUNNER_TEMP/src/shared-libs"
+            fi
             echo "::endgroup::"
           done
 
+      # github/codeql-action v4.39.7
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: "/language:${{ matrix.language }}"

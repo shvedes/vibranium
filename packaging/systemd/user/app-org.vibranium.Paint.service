@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium Paint
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.Paint
+ExecStart=/usr/bin/vb-session-launch --exec vb-app-paint --dbus-activate

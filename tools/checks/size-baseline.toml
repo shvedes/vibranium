@@ -1,0 +1,786 @@
+# Move-stable source-file size baseline (policy check static/size-ratchet).
+# Existing large files are shrink-only; moves keep the root entry via
+# tests/retirement.toml [[moved]] file lineage; split descendants share
+# the root cap. Regenerate with check_size_ratchet.py --update.
+schema = 1
+new_file_limit = 800
+
+[[file]]
+path = "bin/vb-lib-core"
+lines = 1140
+
+[[file]]
+path = "bin/vb-native"
+lines = 2344
+
+[[file]]
+path = "bin/vb-pkg-install"
+lines = 852
+
+[[file]]
+path = "bin/vb-shell"
+lines = 2698
+
+[[file]]
+path = "bin/vb-util-yt-dlp"
+lines = 861
+
+[[file]]
+path = "bin/vb-webapp-install"
+lines = 814
+
+[[file]]
+path = "qml/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
+lines = 4527
+
+[[file]]
+path = "qml/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"
+lines = 1208
+
+[[file]]
+path = "qml/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"
+lines = 829
+
+[[file]]
+path = "qml/Vibranium/Common/Menu/MenuLib.js"
+lines = 1537
+
+[[file]]
+path = "qml/Vibranium/Common/Menu/MenuPage.js"
+lines = 842
+
+[[file]]
+path = "qml/Vibranium/Common/Music/PlaybackBar.qml"
+lines = 1284
+
+[[file]]
+path = "qml/Vibranium/Common/Music/TrackRow.qml"
+lines = 1649
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/ContextMenu.qml"
+lines = 948
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/Dropdown.qml"
+lines = 821
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/InputField.qml"
+lines = 905
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/List.qml"
+lines = 3100
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/LyricsPane.qml"
+lines = 831
+
+[[file]]
+path = "qml/Vibranium/Common/Ui/tests/component/list-test.sh"
+lines = 986
+
+[[file]]
+path = "shell/boot/Boot.qml"
+lines = 2007
+
+[[file]]
+path = "shell/boot/tests/contract/activation-contract-test.sh"
+lines = 911
+
+[[file]]
+path = "shell/common/bus/IpcRouter.qml"
+lines = 975
+
+[[file]]
+path = "shell/common/settings/HyprlandSettings.qml"
+lines = 927
+
+[[file]]
+path = "shell/common/settings/Settings.qml"
+lines = 1789
+
+[[file]]
+path = "shell/common/settings/SettingsLib.js"
+lines = 1802
+
+[[file]]
+path = "shell/common/tests/unit/capture-annotations.test.mjs"
+lines = 1894
+
+[[file]]
+path = "shell/common/tests/unit/modules-wallpaper.test.mjs"
+lines = 4574
+
+[[file]]
+path = "shell/common/tests/unit/settings.test.mjs"
+lines = 1777
+
+[[file]]
+path = "shell/common/text/IpcCatalog.js"
+lines = 2251
+
+[[file]]
+path = "shell/features/annotations/RegionSelection.qml"
+lines = 1011
+
+[[file]]
+path = "shell/features/bar/BarRuntime.qml"
+lines = 2305
+
+[[file]]
+path = "shell/features/bar/Zone.qml"
+lines = 1338
+
+[[file]]
+path = "shell/features/bar/modules/Bluetooth/BluetoothIsland.qml"
+lines = 973
+
+[[file]]
+path = "shell/features/bar/modules/ColorPicker/ColorPicker.qml"
+lines = 1111
+
+[[file]]
+path = "shell/features/bar/modules/ColorPicker/ColorPickerIsland.qml"
+lines = 906
+
+[[file]]
+path = "shell/features/bar/modules/Downloader/Downloader.qml"
+lines = 877
+
+[[file]]
+path = "shell/features/bar/modules/Downloader/DownloaderIsland.qml"
+lines = 2785
+
+[[file]]
+path = "shell/features/bar/modules/Downloader/DownloadsLib.js"
+lines = 971
+
+[[file]]
+path = "shell/features/bar/modules/Network/NetworkIsland.qml"
+lines = 2179
+
+[[file]]
+path = "shell/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
+lines = 1253
+
+[[file]]
+path = "shell/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
+lines = 1269
+
+[[file]]
+path = "shell/features/bar/modules/Printers/PrintersIsland.qml"
+lines = 953
+
+[[file]]
+path = "shell/features/bar/modules/SystemUpdates/SystemUpdatesIsland.qml"
+lines = 1293
+
+[[file]]
+path = "shell/features/bar/modules/Volume/VolumeIsland.qml"
+lines = 1214
+
+[[file]]
+path = "shell/features/bar/modules/Weather/WeatherIsland.qml"
+lines = 902
+
+[[file]]
+path = "shell/features/clipboard/ClipboardLib.js"
+lines = 1742
+
+[[file]]
+path = "shell/features/clipboard/ClipboardPanel.qml"
+lines = 1195
+
+[[file]]
+path = "shell/features/clipboard/ClipboardProxy.qml"
+lines = 848
+
+[[file]]
+path = "shell/features/launcher/AppLauncher.qml"
+lines = 1518
+
+[[file]]
+path = "shell/features/launcher/AppLauncherController.qml"
+lines = 2215
+
+[[file]]
+path = "shell/features/launcher/FxLib.js"
+lines = 1120
+
+[[file]]
+path = "shell/features/launcher/LauncherLib.js"
+lines = 2007
+
+[[file]]
+path = "shell/features/launcher/LauncherPanel.qml"
+lines = 1412
+
+[[file]]
+path = "shell/features/launcher/UnitLib.js"
+lines = 1993
+
+[[file]]
+path = "shell/features/launcher/plugins/fx/main.js"
+lines = 1377
+
+[[file]]
+path = "shell/features/launcher/plugins/time/main.js"
+lines = 1069
+
+[[file]]
+path = "shell/features/launcher/plugins/unit/main.js"
+lines = 2106
+
+[[file]]
+path = "shell/features/menu/Entry.qml"
+lines = 3610
+
+[[file]]
+path = "shell/features/menu/Menu.qml"
+lines = 4485
+
+[[file]]
+path = "shell/features/menu/MenuPanel.qml"
+lines = 6544
+
+[[file]]
+path = "shell/features/notifications/NotificationCard.qml"
+lines = 979
+
+[[file]]
+path = "shell/features/notifications/Notifications.qml"
+lines = 1537
+
+[[file]]
+path = "shell/features/pass/PassController.qml"
+lines = 1113
+
+[[file]]
+path = "shell/features/pickers/theme/ThemePickerPanel.qml"
+lines = 1034
+
+[[file]]
+path = "shell/features/wallpaper/Wallpaper.qml"
+lines = 1368
+
+[[file]]
+path = "shell/features/wallpaperPicker/WallpaperPicker.qml"
+lines = 1164
+
+[[file]]
+path = "shell/features/wallpaperPicker/WallpaperPickerPanel.qml"
+lines = 889
+
+[[file]]
+path = "shell/services/audio/Audio.qml"
+lines = 962
+
+[[file]]
+path = "shell/services/power/Inhibitor.qml"
+lines = 1075
+
+[[file]]
+path = "shell/services/privacy/Privacy.qml"
+lines = 1200
+
+[[file]]
+path = "shell/services/session/IdleDaemon.qml"
+lines = 997
+
+[[file]]
+path = "shell/services/system/Printers.qml"
+lines = 1015
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/AudioSettings.qml"
+lines = 1426
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/AudioSettingsController.qml"
+lines = 1475
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/AudioSettingsWindow.qml"
+lines = 2319
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/DeviceRow.qml"
+lines = 1620
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/EqualizerTab.qml"
+lines = 2312
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/GraphModel.js"
+lines = 1218
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/GraphNode.qml"
+lines = 1040
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/GraphTab.qml"
+lines = 1502
+
+[[file]]
+path = "src/apps/audio-settings/qml/AudioSettings/MixerModel.js"
+lines = 1311
+
+[[file]]
+path = "src/apps/audio-settings/src/graph.cpp"
+lines = 2549
+
+[[file]]
+path = "src/apps/audio-settings/src/service.cpp"
+lines = 1381
+
+[[file]]
+path = "src/apps/audio-settings/tests/unit/mixer-model.test.mjs"
+lines = 801
+
+[[file]]
+path = "src/apps/canvas/qml/Canvas/CanvasModel.js"
+lines = 2384
+
+[[file]]
+path = "src/apps/canvas/qml/Canvas/CanvasStylePanel.qml"
+lines = 1194
+
+[[file]]
+path = "src/apps/canvas/qml/Canvas/CanvasSurface.qml"
+lines = 1503
+
+[[file]]
+path = "src/apps/canvas/qml/Canvas/CanvasWindow.qml"
+lines = 3716
+
+[[file]]
+path = "src/apps/canvas/tests/unit/canvas-model-deep.test.mjs"
+lines = 1004
+
+[[file]]
+path = "src/apps/document-viewer/app/documentviewerbridge.cpp"
+lines = 2199
+
+[[file]]
+path = "src/apps/document-viewer/qml/DocumentViewer/DocumentViewerDialogs.qml"
+lines = 2522
+
+[[file]]
+path = "src/apps/document-viewer/qml/DocumentViewer/DocumentViewerSidebar.qml"
+lines = 1025
+
+[[file]]
+path = "src/apps/document-viewer/qml/DocumentViewer/DocumentViewerWindow.qml"
+lines = 7148
+
+[[file]]
+path = "src/apps/document-viewer/src/documentviewerdoc.cpp"
+lines = 5803
+
+[[file]]
+path = "src/apps/file-manager/app/filemanagerbackendbridge.cpp"
+lines = 1417
+
+[[file]]
+path = "src/apps/file-manager/qml/FileManager/FileManagerApp.qml"
+lines = 2291
+
+[[file]]
+path = "src/apps/file-manager/qml/FileManager/FileManagerBulkRename.qml"
+lines = 1789
+
+[[file]]
+path = "src/apps/file-manager/qml/FileManager/FileManagerPrintDialog.qml"
+lines = 1707
+
+[[file]]
+path = "src/apps/file-manager/qml/FileManager/FileManagerWindow.qml"
+lines = 24449
+
+[[file]]
+path = "src/apps/file-manager/src/archiveservice.cpp"
+lines = 2056
+
+[[file]]
+path = "src/apps/file-manager/src/bulkrename.cpp"
+lines = 1328
+
+[[file]]
+path = "src/apps/file-manager/src/cupservice.cpp"
+lines = 2463
+
+[[file]]
+path = "src/apps/file-manager/src/deviceservice.cpp"
+lines = 7802
+
+[[file]]
+path = "src/apps/file-manager/src/dispatcher.cpp"
+lines = 1004
+
+[[file]]
+path = "src/apps/file-manager/src/fsbackend.cpp"
+lines = 3892
+
+[[file]]
+path = "src/apps/file-manager/src/gitservice.cpp"
+lines = 1331
+
+[[file]]
+path = "src/apps/file-manager/src/remoteservice.cpp"
+lines = 1905
+
+[[file]]
+path = "src/apps/file-manager/src/templateservice.cpp"
+lines = 1234
+
+[[file]]
+path = "src/apps/file-manager/tests/contract/file-manager-backend-test.sh"
+lines = 1253
+
+[[file]]
+path = "src/apps/media-player/app/mediaplayerbackendbridge.cpp"
+lines = 984
+
+[[file]]
+path = "src/apps/media-player/qml/MediaPlayer/MediaPlayerEditPanel.qml"
+lines = 977
+
+[[file]]
+path = "src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
+lines = 7172
+
+[[file]]
+path = "src/apps/media-player/qml/MediaPlayer/VideoPlayback.qml"
+lines = 2895
+
+[[file]]
+path = "src/apps/media-player/src/dispatcher.cpp"
+lines = 913
+
+[[file]]
+path = "src/apps/media-player/src/encode.cpp"
+lines = 938
+
+[[file]]
+path = "src/apps/media-player/tests/backend_harness.cpp"
+lines = 851
+
+[[file]]
+path = "src/apps/mpd-player/qml/MpdPlayer/MpdPlayerController.qml"
+lines = 2701
+
+[[file]]
+path = "src/apps/mpd-player/qml/MpdPlayer/MpdPlayerSettings.qml"
+lines = 1165
+
+[[file]]
+path = "src/apps/mpd-player/qml/MpdPlayer/MpdPlayerWindow.qml"
+lines = 3042
+
+[[file]]
+path = "src/apps/mpd-player/src/mpdclient.cpp"
+lines = 1688
+
+[[file]]
+path = "src/apps/mpd-player/src/queue_library.cpp"
+lines = 1155
+
+[[file]]
+path = "src/apps/mpd-player/src/service.cpp"
+lines = 3653
+
+[[file]]
+path = "src/apps/mpd-player/tests/unit_main.cpp"
+lines = 2152
+
+[[file]]
+path = "src/apps/paint/qml/Paint/PaintSurface.qml"
+lines = 1344
+
+[[file]]
+path = "src/apps/paint/qml/Paint/PaintWindow.qml"
+lines = 1740
+
+[[file]]
+path = "src/apps/text-editor/app/texteditorbackendbridge.cpp"
+lines = 864
+
+[[file]]
+path = "src/apps/text-editor/qml/TextEditor/TextEditorWindow.qml"
+lines = 6132
+
+[[file]]
+path = "src/apps/text-editor/src/service.cpp"
+lines = 2490
+
+[[file]]
+path = "src/apps/text-editor/src/vim.cpp"
+lines = 2289
+
+[[file]]
+path = "src/apps/yt-music/app/ytmusicowner.cpp"
+lines = 998
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/BrowseItemMenu.qml"
+lines = 946
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/DetailPage.qml"
+lines = 1741
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/SearchPage.qml"
+lines = 1712
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/SettingsPage.qml"
+lines = 1058
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/YtMusicController.qml"
+lines = 6334
+
+[[file]]
+path = "src/apps/yt-music/qml/YtMusic/YtMusicWindow.qml"
+lines = 1976
+
+[[file]]
+path = "src/apps/yt-music/src/backendtypes.cpp"
+lines = 842
+
+[[file]]
+path = "src/apps/yt-music/src/downloads.cpp"
+lines = 1287
+
+[[file]]
+path = "src/apps/yt-music/src/innertube.cpp"
+lines = 2257
+
+[[file]]
+path = "src/apps/yt-music/src/pipewireout.cpp"
+lines = 853
+
+[[file]]
+path = "src/apps/yt-music/src/playback.cpp"
+lines = 1584
+
+[[file]]
+path = "src/apps/yt-music/src/provider.cpp"
+lines = 2225
+
+[[file]]
+path = "src/apps/yt-music/src/service.cpp"
+lines = 3673
+
+[[file]]
+path = "src/apps/yt-music/tests/unit_main.cpp"
+lines = 3819
+
+[[file]]
+path = "src/lib/host/src/vbhost.cpp"
+lines = 1511
+
+[[file]]
+path = "src/services/clipboard/src/main.cpp"
+lines = 2551
+
+[[file]]
+path = "src/services/clipboard/src/probe.cpp"
+lines = 1034
+
+[[file]]
+path = "src/services/clipboard/src/store.cpp"
+lines = 3076
+
+[[file]]
+path = "src/services/clipboard/tests/unit_main.cpp"
+lines = 1677
+
+[[file]]
+path = "src/services/vibranium/src/domains/hypr/hypr_domain.cpp"
+lines = 1077
+
+[[file]]
+path = "src/services/vibranium/src/domains/hypr/hypreditor.cpp"
+lines = 838
+
+[[file]]
+path = "src/services/vibranium/src/domains/settings/settingslib.cpp"
+lines = 1378
+
+[[file]]
+path = "src/services/vibranium/src/domains/theme/template.cpp"
+lines = 1016
+
+[[file]]
+path = "src/services/vibranium/tests/unit_main.cpp"
+lines = 1581
+
+[[file]]
+path = "src/tools/file-picker-portal/qml/FilePickerWindow.qml"
+lines = 6380
+
+[[file]]
+path = "tests/shell/demos/notification-showcase.sh"
+lines = 895
+
+[[file]]
+path = "tests/shell/fixtures/runtime-bench/bench.sh"
+lines = 1509
+
+[[file]]
+path = "tests/shell/runner/scheduler.py"
+lines = 986
+
+[[file]]
+path = "tests/shell/suites/cli/fixtures/clipboard-service.py"
+lines = 1047
+
+[[file]]
+path = "tests/shell/suites/cli/fixtures/portal-impl.py"
+lines = 1035
+
+[[file]]
+path = "tests/shell/suites/cli/fixtures/portal-selection.py"
+lines = 901
+
+[[file]]
+path = "tests/shell/suites/cli/fixtures/udisks2-fake.py"
+lines = 1014
+
+[[file]]
+path = "tests/shell/suites/qml/probes/calendar-graph.qml"
+lines = 1426
+
+[[file]]
+path = "tests/shell/suites/qml/probes/file-picker-window.qml"
+lines = 1132
+
+[[file]]
+path = "tests/shell/suites/qml/probes/list.qml"
+lines = 2339
+
+[[file]]
+path = "tests/shell/suites/qml/probes/textinput.qml"
+lines = 1912
+
+[[file]]
+path = "tests/shell/suites/qml/probes/ui-rest.qml"
+lines = 2287
+
+[[file]]
+path = "tests/shell/suites/qml/probes/yt-music-fake-backend.py"
+lines = 1930
+
+[[file]]
+path = "tests/shell/suites/static/fixtures/file-manager-mount-point.py"
+lines = 1296
+
+[[file]]
+path = "tests/shell/suites/static/fixtures/text-editor-native.py"
+lines = 802
+
+[[file]]
+path = "tests/shell/suites/static/fixtures/yt-music-native.py"
+lines = 5902
+
+[[file]]
+path = "tests/template-engine.sh"
+lines = 1623
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/cli/audio-coordinator.sh"
+lines = 1121
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/cli/vb-shell-cli.sh"
+lines = 804
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/cli/vibranium-hypr-edit.sh"
+lines = 1060
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/cli/video-downloader-cli.sh"
+lines = 916
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/bar-models.mjs"
+lines = 3017
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/clipboard.mjs"
+lines = 2513
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/collections.mjs"
+lines = 1240
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/launcher.mjs"
+lines = 7594
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/log.mjs"
+lines = 1046
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/menu.mjs"
+lines = 4518
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/services-calendar-weather.mjs"
+lines = 2821
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/js/video-downloader-integration.mjs"
+lines = 986
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/qml/file-manager-standalone.sh"
+lines = 1067
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/qml/host-button.sh"
+lines = 815
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/qml/probes/host-button.qml"
+lines = 1524
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/qml/textinput.sh"
+lines = 870
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/qml/ui-rest.sh"
+lines = 1213
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/static/boot-catalog.sh"
+lines = 962
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/static/file-manager-contract.sh"
+lines = 924
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/static/media-player-motion.sh"
+lines = 1886
+
+[[file]]
+path = "tools/checks/policy/legacy-suites/static/themes.py"
+lines = 1287
+
+[[file]]
+path = "tools/test-runner/manifest.py"
+lines = 1750
+
+[[file]]
+path = "tools/test-runner/qml-host/main.cpp"
+lines = 835

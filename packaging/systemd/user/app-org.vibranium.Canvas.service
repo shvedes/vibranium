@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium Canvas
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.Canvas
+ExecStart=/usr/bin/vb-session-launch --exec vb-app-canvas --dbus-activate

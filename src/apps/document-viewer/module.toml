@@ -10,3 +10,11 @@ root = "src/apps/document-viewer"
 source = ["src/apps/document-viewer/**"]
 tests = []
 fixtures = []
+
+[build]
+builder = "make"
+component = "src/apps/document-viewer"
+env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
+description = "Document Viewer application, MuPDF engine plugin and QML module"
+produces = ["bin/vb-app-document-viewer", "libexec/libvb-document-viewer-engine.so", "qml/DocumentViewer/DocumentViewerWindow.qml"]
+make_targets = ["all"]

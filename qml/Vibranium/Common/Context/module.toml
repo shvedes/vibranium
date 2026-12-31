@@ -4,7 +4,9 @@ id = "qml-common/context"
 kind = "qml-module"
 summary = "qml-common/Context module"
 owner = "default"
-api = []
+api = [
+  "qml/Vibranium/Common/Context/qmldir",
+]
 uses = []
 root = "qml/Vibranium/Common/Context"
 source = ["qml/Vibranium/Common/Context/**"]

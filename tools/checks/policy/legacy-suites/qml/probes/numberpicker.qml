@@ -174,6 +174,27 @@ Window {
   }
 
   // ---- the event loop ------------------------------------------------------
+  // Geometry is read only after two consecutive samples agree, so a busy
+  // runner cannot make the measurements race the Text layout.
+
+  property var pending: null
+  property string pendingKey: ""
+  property int pendingHits: 0
+
+  function geometryKey() {
+    const s = root.suffix
+    if (s === null) return "none"
+    return [root.picker.unitSuffix, root.input.text, root.picker.width,
+      s.x.toFixed(2), s.width.toFixed(2), root.input.x.toFixed(2),
+      root.input.width.toFixed(2), root.input.rightPadding.toFixed(2),
+      digits.width.toFixed(2)].join("|")
+  }
+
+  function settled(fn) {
+    root.pending = fn
+    root.pendingKey = ""
+    root.pendingHits = 0
+  }
 
   Timer {
     id: pump
@@ -182,14 +203,39 @@ Window {
     repeat: true
     running: true
     onTriggered: {
-      root.phase++
-      if (root.phase === 1) onFirstTurn()
-      else if (root.phase === 2) onSecondTurn()
-      else if (root.phase === 3) onThirdTurn()
-      else if (root.phase === 4) onFourthTurn()
-      else if (root.phase === 5) onFifthTurn()
-      else if (root.phase === 6) onSixthTurn()
-      else if (root.phase === 7) finish()
+      if (root.pending !== null) {
+        const key = root.geometryKey()
+        if (key !== root.pendingKey) {
+          root.pendingKey = key
+          root.pendingHits = 1
+          return
+        }
+        root.pendingHits++
+        if (root.pendingHits < 2) return
+        const fn = root.pending
+        root.pending = null
+        fn()
+        return
+      }
+      if (root.phase === 0) {
+        root.settled(function() { onFirstTurn(); root.phase = 1 })
+      } else if (root.phase === 1) {
+        root.phase = 2
+        onSecondTurn()
+      } else if (root.phase === 2) {
+        root.phase = 3
+        onThirdTurn()
+      } else if (root.phase === 3) {
+        root.picker.unitSuffix = "pixels"
+        root.settled(function() { onFourthTurn(); root.phase = 5 })
+      } else if (root.phase === 5) {
+        root.picker.unitSuffix = "min"
+        root.picker.value = 5
+        root.picker.text = root.picker.formatted(5)
+        root.settled(function() { onSixthTurn(); root.phase = 7 })
+      } else if (root.phase === 7) {
+        finish()
+      }
     }
   }
 
@@ -256,7 +302,6 @@ Window {
   // right padding and half the pair's centring, so a longer one is where a
   // placement that only worked for "min" would come apart.
   function onFourthTurn() {
-    root.picker.unitSuffix = "pixels"
     kv("np.long.unit", root.picker.unitSuffix)
     kv("np.long.gap", (root.suffix.x - (digitsLeft() + digits.width)).toFixed(2))
     kv("np.long.roomAtRight", ((root.input.x + root.input.width)
@@ -265,20 +310,6 @@ Window {
     kv("np.long.insideField", root.suffix.x + root.suffix.width
       <= root.input.x + root.input.width)
     kv("np.long.textStillBare", JSON.stringify(root.picker.text))
-  }
-
-  // 5: and back to the shipped row's unit, to show the arrangement is a
-  // function of the unit rather than a one-off placement. Reading the
-  // geometry waits one turn so the Text delegate has re-laid out "min"
-  // before it is measured (the same settle the first turn had).
-  function onFifthTurn() {
-    root.picker.unitSuffix = "min"
-    // The step/commit checks above moved the value to 6; restore the seed
-    // value so the comparison is the same digits with the same unit (glyph
-    // advances differ between digits in some fonts).
-    root.picker.value = 5
-    root.picker.text = root.picker.formatted(5)
-    kv("np.back.unit", root.picker.unitSuffix)
   }
 
   function onSixthTurn() {

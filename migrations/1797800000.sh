@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 
 # Install and enable open-vm-tools on existing VMware installs. Fresh
 # installs get it from install/packaging/00-base.sh and

@@ -741,7 +741,7 @@ Singleton {
     const nativeRoot = String(Quickshell.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
     if (nativeRoot !== "") return nativeRoot + "/current/bin/vb-app-audio-settings"
     const home = String(Quickshell.env("HOME") ?? "").replace(/\/+$/, "")
-    return home !== "" ? home + "/.local/lib/vibranium/current/bin/vb-app-audio-settings" : ""
+    return Paths.generationRoot !== "" && Paths.shareRoot === Paths.vibraniumHome && Paths.binRoot !== "" ? Paths.binRoot + "/vb-app-audio-settings" : home !== "" ? home + "/.local/lib/vibranium/current/bin/vb-app-audio-settings" : ""
   }
   property var _coordPending: null
   property var _coordRefById: ({})

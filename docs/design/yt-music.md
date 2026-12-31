@@ -2,14 +2,16 @@
 
 The anonymous playback architecture and its vertical slice are in place
 and were verified against the live service end to end on 2026-12-14
-(PROVIDER-RESEARCH.md). This document records implementation progress, verification results and remaining work.
+(`src/apps/yt-music/PROVIDER-RESEARCH.md`). This document records implementation progress, verification results and remaining work.
+
+Code and test paths below are relative to `src/apps/yt-music/`; documentation
+links are repository-relative.
 
 ## Related documentation
 
-Start with [EXTENDING.md](EXTENDING.md) before changing `src/`.
+Start with `src/apps/yt-music/EXTENDING.md` before changing `src/`.
 
-
-- `PROVIDER-RESEARCH.md`, the access-control boundary. It is a
+- `src/apps/yt-music/PROVIDER-RESEARCH.md`, the access-control boundary. It is a
   hard requirement. Every feature below must stay inside it.
 - `ARCHITECTURE.md`: "Provider and HTTP", "Provider capabilities",
   "Provider errors", "Playback-source lifecycle".
@@ -928,7 +930,7 @@ the project maintainer, never with developer credentials.
 rule (one exception to the access boundary; ARCHITECTURE "Source
 recovery").
 
-**Evidence:** PROVIDER-RESEARCH.md records that a googlevideo URL that was
+**Evidence:** `src/apps/yt-music/PROVIDER-RESEARCH.md` records that a googlevideo URL that was
 just issued is sometimes refused at byte 0, while a fresh resolution of the
 same track minutes later works. The default rule is that a denial is final:
 no URL re-rolling after a denial. The UI shows "The media source refused
@@ -951,7 +953,7 @@ anything. It is a narrow relaxation of the no-re-roll rule.
   existing `renewSource()` once, behind a flag.
 - In `DownloadManager`, the same rule on `source-access-denied` with
   `attempts == 0`.
-- Update PROVIDER-RESEARCH.md, MAINTENANCE.md and the static guard text.
+- Update `src/apps/yt-music/PROVIDER-RESEARCH.md`, MAINTENANCE.md and the static guard text.
 
 ### Browser cookie import (not implemented)
 

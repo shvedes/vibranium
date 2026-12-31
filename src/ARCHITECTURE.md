@@ -17,15 +17,24 @@ src/
       ARCHITECTURE.md         # Application-specific architecture
       src/                    # C++ sources
       build/                  # Ignored local development output
-    file-picker/
+    paint/
       Makefile
-      ARCHITECTURE.md         # Portal backend: protocol, lifecycle, validation
+      ARCHITECTURE.md         # Painting frontend backend
       src/
-      share/                  # Portal descriptor and D-Bus service template
+      build/
+    canvas/
+      Makefile
+      ARCHITECTURE.md
+      src/
       build/
     text-editor/
       Makefile
       ARCHITECTURE.md
+      src/
+      build/
+    document-viewer/
+      Makefile
+      ARCHITECTURE.md         # MuPDF document rendering and editing frontend
       src/
       build/
     media-player/
@@ -63,24 +72,32 @@ src/
       share/                  # systemd unit and D-Bus activation template
       tests/
       build/
-  lib/
-    ipc/
+  tools/
+    file-picker-portal/
       Makefile
-      build.mk               # Reusable static IPC build rules
-      include/vb/ipc/
+      ARCHITECTURE.md         # Portal backend: protocol, lifecycle, validation
       src/
-    mediainfo/
-      build.mk               # libmediainfo wrapper (facts + full JSON)
-      include/vb/mediainfo/
+      share/                  # Portal descriptor and D-Bus service template
+      build/
+    screenshot/
+      Makefile
+      ARCHITECTURE.md         # One-shot screenshot capture tool
       src/
-    worker/
-      build.mk               # Supervised child-process workers
-      include/vb/worker/
-      src/
-    image/
-      build.mk               # libvips image engine (probe/thumb/tile/compose)
-      include/vb/image/
-      src/
+      protocols/              # wlr-screencopy protocol
+      share/                  # Desktop entry and template
+      build/
+  lib/
+    cli/                      # Shared CLI parsing and usage rendering
+    daemonclient/             # Client for org.vibranium.Daemon1
+    host/                     # Vibranium.Host QML plugin and host plumbing
+    image/                    # libvips image engine (probe/thumb/tile/compose)
+    ipc/                      # Reusable static IPC build rules
+    layershell/               # QtWaylandClient layer-shell integration
+    lyrics/                   # Shared lyrics parsing/resolution
+    mediainfo/                # libmediainfo wrapper (facts + full JSON)
+    paths/                    # Single run-time path resolver
+    portalclient/             # Async org.freedesktop.portal.FileChooser client
+    session/                  # Shared single-instance/activation wiring
 ```
 
 Related infrastructure outside this directory:
@@ -95,7 +112,7 @@ Related infrastructure outside this directory:
 
 ## Component discovery and contract
 
-`vb-native` discovers components by scanning `src/apps/*/Makefile`. There is no central application registry to maintain. A new directory alone is insufficient: its Makefile must implement the component contract and actual build rules.
+`vb-native` discovers components by scanning component Makefiles under `src/apps/`, `src/services/`, and `src/tools/`. There is no central application registry to maintain. A new directory alone is insufficient: its Makefile must implement the component contract and actual build rules.
 
 Each component includes `src/build/component.mk`, which exposes `make metadata` and `make fingerprint`. Metadata describes the component and its artifacts; the fingerprint describes the inputs that determine whether an existing build remains valid.
 
@@ -277,24 +294,29 @@ Applications that handle cancellation outside native job admission can set
 cancellation can use one extra queue's worth of reply slots and operation
 cancellation has a further reserve even if read cancellation is saturated.
 
-The File Manager QML frontend uses `FileManagerBackend.qml`, based on `NativeBackend.qml`. Backend resolution prefers `VIBRANIUM_FILE_MANAGER_BACKEND`, otherwise uses the native root's `current/bin/vb-app-file-manager` path. Use the existing native root convention for future applications rather than hardcoding a checkout build path.
+Most standalone apps speak JSON Lines over stdin/stdout with a native backend executable resolved through `VIBRANIUM_<APP>_BACKEND` or the native root's `current/bin/` path (the `NativeBackend.qml` transport). The frontend queues requests until the ready handshake, correlates responses by request ID and handles unsolicited events. Protocol versions must agree. Keep stdout reserved for protocol messages and use stderr for diagnostics. Reuse the common transport instead of implementing another ad hoc IPC system.
 
-The transport is JSON Lines over stdin/stdout. The frontend queues requests until the ready handshake, correlates responses by request ID and handles unsolicited events. Protocol versions must agree. Keep stdout reserved for protocol messages and use stderr for diagnostics. Reuse the common transport instead of implementing another ad hoc IPC system.
+Two apps differ deliberately:
 
-The File Manager now has one executable according to the latest project direction. A single executable does not imply a single process: preserve meaningful worker isolation, cancellation and resource limits where required. Consult its own architecture document and implementation for current worker modes and lifecycle details.
+- The File Manager hosts its backend in-process inside the GUI
+  (`app/filemanagerbackendbridge.{h,cpp}` on a dedicated worker `QThread`,
+  `FileManagerBackend.qml` via `vbFileManagerBackend`). It starts no backend
+  child for the GUI and resolves no backend executable. The same binary keeps
+  a headless `--vb-backend` protocol-1 stdio entry for the picker portal's
+  dedicated backend session. See `src/apps/file-manager/ARCHITECTURE.md`.
+- YouTube Music also runs its backend in-process through
+  `app/ytmusicbackendbridge.{h,cpp}`; see `src/apps/yt-music/ARCHITECTURE.md`.
 
-The File Manager lifecycle is multi-window: one shared backend process
-serves every window, starts with the first and stops (workers cleaned
-up) when the last closes, and starts again on reopening. File-modifying
-operations carry their owning window's key, so busy-state and
-close-protection rules are per-window. Do not generalize window
-ownership to applications that legitimately require background
-services (Audio Settings' backend is facade-owned for exactly that
-reason).
+The File Manager lifecycle is multi-window in the GUI: one in-process shared
+backend serves every window, starts with the first and stops when the last
+closes. File-modifying operations carry their owning window's key, so
+busy-state and close-protection rules are per-window. Do not generalize
+window ownership to applications that legitimately require background
+services (Audio Settings' backend is facade-owned for exactly that reason).
 
-The Text Editor follows the same shape with a narrower scope. `TextEditorBackend.qml` resolves `vb-app-text-editor` through `VIBRANIUM_TEXT_EDITOR_BACKEND` or the native root's `current/bin/vb-app-text-editor`, and `TextEditorApp` starts it with the window and stops it after the window unloads. Presentation uses the shared `AppWindowLoader`: a lightweight `TextEditorSurface` maps while the retained, precompiled editor content attaches, so backend readiness never gates the first frame. The service is the authoritative owner of every document (text, history, Vim state, saved snapshot, file identity, journal and cursor positions) and speaks protocol 2: the window keeps a rendering projection, sends revision-checked editing intentions through one ordered pipeline, and applies the authoritative changes replies carry back. See `src/apps/text-editor/ARCHITECTURE.md` for the protocol and limits.
+The Text Editor runs its document service in-process on a dedicated worker `QThread` inside the GUI process: `TextEditorBackendBridge` is registered as the typed `TextEditorNativeBackend` QML singleton by the `TextEditor` QML module, and `TextEditorBackend.qml` calls its typed methods instead of building command strings. The app is built by the module's CMake project (`qt_add_qml_module` generates `qmldir`/`.qmltypes`; the legacy Makefile remains until packaging proves the package build). Presentation uses the shared `AppWindowLoader`: a lightweight `TextEditorSurface` maps while the retained, precompiled editor content attaches, so backend readiness never gates the first frame. The service is the authoritative owner of every document (text, history, Vim state, saved snapshot, file identity, journal and cursor positions) and speaks protocol 2 internally; the window keeps a rendering projection, sends revision-checked editing intentions through one ordered pipeline, and applies the authoritative changes replies carry back. See `src/apps/text-editor/ARCHITECTURE.md` and `docs/design/text-editor-pilot.md` for the protocol, limits and pilot evidence.
 
-The File Manager, Text Editor, Media Player and File Picker portal report busy state through their existing session-bus interfaces: each app's `AppControl1.Status` carries `busy`/`dirty`/`detail`, and the portal's `FileChooser` adaptor exposes a read-only `Busy` property. The File Manager reports mutations in flight from `Dispatcher::activity()`; the Text Editor reports unsaved documents and writes in flight from `Service::busy()`; the Media Player reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`; the File Picker portal reports a presented or queued request. `vb::file_manager_busy`, `vb::text_editor_busy`, `vb::media_player_busy` and `vb::file_picker_busy` live in `bin/vb-lib-core` and query those interfaces without activating an app (`busctl --user --auto-start=no`); `vb-update` checks all of them before changing the checkout or runtime and again before reloading the shell. No owner on the bus means that application is not running; an unexpected D-Bus error is reported as busy (`busy: unknown`) so the guard fails closed.
+The File Manager, Text Editor, Media Player and File Picker portal report busy state through their existing session-bus interfaces: each app's `AppControl1.Status` carries `busy`/`dirty`/`detail`, and the portal's `FileChooser` adaptor exposes a read-only `Busy` property. The File Manager reports mutations in flight from `Dispatcher::activity()`; the Text Editor reports unsaved documents and writes in flight from `Service::busy()`; the Media Player reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`; the File Picker portal reports a presented or queued request. `vb::file_manager_busy`, `vb::text_editor_busy`, `vb::media_player_busy` and `vb::file_picker_busy` live in `bin/vb-lib-core`, and `vb::all_busy` in `bin/vb-lib-busy` (sourced by the core library) adds the remaining apps and the daemon; all query those interfaces without activating an app (`busctl --user --auto-start=no`). `vb-update-packages` checks them before changing the runtime and again before reloading the shell. No owner on the bus means that application is not running; an unexpected D-Bus error is reported as busy (`busy: unknown`) so the guard fails closed.
 
 The Media Player follows the same shape with `vb-app-media-player` (protocol 1): `MediaPlayerBackend.qml` resolves it through `VIBRANIUM_MEDIA_PLAYER_BACKEND` or the native root's `current/bin/vb-app-media-player`, the controller starts it lazily with the window and stops it on teardown (encode jobs are retained inside the backend until they land). Playback, navigation and interactive editing stay in QML/Qt Multimedia; the backend owns metadata/artwork, video previews, export composition, trim encodes and the derived MPRIS publisher. Its `AppControl1.Status` reports exports/encodes in flight and unsaved edits from `Dispatcher::busyDetail()`. See `src/apps/media-player/ARCHITECTURE.md`. MediaInfo facts and the full JSON dump are shared as `src/lib/mediainfo`; libvips probing/thumbnail/tile/compose primitives are shared as `src/lib/image` (the File Manager keeps its dlopen-based thumbnail decoder for now). Static archives from shared libs live under each component's obj dir, never the staged `lib/` dir, so generation staging cannot collide.
 

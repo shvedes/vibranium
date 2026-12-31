@@ -1,22 +1,23 @@
 # Shared QML library architecture
 
-`shell/common/` is the shared primitive layer every feature consumes:
-motion policy and animated primitives (`motion/`, `ui/Glide.qml`,
-`ui/ColorAnim.qml`), the component library (`ui/`), the native-backend
-transport client (`process/NativeBackend.qml`), window hosting
-(`window/AppWindow*.qml`), requests/bus/state contracts, and the shared
-file-presentation components (`file/`). The design rules these
-primitives implement are stated in `shell/AGENTS.md`; this document
-records the concrete
-contracts consumers depend on.
+`shell/common/` is the shared primitive layer every shell feature consumes:
+bus/state/settings/theme/runtime modules plus the shell-only window and
+overlay primitives (`ui/`). The reusable QML component library, motion
+policy and animated primitives (`Glide`, `ColorAnim`, `MotionPolicy`,
+`Marquee.js`), and shared file-presentation components live under
+`qml/Vibranium/Common/Ui/`; the native-backend transport client is
+`qml/Vibranium/Common/Io/NativeBackend.qml`. The design rules these
+primitives implement are stated in `docs/design/shell.md`; this document
+records the concrete contracts consumers depend on.
 
 ## Motion gate
 
 `Glide` and `ColorAnim` carry the `MotionPolicy` gate internally:
 `duration: MotionPolicy.duration(root.ms)`. Consumers request pace with
 `ms:` — never `duration:` — because assigning `duration:` replaces the
-gate binding and animates with motion off. `glide-gate-test.sh` enforces
-zero `duration:` overrides outside the primitives themselves. `Ui`
+gate binding and animates with motion off. The `static/glide-gate` policy
+check (`tools/checks/policy/legacy-suites/static/glide-gate.sh`) enforces zero
+`duration:` overrides outside the primitives themselves. `Ui`
 duration tokens stay pace-only (ungated) by deliberate decision: several
 read them as real delays (debounce/grace), and gating lives in the
 primitives instead. Dependent animations share one progress value or
@@ -26,7 +27,7 @@ hosts release on its completion edge, including the snap path.
 
 ## Marquee
 
-`motion/Marquee.js`: `legMs(overflow) = max(250, round(overflow * 24))`
+`qml/Vibranium/Common/Ui/Marquee.js`: `legMs(overflow) = max(250, round(overflow * 24))`
 — a constant ~42 px/s reading pace, no floor hundred, no cap.
 `returnMs` keeps the same linear pace at a 0.08 fraction with a 120 ms
 floor; `endpointPauseMs` is 400 ms. `ScrollLabel` and the idle
@@ -124,7 +125,7 @@ unresolved they report unavailable rather than materializing.
 
 ## NativeBackend
 
-`process/NativeBackend.qml` is the one JSON-lines transport: queued
+`qml/Vibranium/Common/Io/NativeBackend.qml` is the one JSON-lines transport: queued
 requests are generation-tagged at flush (a superseded launch's queue
 fails instead of replaying), a same-turn double start keeps requests
 alive with the next generation, and per-app clients may set
@@ -132,7 +133,7 @@ alive with the next generation, and per-app clients may set
 cancellation. Consumers go through its public API; probes that read its
 privates are the de-facto private surface and break loudly on rename.
 
-## Shared file presentation (`file/`)
+## Shared file presentation (`Vibranium.Common.Ui`)
 
 One presentation contract serves the File Manager and the File Picker:
 artwork/tile rows (`FileArtTile`, `FileRowArtwork`, `FileListRow` with

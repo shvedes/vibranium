@@ -248,6 +248,12 @@ class Scheduler:
         wanted = []
         seen = set()
 
+        def add_artifact(aname):
+            atid = f"artifact:{aname}"
+            if atid not in self.tasks:
+                task = Task("artifact", atid, artifact=self.catalog.artifacts[aname])
+                task.estimate, task.weight = 40, self.compiler_jobs
+                self.tasks[atid] = task
         def include(tid):
             if tid in seen or tid not in self.catalog.targets:
                 return
@@ -256,16 +262,7 @@ class Scheduler:
             for dep in t.needs:
                 include(dep)
             wanted.append(tid)
-            for aname in t.artifacts:
-                atid = f"artifact:{aname}"
-                if atid not in self.tasks:
-                    art = self.catalog.artifacts[aname]
-                    task = Task("artifact", atid, artifact=art)
-                    task.estimate = 40
-                    # A build's CPU reservation is the compiler
-                    # parallelism it will actually run with.
-                    task.weight = self.compiler_jobs
-                    self.tasks[atid] = task
+            for aname in t.artifacts: add_artifact(aname)
             if not self.prepare_only:
                 task = Task("target", tid, target=t)
                 task.deps = {f"artifact:{a}" for a in t.artifacts} | set(t.needs)
@@ -273,6 +270,9 @@ class Scheduler:
 
         for tid in self.selected:
             include(tid)
+        if self.prepare_only:
+            for aname in self.catalog.artifacts:
+                add_artifact(aname)
 
     # -- environments --------------------------------------------------
     def _artifact_env(self, names=()):
@@ -396,7 +396,7 @@ class Scheduler:
         argv = [sys.executable, "-m", "runner.artifacts",
                 os.path.join(self.repo, art.component),
                 "--cache", self.cache_dir, "--jobs", str(self.compiler_jobs),
-                "--mode", self.cache_mode, "--label", art.name]
+                "--mode", self.cache_mode, "--label", art.name, "--builder", art.builder]
         if self.cache_mode != "reuse-only":
             argv.append("--prune")
         for k, v in sorted(art.make_vars.items()):
@@ -404,8 +404,7 @@ class Scheduler:
         # Make targets may use the @BUILD@ placeholder; artifacts.py
         # replaces it with the staging build directory before invoking
         # make (unit binaries live under BUILD_DIR/tests).
-        for tgt in art.make_targets:
-            argv += ["--make-target", tgt]
+        argv += [x for flag, items in (("--make-target", art.make_targets), ("--cmake-target", art.cmake_targets)) for tgt in items for x in (flag, tgt)]
         for prod in art.produces:
             argv += ["--produces", prod]
         # Builds run under the same isolation policy as targets

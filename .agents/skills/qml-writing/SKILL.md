@@ -10,7 +10,7 @@ description: >-
 
 # QML
 
-Authoritative behavior rules are in `shell/AGENTS.md` and
+Authoritative behavior rules are in `docs/design/shell.md` and
 `shell/common/ARCHITECTURE.md`; revisit them for state ownership, motion,
 windows, readiness, focus, and lifetimes. Machine-enforced module/import rules
 are in `tools/checks/policy/` and `tools/checks/README.md`. Older docs use

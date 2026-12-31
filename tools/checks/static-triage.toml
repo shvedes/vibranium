@@ -17,21 +17,21 @@ disposition = "behavior-data"
 [[suite]]
 id = "shell-service/audio/contract/audio-nodes"
 file = "shell/services/audio/tests/contract/audio-nodes-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/audio-settings/contract/audio-settings-native"
 file = "src/apps/audio-settings/tests/contract/audio-settings-native-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-composition/contract/boot-catalog"
 file = "shell/boot/tests/contract/boot-catalog-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -46,7 +46,7 @@ replacement = "static/caffeine-idle-gate"
 [[suite]]
 id = "app/canvas/contract/canvas-contract"
 file = "src/apps/canvas/tests/contract/canvas-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -69,7 +69,7 @@ replacement = "static/context-menu"
 [[suite]]
 id = "shell-feature/pickers/contract/emoji-bundle"
 file = "shell/features/pickers/tests/contract/emoji-bundle-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -83,35 +83,35 @@ disposition = "behavior-data"
 [[suite]]
 id = "app/file-manager/contract/file-manager-contract"
 file = "src/apps/file-manager/tests/contract/file-manager-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-composition/contract/app-units"
 file = "shell/boot/tests/contract/app-units-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/file-manager/contract/file-manager-migration"
 file = "src/apps/file-manager/tests/contract/file-manager-migration-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/file-manager/contract/file-manager-mount-point"
 file = "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "tool/file-picker-portal/contract/file-picker-migration"
 file = "src/tools/file-picker-portal/tests/contract/file-picker-migration-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -125,7 +125,7 @@ disposition = "behavior-data"
 [[suite]]
 id = "tool/file-picker-portal/contract/file-picker-portal"
 file = "src/tools/file-picker-portal/tests/contract/file-picker-portal-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -156,7 +156,7 @@ replacement = "static/idle-wizard"
 [[suite]]
 id = "shell-service/tools/contract/ipptool"
 file = "shell/services/tools/tests/contract/ipptool-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -203,35 +203,35 @@ replacement = "static/lyrics-autonomous"
 [[suite]]
 id = "app/media-player/contract/media-player-motion"
 file = "src/apps/media-player/tests/contract/media-player-motion-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/media-player/contract/media-player-native"
 file = "src/apps/media-player/tests/contract/media-player-native-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/mpd-player/contract/mpd-player-contract"
 file = "src/apps/mpd-player/tests/contract/mpd-player-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/yt-music/contract/yt-music-native"
 file = "src/apps/yt-music/tests/contract/yt-music-native-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/yt-music/contract/yt-music-contract"
 file = "src/apps/yt-music/tests/contract/yt-music-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -246,14 +246,14 @@ replacement = "static/mpris-display-text"
 [[suite]]
 id = "shell-composition/contract/native-lifecycle"
 file = "shell/boot/tests/contract/native-lifecycle-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-composition/contract/native-packages-migration"
 file = "shell/boot/tests/contract/native-packages-migration-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -276,7 +276,7 @@ replacement = "static/no-workarounds"
 [[suite]]
 id = "app/paint/contract/paint-contract"
 file = "src/apps/paint/tests/contract/paint-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -307,7 +307,7 @@ replacement = "static/printers-dismiss"
 [[suite]]
 id = "shell-composition/contract/qml-cache-cleanup"
 file = "shell/boot/tests/contract/qml-cache-cleanup-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -330,21 +330,21 @@ replacement = "static/row-metrics"
 [[suite]]
 id = "shell-composition/contract/shell-generation"
 file = "shell/boot/tests/contract/shell-generation-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-composition/contract/health-gate"
 file = "shell/boot/tests/contract/health-gate-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-common/contract/settings-catalog"
 file = "shell/common/tests/contract/settings-catalog-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -358,21 +358,21 @@ disposition = "behavior-artifact"
 [[suite]]
 id = "app/text-editor/contract/text-editor-contract"
 file = "src/apps/text-editor/tests/contract/text-editor-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "app/text-editor/contract/text-editor-native"
 file = "src/apps/text-editor/tests/contract/text-editor-native-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "shell-common/contract/themes"
 file = "shell/common/tests/contract/themes-test.py"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
@@ -395,20 +395,20 @@ replacement = "static/urgent-notification"
 [[suite]]
 id = "service/vibranium/contract/vibranium-contract"
 file = "src/services/vibranium/tests/contract/vibranium-contract-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "service/vibranium/contract/bundle-rollback"
 file = "src/services/vibranium/tests/contract/bundle-rollback-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"
 
 [[suite]]
 id = "service/vibranium/contract/data-rollback"
 file = "src/services/vibranium/tests/contract/data-rollback-test.sh"
-source_coupling = 0
+source_coupling = 1
 kind = "data"
 disposition = "behavior-data"

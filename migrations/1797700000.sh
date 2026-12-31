@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 
 # Install Qt6 Svg on existing installs. The YouTube Music backend
 # builds and runs against Qt6Svg (QSvgRenderer tray icons); fresh

@@ -260,7 +260,7 @@ vb::file_picker_busy() {
 vb::media_player_busy() {
   _vb::app_control_busy org.vibranium.MediaPlayer /org/vibranium/MediaPlayer
 }
-
+_vb_core_dir=${BASH_SOURCE[0]%/*}; [[ $_vb_core_dir == "${BASH_SOURCE[0]}" ]] && _vb_core_dir=.; [[ -r $_vb_core_dir/vb-lib-busy ]] && source "$_vb_core_dir/vb-lib-busy" || true; unset _vb_core_dir
 term::cursor_hide() {
   if ! term::tty_available; then
     return 0

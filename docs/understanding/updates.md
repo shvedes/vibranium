@@ -1,114 +1,168 @@
 # Updates & channels
 
-Vibranium updates itself through its Git repository.
-Unlike a traditional package update, a Vibranium update replaces the runtime files in place 
-and then applies any required migrations for structural changes.
+Vibranium supports two installation modes:
 
-## Update channels
+* **package mode** — Vibranium is installed as pacman packages
+  (`vibranium-core`, `vibranium-daemon`, `vibranium-shell`,
+  `vibranium-apps`, `vibranium-themes`, and the `vibranium` meta package).
+  Pacman owns `/usr`; `vb-setup` owns user-home files.
+* **checkout mode** — the developer/legacy install in
+  `~/.local/share/vibranium`, updated from its Git checkout.
 
-Vibranium provides these update channels:
+`Update Vibranium` and `Update system` remain separate actions. `Update
+Vibranium` only changes Vibranium; **Update system** is the full `pacman -Syu`
+(or AUR combined) upgrade.
 
-| Channel | Description |
-|---------|-------------|
-| **release** | Stable releases. The default channel installed for normal users. |
-| **upstream** | The latest `master` branch state. Intended for testing newer changes. |
-| **`<branch>`** | A specific remote branch, e.g. a feature branch. Tracks that branch's remote state. |
+## Package mode: Update Vibranium
 
-The channel is selected during installation (release, upstream, or a typed branch name) and can be changed later in **Vibranium Menu** -> **Settings** -> **General**, or with:
+Package publication is on hold, so `Update Vibranium` builds the packages
+locally from the selected source and installs only Vibranium packages:
 
-```bash
-vb-dev-switch-channel <release|upstream|branch>
-```
+1. Check the installed Qt, Quickshell and Hyprland versions against
+   `packaging/compatibility.toml`. If the system is too old, nothing changes;
+   run **Update system** first.
+2. Fetch the selected source channel (`release`, `upstream`, or a named
+   branch) into the user cache and build the six packages as the user with
+   `makepkg` (`tools/package/build.py`).
+3. Verify that the transaction contains only `vibranium*` packages. A
+   dependency-driven replacement of another package is refused before sudo.
+4. Ask for sudo **once**, then run a single `sudo pacman -U` over the
+   Vibranium packages. No repository refresh and no partial `-Sy` upgrade is
+   performed.
+5. Run pending migrations, reload the user systemd manager and D-Bus
+   activation configuration, invalidate the old per-user QML cache, and
+   remove `$VIBRANIUM_STATE/update.available`.
 
-Without an argument, `vb-update` detects the channel automatically: a detached HEAD follows releases, while any attached branch follows its own remote ref.
+`vb-update` delegates here automatically when package mode is active. The
+existing `vb-pkg-install` and `vb-pkg-update` commands remain available for
+the package menu actions; `Update Vibranium` uses only the single Vibranium
+transaction above, and `Update system` upgrades the rest of Arch.
 
-Switching channels performs a repository checkout operation.  
-If the installation contains uncommitted changes, the operation is refused until they are handled.
+### Compatibility
 
-After switching:
+The Qt, Quickshell and Hyprland minimums live in
+`packaging/compatibility.toml`. `tools/package/compat.py --check` is the
+single compatibility check used by the updater. Packages declare the same
+relationships in their PKGBUILD metadata; themes are declared by the themes
+package and updated by `Update Vibranium` together with the meta package.
 
-- the Vibranium runtime is reloaded
-- the update service is restarted
+## Automatic rollback
 
-## Updating Vibranium
+Before a package transaction replaces Vibranium files, the ALPM
+`PreTransaction` hook copies the installed runtime into
+`/var/lib/vibranium/previous`:
 
-The update action **Vibranium Menu -> Update -> Update Vibranium** runs the `vb-update` command.  
-The update process:
+* all files owned by the Vibranium packages (binaries, daemon, apps, QML
+  modules and `Vibranium.Host`, themes, units, desktop/D-Bus activation
+  files);
+* a `snapshot.json` with the package versions, the build identity (a content
+  digest derived from the source commit, dirty diff and package staging) and
+  the exact file list;
+* an atomic staging directory followed by a directory swap, so an aborted or
+  disk-full copy never damages the previous snapshot.
 
-1. Temporarily stores local modifications in the installation directory.
-2. Pulls the latest repository state.
-3. Restores local modifications.
-4. Runs required migrations.
-5. Reloads the runtime.
+A snapshot is only replaced on an upgrade. An unconfirmed upgrade never
+overwrites the last confirmed snapshot: after a healthy first paint the shell
+calls `vb-pkg-confirm`, which records the confirmed build identity under
+`/var/lib/vibranium/confirmed.d/`. The trial state tracks the confirmed,
+selected and failed build identities rather than the version string, so a
+rebuilt package with the same version starts a fresh trial.
 
-If restoring local changes causes conflicts, the update stops and provides instructions for resolving them.
+`vibranium-shell.service` starts the stable `vb-session-launch` dispatcher
+(never the new shell directly). It selects `/usr` or the kept copy and runs
+the shell; only the shell's first-paint `vb-pkg-confirm` confirms a build,
+never process readiness alone. Three failed starts, hangs, or missing first
+paints select the kept copy for the next start; intentional logout/restart is
+not counted. A changed build identity resets the trial to `/usr`. If both
+copies fail, switching stops, a recovery note is written to the per-user trial
+state, and user data/settings are preserved. `--exec` and `--print-root`
+never write trial state.
 
-## Background update checks
+Systemd user units, desktop entries and D-Bus activation files all go through
+the same dispatcher (`vb-session-launch --exec …`) so daemon, app and helper
+entrypoints follow the selected copy as well.
 
-Vibranium periodically checks for available updates using the `vibranium-update.timer` system unit.  
-The check runs without user interaction and stores the result in: `$VIBRANIUM_STATE/update.available`  
-The bar update module reads this state and displays when a new Vibranium version is available.
-
-Current installation information can be viewed with:
-
-```bash
-vb-version
-```
-
-It shows:
-
-- current version
-- active channel
-- update availability
-- repository state
+QML caches live per user under
+`$XDG_CACHE_HOME/vibranium/qml/<package-version-and-content-key>`. The key
+changes when the package or QML content changes, and stale keys are pruned by
+the updater.
 
 ## Migrations
 
-Updates may require changes beyond replacing files.
+Migrations run from `vb-update`/`vb-update-packages` or first-run setup; no
+separate migrate unit runs in parallel with the shell or daemon. Each
+migration is identified by its basename plus a content hash. Existing
+basename-only markers remain readable; changing a script under the same name
+re-runs it.
 
-For example:
+The migration runner (`vb-update-migrate`):
 
-- moving configuration files
-- enabling new services
-- converting old settings
-- creating new runtime state
+* takes a lock and writes markers only after success;
+* runs each script in its own process group with a timeout and kills the
+  group on timeout;
+* backups declared user paths (or the default `~/.config/mimeapps.list`,
+  `~/.config/systemd/user`, `~/.config/vibranium`, excluding per-theme
+  wallpaper trees) as one atomic, quota-bounded, symlink-safe archive before
+  running; failed backups leave no temporary archive;
+* restores those files on failure while leaving excluded wallpaper trees
+  untouched;
+* records declared non-file side effects (`# vb-side-effects:`) in
+  `$VIBRANIUM_STATE/migrations/history.jsonl` and rejects unknown names;
+* keeps the controlling terminal and puts a root-step migration in its
+  foreground process group while it runs, and authenticates sudo once before
+  running only when a pending migration declares a root step;
+* leaves a non-blocking notification with **Retry** and **Show log**
+  actions and a machine-readable failure record; it never prompts;
+* pre-seeds markers on a fresh install (`--seed`), so fresh installs do not
+  replay old migrations, while explicit post-install data migrations still
+  run once.
 
-These changes are handled through migrations stored in `$VIBRANIUM/migrations/`.  
-Each migration is a timestamped shell script.
+`--list` reports `applied`, `pending`, or `changed` (content hash differs from
+the sidecar). Migration logs and failure records live under
+`$VIBRANIUM_STATE/migrations/`.
 
-During an update:
+## Checkout mode
 
-- only migrations newer than the last applied one are executed
-- migrations run in timestamp order
-- each migration runs only once
+Checkout/developer installs remain available through the same `vb-update`
+command. They keep the generation workflow (`vb-native`): generations are
+staged under `$VIBRANIUM_NATIVE_ROOT`, confirmation happens on first paint,
+and three failed starts roll back to the previous generation. Local changes
+are stashed and restored around the update; a failed restore stops the update
+with instructions for resolving conflicts.
 
-Applied migrations are tracked in `$VIBRANIUM_STATE/migrations/`.  
-If a migration fails, the update reports the failing step instead of silently continuing.
+## Background update checks
 
-## Local modifications
+`vibranium-update.timer` runs `vb-update-fetch` with bounded timeouts. In
+package mode it compares the installed build commit with the selected source
+channel (latest release tag, `origin/master` for upstream, or the named
+branch) and falls back to the cached source version when no commit is
+installed; in checkout mode it performs one bounded
+`git fetch` and checks the release or branch state. There is no public-IP
+ping loop and no unbounded retry; offline is a clean no-op. Results are stored
+in `$VIBRANIUM_STATE/update.available` and read by the bar indicator, the
+update service and `vb-version`.
 
-The Vibranium installation can contain local changes in `~/.local/share/vibranium/`.  
-The updater automatically stashes local modifications before updating and restores them afterward.
+`fetch-arch-updates.timer` similarly runs `vb-cmd-fetch-arch-updates` bounded
+to a repo/AUR metadata query and never blocks boot.
 
-Considerations:
+## Channels
 
-- If upstream changed the same files, stash restoration may require manual conflict resolution
-- Local changes are kept safe until resolved
-- `vb-update --nuke` can be used to discard local modifications and restore the repository state completely
+| Channel | Description |
+|---|---|
+| `release` | Latest release tag (default for normal installs). |
+| `upstream` | Latest `origin/master` state. |
+| `<branch>` | A named remote branch. |
 
-## System updates
-
-Vibranium self-updates and system package updates are separate operations.
-
-Updating Vibranium (**Vibranium Menu** -> **Update** -> **Update Vibranium**) only updates Vibranium itself.  
-Updating Arch packages (**Vibranium Menu** -> **Update** -> **Update system**) runs the normal system upgrade process through pacman/AUR tooling.
+In package mode the channel selects the source revision used by the local
+build; branch/stashed developer work uses a developer checkout or local
+`VB_PACKAGE_SOURCE` build instead. A successful package update saves the
+selected channel in `$VIBRANIUM_STATE/package-channel`, and later updates
+without an explicit channel reuse it. In checkout mode switching channels
+moves the checkout and restarts the runtime.
 
 ## Versioning
 
-Vibranium versions follow Git tags:
-
-```text
-v0.7.x
-```
-
-`vb-version` shows the exact installed state, including the current commit.
+Package mode reports the installed package version (`vb-version`, also JSON
+and quiet forms); checkout mode reports the Git tag/commit state and working
+tree status. `vb-version` reads the same `update.available` marker the shell
+uses.

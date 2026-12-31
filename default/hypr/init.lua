@@ -4,8 +4,13 @@
 
 local home = os.getenv("HOME")
 
--- Base paths
-local VIBRANIUM = home .. "/.local/share/vibranium/default/hypr"
+-- Base paths: package sessions set VIBRANIUM=/usr/share/vibranium; the
+-- checkout/install fallback keeps the existing home layout.
+local VIBRANIUM_ROOT = os.getenv("VIBRANIUM")
+if not VIBRANIUM_ROOT or VIBRANIUM_ROOT == "" then
+  VIBRANIUM_ROOT = home .. "/.local/share/vibranium"
+end
+local VIBRANIUM = VIBRANIUM_ROOT .. "/default/hypr"
 local STATE = os.getenv("VIBRANIUM_STATE")
   or (os.getenv("XDG_STATE_HOME") or home .. "/.local/state") .. "/vibranium"
 local HYPR = home .. "/.config/hypr"

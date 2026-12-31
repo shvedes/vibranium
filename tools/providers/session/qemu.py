@@ -216,9 +216,15 @@ def load_profile(path: Path) -> VMProfile:
     unknown = set(data) - known
     if unknown:
         raise ValueError(f"VM profile unknown fields: {sorted(unknown)}")
-    data.setdefault("extra", ())
-    data["extra"] = tuple(data["extra"])
-    return VMProfile(**data)
+    extra = data.get("extra", ())
+    if not isinstance(extra, (list, tuple)) or not all(
+            isinstance(item, str) for item in extra):
+        raise ValueError("VM profile extra must be a list of strings")
+    data["extra"] = tuple(extra)
+    try:
+        return VMProfile(**data)
+    except TypeError as exc:
+        raise ValueError(f"VM profile fields invalid: {exc}") from exc
 
 
 def main(argv: list[str] | None = None) -> int:
