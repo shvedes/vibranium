@@ -23,9 +23,12 @@ tests = [
   "src/apps/file-manager/tests/contract/file-manager-contract-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-migration-test.sh",
   "src/apps/file-manager/tests/contract/file-manager-mount-point-test.sh",
+  "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-listing.test.mjs",
+  "src/apps/file-manager/tests/unit/file-manager-menu-entries.test.mjs",
   "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs",
+  "src/apps/file-manager/tests/unit/file-manager-operations.test.mjs",
   "src/apps/file-manager/tests/unit/notification-timeout.test.mjs",
 ]
 fixtures = []
@@ -92,6 +95,15 @@ deadline_s = 600
 initial_estimate_s = 45
 
 [[target]]
+id = "app/file-manager/unit/file-manager-diagnostics"
+file = "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
 id = "app/file-manager/unit/file-manager-grouping"
 file = "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs"
 level = "unit"
@@ -110,8 +122,26 @@ deadline_s = 90
 initial_estimate_s = 2
 
 [[target]]
+id = "app/file-manager/unit/file-manager-menu-entries"
+file = "src/apps/file-manager/tests/unit/file-manager-menu-entries.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
 id = "app/file-manager/unit/file-manager-network-protocols"
 file = "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/file-manager/unit/file-manager-operations"
+file = "src/apps/file-manager/tests/unit/file-manager-operations.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"

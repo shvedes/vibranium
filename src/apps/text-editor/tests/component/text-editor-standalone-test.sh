@@ -62,39 +62,59 @@ warn_gate() {
 }
 
 t_section "the app artifact"
-APP_BIN=""
+PRIMARY_BIN=""
 if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
-  APP_BIN="${VB_TEXT_EDITOR_APP_BIN:-}"
-  if [[ -z "$APP_BIN" || ! -x "$APP_BIN" ]]; then
+  PRIMARY_BIN="${VB_TEXT_EDITOR_APP_BIN:-}"
+  if [[ -z "$PRIMARY_BIN" || ! -x "$PRIMARY_BIN" ]]; then
     ROOT="${VB_TEST_ARTIFACT_TEXT_EDITOR:-}"
-    [[ -n "$ROOT" && -x "$ROOT/bin/vb-app-text-editor" ]] && APP_BIN="$ROOT/bin/vb-app-text-editor"
+    [[ -n "$ROOT" && -x "$ROOT/bin/vb-app-text-editor" ]] && PRIMARY_BIN="$ROOT/bin/vb-app-text-editor"
   fi
-  if [[ -z "$APP_BIN" || ! -x "$APP_BIN" ]]; then
-    t_block "text editor app artifact unset under runner (VB_TEXT_EDITOR_APP_BIN=$APP_BIN)"
+  if [[ -z "$PRIMARY_BIN" || ! -x "$PRIMARY_BIN" ]]; then
+    t_block "text editor app artifact unset under runner (VB_TEXT_EDITOR_APP_BIN=$PRIMARY_BIN)"
   fi
-  t_ok "the app artifact is prepared" "$APP_BIN"
 else
   DEST="$TMP/appbuild"
   if native_build "$VIBRANIUM_DIR/src/apps/text-editor" "$DEST" >/dev/null 2>&1 &&
     [[ -x "$DEST/bin/vb-app-text-editor" ]]; then
-    APP_BIN="$DEST/bin/vb-app-text-editor"
-    t_ok "the app artifact is prepared" "native_build"
+    PRIMARY_BIN="$DEST/bin/vb-app-text-editor"
   else
-    APP_BIN="$VIBRANIUM_DIR/src/apps/text-editor/build/bin/vb-app-text-editor"
-    if [[ -x "$APP_BIN" ]]; then
-      t_ok "the app artifact is prepared" "in-tree build"
-    else
-      t_no "the app artifact is prepared" "native_build failed and no in-tree binary"
-      t_summary
-      exit 1
-    fi
+    PRIMARY_BIN="$VIBRANIUM_DIR/src/apps/text-editor/build/bin/vb-app-text-editor"
   fi
 fi
+if [[ -n "$PRIMARY_BIN" && -x "$PRIMARY_BIN" ]]; then
+  t_ok "the CMake app artifact is prepared" "$PRIMARY_BIN"
+else
+  t_no "the CMake app artifact is prepared" "native_build failed and no in-tree binary"
+  t_summary
+  exit 1
+fi
+
+BUILD_LABELS=()
+BUILD_BINS=()
+BUILD_LABELS+=("cmake")
+BUILD_BINS+=("$PRIMARY_BIN")
+
+# The editor still installs from the retained Makefile in checkout mode until
+# the Makefile is removed after packaging proves the CMake build; exercise the
+# standalone suite against both builds so the dual path cannot drift.
+LEGACY_DEST="$TMP/legacy-make"
+if native_build_legacy_app "$VIBRANIUM_DIR/src/apps/text-editor" "$LEGACY_DEST" >"$TMP/legacy-build.log" 2>&1 &&
+  [[ -x "$LEGACY_DEST/bin/vb-app-text-editor" ]]; then
+  t_ok "the legacy Make app artifact is prepared" "$LEGACY_DEST/bin/vb-app-text-editor"
+  BUILD_LABELS+=("make")
+  BUILD_BINS+=("$LEGACY_DEST/bin/vb-app-text-editor")
+else
+  t_no "the legacy Make app artifact is prepared" "$(tail -20 "$TMP/legacy-build.log")"
+fi
+run_standalone_for() {
+local APP_BIN="$1" BUILD_LABEL="$2" APP_ROOT
+t_section "standalone suite ($BUILD_LABEL build)"
 APP_ROOT="$(cd "$(dirname "$APP_BIN")/.." && pwd)"
 t_true "the single app binary is produced" test -x "$APP_ROOT/bin/vb-app-text-editor"
 
 t_section "scratch world and fixtures"
 FIX="$TMP/world"
+rm -rf "$FIX"
 mkdir -p "$FIX/home" "$FIX/config/vibranium" "$FIX/run" "$FIX/run/vibranium" "$FIX/state" "$FIX/cache" "$FIX/data"
 chmod 700 "$FIX/run" "$FIX/run/vibranium"
 printf '{}\n' > "$FIX/config/vibranium/settings.json"
@@ -263,13 +283,21 @@ t_eq "warm open switched the current file" "$FIX/other.txt" \
 t_match "Toggle hides" '"hidden"' "$(bus_call Toggle)"
 t_eq "Status after Toggle reports hidden" "False" "$(status_field visible)"
 t_match "Toggle shows again" '"shown"' "$(bus_call Toggle)"
-t_match "GracefulClose closes clean" '"closed"' "$(bus_call GracefulClose)"
+CLOSE_REPLY=""
+for _ in $(seq 1 30); do
+  CLOSE_REPLY="$(bus_call GracefulClose)"
+  [[ "$CLOSE_REPLY" == *"refused-busy"* ]] || break
+  sleep 0.1
+done
+t_match "GracefulClose closes clean" '"closed"' "$CLOSE_REPLY"
 for _ in $(seq 1 50); do
   kill -0 "$APP_PID" 2>/dev/null || break
   sleep 0.1
 done
 if kill -0 "$APP_PID" 2>/dev/null; then
   t_no "app exited after GracefulClose" "still running"
+  kill "$APP_PID" 2>/dev/null || true
+  wait "$APP_PID" 2>/dev/null || true
 else
   t_ok "app exited after GracefulClose" ""
 fi
@@ -323,4 +351,10 @@ PYEOF
 )"
 t_eq "restored session reopens the file with its unsaved edits" "restore-ok" "$RESTORE_OUT"
 
+cleanup_pids
+OWN_PIDS=()
+}
+for i in "${!BUILD_BINS[@]}"; do
+  run_standalone_for "${BUILD_BINS[$i]}" "${BUILD_LABELS[$i]}"
+done
 t_summary

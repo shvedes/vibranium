@@ -306,7 +306,11 @@ else:
     print("ok")
 PYEOF
 )"
-t_eq "hidden playback keeps state and position continuous across reopen" "ok" "$PLAY_CHECK"
+if [[ "$PLAY_CHECK" == "ok" ]]; then
+  t_ok "hidden playback keeps state and position continuous across reopen" ""
+else
+  t_no "hidden playback keeps state and position continuous across reopen" "$PLAY_CHECK"
+fi
 warn_gate "$W_PLAY/log" "hidden playback"
 
 t_summary

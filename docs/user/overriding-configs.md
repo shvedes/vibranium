@@ -8,20 +8,38 @@ The only exceptions are files that are part of Vibranium's internal system, such
 
 ```text
 ~/.config/<app>/             <- your configuration, editable
-~/.local/share/vibranium/    <- Vibranium installation, managed internally
+/usr/share/vibranium/        <- package mode installation (pacman-owned)
+~/.local/share/vibranium/    <- checkout mode installation, managed internally
 ```
 
 Vibranium copies its default configurations into your home directory during installation. After that, they become your files.  
 Vibranium does not continuously manage or overwrite your changes.
 
+In package mode, `vb-setup install` owns those user-home copies. It records
+the installed hash and keeps a pristine copy under
+`$VIBRANIUM_STATE/setup/pristine`. When a packaged template changes later:
+
+* unmodified files are updated in place;
+* modified files are left alone, and the new pristine template is written to
+  `<file>.vbnew` for you to merge (it is not taken from the post-upgrade
+  `/usr` file);
+* theme-rendered symlinks pointing into `$VIBRANIUM_STATE/theme` are ignored.
+
+`vb-setup status` reports clean, modified/update and missing files, and
+`vb-setup remove` deletes only unmodified files it owns while leaving your
+edits, themes, state and saved settings in place.
+
 ## Internal files
 
 Some files are intentionally managed by Vibranium and should not be edited directly.
 
-### `~/.local/share/vibranium/`
+### `/usr/share/vibranium/` and `/usr/bin`
 
-This is Vibranium's installation directory. It contains the internal templates, scripts, and resources used by the system.  
-Changes made here may be lost during updates.
+In package mode these are owned by pacman and contain the installed
+templates, scripts and resources. In checkout mode the equivalent tree is
+`~/.local/share/vibranium/`, which also holds the checkout and is managed by
+the updater. Changes made inside either installation tree may be lost during
+updates.
 
 ### `~/.config/uwsm/env`
 

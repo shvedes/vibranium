@@ -182,7 +182,7 @@ Singleton {
     // The state file is written by the backend, so the marker follows its
     // watcher rather than an optimistic stamp here.
     if (name.toLowerCase() !== root.activeFolder)
-      Exec.run([Paths.vibraniumHome + "/bin/vb-theme-set", name])
+      Exec.run([Paths.binRoot + "/vb-theme-set", name])
     return "ok"
   }
 

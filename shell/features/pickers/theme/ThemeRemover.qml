@@ -354,7 +354,7 @@ Singleton {
   function _remove(folder) {
     const name = String(folder ?? "")
     if (name === "" || !root._contained(name)) return
-    Exec.run([Paths.vibraniumHome + "/bin/vb-theme-remove", name])
+    Exec.run([Paths.binRoot + "/vb-theme-remove", name])
   }
 
   function _notifyEmpty() {

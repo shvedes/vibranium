@@ -12,7 +12,7 @@ Music metadata (home, search, artist, album, public playlist) and
 anonymous native playback through the unofficial InnerTube player path
 were live-verified on 2026-12-14. The access-control boundary and the
 evidence are in [Provider research](PROVIDER-RESEARCH.md); status is in
-[HANDOFF.md](HANDOFF.md).
+[Implementation notes](../../../docs/design/yt-music.md).
 
 Path resolution uses `vb::paths` and the host `VbPaths` singleton;
 `Paths.qml` only forwards those values. Icons load from

@@ -69,7 +69,7 @@ BarModule {
     root.sortKey = key || "resolution"
     root.sortDir = dir === "asc" ? "asc" : "desc"
   }
-  readonly property string cli: Paths.vibraniumHome + "/bin/vb-util-download"
+  readonly property string cli: Paths.binRoot + "/vb-util-download"
   readonly property string historyPath: Paths.vibraniumState + "/vb-util-yt-dlp.history"
   // The playlist history row is one folder row; this sidecar names the entry
   // files it contains so the held-entry ticks survive that grouping.

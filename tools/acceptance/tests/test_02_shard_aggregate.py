@@ -28,6 +28,9 @@ def frozen_plan(repo: SyntheticRepo) -> dict:
     assert not errors, errors
     # The manifest generator and runner aggregate must compute the same digest.
     assert plan["digest"] == agg.canonical_plan_digest(plan)
+    plan = dict(plan)
+    plan["provenance"] = dict(agg.DEFAULT_PROVENANCE)
+    plan["digest"] = agg.canonical_plan_digest(plan)
     return plan
 
 
@@ -59,12 +62,14 @@ class ShardAggregateCase(unittest.TestCase):
     def make_shards(self, statuses: dict[str, str]) -> list[Path]:
         """Write one JSONL result file per shard from a deterministic split."""
         buckets = agg.shard_targets(self.plan, 2)
+        prov = {**self.plan["provenance"], "plan_digest": self.plan["digest"]}
         files = []
         for i, bucket in enumerate(buckets, 1):
             path = self.tmp.root / f"shard-{i}.jsonl"
             path.unlink(missing_ok=True)
             for tid in bucket:
-                write_result(path, tid, statuses.get(tid, "OK"), shard=f"{i}/2")
+                write_result(path, tid, statuses.get(tid, "OK"),
+                             shard=f"{i}/2", **prov)
             files.append(path)
         return files
 
@@ -101,11 +106,16 @@ class ShardAggregateCase(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(summary["verdict"], "FAIL")
 
-        # SKIP and XFAIL are not passing assertions but are non-fatal here.
-        files = self.make_shards({"beta/unit/core": "SKIP", "alpha/component/surface": "XFAIL"})
+        # XFAIL is non-fatal; a headless target skipped by the gate is an
+        # infrastructure failure (coverage gap), not a passing result.
+        files = self.make_shards({"beta/unit/core": "XFAIL"})
         code, summary, _, _ = self.aggregate_cli(*files)
         self.assertEqual(code, 0)
-        self.assertEqual(summary["status_counts"], {"OK": 2, "SKIP": 1, "XFAIL": 1})
+        self.assertEqual(summary["status_counts"], {"OK": 3, "XFAIL": 1})
+        files = self.make_shards({"beta/unit/core": "SKIP"})
+        code, summary, _, _ = self.aggregate_cli(*files)
+        self.assertEqual(code, 2)
+        self.assertTrue(any("headless target" in e for e in summary["errors"]), summary)
 
         # Every infrastructure status exits 2, and infra beats FAIL.
         for st in ("BLOCK", "TIMEOUT", "ERROR", "EMPTY", "MALFORMED", "CRASH"):
@@ -216,6 +226,10 @@ class AffectedSelectionCase(unittest.TestCase):
         self.assertIn("alpha/component/qml-sample", ids)
         ids, _ = self.select(["src/apps/alpha/assets/util.js"])
         self.assertIn("alpha/unit/js-sample", ids)
+        ids, _ = self.select(["src/apps/alpha/src/shared.h"])
+        native = {t["id"] for t in self.extended["targets"]
+                  if t.get("adapter") in ("native-unit", "native-contract", "native-integration")}
+        self.assertTrue(native <= set(ids), (native, ids))
 
     def test_global_unknown_and_base_conservatism(self):
         for path in (".github/workflows/test.yml", "tools/test-runner/manifest.py",
@@ -223,8 +237,14 @@ class AffectedSelectionCase(unittest.TestCase):
             ids, info = self.select([path])
             self.assertEqual(ids, sorted(t["id"] for t in self.extended["targets"]), path)
             self.assertTrue(info["all_required"], path)
-        # base_plan presence without base_modules forces full selection.
+        # base_plan metadata drives exact base classification when present.
         ids, info = self.select(["docs/guide.md"], base_plan=self.extended)
+        self.assertFalse(info["all_required"])
+        self.assertEqual(ids, [])
+        # A base_plan without module metadata remains conservatively full.
+        bare = dict(self.extended)
+        bare.pop("module_targets", None)
+        ids, info = self.select(["docs/guide.md"], base_plan=bare)
         self.assertTrue(info["all_required"])
         self.assertEqual(len(ids), len(self.extended["targets"]))
         # Changed/removed target in base metadata stays selected.

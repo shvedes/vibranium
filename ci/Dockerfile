@@ -23,16 +23,20 @@ FROM docker.io/library/archlinux@sha256:0324bd70c1c4b19f8fbaf4e3e288445ca85fda2b
 # Pinned package snapshot. Signature verification stays enabled (the
 # Arch default: SigLevel Required) and there is no rolling-repository
 # fallback: if the snapshot is unavailable the build fails closed.
-RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$arch\n' \
-      > /etc/pacman.d/mirrorlist \
- && pacman -Sy --noconfirm archlinux-keyring \
- && pacman -S --noconfirm --needed \
+RUN set -eu; \
+    printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$arch\n' \
+      > /etc/pacman.d/mirrorlist; \
+    attempt=0; \
+    until pacman -Sy --noconfirm archlinux-keyring \
+      && pacman -S --noconfirm --needed \
       binutils \
       ccache \
       clang \
+      cmake \
       cups \
       dbus \
       diffutils \
+      fakeroot \
       ffmpeg \
       ffmpegthumbnailer \
       file \
@@ -56,6 +60,7 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       lua \
       make \
       mediainfo \
+      mupdf \
       nodejs \
       noto-fonts \
       pkgconf \
@@ -80,8 +85,16 @@ RUN printf 'Server = https://archive.archlinux.org/repos/2026/12/10/$repo/os/$ar
       wayland-protocols \
       xdg-desktop-portal \
       xdg-desktop-portal-gtk \
-      xz \
- && rm -rf /var/cache/pacman/pkg/*
+      xz; do \
+      attempt=$((attempt + 1)); \
+      if [ "$attempt" -ge 4 ]; then \
+        echo "package download failed after $attempt attempts" >&2; \
+        exit 1; \
+      fi; \
+      echo "package download failed (attempt $attempt); retrying" >&2; \
+      sleep $((attempt * 5)); \
+    done; \
+    rm -rf /var/cache/pacman/pkg/*
 
 # Unprivileged execution identity for local reproduction. The GitHub
 # workflow maps the runner's UID/GID explicitly instead of relying on

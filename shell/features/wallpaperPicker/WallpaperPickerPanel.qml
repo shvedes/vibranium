@@ -445,7 +445,7 @@ Item {
   // a dimmed overlay.
   function pickFile() {
     WallpaperPicker.close()
-    Exec.run([Paths.vibraniumHome + "/bin/vb-wallpaper-pick"])
+    Exec.run([Paths.binRoot + "/vb-wallpaper-pick"])
   }
 
   // ---- delete --------------------------------------------------------------

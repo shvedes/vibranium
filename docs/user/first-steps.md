@@ -61,7 +61,7 @@ The most important directories are:
 | Path | Purpose |
 |------|---------|
 | `~/.config/vibranium/` | Your settings, themes, hooks, environment files, and more |
-| `~/.local/share/vibranium/` | Vibranium installation files. **Do not modify this directory** |
-| `~/.local/state/vibranium/` | Persistent application state. **Do not modify this directory** |
+| `~/.local/share/vibranium/` | Checkout-mode installation files (package mode uses `/usr`). **Do not modify this directory** |
+| `~/.local/state/vibranium/` | Persistent state, migrations, setup store and rollback switch backups. **Do not modify this directory** |
 | `~/.cache/vibranium/` | Cache/log files |
 | `~/.config/hypr/hyprland.conf.d/` | Your [Hyprland](hyprland.md) overrides |

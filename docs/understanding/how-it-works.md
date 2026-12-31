@@ -115,9 +115,12 @@ Vibranium follows the [XDG Base Directory](https://specifications.freedesktop.or
 | `~/.local/state/vibranium/`   | Persistent state and backups        |
 | `~/.cache/vibranium/`         | Temporary data and logs             |
 | `$XDG_RUNTIME_DIR/vibranium/` | Session-only runtime files          |
-| `~/.local/share/vibranium/`   | Vibranium installation files        |
+| `~/.local/share/vibranium/`   | Checkout-mode installation files    |
 
-The installation directory is managed separately and updated only through Vibranium update operations.
+Package mode installs the runtime under `/usr/bin`, `/usr/lib/vibranium`, and
+`/usr/share/vibranium` (owned by pacman); checkout mode keeps it in
+`~/.local/share/vibranium/`. Both trees are managed separately and updated
+only through Vibranium update operations.
 
 ## What Vibranium does not do
 

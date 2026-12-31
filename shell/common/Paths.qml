@@ -1,27 +1,158 @@
 pragma Singleton
 import QtCore
+import QtQml
 import Quickshell
+import qs.common
 import Vibranium.Common.Core 1.0
 
 // Resolved XDG/Vibranium paths. Mirrors default/uwsm/env fallbacks so the
-// shell works identically under uwsm and bare sessions.
+// shell works identically under uwsm and bare sessions. The env rules
+// mirror the C++ resolver in src/lib/paths (vb::paths) exactly: values
+// are trailing-slash trimmed, XDG_*_HOME and XDG_RUNTIME_DIR are accepted
+// only when absolute, and an unset HOME falls back to the platform home
+// instead of producing root-relative paths like "/.local/share".
 Singleton {
   id: root
 
-  readonly property string home: Quickshell.env("HOME")
-  readonly property string xdgConfigHome: Quickshell.env("XDG_CONFIG_HOME")
-  readonly property string xdgCacheHome: Quickshell.env("XDG_CACHE_HOME")
-  readonly property string vibraniumCache: Quickshell.env("VIBRANIUM_CACHE")
-  readonly property string vibraniumState: Quickshell.env("VIBRANIUM_STATE")
-  readonly property string vibraniumHome: Quickshell.env("VIBRANIUM")
-  readonly property string vibraniumRuntime: Quickshell.env("VIBRANIUM_RUNTIME")
+  // Quickshell.env() returns null for an unset variable (and null !== ""
+  // is true), so every env read goes through here: unset reads as empty.
+  function _env(name) {
+    const value = Quickshell.env(name)
+    return value === null || value === undefined ? "" : String(value)
+  }
 
-  // XDG home with native fallback: explicit env wins, otherwise the
-  // platform default. writableLocation may return a file:// URL on some
-  // builds, so strip the scheme to keep a plain path.
-  readonly property string configHome: root.xdgConfigHome !== "" ? root.xdgConfigHome : String(StandardPaths.writableLocation(StandardPaths.ConfigLocation)).replace(/^file:\/\//, "")
-  readonly property string cacheHome: root.xdgCacheHome !== "" ? root.xdgCacheHome : String(StandardPaths.writableLocation(StandardPaths.GenericCacheLocation)).replace(/^file:\/\//, "")
+  function _trimSlashes(value) {
+    let out = String(value ?? "")
+    while (out.length > 1 && out.endsWith("/"))
+      out = out.slice(0, -1)
+    return out
+  }
+
+  function _absoluteEnv(value) {
+    const trimmed = root._trimSlashes(value)
+    return trimmed.startsWith("/") ? trimmed : ""
+  }
+
+  function _join(base, tail) {
+    const trimmedBase = root._trimSlashes(base)
+    let trimmedTail = String(tail)
+    while (trimmedTail.startsWith("/"))
+      trimmedTail = trimmedTail.slice(1)
+    if (trimmedBase === "" || trimmedTail === "")
+      return trimmedBase === "" ? trimmedTail : trimmedBase
+    return trimmedBase === "/" ? "/" + trimmedTail : trimmedBase + "/" + trimmedTail
+  }
+
+  // writableLocation may return a file:// URL on some builds, so strip
+  // the scheme (and trailing slashes) to keep a plain path.
+  function _location(kind) {
+    return root._trimSlashes(String(StandardPaths.writableLocation(kind)).replace(/^file:\/\//, ""))
+  }
+
+  readonly property string home: {
+    const env = root._trimSlashes(root._env("HOME"))
+    return env !== "" ? env : root._location(StandardPaths.HomeLocation)
+  }
+  readonly property string xdgConfigHome: root._env("XDG_CONFIG_HOME")
+  readonly property string xdgCacheHome: root._env("XDG_CACHE_HOME")
+  readonly property string xdgDataHome: root._env("XDG_DATA_HOME")
+  readonly property string xdgStateHome: root._env("XDG_STATE_HOME")
+  readonly property string xdgRuntimeDir: root._env("XDG_RUNTIME_DIR")
+  readonly property string vibraniumHome: {
+    const env = root._trimSlashes(root._env("VIBRANIUM"))
+    return env !== "" ? env : root._join(root.dataHome, "vibranium")
+  }
+  readonly property string binRoot: {
+    const env = root._trimSlashes(root._env("VIBRANIUM_PATH"))
+    return env !== "" ? env : (root.vibraniumHome !== "" ? root._join(root.vibraniumHome, "bin") : "")
+  }
+  readonly property string vibraniumState: {
+    const env = root._trimSlashes(root._env("VIBRANIUM_STATE"))
+    return env !== "" ? env : root._join(root.stateHome, "vibranium")
+  }
+  readonly property string vibraniumCache: {
+    const env = root._trimSlashes(root._env("VIBRANIUM_CACHE"))
+    return env !== "" ? env : root._join(root.cacheHome, "vibranium")
+  }
+  readonly property string vibraniumRuntime: {
+    const env = root._trimSlashes(root._env("VIBRANIUM_RUNTIME"))
+    if (env !== "")
+      return env
+    const runtime = root._absoluteEnv(root.xdgRuntimeDir)
+    return runtime !== "" ? root._join(runtime, "vibranium") : ""
+  }
+
+  // XDG home with native fallback: an absolute explicit value wins,
+  // otherwise the platform default.
+  readonly property string configHome: {
+    const configured = root._absoluteEnv(root.xdgConfigHome)
+    return configured !== "" ? configured : root._location(StandardPaths.ConfigLocation)
+  }
+  readonly property string cacheHome: {
+    const configured = root._absoluteEnv(root.xdgCacheHome)
+    return configured !== "" ? configured : root._location(StandardPaths.GenericCacheLocation)
+  }
+  readonly property string dataHome: {
+    const configured = root._absoluteEnv(root.xdgDataHome)
+    if (configured !== "")
+      return configured
+    return root.home.startsWith("/") ? root._join(root.home, ".local/share") : ""
+  }
+  readonly property string stateHome: {
+    const configured = root._absoluteEnv(root.xdgStateHome)
+    if (configured !== "")
+      return configured
+    return root.home.startsWith("/") ? root._join(root.home, ".local/state") : ""
+  }
   readonly property string themesUserRoot: root.configHome + "/vibranium/themes"
+
+  // Three-root runtime layout: a Quickshell process points QS_CONFIG_PATH at
+  // <generation>/shell, so the generation and its share root are derivable
+  // without VIBRANIUM. Only an absolute config path (trailing slashes
+  // trimmed) counts; anything else leaves generationRoot empty and the
+  // checkout resolution below applies.
+  readonly property string generationRoot: {
+    const cfg = root._trimSlashes(root._env("QS_CONFIG_PATH"))
+    return cfg.startsWith("/") && cfg.endsWith("/shell") ? cfg.slice(0, -6) : ""
+  }
+  readonly property string shareRoot: {
+    if (root.generationRoot === "")
+      return ""
+    // Package layout points QS_CONFIG_PATH at <share>/shell, so the
+    // generation root and VIBRANIUM share root are the same directory.
+    if (root.generationRoot === root.vibraniumHome)
+      return root.vibraniumHome
+    return root._join(root.generationRoot, "share/vibranium")
+  }
+
+  // The share-root catalog is used only when it actually exists: a
+  // development checkout also presents as <root>/shell, but has no
+  // <root>/share/vibranium tree, and must keep resolving the in-tree
+  // checkout catalog. FilePresence.track() takes its first verdict
+  // synchronously, and this handle lives for the process lifetime
+  // because the catalog location is settled at startup.
+  readonly property string shareCatalogPath: root.shareRoot !== "" ? root.shareRoot + "/shell/common/settings/catalog.jsonc" : ""
+  // Guarded: if the FilePresence type cannot be created in this context
+  // (partial install without the staged Host plugin), presence reads as
+  // absent and the checkout fallback below applies instead of failing
+  // the whole Paths singleton.
+  function _trackShareCatalog() {
+    try {
+      return FilePresence.track("Paths.shareCatalog", root.shareCatalogPath)
+    } catch (ignored) {
+      return null
+    }
+  }
+  // Assigned once in onCompleted, never inside a binding: track() reads
+  // then replaces FilePresence._entries, so evaluating it from a binding
+  // would re-trigger itself on every other track/release and leak an
+  // observer per evaluation. (ReadingMode.qml uses the same pattern.)
+  property var _shareCatalogPresence: null
+  Component.onCompleted: {
+    if (root.shareCatalogPath !== "")
+      root._shareCatalogPresence = root._trackShareCatalog()
+  }
+  readonly property bool _shareCatalogPresent: root._shareCatalogPresence !== null && root._shareCatalogPresence.present
 
   // Shell-managed settings, edited by components themselves.
   readonly property string settingsFile: root.configHome + "/vibranium/settings.json"
@@ -35,7 +166,7 @@ Singleton {
   // Schema-driven settings catalog: single source of truth for every
   // managed option and its generated menu pages. One file next to the
   // shell that reads it: settings `pages` plus menu `menus`.
-  readonly property string settingsSchemaDir: root.vibraniumHome + "/shell/common/settings"
+  readonly property string settingsSchemaDir: root._shareCatalogPresent ? root.shareRoot + "/shell/common/settings" : root.vibraniumHome + "/shell/common/settings"
   // The path that means "the settings bundle" to the menu. The menu renders
   // the live bundle the store builds, not this file's text, so the file is a
   // handle rather than a source: the pickers open it to route into the
@@ -61,7 +192,7 @@ Singleton {
   // Quickshell.env reads the same session env, null falls back to $HOME
   // so the resolved path always matches the bash tool's choice.
   readonly property string screenshotsDir: {
-    const xdg = Quickshell.env("XDG_PICTURES_DIR")
+    const xdg = root._env("XDG_PICTURES_DIR")
     return (xdg !== null && xdg !== "" ? xdg : root.home) + "/Screenshots"
   }
   readonly property string themeBackgroundsDir: root.themeStateDir + "/backgrounds"

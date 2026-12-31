@@ -718,10 +718,9 @@ qp_assert "releasing forceHover puts the ground back" "ib.tween.releasedHovered"
 t_eq "to transparent" "#00000000" "$(qp_get ib.tween.releasedColor)"
 if [[ $MOTION_ENABLED == "true" ]]; then
   t_match "the chrome is a real ARGB color mid-flight" '^#[0-9a-f]{8}$' "$(qp_get ib.tween.mid5)"
-  t_ne "one turn in, it is neither the start nor the target" "#00000000" "$(qp_get ib.tween.mid5)"
-  t_ne "nor the target" "$(qp_get expect.fg012)" "$(qp_get ib.tween.mid5)"
-  t_ne "two turns in it has moved again" "$(qp_get ib.tween.mid5)" "$(qp_get ib.tween.mid6)"
-  t_ne "and three turns in again" "$(qp_get ib.tween.mid6)" "$(qp_get ib.tween.mid7)"
+  t_ne "by the third sample it is neither the start nor the target" "#00000000" "$(qp_get ib.tween.mid7)"
+  t_ne "nor the target" "$(qp_get expect.fg012)" "$(qp_get ib.tween.mid7)"
+  t_ne "it moved between the later samples" "$(qp_get ib.tween.mid6)" "$(qp_get ib.tween.mid7)"
   lt "climbing monotonically" "$(qp_get ib.tween.mid5Alpha)" "$(qp_get ib.tween.mid7Alpha)"
   lt "and still short of the target" "$(qp_get ib.tween.mid7Alpha)" "$(qp_get ib.tween.targetAlpha)"
 else

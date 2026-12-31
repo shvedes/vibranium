@@ -20,6 +20,9 @@ import "FileManagerGrouping.js" as Grouping
 import "FileManagerLayout.js" as Layout
 import "FileManagerListing.js" as Listing
 import "FileManagerNetworkProtocols.js" as NetworkProtocols
+import "FileManagerOperations.js" as Operations
+import "FileManagerDiagnostics.js" as Diagnostics
+import "FileManagerMenuEntries.js" as MenuEntries
 import "NotificationTimeout.js" as NotificationTimeout
 import "../Vibranium/Common/Ui/NetworkDrives.js" as NetworkDrives
 import "../Vibranium/Common/Ui/FileListLayout.js" as FileListLayout
@@ -5281,8 +5284,8 @@ QtObject {
     root._networkAuthPane = pane === "split" ? "split" : "main"
     root.networkDialogOpen = true
     Qt.callLater(function() {
-      if (root.networkDialogMode === "auth") networkPasswordField.grabFocus()
-      else networkUriField.grabFocus()
+      if (root.networkDialogMode === "auth") networkEditor.focusPassword()
+      else networkEditor.focusUri()
     })
   }
 
@@ -6447,81 +6450,21 @@ QtObject {
     root._focusView()
   }
 
-  function _diagnosticColor(state) {
-    if (state === "healthy") return Ui.solid("green")
-    if (state === "degraded") return Ui.solid("yellow")
-    return Ui.solid("red")
-  }
-
-  function _diagnosticSummaryColor(state) {
-    if (state === "healthy") return Ui.solid("green")
-    if (state === "partial") return Ui.solid("yellow")
-    if (state === "degraded") return Ui.solid("red")
-    return Ui.tint("foreground_1", 0.5)
-  }
-
   function _diagnosticSummaryLabel(state) {
-    if (state === "healthy") return "Operational"
-    if (state === "partial") return "Partially operational"
-    if (state === "degraded") return "Degraded"
-    return "Unknown"
+    return Diagnostics.summaryLabel(state)
   }
 
   function _diagnosticCountRows() {
-    const counts = root.diagnosticsSummary.counts ?? ({})
-    const rows = []
-    const states = ["healthy", "degraded", "missing", "blocked"]
-    for (let i = 0; i < states.length; i++) {
-      const count = Number(counts[states[i]] ?? 0)
-      if (count > 0) rows.push({ state: states[i], count: count })
-    }
-    return rows
+    return Diagnostics.countRows(root.diagnosticsSummary)
   }
 
   function _diagnosticSegments() {
-    const total = Number(root.diagnosticsSummary.total ?? 0)
-    if (total <= 0) return []
-    return root._diagnosticCountRows()
+    return Diagnostics.segments(root.diagnosticsSummary)
   }
 
-  // The report is a plain-text rendering of the same backend contract the
-  // card shows, including every message, detail, impact and resolution. It
-  // never adds a fact the backend did not report.
   function _diagnosticsReport() {
-    const summary = root.diagnosticsSummary
-    const total = Number(summary.total ?? root.diagnosticsDaemons.length)
-    const lines = ["Diagnostics", "",
-      root._diagnosticSummaryLabel(String(summary.state ?? "")) + " · " + total + " checks"]
-    const counts = root._diagnosticCountRows()
-    if (counts.length > 0)
-      lines.push(counts.map(row => row.count + " " + row.state).join("   "))
-
-    const groups = root.diagnosticsGroups
-    for (let g = 0; g < groups.length; g++) {
-      const group = groups[g]
-      lines.push("", String(group.title ?? "").toUpperCase())
-      const checks = Array.isArray(group.checks) ? group.checks : []
-      for (let c = 0; c < checks.length; c++) {
-        const check = checks[c]
-        const id = String(check.id ?? check.name ?? "")
-        const version = String(check.version ?? "")
-        const description = String(check.description ?? "")
-        let head = id
-        if (version !== "") head += " " + version
-        if (description !== "") head += (version !== "" ? " · " : "  ") + description
-        lines.push(head + " — " + String(check.state ?? ""))
-        const message = String(check.message ?? "")
-        if (message !== "") lines.push("  " + message)
-        const details = Array.isArray(check.details) ? check.details : []
-        for (let d = 0; d < details.length; d++)
-          lines.push("  " + String(details[d] ?? ""))
-        const impact = String(check.impact ?? "")
-        if (impact !== "") lines.push("  Impact: " + impact)
-        const resolution = String(check.resolution ?? "")
-        if (resolution !== "") lines.push("  Resolution: " + resolution)
-      }
-    }
-    return lines.join("\n") + "\n"
+    return Diagnostics.report(root.diagnosticsSummary, root.diagnosticsDaemons,
+      root.diagnosticsGroups)
   }
 
   function _copyDiagnosticsReport() {
@@ -6540,7 +6483,7 @@ QtObject {
     if (!["last", "home", "path"].includes(String(mode))) return
     root.controller.app.setPref("startupMode", String(mode))
     if (String(mode) === "path") Qt.callLater(function() {
-      if (root.settingsOpen) startupPathField.grabFocus()
+      if (root.settingsOpen) settingsDialog.focusStartupPath()
     })
   }
 
@@ -9462,82 +9405,31 @@ QtObject {
   }
 
   function _operationTitle(task) {
-    if (task?.cancelling) return task.slot === "archive" ? "Cancelling…" : "Cancelling..."
-    if (root._operationTitleRich(task)) return "Compressing <font color=\""
-      + String(Ui.solid("accent")) + "\">" + Listing.escapeHtml(String(task.archiveName))
-      + "</font>"
-    if (task?.phase === "preparing") return "Preparing…"
-    return task?.label ?? ""
+    return Operations.title(task, Ui.solid("accent"))
   }
 
-  // Only the running compression title carries markup; a settled card falls
-  // back to its plain result label, which must never be parsed as HTML.
   function _operationTitleRich(task) {
-    return task?.running === true && task?.kind === "archiveCompress"
-      && String(task?.archiveName ?? "") !== ""
+    return Operations.titleRich(task)
   }
 
   function _operationFraction(task) {
-    const total = Number(task?.progress?.total) || 0
-    if (total <= 0) return -1
-    if (!task.running && !task.cancelled && (!task.failed || task.keepSummary)) return 1
-    return Math.max(0, Math.min(1, (Number(task.progress.done) || 0) / total))
+    return Operations.fraction(task)
   }
 
   function _operationStats(task) {
-    const progress = task?.progress
-    const showCounts = task?.running || (task?.cancelled && task.slot === "files")
-    if (!showCounts || !progress || task.hideCounts) return ""
-    const parts = []
-    if (task.running && progress.bytesPerSecond > 0)
-      parts.push(FilePickerModel.formatSize(progress.bytesPerSecond) + "/s")
-    for (const [done, total, name] of [
-      [progress.filesDone, progress.filesTotal, "file"],
-      [progress.foldersDone, progress.foldersTotal, "folder"]
-    ]) {
-      if (total > 0) parts.push(done + "/" + total + " " + name + "s")
-      else if (task.unknownCounts) parts.push(done + " " + name + (done === 1 ? "" : "s"))
-    }
-    if (parts.length === 0 && progress.total > 0 && task.slot === "files")
-      parts.push(progress.done + "/" + progress.total + " items")
-    return parts.join(" • ")
+    return Operations.stats(task)
   }
 
   function _operationSummary(task) {
-    if (!task || (task.failed && !task.keepSummary)) return ""
-    const summary = task.summaryText ?? root._operationSummaryLine(task, "")
-    if (!task.hideCounts) return summary
-    return summary.split(" • ").filter(part => !/^\d[\d,]*\s+(?:files?|folders?)$/.test(part.trim())).join(" • ")
+    return Operations.summary(task)
   }
 
   function _operationSummaryLine(result, fallbackLabel) {
-    const summary = result?.summary && typeof result.summary === "object" ? result.summary : {}
-    const files = Number(summary.files)
-    const folders = Number(summary.folders)
-    const bytes = Number(summary.bytes)
-    const duration = Number(summary.durationMs)
-    const rate = Number(summary.averageBytesPerSecond)
-    const parts = []
-    // A failed root operation has no successful counts. Printing "0 files •
-    // 0 folders" on the error only adds noise; counts appear once at least
-    // one file or folder was actually handled.
-    if (Number.isFinite(files) && files > 0) parts.push(files + (files === 1 ? " file" : " files"))
-    if (Number.isFinite(folders) && folders > 0) parts.push(folders + (folders === 1 ? " folder" : " folders"))
-    if (Number.isFinite(bytes) && bytes > 0) parts.push(FilePickerModel.formatSize(bytes))
-    if (Number.isFinite(duration) && duration > 0) parts.push((duration / 1000).toFixed(1) + " s")
-    if (Number.isFinite(rate) && rate > 0) parts.push(FilePickerModel.formatSize(rate) + "/s avg")
-    return parts.length > 0 ? parts.join(" • ") : String(fallbackLabel ?? "")
+    return Operations.summaryLine(result, fallbackLabel)
   }
 
-  // Counts are the one part of an operation notice that changes value. Keep
-  // the plain strings above for tests and copy, and build the displayed form
-  // here so the amount, never the whole sentence, carries the accent.
   function _accentCounts(text) {
-    const raw = String(text ?? "")
-    if (raw === "") return ""
-    const accent = String(Ui.solid("accent")).replace(/"/g, "")
-    return raw.replace(/(\d[\d,]*(?:\/\d[\d,]*)?)(\s+(?:files?|folders?)\b)/g,
-      '<font color="' + accent + '">$1</font>$2')
+    return Operations.accentCounts(text, Ui.solid("accent"))
   }
 
   // The result formatter owns the copy, move and trash wording. Selection,
@@ -12606,7 +12498,7 @@ QtObject {
     root.bookmarkEditError = ""
     root.bookmarkEditOpen = true
     Qt.callLater(function() {
-      if (root.bookmarkEditOpen) bookmarkPathField.grabFocus()
+      if (root.bookmarkEditOpen) bookmarkEditor.focusPath()
     })
   }
 
@@ -15889,440 +15781,9 @@ QtObject {
       Keys.onPressed: (event) => root._keyPressed(event)
       Keys.onReleased: (event) => root._keyReleased(event)
 
-      component PaneTabBar: Rectangle {
-        id: paneTabs
-        property string namePrefix: "fileManagerTab"
-        property var tabRows: []
-        property string currentId: ""
-        property bool focused: false
-        property string pane: "main"
-        property string dropTabId: ""
-        property string enteringTabId: ""
-        property real enterProgress: 1
-        property real closingWidth: 0
-        property real closingProgress: 0
-        property int _knownTabCount: 0
-
-        // The width a chip occupies right now. Creation grows the new chip
-        // from zero while the others give up the space; closure holds the
-        // removed chip's width as a reserve that collapses. Both cases keep
-        // the chips contiguous and inside the pane for every intermediate
-        // value, including when the pane width changes mid-transition.
-        function tabWidthFor(id) {
-          const strip = paneTabList.width
-          const count = paneTabs.tabRows.length
-          if (count <= 0) return 0
-          const reserve = paneTabs.closingWidth * paneTabs.closingProgress
-          const available = Math.max(0, strip - reserve)
-          if (paneTabs.enteringTabId === "" && reserve <= 0.01)
-            return paneTabList.restingTabWidth
-          const share = available / count
-          if (paneTabs.enteringTabId !== "") {
-            const grown = share * Math.max(0, Math.min(1, paneTabs.enterProgress))
-            if (String(id) === paneTabs.enteringTabId) return grown
-            return Math.max(0, (available - grown) / Math.max(1, count - 1))
-          }
-          return share
-        }
-
-        // Chips are placed by their own bindings rather than by a positioner:
-        // Row and ListView lay children out on a later polish pass, which is
-        // exactly the one frame in which a chip's x could still trail the
-        // width it just took. Summing the live widths in order keeps every
-        // chip contiguous on the frame its width changes.
-        function tabOffsetFor(index) {
-          let offset = 0
-          const rows = paneTabs.tabRows
-          for (let i = 0; i < index && i < rows.length; i++)
-            offset += paneTabs.tabWidthFor(rows[i]?.id ?? "")
-          return offset
-        }
-
-        function tabRowWidth() {
-          return paneTabs.tabOffsetFor(paneTabs.tabRows.length)
-        }
-
-        function _startEntering(id) {
-          paneTabs.closingWidth = 0
-          paneTabs.closingProgress = 0
-          paneTabs.enteringTabId = id
-          if (id === "" || !MotionPolicy.enabled) {
-            paneTabs.enterProgress = 1
-            paneTabs.enteringTabId = ""
-            return
-          }
-          paneTabs.enterProgress = 0
-          enterAnim.restart()
-        }
-
-        function _startClosing(removedWidth, remaining) {
-          paneTabs.enteringTabId = ""
-          paneTabs.enterProgress = 1
-          if (remaining <= 1 || !MotionPolicy.enabled) {
-            paneTabs.closingWidth = 0
-            paneTabs.closingProgress = 0
-            return
-          }
-          paneTabs.closingWidth = Math.max(0, removedWidth)
-          paneTabs.closingProgress = 1
-          closeAnim.restart()
-        }
-
-        onTabRowsChanged: {
-          const count = paneTabs.tabRows.length
-          const previous = paneTabs._knownTabCount
-          paneTabs._knownTabCount = count
-          if (count > previous && previous > 0) {
-            const id = String(paneTabs.tabRows[count - 1]?.id ?? "")
-            paneTabs._startEntering(id)
-            return
-          }
-          if (count < previous) {
-            const removedWidth = paneTabs.closingWidth > 0
-              ? paneTabs.closingWidth : paneTabList.width / Math.max(1, previous)
-            paneTabs._startClosing(removedWidth, count)
-            return
-          }
-          if (count <= 1) {
-            paneTabs.enteringTabId = ""
-            paneTabs.enterProgress = 1
-            paneTabs.closingWidth = 0
-            paneTabs.closingProgress = 0
-          }
-        }
-
-        NumberAnimation {
-          id: enterAnim
-          target: paneTabs
-          property: "enterProgress"
-          from: 0
-          to: 1
-          duration: MotionPolicy.duration(Ui.fastMs)
-          easing.type: Easing.OutCubic
-          onFinished: if (paneTabs.enteringTabId !== "") paneTabs.enteringTabId = ""
-        }
-
-        NumberAnimation {
-          id: closeAnim
-          target: paneTabs
-          property: "closingProgress"
-          from: 1
-          to: 0
-          duration: MotionPolicy.duration(Ui.fastMs)
-          easing.type: Easing.OutCubic
-          onFinished: {
-            paneTabs.closingWidth = 0
-            paneTabs.closingProgress = 0
-          }
-        }
-        signal activated(string id)
-        signal closed(string id)
-        signal added()
-        objectName: paneTabs.namePrefix + "s"
-        clip: true
-        color: Ui.solid("background_1")
-        TapHandler { onTapped: root._focusView() }
-
-        function tabAtContentPoint(sceneX, sceneY) {
-          const p = paneTabList.mapFromItem(content, sceneX, sceneY)
-          if (p.x < 0 || p.y < 0 || p.x >= paneTabList.width || p.y >= paneTabList.height)
-            return null
-          // The live delegate owns the hit region: widths differ while a tab
-          // is growing in, so a uniform division would miss the chip.
-          const child = paneTabRow.childAt(p.x + paneTabList.contentX, p.y)
-          const index = child === null ? -1 : Number(child.index ?? -1)
-          if (index < 0 || index >= paneTabs.tabRows.length) return null
-          const tab = paneTabs.tabRows[index]
-          return { pane: paneTabs.pane, id: String(tab.id ?? ""),
-            dir: String(tab.dir ?? ""), index: index,
-            current: String(tab.id ?? "") === paneTabs.currentId,
-            trash: tab.trashOpen === true }
-        }
-
-        Flickable {
-          id: paneTabList
-
-          anchors.left: parent.left
-          anchors.right: paneAddTab.left
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          clip: true
-          interactive: contentWidth > width
-          boundsBehavior: Flickable.StopAtBounds
-          contentWidth: paneTabRow.width
-          contentHeight: height
-
-          // The resting share keeps the minimum readable chip width; every
-          // intermediate value comes from tabWidthFor above.
-          readonly property real restingTabWidth: paneTabs.tabRows.length <= 1
-            ? Math.max(0, width) : Math.max(96, width / paneTabs.tabRows.length)
-
-          // One shared progress per structural change, with every chip's
-          // width derived from it. The Row lays the chips out from those live
-          // widths in the same frame, so a chip's position can never trail a
-          // width the way a delegate view's layout does for one frame. That
-          // also keeps a strip which is being resized (split view opening)
-          // attached to the current pane width on every frame.
-
-          Item {
-            id: paneTabRow
-            width: paneTabs.tabRowWidth()
-            height: paneTabList.height
-
-            Repeater {
-              model: paneTabs.tabRows.length
-              delegate: Rectangle {
-                id: paneTabChip
-                objectName: paneTabs.namePrefix + "Chip"
-                required property int index
-                readonly property var tabData: paneTabs.tabRows[index] ?? ({})
-                readonly property bool current: tabData.id === paneTabs.currentId
-                readonly property bool dropTarget: paneTabs.dropTabId !== ""
-                  && tabData.id === paneTabs.dropTabId
-                readonly property bool rootTab: String(tabData.rootPath ?? "") !== ""
-                readonly property string title: root._tabTitle(tabData)
-
-                x: paneTabs.tabOffsetFor(index)
-                width: paneTabs.tabWidthFor(tabData.id)
-                height: paneTabList.height
-                radius: 0
-                // Elevation is marked by the folder glyph itself, not by filling
-                // the whole chip: a red icon stays legible in focused and
-                // background tabs without making the strip look like an alert.
-                // Activation is logical immediately; only the elevation
-                // fades, so a switch reads as a handover instead of a snap.
-                // A Behavior retargets from the current frame, which keeps
-                // rapid tab switching (and motion off) correct.
-                color: paneTabChip.dropTarget ? Ui.tint("yellow", 0.24)
-                  : paneTabChip.current ? Ui.tint("foreground_1", 0.1)
-                  : tabHover.hovered ? Ui.tint("foreground_1", 0.045) : "transparent"
-                Behavior on color {
-                  enabled: MotionPolicy.enabled
-                  ColorAnim {}
-                }
-                border.width: paneTabChip.dropTarget ? 0 : 1
-                border.color: paneTabChip.dropTarget ? Ui.tint("yellow", 0.7)
-                  : paneTabChip.current ? Ui.tint("foreground_1", 0.16)
-                  : Ui.tint("foreground_1", 0.06)
-                Behavior on border.color {
-                  enabled: MotionPolicy.enabled
-                  ColorAnim {}
-                }
-                HoverHandler { id: tabHover }
-
-                Icon {
-                  anchors.left: parent.left
-                  anchors.leftMargin: 10
-                  anchors.verticalCenter: parent.verticalCenter
-                  size: 14
-                  name: paneTabChip.tabData.trashOpen === true ? "trash" : "file-folder"
-                  colorKey: paneTabChip.rootTab ? "red"
-                    : paneTabChip.current ? "accent" : "foreground_1"
-                }
-                Text {
-                  anchors.left: parent.left
-                  anchors.leftMargin: 30
-                  anchors.right: parent.right
-                  anchors.rightMargin: 32
-                  anchors.verticalCenter: parent.verticalCenter
-                  objectName: paneTabs.namePrefix + "Title"
-                  text: paneTabChip.title
-                  color: paneTabChip.current ? Ui.solid("foreground_0")
-                    : Ui.tint("foreground_1", 0.78)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontS + 1
-                  elide: Text.ElideMiddle
-                  textFormat: Text.PlainText
-                }
-                MouseArea {
-                  id: paneTabMouse
-                  anchors.fill: parent
-                  enabled: !root.modalActive
-                  hoverEnabled: !root.modalActive
-                  acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                  cursorShape: Qt.ArrowCursor
-                  onClicked: (mouse) => {
-                    if (mouse.button === Qt.MiddleButton)
-                      paneTabs.closed(paneTabChip.tabData.id)
-                    else
-                      paneTabs.activated(paneTabChip.tabData.id)
-                  }
-                }
-                IconButton {
-                  anchors.right: parent.right
-                  anchors.rightMargin: 4
-                  anchors.verticalCenter: parent.verticalCenter
-                  objectName: paneTabs.namePrefix + "Close"
-                  name: "xmark"
-                  hoverColorKey: "red"
-                  animationsEnabled: MotionPolicy.enabled
-                  slotSize: 24
-                  iconSize: 12
-                  flat: true
-                  takesFocus: false
-                  onClicked: paneTabs.closed(paneTabChip.tabData.id)
-                }
-              }
-            }
-          }
-        }
-
-        IconButton {
-          id: paneAddTab
-          objectName: paneTabs.namePrefix + "Add"
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          height: paneTabs.height
-          width: height
-          glyph: "+"
-          slotSize: height
-          iconSize: 17
-          cornerRadius: 0
-          flat: true
-          color: paneAddTab.hovered ? Ui.solid("accent") : "transparent"
-          glyphColorKey: paneAddTab.hovered ? "background_0" : "foreground_1"
-          takesFocus: false
-          tipText: "New tab"
-          tipSide: "bottom"
-          onClicked: paneTabs.added()
-        }
-        Divider {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-        }
-        Rectangle {
-          objectName: paneTabs.namePrefix + "Focus"
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 2
-          color: Ui.solid("accent")
-          opacity: paneTabs.focused ? 1 : 0
-          visible: opacity > 0.001
-          z: 3
-          Behavior on opacity {
-            enabled: MotionPolicy.enabled
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
-        }
-      }
-
       // A toolbar group divider. The 30px host keeps it on the button row's
       // baseline in a plain Row, and the hairline itself is the shared Divider
       // primitive turned upright.
-      component ToolbarSeparator: Item {
-        width: 9
-        height: 30
-        property bool groupEmpty: false
-        visible: !groupEmpty
-        Divider {
-          anchors.centerIn: parent
-          width: 1
-          height: 16
-          color: Ui.tint("foreground_1", 0.16)
-        }
-      }
-
-      component ToolbarButton: Rectangle {
-        id: tool
-        property string iconName: ""
-        property string tip: ""
-        property bool active: false
-        property bool usable: true
-        property bool middleClickable: false
-        property bool middleUsable: tool.usable
-        property bool danger: false
-        // A conditional toolbar action owns its footprint, not just its
-        // paint: presence collapses the button and the rhythm gap after it
-        // together, so the neighbouring buttons glide with it exactly like
-        // the media player's toolbar (see IconBtn.presence there).
-        property bool present: true
-        property real presence: tool.present ? 1 : 0
-        readonly property real slotWidth: 30
-        readonly property real slotGap: 3
-        // The face reads hover through the root: a child binding that
-        // names the later MouseArea sibling evaluates before it exists
-        // and dies, leaving the face at Rectangle's default lightgray.
-        readonly property bool mouseHovered: hover.containsMouse
-        signal clicked()
-        signal alternateClicked()
-        signal middleClicked()
-        width: (tool.slotWidth + tool.slotGap) * tool.presence
-        height: 30
-        // Transparent: the face below paints the slot; a Rectangle's
-        // default fill would paint the whole footprint white.
-        color: "transparent"
-        visible: tool.presence > 0.001
-        clip: true
-        opacity: tool.presence * (tool.usable ? 1 : 0.38)
-        Behavior on presence {
-          enabled: MotionPolicy.enabled
-          Glide { ms: Ui.normalMs }
-        }
-        Behavior on opacity {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        // The face paints only the slot; the trailing gap in the footprint
-        // is transparent spacing, so the glyph sits dead center of the
-        // hover/active pill and of the hit area (both are the slot).
-        Rectangle {
-          width: tool.slotWidth * tool.presence
-          height: parent.height
-          radius: RoundingPolicy.radius
-          color: tool.danger && tool.mouseHovered && tool.usable
-              ? Ui.tint("red", 0.16)
-            : tool.active ? Ui.tint("accent", 0.2)
-            : tool.mouseHovered && tool.usable ? Ui.tint("foreground_1", 0.1) : "transparent"
-
-          Behavior on color {
-            enabled: MotionPolicy.enabled
-            ColorAnim {}
-          }
-        }
-        CrossfadeIcon {
-          anchors.horizontalCenter: parent.left
-          anchors.horizontalCenterOffset: tool.slotWidth * tool.presence / 2
-          anchors.verticalCenter: parent.verticalCenter
-          size: 16
-          name: tool.iconName
-          colorKey: tool.danger ? "red" : tool.active ? "accent" : "foreground_1"
-          animate: MotionPolicy.enabled
-        }
-        MouseArea {
-          id: hover
-          width: tool.slotWidth * tool.presence
-          height: parent.height
-          hoverEnabled: true
-          enabled: (tool.usable || (tool.middleClickable && tool.middleUsable))
-            && tool.presence > 0.999
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-            | (tool.middleClickable ? Qt.MiddleButton : 0)
-          cursorShape: Qt.ArrowCursor
-          onClicked: (mouse) => {
-            if (mouse.button === Qt.MiddleButton) {
-              if (tool.middleUsable) {
-                root._focusView()
-                tool.middleClicked()
-              }
-              return
-            }
-            if (!tool.usable) return
-            root._focusView()
-            if (mouse.button === Qt.RightButton) tool.alternateClicked()
-            else tool.clicked()
-          }
-        }
-        ToolTip {
-          anchorItem: tool
-          text: tool.tip
-          open: hover.containsMouse && tool.usable && tool.tip !== "" && !root.menuOpen
-          side: "bottom"
-          maxWidth: 220
-        }
-      }
-
       // The sidebar row implementation is shared with the File Picker
       // (shell/common/file/FileSidebarRow.qml); this alias only supplies
       // the File Manager's modal suppression and content item.
@@ -18578,22 +18039,27 @@ QtObject {
           anchors.leftMargin: Ui.m
           anchors.verticalCenter: parent.verticalCenter
           spacing: 2
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "chevron-left"
             tip: root.splitFocused ? "Back in split pane" : "Back"
             usable: root.splitFocused
               ? root._splitBack.length > 0 : root._back.length > 0
             onClicked: root._goBack()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "chevron-right"
             tip: root.splitFocused ? "Forward in split pane" : "Forward"
             usable: root.splitFocused
               ? root._splitForward.length > 0 : root._forward.length > 0
             onClicked: root._goForward()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "arrow"
             tip: root.splitFocused ? "Up in split pane" : "Up one folder"
             usable: root.splitFocused
@@ -18602,8 +18068,10 @@ QtObject {
               : root.dir !== "" && root._parentLocation(root.dir) !== ""
                 && root._parentLocation(root.dir) !== root.dir
             onClicked: root._goUp()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             iconName: "home"
             tip: root.splitFocused ? "Home in split pane" : "Home"
             usable: root.splitFocused
@@ -18612,6 +18080,7 @@ QtObject {
             middleUsable: true
             onClicked: root._goHome()
             onMiddleClicked: root._openInNewTab(Paths.home, false)
+            onFocusRequested: root._focusView()
           }
         }
 
@@ -18986,14 +18455,17 @@ QtObject {
           anchors.rightMargin: Ui.m - 3
           anchors.verticalCenter: parent.verticalCenter
           spacing: 0
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerTrashRestoreButton"
             present: root.trashOpen && root.selectedCount > 0
             iconName: "rotate-ccw"
             tip: "Restore selected items"
             onClicked: root._restoreSelection()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerTrashEmptyButton"
             present: root.trashOpen
             usable: root.trashHasItems
@@ -19001,17 +18473,21 @@ QtObject {
             tip: root.trashHasItems ? "Empty the Trash" : "The Trash is empty"
             danger: true
             onClicked: root._confirmEmptyTrash()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator { groupEmpty: !root.trashOpen }
-          ToolbarButton {
+          FileManagerToolbarSeparator { groupEmpty: !root.trashOpen }
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerSplitToggle"
             iconName: "split-mode"
             tip: root.splitOpen ? "Close split view" : "Split view"
             active: root.splitOpen
             usable: root.splitOpen || !root.trashOpen
             onClicked: root._toggleSplitView()
+            onFocusRequested: root._focusView()
           }
-          ToolbarButton {
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerViewModeButton"
             iconName: root._viewIcon(root.focusViewMode)
             tip: root.focusSearchActive ? "Close search to change the view"
@@ -19019,21 +18495,26 @@ QtObject {
             usable: !root.focusSearchActive
             onClicked: root._cycleView(1)
             onAlternateClicked: root._cycleView(-1)
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             id: sortButton
             iconName: "sort"
             tip: "Sort: " + root._sortKeyLabel(root.focusSortKey)
             onClicked: root._openSortMenu()
+            onFocusRequested: root._focusView()
           }
-          ToolbarSeparator {}
-          ToolbarButton {
+          FileManagerToolbarSeparator {}
+          FileManagerToolbarButton {
+            menuOpen: root.menuOpen
             objectName: "fileManagerSettingsButton"
             iconName: "settings-general"
             tip: "Settings"
             active: root.settingsOpen
             onClicked: root.settingsOpen ? root._closeSettings() : root._openSettings()
+            onFocusRequested: root._focusView()
           }
         }
       }
@@ -19046,80 +18527,10 @@ QtObject {
 
       // A pane-local warning, reused by the main and split file views. Each
       // pane shows it only while that pane's active tab is elevated.
-      component RootWarningBanner: Rectangle {
-        id: banner
-
-        property string bannerName: "fileManagerRootBanner"
-        property string iconName: "fileManagerRootIcon"
-        property string labelName: "fileManagerRootLabel"
-        property string exitName: "fileManagerRootExit"
-        signal exitRequested()
-
-        objectName: banner.bannerName
-        visible: height > 0.5
-        clip: true
-        color: Ui.tint("red", 0.12)
-        z: 3
-
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-        }
-
-        Row {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.leftMargin: Ui.m
-          anchors.rightMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          height: 20
-          spacing: Ui.s
-          Item {
-            width: 13
-            height: 20
-            Icon {
-              objectName: banner.iconName
-              anchors.centerIn: parent
-              size: 13
-              name: "lock"
-              colorKey: "red"
-            }
-          }
-          Text {
-            id: rootLabel
-            objectName: banner.labelName
-            height: 20
-            verticalAlignment: Text.AlignVCenter
-            width: Math.min(implicitWidth, Math.max(0, parent.width - 13
-              - exitRoot.width - parent.spacing * 3))
-            text: "Root mode is active. Be careful with your actions!"
-            color: Ui.tint("foreground_1", 0.78)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-          }
-          Item {
-            width: Math.max(0, parent.width - 13 - rootLabel.width
-              - exitRoot.width - parent.spacing * 3)
-            height: 20
-          }
-          Button {
-            id: exitRoot
-            objectName: banner.exitName
-            height: 20
-            variant: "outline"
-            danger: true
-            label: "Exit"
-            onClicked: banner.exitRequested()
-          }
-        }
-      }
-
       // --------------------------------------------------------- root banner
       // Root mode is a tab state, so its banner lives inside the pane that
       // owns it and sits below the tab strip, not above both panes.
-      RootWarningBanner {
+      FileManagerRootWarningBanner {
         id: rootStrip
 
         x: root.sidebarLayoutWidth
@@ -19131,10 +18542,13 @@ QtObject {
       }
 
       // ------------------------------------------------------------- tab strip
-      PaneTabBar {
+      FileManagerPaneTabBar {
         id: tabStrip
         objectName: "fileManagerTabs"
 
+        modalActive: root.modalActive
+        coordinateItem: content
+        titleForTab: (row) => root._tabTitle(row)
         namePrefix: "fileManagerTab"
         pane: "main"
         focused: root.splitOpen && root.activePane !== "split"
@@ -19150,7 +18564,7 @@ QtObject {
         onActivated: root._activateTab(id)
         onClosed: root._closeTab(id)
         onAdded: root._newTab(root.trashOpen ? "trash:" : root.dir, true)
-
+        onFocusRequested: root._focusView()
       }
 
       // --------------------------------------------------------------- body
@@ -20391,9 +19805,12 @@ QtObject {
             width: root.splitActiveWidth
             spacing: 0
 
-            PaneTabBar {
+            FileManagerPaneTabBar {
               id: splitTabStrip
               objectName: "fileManagerSplitTabs"
+              modalActive: root.modalActive
+              coordinateItem: content
+              titleForTab: (row) => root._tabTitle(row)
               namePrefix: "fileManagerSplitTab"
               pane: "split"
               focused: root.splitFocused
@@ -20409,12 +19826,13 @@ QtObject {
               onActivated: root._activateSplitTab(id)
               onClosed: root._closeSplitTab(id)
               onAdded: root._newSplitTab(root.splitDir !== "" ? root.splitDir : root.dir, true)
+              onFocusRequested: root._focusView()
             }
 
             // The split tab carries its own elevation. Its warning must sit
             // inside this pane, or a root tab on the left would look like it
             // also applies to the normal folder on the right.
-            RootWarningBanner {
+            FileManagerRootWarningBanner {
               id: splitRootStrip
 
               bannerName: "fileManagerSplitRootBanner"
@@ -21094,306 +20512,29 @@ QtObject {
           }
         }
 
-        Rectangle {
+        FileManagerPreviewPane {
           id: previewPane
-          objectName: "fileManagerPreview"
-
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          // The preview keeps its configured width, docked or revealed. Its
-          // horizontal position follows the shared compact hover reveal: the
-          // docked layout reserves previewLayoutWidth, and the compact overlay
-          // slides the full panel in from the right without moving the listing.
-          width: root.previewWidth
-          x: previewPanelReveal.panelX
-          z: root.compactLayout || root.compactReveal > 0.001 ? 40 : 0
-          visible: root.previewLayoutWidth > 0.5
-            || previewPanelReveal.reveal > 0.001
-          clip: true
-          color: Ui.solid("background_1")
-          opacity: root.compactLayout
-            ? Math.max(previewPanelReveal.reveal,
-              root.previewLayoutWidth / Math.max(1, root.previewWidth)) : 1
-          TapHandler { onTapped: root._focusView() }
-          HoverHandler {
-            id: previewPanelHover
-            onHoveredChanged: previewPanelReveal.panelHovered = hovered
-          }
-          WheelHandler {
-            enabled: root.compactLayout && previewPanelReveal.overlayOpen
-            onWheel: (wheel) => wheel.accepted = true
-          }
-
-          Column {
-            anchors.fill: parent
-            anchors.margins: Ui.m
-            spacing: Ui.m
-
-            Rectangle {
-              id: previewFrame
-              width: parent.width
-              // Keep the last painted aspect while the next image or video
-              // thumbnail loads. Falling back to the fixed default height in
-              // between made the preview box jump on every switch.
-              property real _lastAspect: 0
-              height: {
-                const ratio = previewImage.hasThumbnail && previewImage.implicitWidth > 0
-                  && previewImage.implicitHeight > 0
-                  ? previewImage.implicitHeight / previewImage.implicitWidth
-                  : previewFrame._lastAspect
-                return ratio > 0
-                  ? Math.max(90, Math.min(260, previewFrame.width * ratio)) : 138
-              }
-              function _rememberAspect() {
-                if (!previewImage.hasThumbnail || previewImage.implicitWidth <= 0
-                    || previewImage.implicitHeight <= 0) return
-                previewFrame._lastAspect = previewImage.implicitHeight
-                  / previewImage.implicitWidth
-              }
-              radius: RoundingPolicy.radius
-              color: Ui.solid("background_2")
-              clip: true
-              FileManagerThumbnail {
-                id: previewImage
-                objectName: "fileManagerPreviewThumbnail"
-                anchors.fill: parent
-                // Trash entries are not previewed: they are pending restores,
-                // not files to browse or play.
-                entry: root.trashOpen ? null : root.focusSelectedRow
-                active: previewPane.visible
-                paused: root.settingsOpen || root.thumbnailCacheBusy
-                priority: 2
-                zoom: root.splitFocused ? root.splitZoom : root.zoom
-                edge: 512
-                fillMode: Image.PreserveAspectFit
-                // One frame at a time: drop the previous raster immediately
-                // so selecting another image never leaves the old one showing.
-                retainWhileLoading: false
-                // The animated GIF replaces the still once it is ready;
-                // keeping both painted doubles the first frame behind
-                // the movie.
-                visible: previewGif.status !== Image.Ready
-                onHasThumbnailChanged: previewFrame._rememberAspect()
-                onImplicitWidthChanged: previewFrame._rememberAspect()
-                onImplicitHeightChanged: previewFrame._rememberAspect()
-              }
-              // GIFs animate in place, like videos but with no transport
-              // chrome: the thumbnail's first frame shows until the
-              // animation is ready, and a decode failure falls back to it.
-              AnimatedImage {
-                id: previewGif
-
-                objectName: "fileManagerPreviewGif"
-                // AnimatedImage paints the movie at its natural size,
-                // centred in the item, whatever the item size or
-                // fillMode: filling the frame would leave a small GIF
-                // floating over the thumbnail. Size it naturally and
-                // scale the item to fit the frame instead.
-                anchors.centerIn: parent
-                width: implicitWidth
-                height: implicitHeight
-                transformOrigin: Item.Center
-                scale: implicitWidth > 0 && implicitHeight > 0
-                  ? Math.min(parent.width / implicitWidth,
-                      parent.height / implicitHeight)
-                  : 1
-                smooth: true
-                // Width-only cap: a two-dimensional sourceSize forces
-                // the movie to that exact box, squashing wide GIFs
-                // into a square; one dimension keeps the aspect.
-                sourceSize: Qt.size(768, 0)
-                // Asynchronous and uncached, like the Media Player's
-                // animated image: a full-size decode must not block the
-                // GUI thread, and switching files must not retain a
-                // full-resolution pixmap per GIF in the shared cache.
-                asynchronous: true
-                cache: false
-                visible: status === Image.Ready
-                playing: root._previewGifEligible && previewPane.visible
-                  && !root.settingsOpen && !root.thumbnailCacheBusy
-                  && (root.window?.visible ?? true)
-                source: root._previewGifEligible
-                  ? FileUri.toUri(String(root.focusSelectedRow.path))
-                  : ""
-              }
-              Loader {
-                id: previewVideoLoader
-                objectName: "fileManagerPreviewVideo"
-                anchors.fill: parent
-                // The multimedia backend is created only for a local video
-                // row in a visible preview pane. Leaving the row tears the
-                // player down, so a stale decoder is never kept around.
-                active: previewPane.visible && !root.settingsOpen
-                  && !root.thumbnailCacheBusy && !root.trashOpen
-                  && (root.window?.visible ?? true)
-                  && root.focusSelectedRow !== null
-                  && String(root.focusSelectedRow.kind ?? "") === "video"
-                  && String(root.focusSelectedRow.path ?? "").startsWith("/")
-                  && !root._isRemoteUri(root.focusSelectedRow.path)
-                sourceComponent: FileManagerPreviewVideo {
-                  entry: root.focusSelectedRow
-                }
-              }
-              Icon {
-                anchors.centerIn: parent
-                visible: previewImage.showPlaceholder
-                  && !(previewVideoLoader.item?.hasVideo ?? false)
-                  && previewGif.status !== Image.Ready
-                size: 48
-                name: root.focusSelectedRow !== null
-                  ? root._iconOf(root.focusSelectedRow) : "file"
-                colorKey: root._iconColorKey(root.focusSelectedRow)
-              }
-            }
-
-            ScrollLabel {
-              objectName: "fileManagerPreviewName"
-              visible: root.focusSelectedRow !== null
-              width: parent.width
-              height: implicitHeight
-              text: root.focusSelectedRow !== null
-                ? root.focusSelectedRow.name : ""
-              color: Ui.solid("foreground_0")
-              fontSize: Ui.fontM
-              fontBold: true
-              // No elision in the preview title: it either fits whole,
-              // or the marquee travels to reveal the rest. Resizing the
-              // pane re-measures live — widening past the natural width
-              // parks the marquee, narrowing restarts it from the head.
-              idleElide: Text.ElideNone
-              opticalCenter: false
-              startPauseMs: 900
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              objectName: "fileManagerPreviewPlaceholder"
-              visible: root.focusSelectedRow === null
-              width: parent.width
-              text: "Select a file or a folder to see its detailed information."
-              color: Ui.tint("foreground_1", 0.6)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-              wrapMode: Text.WordWrap
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              width: parent.width
-              visible: root.focusSelectedRow !== null
-              text: {
-                const row = root.focusSelectedRow
-                if (row === null) return ""
-                const size = row.isDir ? "Folder" : FilePickerModel.formatSize(row.size)
-                const modified = root._modifiedLabel(row.modified)
-                return size + (modified !== "" ? "  -  " + modified : "")
-              }
-              color: Ui.tint("foreground_1", 0.6)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              width: parent.width
-              visible: root.focusSelectedRow !== null
-              text: root.focusSelectedRow !== null ? root.focusSelectedRow.typeLabel : ""
-              color: Ui.tint("foreground_1", 0.6)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              width: parent.width
-              visible: root.focusTrashOpen && root.focusSelectedRow !== null
-              text: root.focusSelectedRow !== null
-                ? "From: " + String(root.focusSelectedRow.originalPath ?? "") : ""
-              color: Ui.tint("foreground_1", 0.5)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              elide: Text.ElideMiddle
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              width: parent.width
-              visible: root.focusSelectedRow !== null
-                && root.focusSelectedRow.isSymlink === true
-              text: "-> " + (root.focusSelectedRow !== null
-                ? root.focusSelectedRow.target : "")
-              color: Ui.tint("accent", 0.9)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              elide: Text.ElideMiddle
-              textFormat: Text.PlainText
-            }
-
-            Divider { width: parent.width; visible: root.mediaRows.length > 0 }
-
-            Column {
-              width: parent.width
-              visible: root.mediaRows.length > 0
-              spacing: 3
-
-              Repeater {
-                model: root.mediaRows
-
-                delegate: Item {
-                  id: mediaRow
-                  required property var modelData
-                  width: parent.width
-                  height: 17
-
-                  // Only the hovered row travels; leaving it glides the
-                  // value back to its head instead of snapping.
-                  HoverHandler { id: mediaRowHover }
-
-                  Icon {
-                    width: 12
-                    height: 12
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    size: 12
-                    name: mediaRow.modelData.icon
-                    colorKey: "foreground_1"
-                  }
-                  Text {
-                    id: mediaRowLabel
-
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: mediaRow.modelData.label + ": "
-                    color: Ui.tint("foreground_1", 0.68)
-                    font.family: Ui.fontFamily
-                    font.pixelSize: Ui.fontXs
-                    textFormat: Text.PlainText
-                  }
-                  ScrollLabel {
-                    anchors.left: mediaRowLabel.right
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: implicitHeight
-                    // Long values travel on hover only (one row at a
-                    // time, at its own pace); un-hovering glides the
-                    // value back to its head. Parked, the value keeps
-                    // the ordinary right elide so overflow reads at a
-                    // glance.
-                    scrolling: mediaRowHover.hovered
-                    returnOnGateClose: true
-                    idleElide: Text.ElideRight
-                    text: mediaRow.modelData.value
-                    color: Ui.tint("foreground_1", 0.68)
-                    fontSize: Ui.fontXs
-                    fontBold: false
-                    opticalCenter: false
-                    textFormat: Text.PlainText
-                  }
-                }
-              }
-            }
-          }
+          previewWidth: root.previewWidth
+          previewLayoutWidth: root.previewLayoutWidth
+          compactLayout: root.compactLayout
+          compactReveal: root.compactReveal
+          panelReveal: previewPanelReveal
+          focusSelectedRow: root.focusSelectedRow
+          trashOpen: root.trashOpen
+          focusTrashOpen: root.focusTrashOpen
+          settingsOpen: root.settingsOpen
+          thumbnailCacheBusy: root.thumbnailCacheBusy
+          splitFocused: root.splitFocused
+          splitZoom: root.splitZoom
+          zoom: root.zoom
+          previewGifEligible: root._previewGifEligible
+          hostWindow: root.window
+          mediaRows: root.mediaRows
+          isRemoteUri: (value) => root._isRemoteUri(value)
+          iconOf: (row) => root._iconOf(row)
+          iconColorKey: (row) => root._iconColorKey(row)
+          modifiedLabel: (value) => root._modifiedLabel(value)
+          onFocusRequested: root._focusView()
         }
 
         // The compact layout's edge dwell reveals. Both edges share the same
@@ -21432,238 +20573,24 @@ QtObject {
       }
 
       // ------------------------------------------------------------ statusbar
-      Rectangle {
+      FileManagerStatusBar {
         id: statusBar
-        objectName: "fileManagerStatusBar"
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 26
-        color: Ui.solid("background_1")
-        MouseArea {
-          anchors.fill: parent
-          onClicked: root._focusView()
-        }
-        Divider {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-        }
-        Text {
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          visible: root.focusListingPending || root.focusTrashOpen
-          text: root.focusListingPending ? "Loading…"
-            : root.focusRows.length + (root.focusRows.length === 1
-              ? " item in the Trash" : " items in the Trash")
-          color: Ui.tint("foreground_1", 0.58)
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontXs
-          textFormat: Text.PlainText
-        }
-        Row {
-          id: statusLeftRow
-          visible: !root.focusTrashOpen && !root.focusListingPending
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.m
-          anchors.right: root.focusSelectedCount > 0 ? selectedStatusModule.left : parent.right
-          anchors.rightMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 6
-          Icon {
-            objectName: "fileManagerStatusDirIcon"
-            size: 12
-            // A network location is a link, not a folder, but only here in the
-            // status bar: rows, the sidebar and the path bar keep their own
-            // file-network vocabulary.
-            name: root._isRemoteUri(root.focusDir) ? "link" : "file-folder"
-            colorKey: "foreground_1"
-          }
-          Text {
-            text: root.focusStats.folders
-              + (root.focusStats.folders === 1 ? " folder" : " folders")
-            color: Ui.tint("foreground_1", 0.58)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Text {
-            text: "|"
-            color: Ui.tint("foreground_1", 0.22)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Icon { size: 12; name: "file"; colorKey: "foreground_1" }
-          Text {
-            text: root.focusStats.files
-              + (root.focusStats.files === 1 ? " file" : " files")
-              + (root.focusStats.files > 0
-                ? ": " + FilePickerModel.formatSize(root.focusStats.bytes) : "")
-            color: Ui.tint("foreground_1", 0.58)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Text {
-            visible: root.focusFreeBytes >= 0
-            text: "|"
-            color: Ui.tint("foreground_1", 0.22)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Icon {
-            visible: root.focusFreeBytes >= 0
-            size: 12
-            name: "hard-drive"
-            colorKey: "foreground_1"
-          }
-          Text {
-            visible: root.focusFreeBytes >= 0
-            text: "Free space: " + FilePickerModel.formatSize(root.focusFreeBytes)
-            color: Ui.tint("foreground_1", 0.58)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Text {
-            objectName: "fileManagerStatusOwnerSeparator"
-            visible: root.focusDirOwner !== ""
-            text: "|"
-            color: Ui.tint("foreground_1", 0.22)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Icon {
-            objectName: "fileManagerStatusOwnerIcon"
-            visible: root.focusDirOwner !== ""
-            size: 12
-            name: "music-artist"
-            colorKey: "foreground_1"
-          }
-          Text {
-            objectName: "fileManagerStatusOwner"
-            visible: root.focusDirOwner !== ""
-            text: root.focusDirOwner
-            color: Ui.tint("foreground_1", 0.58)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Text {
-            visible: root.focusSearchOpen
-            text: "|"
-            color: Ui.tint("foreground_1", 0.22)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-          Icon {
-            visible: root.focusSearchOpen
-            size: 12
-            name: "search"
-            colorKey: "foreground_1"
-          }
-          Text {
-            // Streaming hits paint before the walk ends, so the count appears
-            // with the first batch instead of waiting for the final reply.
-            visible: root.focusSearchOpen
-              && (!root.focusSearching || root.focusRows.length > 0)
-            text: root.focusRows.length
-              + (root.focusFiltering
-                ? (root.focusRows.length === 1 ? " entry" : " entries")
-                : (root.focusRows.length === 1 ? " result" : " results"))
-            color: Ui.tint("accent", 0.75)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            textFormat: Text.PlainText
-          }
-        }
-        Row {
-          id: selectedStatusModule
-          objectName: "fileManagerStatusSelection"
-          readonly property real room: Math.max(0, content.width
-            - statusLeftRow.implicitWidth - 3 * Ui.m)
-          // Right-side modules carry no leading glyph, so their text gets
-          // the width that glyph and its spacing used to reserve.
-          readonly property real partWidth: Math.max(0,
-            (room - Math.max(0, root.selectedStatusParts.length - 1) * 13)
-            / Math.max(1, root.selectedStatusParts.length))
-          width: Math.min(room, implicitWidth)
-          anchors.right: root.focusSelectedCount > 0 && statusLoading.visible
-            ? statusLoading.left : parent.right
-          anchors.rightMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 6
-          clip: true
-          visible: root.focusSelectedCount > 0
-
-          Repeater {
-            // Selection status has at most four parts. Keep the labels
-            // mounted as live byte counts change.
-            model: 4
-            delegate: Row {
-              id: statusPart
-              required property int index
-              readonly property var part: root.selectedStatusParts[index] ?? null
-              visible: part !== null
-              spacing: 6
-              Text {
-                objectName: statusPart.part !== null && index > 0 && statusPart.part.target !== true
-                  ? "fileManagerStatusSeparator" : ""
-                // The symlink target is a suffix of the filename, not a
-                // second metadata column, so it gets no pipe before it.
-                visible: objectName !== ""
-                text: "|"
-                color: Ui.tint("foreground_1", 0.22)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-                textFormat: Text.PlainText
-              }
-              Text {
-                objectName: statusPart.part === null ? "" : statusPart.part.target === true
-                  ? "fileManagerStatusSelectedTarget" : index === 0 ? "fileManagerStatusSelectedLabel" : ""
-                width: Math.min(implicitWidth, selectedStatusModule.partWidth)
-                text: String(statusPart.part?.text ?? "")
-                color: statusPart.part?.broken === true ? Ui.tint("red", 0.6)
-                  : index === 0 ? Ui.tint("foreground_0", 0.78)
-                  : Ui.tint("foreground_1", 0.58)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-                font.italic: statusPart.part?.italic === true
-                horizontalAlignment: Text.AlignRight
-                elide: index === 0 || statusPart.part?.target === true
-                  ? Text.ElideMiddle : Text.ElideRight
-                textFormat: Text.PlainText
-              }
-            }
-          }
-        }
-
-        BusySpinner {
-          id: statusLoading
-          objectName: "fileManagerStatusLoading"
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.m
-          anchors.verticalCenter: parent.verticalCenter
-          size: 12
-          colorKey: "foreground_1"
-          // Folder loads and searches both report here. The spinner keeps
-          // turning while the opacity eases out, then the rotation stops only
-          // once the glyph is fully invisible.
-          running: opacity > 0.001
-          opacity: root.focusListingPending || root.loading || root.splitLoading
-            || root.focusSearching || root._remotePathProbe !== "" ? 1 : 0
-          visible: opacity > 0.001
-          Behavior on opacity {
-            enabled: MotionPolicy.enabled
-            NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-          }
-        }
+        focusListingPending: root.focusListingPending
+        focusTrashOpen: root.focusTrashOpen
+        focusRows: root.focusRows
+        focusSelectedCount: root.focusSelectedCount
+        focusDirIsRemote: root._isRemoteUri(root.focusDir)
+        focusStats: root.focusStats
+        focusFreeBytes: root.focusFreeBytes
+        focusDirOwner: root.focusDirOwner
+        focusFiltering: root.focusFiltering
+        focusSearchOpen: root.focusSearchOpen
+        focusSearching: root.focusSearching
+        selectedStatusParts: root.selectedStatusParts
+        loading: root.loading
+        splitLoading: root.splitLoading
+        remotePathProbeActive: root._remotePathProbe !== ""
+        onFocusRequested: root._focusView()
       }
 
       // The notice pile, anchored at the bottom-right corner above the status
@@ -22589,1042 +21516,91 @@ QtObject {
       }
 
       // --------------------------------------------------------- bookmark editor
-      Rectangle {
-        visible: root.bookmarkEditReveal > 0.001
-        opacity: root.bookmarkEditReveal
-        anchors.fill: parent
-        color: "#7A000000"
-        z: 84
-        MouseArea {
-          anchors.fill: parent
-          enabled: root.bookmarkEditOpen
-          onClicked: root._closeBookmarkEditor()
+      FileManagerBookmarkEditor {
+        id: bookmarkEditor
+        opened: root.bookmarkEditOpen
+        reveal: root.bookmarkEditReveal
+        pathText: root.bookmarkEditPath
+        labelText: root.bookmarkEditLabel
+        errorText: root.bookmarkEditError
+        pathInvalid: root._bookmarkPathInvalid(root.bookmarkEditPath)
+        onPathEdited: (text) => {
+          root.bookmarkEditPath = text
+          root.bookmarkEditError = ""
         }
-      }
-
-      Rectangle {
-        id: bookmarkEditCard
-        objectName: "fileManagerBookmarkDialog"
-        visible: root.bookmarkEditReveal > 0.001
-        opacity: root.bookmarkEditReveal
-        scale: 0.97 + 0.03 * root.bookmarkEditReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root.bookmarkEditReveal) }
-        anchors.centerIn: parent
-        width: Math.min(460, content.width - 80)
-        height: bookmarkEditColumn.implicitHeight + Ui.l * 2
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-        z: 85
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
+        onLabelEdited: (text) => {
+          root.bookmarkEditLabel = text
+          root.bookmarkEditError = ""
         }
-        MouseArea { anchors.fill: parent; enabled: root.bookmarkEditOpen }
-
-        Column {
-          id: bookmarkEditColumn
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Ui.l
-          spacing: Ui.s
-
-          Text {
-            objectName: "fileManagerBookmarkDialogTitle"
-            width: parent.width
-            text: "Edit Bookmark"
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontCardTitle
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Item { width: 1; height: 4 }
-
-          InputField {
-            id: bookmarkPathField
-            objectName: "fileManagerBookmarkPath"
-            width: parent.width
-            height: 34
-            placeholder: "/home/you/Documents"
-            leadingIcon: "file-folder"
-            fieldColor: Ui.solid("background_0")
-            invalid: root._bookmarkPathInvalid(root.bookmarkEditPath)
-            value: root.bookmarkEditPath
-            onEdited: (text) => {
-              root.bookmarkEditPath = text
-              root.bookmarkEditError = ""
-            }
-            onAccepted: root._submitBookmarkEditor()
-            onEscaped: root._closeBookmarkEditor()
-          }
-
-          InputField {
-            id: bookmarkNameField
-            objectName: "fileManagerBookmarkName"
-            width: parent.width
-            height: 34
-            placeholder: "Name (optional)"
-            leadingIcon: "pencil"
-            fieldColor: Ui.solid("background_0")
-            value: root.bookmarkEditLabel
-            onEdited: (text) => {
-              root.bookmarkEditLabel = text
-              root.bookmarkEditError = ""
-            }
-            onAccepted: root._submitBookmarkEditor()
-            onEscaped: root._closeBookmarkEditor()
-          }
-
-          Text {
-            objectName: "fileManagerBookmarkNameHint"
-            width: parent.width
-            text: "Leave the name empty to use the folder name."
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-
-          Text {
-            objectName: "fileManagerBookmarkError"
-            width: parent.width
-            visible: root.bookmarkEditError !== ""
-            text: root.bookmarkEditError
-            color: Ui.solid("red")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-
-          Row {
-            width: parent.width
-            spacing: Ui.s
-            layoutDirection: Qt.RightToLeft
-            Button {
-              objectName: "fileManagerBookmarkAccept"
-              height: 28
-              variant: "primary"
-              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
-              label: "Save"
-              enabled: String(root.bookmarkEditPath ?? "").trim() !== ""
-                && !root._bookmarkPathInvalid(root.bookmarkEditPath)
-              onClicked: root._submitBookmarkEditor()
-            }
-            Button {
-              objectName: "fileManagerBookmarkCancel"
-              height: 28
-              variant: "outline"
-              animationsEnabled: MotionPolicy.enabled && root.bookmarkEditReveal >= 0.999
-              label: "Cancel"
-              onClicked: root._closeBookmarkEditor()
-            }
-          }
-        }
+        onSubmitted: root._submitBookmarkEditor()
+        onClosed: root._closeBookmarkEditor()
       }
 
       // ---------------------------------------------------------- network dialog
-      Rectangle {
-        visible: root.networkDialogReveal > 0.001
-        opacity: root.networkDialogReveal
-        anchors.fill: parent
-        color: "#7A000000"
-        z: 82
-        MouseArea {
-          anchors.fill: parent
-          enabled: root.networkDialogOpen
-          onClicked: root._closeNetworkDialog()
-        }
-      }
-
-      Rectangle {
-        id: networkDialogCard
-        objectName: "fileManagerNetworkDialog"
-        visible: root.networkDialogReveal > 0.001
-        opacity: root.networkDialogReveal
-        scale: 0.97 + 0.03 * root.networkDialogReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root.networkDialogReveal) }
-        anchors.centerIn: parent
-        width: Math.min(500, content.width - 80)
-        height: networkDialogColumn.implicitHeight + Ui.l * 2
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-        z: 83
-        Behavior on height {
-          enabled: MotionPolicy.enabled
-          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-        }
-        MouseArea { anchors.fill: parent; enabled: root.networkDialogOpen }
-
-        Column {
-          id: networkDialogColumn
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Ui.l
-          spacing: Ui.s
-
-          Text {
-            objectName: "fileManagerNetworkDialogTitle"
-            width: parent.width
-            text: root.networkDialogMode === "add" ? "Add Network Drive"
-              : root.networkDialogMode === "edit" ? "Edit"
-              : "Connect to " + root._locationName(root.networkDraftUri)
-            color: Ui.solid("foreground_0")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontCardTitle
-            font.bold: true
-            textFormat: Text.PlainText
-          }
-          Item {
-            width: 1
-            height: 4
-          }
-          Text {
-            width: parent.width
-            visible: root.networkDialogMode === "auth"
-            text: String(root.networkDraftUri ?? "")
-            color: Ui.tint("foreground_1", 0.7)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-          }
-
-          InputField {
-            id: networkLabelField
-            objectName: "fileManagerNetworkName"
-            visible: root.networkDialogMode !== "auth"
-            width: parent.width
-            height: 34
-            placeholder: "Name (optional)"
-            leadingIcon: "pencil"
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftLabel
-            onEdited: (text) => { root.networkDraftLabel = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkUriField
-            objectName: "fileManagerNetworkAddress"
-            visible: root.networkDialogMode !== "auth"
-            width: parent.width
-            height: 34
-            placeholder: NetworkProtocols.exampleAt(root._networkExampleIndex)
-            // The rotating hint is the only text in this dialog that moves
-            // on its own. A slower slide keeps it legible while the 2s beat
-            // between changes stays the owner timer's.
-            ghostSwapDuration: Ui.slowMs
-            leadingIcon: "file-network"
-            fieldColor: Ui.solid("background_0")
-            invalid: root._networkAddressInvalid(root.networkDraftUri)
-            value: root.networkDraftUri
-            onEdited: (text) => { root.networkDraftUri = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkUserField
-            objectName: "fileManagerNetworkUsername"
-            width: parent.width
-            height: 34
-            placeholder: "Username (optional)"
-            leadingIcon: "user-artist"
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftUsername
-            onEdited: (text) => { root.networkDraftUsername = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-          }
-          InputField {
-            id: networkPasswordField
-            objectName: "fileManagerNetworkPassword"
-            width: parent.width
-            height: 34
-            placeholder: "Password or key passphrase (optional)"
-            leadingIcon: "key"
-            echoMode: TextInput.Password
-            sensitive: true
-            revealable: true
-            capsActive: root.capsOn
-            fieldColor: Ui.solid("background_0")
-            value: root.networkDraftPassword
-            onEdited: (text) => { root.networkDraftPassword = text }
-            onAccepted: root._submitNetworkDialog()
-            onEscaped: root._closeNetworkDialog()
-            onCapsToggled: root.capsToggleRequested()
-          }
-          Text {
-            width: parent.width
-            text: "Passwords are not saved."
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Text {
-            width: parent.width
-            visible: root.networkDialogError !== ""
-            text: root.networkDialogError
-            color: Ui.solid("red")
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-          }
-          Row {
-            width: parent.width
-            spacing: Ui.s
-            layoutDirection: Qt.RightToLeft
-            Button {
-              objectName: "fileManagerNetworkAccept"
-              height: 28
-              variant: "primary"
-              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
-              label: root.networkDialogMode === "edit" ? "Save" : "Connect"
-              enabled: root._isRemoteUri(root.networkDraftUri)
-              onClicked: root._submitNetworkDialog()
-            }
-            Button {
-              objectName: "fileManagerNetworkCancel"
-              height: 28
-              variant: "outline"
-              animationsEnabled: MotionPolicy.enabled && root.networkDialogReveal >= 0.999
-              label: "Cancel"
-              onClicked: root._closeNetworkDialog()
-            }
-          }
-        }
+      FileManagerNetworkDialog {
+        id: networkEditor
+        opened: root.networkDialogOpen
+        reveal: root.networkDialogReveal
+        mode: root.networkDialogMode
+        titleText: root.networkDialogMode === "add" ? "Add Network Drive"
+          : root.networkDialogMode === "edit" ? "Edit"
+          : "Connect to " + root._locationName(root.networkDraftUri)
+        errorText: root.networkDialogError
+        labelText: root.networkDraftLabel
+        uriText: root.networkDraftUri
+        usernameText: root.networkDraftUsername
+        passwordText: root.networkDraftPassword
+        exampleText: NetworkProtocols.exampleAt(root._networkExampleIndex)
+        addressInvalid: root._networkAddressInvalid(root.networkDraftUri)
+        addressValid: root._isRemoteUri(root.networkDraftUri)
+        capsOn: root.capsOn
+        onLabelEdited: (text) => { root.networkDraftLabel = text }
+        onUriEdited: (text) => { root.networkDraftUri = text }
+        onUsernameEdited: (text) => { root.networkDraftUsername = text }
+        onPasswordEdited: (text) => { root.networkDraftPassword = text }
+        onSubmitted: root._submitNetworkDialog()
+        onClosed: root._closeNetworkDialog()
+        onCapsToggleRequested: root.capsToggleRequested()
       }
 
       // --------------------------------------------------------------- settings
-      // A smaller heading inside a section: the view switches under
-      // THUMBNAILS and the startup choices sit under a quieter label without
-      // a rule of their own.
-      component SettingsSubtitle: Item {
-        id: subtitle
-        property string text: ""
-        width: parent ? parent.width : 0
-        height: Math.max(1, subtitleLabel.implicitHeight) + Ui.s / 2
-
-        Text {
-          id: subtitleLabel
-          objectName: "fileManagerSettingsSubtitle"
-          anchors.left: parent.left
-          anchors.bottom: parent.bottom
-          color: Ui.tint("foreground_1", 0.5)
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontXs
-          font.bold: true
-          font.letterSpacing: 0.8
-          text: subtitle.text
-          textFormat: Text.PlainText
-        }
-      }
-
-      // A radio row, not the shared CheckBox: an exclusive choice with a
-      // square checkmark reads as multi-select.
-      component SettingsChoice: Rectangle {
-        id: choice
-
-        property string mode: ""
-        property string choiceLabel: ""
-        property string detail: ""
-        readonly property bool selected:
-          String(root.prefs.startupMode ?? "last") === choice.mode
-
-        objectName: "fileManagerStartupChoice_" + choice.mode
-        width: parent ? parent.width : 0
-        height: choice.detail !== "" ? 38 : 30
-        radius: RoundingPolicy.radius
-        color: "transparent"
-
-        Row {
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.s
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Ui.s
-
-          Item {
-            width: 16
-            height: 16
-            anchors.verticalCenter: parent.verticalCenter
-            Rectangle {
-              objectName: "fileManagerStartupChoiceRing_" + choice.mode
-              anchors.centerIn: parent
-              width: 14
-              height: 14
-              radius: 7
-              color: "transparent"
-              border.width: 1
-              border.color: choice.selected
-                ? Ui.solid("accent") : Ui.tint("foreground_1", 0.45)
-              // An even dot inside an even ring keeps both centres on the
-              // same pixel column and row instead of relying on a half-pixel
-              // antialiased edge to look centred.
-              Rectangle {
-                objectName: "fileManagerStartupChoiceDot_" + choice.mode
-                anchors.centerIn: parent
-                width: 6
-                height: 6
-                radius: 3
-                opacity: choice.selected ? 1 : 0
-                color: Ui.solid("accent")
-                Behavior on opacity {
-                  enabled: MotionPolicy.enabled
-                  NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-                }
-              }
-            }
-          }
-
-          Column {
-            width: parent.width - 16 - parent.spacing
-            spacing: 1
-            Text {
-              width: parent.width
-              text: choice.choiceLabel
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontM
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-            }
-            Text {
-              width: parent.width
-              visible: choice.detail !== ""
-              text: choice.detail
-              color: Ui.tint("foreground_1", 0.5)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-            }
-          }
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.ArrowCursor
-          onClicked: root._setStartupMode(choice.mode)
-        }
-      }
-
-      component SettingsThumbnailToggle: Rectangle {
-        id: setting
-        required property string preference
-        required property string label
-        property string lead: "Show thumbnails for"
-        property string tail: ""
-        property string subtext: ""
-        width: parent.width
-        // The label and its subtext stay inside one row slot, so the toggle
-        // lines up with the two-line copy the way a MenuLib row does. The
-        // slot is two lines plus one small inset, not a card-sized band.
-        height: setting.subtext !== "" ? 34 : 24
-        radius: RoundingPolicy.radius
-        color: "transparent"
-
-        Column {
-          anchors.left: parent.left
-          anchors.leftMargin: Ui.s
-          anchors.right: thumbnailToggle.left
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 1
-
-          Row {
-            objectName: "fileManagerSettingsThumbnailLabel_" + setting.preference
-            width: parent.width
-            spacing: 4
-            clip: true
-
-            Text {
-              objectName: "fileManagerSettingsThumbnailPrefix"
-              anchors.verticalCenter: parent.verticalCenter
-              text: setting.lead
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontM
-              textFormat: Text.PlainText
-            }
-            Text {
-              objectName: "fileManagerSettingsThumbnailType"
-              anchors.verticalCenter: parent.verticalCenter
-              text: setting.label
-              color: Ui.solid("accent")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontM
-              textFormat: Text.PlainText
-            }
-            Text {
-              objectName: "fileManagerSettingsThumbnailTail"
-              anchors.verticalCenter: parent.verticalCenter
-              text: setting.tail
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontM
-              textFormat: Text.PlainText
-            }
-          }
-
-          Text {
-            objectName: "fileManagerSettingsThumbnailSubtext_" + setting.preference
-            width: parent.width
-            text: setting.subtext
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontXs
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-          }
-        }
-
-        Toggle {
-          id: thumbnailToggle
-          objectName: "fileManagerSettingsToggle_" + setting.preference
-          anchors.right: parent.right
-          anchors.rightMargin: Ui.s
-          anchors.verticalCenter: parent.verticalCenter
-          checked: root.prefs[setting.preference] === true
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref(setting.preference, checked)
-        }
-
-      }
-
-      SettingsCard {
-        id: settingsCard
-        anchors.fill: parent
-        z: 86
+      FileManagerSettingsDialog {
+        id: settingsDialog
         opened: root.settingsOpen
-        titleText: "Settings"
-        scrimObjectName: "fileManagerSettingsScrim"
-        cardObjectName: "fileManagerSettings"
-        scrollObjectName: "fileManagerSettingsScroll"
+        prefs: root.prefs
+        focusShowHidden: root.focusShowHidden
+        thumbnailCacheBytes: root.thumbnailCacheBytes
+        thumbnailCacheBusy: root.thumbnailCacheBusy
+        settingsStartupPath: root.settingsStartupPath
+        emptyDoubleClickLabel: root._emptyDoubleClickLabel(root.prefs.emptyDoubleClick)
+        emptyDoubleClickDropdown: emptyDoubleClickDropdown
+        setPref: (key, value) => root.controller.app.setPref(key, value)
+        persistSession: root.persistSession
+        onOpenDiagnosticsRequested: root._openDiagnostics()
+        onClearThumbnailCacheRequested: root._clearThumbnailCache()
+        onHiddenShownRequested: (checked) => root._setHiddenShown(checked)
+        onSidebarOpenRequested: (checked) => root._setSidebarOpen(checked)
+        onStartupModeRequested: (mode) => root._setStartupMode(mode)
+        onStartupPathEdited: (text) => {
+          root.settingsStartupPath = text
+          root._commitStartupPath()
+        }
+        onPickStartupFolderRequested: root._pickStartupFolder()
+        onLocalMaxEdited: root._localMaxDirty = true
+        onLocalMaxCommitted: root._commitLocalMaxMiB()
+        onLocalMaxStepped: (direction) => root._stepLocalMaxMiB(direction)
+        onLocalMaxEscaped: {
+          root._localMaxDirty = false
+          root._focusView()
+        }
+        onRemoteMaxEdited: root._remoteMaxDirty = true
+        onRemoteMaxCommitted: root._commitRemoteMaxMiB()
+        onRemoteMaxStepped: (direction) => root._stepRemoteMaxMiB(direction)
+        onRemoteMaxEscaped: {
+          root._remoteMaxDirty = false
+          root._focusView()
+        }
         onCloseRequested: root._closeSettings()
-        footerComponent: Component {
-          Button {
-            objectName: "fileManagerSettingsDone"
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: 28
-            variant: "primary"
-            animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-            label: "Done"
-            onClicked: root._closeSettings()
-          }
-        }
-
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "GENERAL" }
-
-        SettingsNavRow {
-          objectName: "fileManagerSettingsDiagnosticsRow"
-          title: "Diagnostics"
-          onActivated: root._openDiagnostics()
-        }
-
-        // The two general actions are separate rows; this small gap keeps
-        // them from reading as one control without making the page loose.
-        Item {
-          objectName: "fileManagerSettingsGeneralGap"
-          width: parent.width
-          height: Ui.s
-        }
-
-        SettingsActionRow {
-          objectName: "fileManagerSettingsClearThumbnailCache"
-          title: "Clear thumbnail cache"
-          valueText: root.thumbnailCacheBytes >= 0
-            ? "(" + FilePickerModel.formatSize(root.thumbnailCacheBytes) + ")" : ""
-          valueObjectName: "fileManagerThumbnailCacheSize"
-          buttonLabel: root.thumbnailCacheBusy ? "Clearing…" : "Clear"
-          buttonObjectName: "fileManagerClearThumbnailCacheButton"
-          danger: true
-          busy: root.thumbnailCacheBusy
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onActivated: root._clearThumbnailCache()
-        }
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "VIEW" }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsHiddenFilesRow"
-          checkedValue: root.focusShowHidden
-          title: "Show hidden files"
-          subtext: "Show dotfiles and hidden entries"
-          subtextObjectName: "fileManagerSettingsHiddenFilesSubtext"
-          toggleObjectName: "fileManagerSettingsHiddenFilesToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root._setHiddenShown(checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsSidebarRow"
-          checkedValue: root.prefs.sidebarOpen === true
-          title: "Show bookmarks panel"
-          subtext: "Show the bookmarks panel beside the file view"
-          subtextObjectName: "fileManagerSettingsSidebarSubtext"
-          toggleObjectName: "fileManagerSettingsSidebarToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root._setSidebarOpen(checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsPreviewRow"
-          checkedValue: root.prefs.preview === true
-          title: "Show preview panel"
-          subtext: "Show the preview panel on the right"
-          subtextObjectName: "fileManagerSettingsPreviewSubtext"
-          toggleObjectName: "fileManagerSettingsPreviewToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("preview", checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsTreeViewRow"
-          checkedValue: root.prefs.tree === true
-          title: "Tree view"
-          subtext: "Show folders as an expandable tree in Details"
-          subtextObjectName: "fileManagerSettingsTreeViewSubtext"
-          toggleObjectName: "fileManagerSettingsTreeViewToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("tree", checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsGitSignsRow"
-          checkedValue: root.prefs.gitSigns === true
-          title: "Show Git signs"
-          subtext: "Show Git status signs"
-          subtextObjectName: "fileManagerSettingsGitSignsSubtext"
-          toggleObjectName: "fileManagerSettingsGitSignsToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("gitSigns", checked)
-        }
-
-        // The dropdown field and its shared list are the same primitives the
-        // print and bulk-rename dialogs use; the list overlays the card.
-        Rectangle {
-          objectName: "fileManagerSettingsEmptyDoubleClickRow"
-          width: parent.width
-          height: 44
-          radius: RoundingPolicy.radius
-          color: "transparent"
-
-          Column {
-            anchors.left: parent.left
-            anchors.leftMargin: Ui.s
-            anchors.right: emptyDoubleClickField.left
-            anchors.rightMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
-
-            Text {
-              objectName: "fileManagerSettingsEmptyDoubleClickTitle"
-              width: parent.width
-              text: "Double-click on empty space"
-              color: Ui.solid("foreground_0")
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontM
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-            }
-            Text {
-              objectName: "fileManagerSettingsEmptyDoubleClickSubtext"
-              width: parent.width
-              text: "Action for a double-click in the file view"
-              color: Ui.tint("foreground_1", 0.55)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-            }
-          }
-
-          DropdownField {
-            id: emptyDoubleClickField
-            objectName: "fileManagerSettingsEmptyDoubleClick"
-            anchors.right: parent.right
-            anchors.rightMargin: Ui.s
-            anchors.verticalCenter: parent.verticalCenter
-            width: 200
-            compact: true
-            value: root._emptyDoubleClickLabel(root.prefs.emptyDoubleClick)
-            dropdown: emptyDoubleClickDropdown
-          }
-        }
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "BEHAVIOR" }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsExecutableWarningRow"
-          checkedValue: root.prefs.executableWarning !== false
-          title: "Warn before running executables"
-          subtext: "Show the warning popup when an executable file is opened"
-          subtextObjectName: "fileManagerSettingsExecutableWarningSubtext"
-          toggleObjectName: "fileManagerSettingsExecutableWarningToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("executableWarning", checked)
-        }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsRememberIconViewRow"
-          checkedValue: root.prefs.rememberIconViewPerFolder === true
-          title: "Remember icon view per folder"
-          subtext: "Keep each folder's last Icons, List or Details view"
-          subtextObjectName: "fileManagerSettingsRememberIconViewSubtext"
-          toggleObjectName: "fileManagerSettingsRememberIconViewToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("rememberIconViewPerFolder", checked)
-        }
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "THUMBNAILS" }
-
-        SettingsThumbnailToggle {
-          preference: "thumbnailImages"
-          label: "Images"
-          subtext: "Load image previews and cover art"
-        }
-        SettingsThumbnailToggle {
-          preference: "thumbnailVideos"
-          label: "Videos"
-          subtext: "Load a still frame for each video"
-        }
-        SettingsThumbnailToggle {
-          preference: "thumbnailAudio"
-          label: "Audio"
-          subtext: "Show embedded album art or a folder image"
-        }
-
-        // Local thumbnails share the kind switches above but not the
-        // network budget: this limits decoder work, not a download.
-        SettingsFieldRow {
-          id: localMaxField
-          objectName: "fileManagerLocalThumbnailSizeRow"
-          title: "Maximum local file size"
-          subtext: "0 means unlimited; the maximum finite size is 250 MiB."
-          subtextObjectName: "fileManagerLocalThumbnailSizeSubtext"
-          value: String(Math.round(Number(root.prefs.thumbnailLocalMaxBytes)
-            / (1024 * 1024)))
-          fieldObjectName: "fileManagerLocalThumbnailMax"
-          // Fit the largest number and the MiB suffix together.
-          longestValue: "250"
-          fieldHeight: 26
-          fontSize: Ui.fontS
-          unit: "MiB"
-          clearable: false
-          fieldColor: Ui.solid("background_0")
-          placeholder: "0"
-          revertOnEscape: false
-          wheelAdjustable: true
-          input.horizontalAlignment: TextInput.AlignRight
-          input.validator: IntValidator { bottom: 0; top: 999 }
-          onEdited: (text) => { root._localMaxDirty = true }
-          onCommitted: root._commitLocalMaxMiB()
-          onStepped: (direction) => root._stepLocalMaxMiB(direction)
-          onEscaped: {
-            root._localMaxDirty = false
-            root._focusView()
-          }
-        }
-
-        // The warning tone is the shared Notice's yellow caution fill.
-        Item {
-          objectName: "fileManagerLocalThumbnailNotice"
-          width: parent.width
-          height: localNotice.height + Ui.m * 2
-
-          Notice {
-            id: localNotice
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Ui.s
-            anchors.rightMargin: Ui.s
-            tone: "warning"
-            surfaceKey: "background_1"
-            message: "Large local files take longer to decode and can use significant memory while a thumbnail is generated. Higher limits increase that cost."
-          }
-        }
-
-        SettingsSubtitle { text: "BY VIEW" }
-
-        SettingsThumbnailToggle {
-          preference: "thumbnailIcons"
-          lead: "Show thumbnails in"
-          label: "View"
-          tail: "view"
-          subtext: "Thumbnails in the icon grid"
-        }
-        SettingsThumbnailToggle {
-          preference: "thumbnailList"
-          lead: "Show thumbnails in"
-          label: "List"
-          tail: "view"
-          subtext: "Thumbnails in compact list rows"
-        }
-        SettingsThumbnailToggle {
-          preference: "thumbnailDetails"
-          lead: "Show thumbnails in"
-          label: "Details"
-          tail: "view"
-          subtext: "Thumbnails in the detail rows"
-        }
-
-        SettingsSubtitle { text: "REMOTE" }
-
-        SettingsThumbnailToggle {
-          preference: "thumbnailRemote"
-          lead: "Generate thumbnails on"
-          label: "Remote devices"
-          subtext: "Download previews from network locations"
-        }
-
-        SettingsFieldRow {
-          id: remoteMaxField
-          objectName: "fileManagerRemoteThumbnailSizeRow"
-          title: "Maximum remote file size"
-          subtext: "0 means unlimited; the maximum finite size is 100 MiB."
-          subtextObjectName: "fileManagerRemoteThumbnailSizeSubtext"
-          value: String(Math.round(Number(root.prefs.thumbnailRemoteMaxBytes)
-            / (1024 * 1024)))
-          fieldObjectName: "fileManagerRemoteThumbnailMax"
-          // Fit the largest number and the MiB suffix together.
-          longestValue: "100"
-          fieldHeight: 26
-          fontSize: Ui.fontS
-          unit: "MiB"
-          clearable: false
-          fieldColor: Ui.solid("background_0")
-          placeholder: "0"
-          revertOnEscape: false
-          wheelAdjustable: true
-          opacity: root.prefs.thumbnailRemote === true ? 1 : 0.42
-          actionable: root.prefs.thumbnailRemote === true
-          input.horizontalAlignment: TextInput.AlignRight
-          input.validator: IntValidator { bottom: 0; top: 999 }
-          onEdited: (text) => { root._remoteMaxDirty = true }
-          onCommitted: root._commitRemoteMaxMiB()
-          onStepped: (direction) => root._stepRemoteMaxMiB(direction)
-          onEscaped: {
-            root._remoteMaxDirty = false
-            root._focusView()
-          }
-        }
-
-        // The shared MenuLib notice paints the warning chrome (tint,
-        // border and shadow); the host owns only its outer spacing.
-        Item {
-          objectName: "fileManagerRemoteThumbnailNotice"
-          width: parent.width
-          height: remoteNotice.height + Ui.m * 2
-
-          Notice {
-            id: remoteNotice
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Ui.s
-            anchors.rightMargin: Ui.s
-            surfaceKey: "background_1"
-            message: "Remote thumbnails are downloaded over the network. Enabling them increases bandwidth usage; the size limit bounds each download."
-          }
-        }
-
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "SIDEBAR" }
-
-        SettingsThumbnailToggle {
-          preference: "sidebarPlaces"
-          lead: "Show"
-          label: "Places"
-          subtext: "Home, folders and Trash in the sidebar"
-        }
-        SettingsThumbnailToggle {
-          preference: "sidebarBookmarks"
-          lead: "Show"
-          label: "Bookmarks"
-          subtext: "Your pinned bookmark rows"
-        }
-        SettingsThumbnailToggle {
-          preference: "sidebarNetworks"
-          lead: "Show"
-          label: "Networks"
-          subtext: "Saved network locations"
-        }
-        SettingsThumbnailToggle {
-          preference: "sidebarDisks"
-          lead: "Show"
-          label: "Disks"
-          subtext: "Mounted and removable drives"
-        }
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "WINDOWS" }
-
-        SettingsToggleRow {
-          objectName: "fileManagerSettingsTabsInsteadRow"
-          checkedValue: root.prefs.openNewTabInstead === true
-          title: "Open new tabs instead of windows"
-          subtext: "For files opened from other apps"
-          subtextObjectName: "fileManagerSettingsTabsInsteadSubtext"
-          toggleObjectName: "fileManagerSettingsTabsInsteadToggle"
-          animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-          onToggled: checked => root.controller.app.setPref("openNewTabInstead", checked)
-        }
-
-        SettingsSection { objectName: "fileManagerSettingsSectionHeader"; labelObjectName: "fileManagerSettingsSectionTitle"; ruleObjectName: "fileManagerSettingsSectionRule"; text: "STARTUP FOLDER" }
-        Text {
-          objectName: "fileManagerStartupDescription"
-          width: parent.width
-          text: "Choose where the app starts"
-          color: Ui.tint("foreground_1", 0.55)
-          font.family: Ui.fontFamily
-          font.pixelSize: Ui.fontXs
-          wrapMode: Text.Wrap
-          textFormat: Text.PlainText
-        }
-
-        Column {
-          width: parent.width
-          spacing: 0
-
-          SettingsChoice {
-            mode: "last"
-            choiceLabel: "Last used folder"
-            detail: "Return to the last folder opened in this session"
-          }
-
-          // The subordinate choice of the last-folder mode: without it a
-          // session reopens at one folder, with it the whole strip comes
-          // back. It stays in place so the option remains discoverable,
-          // and goes inert while another startup mode is selected.
-          Rectangle {
-            objectName: "fileManagerRestoreTabsRow"
-            x: Ui.s * 2 + 16
-            width: Math.max(0, parent.width - x)
-            height: 46
-            radius: RoundingPolicy.radius
-            color: "transparent"
-            opacity: root.prefs.startupMode === "last" ? 1 : 0.42
-
-            Column {
-              anchors.left: parent.left
-              anchors.right: restoreTabsToggle.left
-              anchors.rightMargin: Ui.s
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: 1
-
-              Text {
-                width: parent.width
-                text: "Restore tabs"
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontM
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-              }
-              Text {
-                objectName: "fileManagerRestoreTabsSubtext"
-                width: parent.width
-                text: "Reopen every tab and the split view from the previous session"
-                color: Ui.tint("foreground_1", 0.55)
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontXs
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-              }
-            }
-
-            Toggle {
-              id: restoreTabsToggle
-              objectName: "fileManagerRestoreTabsToggle"
-              anchors.right: parent.right
-              anchors.rightMargin: Ui.s
-              anchors.verticalCenter: parent.verticalCenter
-              enabled: root.prefs.startupMode === "last"
-              checked: root.prefs.restoreTabs === true
-              animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-              onToggled: (checked) => {
-                root.controller.app.setPref("restoreTabs", checked)
-                if (checked) Qt.callLater(root.persistSession)
-              }
-            }
-          }
-
-          SettingsChoice {
-            mode: "home"
-            choiceLabel: "Home folder"
-            detail: String(Paths.home)
-          }
-          SettingsChoice {
-            mode: "path"
-            choiceLabel: "Predefined path"
-            detail: "Always open the folder entered below"
-          }
-
-          Item {
-            // Indented to the choice labels above: the field is the
-            // Predefined path row's own control, not a peer of the three
-            // modes. The extra height stays vertical breathing room around
-            // the shared input token.
-            height: 34
-            width: parent.width
-
-            InputField {
-              id: startupPathField
-              objectName: "fileManagerStartupPath"
-              x: Ui.s * 2 + 16
-              width: parent.width - x - startupFolderPick.width - Ui.s - Ui.s / 2
-              height: parent.height
-              enabled: root.prefs.startupMode === "path"
-              opacity: enabled ? 1 : 0.42
-              placeholder: "~/Documents or /home/you/Documents"
-              leadingIcon: "file-folder"
-              fontSize: Ui.fontS
-              clearable: true
-              value: root.settingsStartupPath
-              onEdited: (text) => {
-                root.settingsStartupPath = text
-                root._commitStartupPath()
-              }
-              onAccepted: root._closeSettings()
-              onEscaped: root._closeSettings()
-            }
-
-            IconButton {
-              id: startupFolderPick
-              objectName: "fileManagerStartupPathPick"
-              x: startupPathField.x + startupPathField.width + Ui.s / 2
-              anchors.verticalCenter: parent.verticalCenter
-              enabled: root.prefs.startupMode === "path"
-              name: "file-folder"
-              // One square matching the field's height, not the bar slot.
-              slotSize: parent.height
-              iconSize: 16
-              flat: true
-              // Its own edge so it reads as a distinct control beside the
-              // path field instead of a glyph floating on the row.
-              borderKey: "foreground_1"
-              tipText: "Choose folder"
-              onClicked: root._pickStartupFolder()
-            }
-
-          }
-        }
       }
 
       // Shared list for the empty-space double-click setting. It sits above
@@ -23645,470 +21621,16 @@ QtObject {
       }
 
       // ------------------------------------------------------------ diagnostics
-      Rectangle {
-        id: diagnosticsScrim
-        objectName: "fileManagerDiagnosticsScrim"
-        visible: root.diagnosticsReveal > 0.001
-        opacity: root.diagnosticsReveal
-        anchors.fill: parent
-        color: "#7A000000"
-        z: 90
-        MouseArea {
-          anchors.fill: parent
-          onClicked: root._closeDiagnostics()
-          onWheel: (wheel) => wheel.accepted = true
-        }
-      }
-
-      Rectangle {
-        id: diagnosticsCard
-        objectName: "fileManagerDiagnostics"
-        visible: root.diagnosticsReveal > 0.001
-        opacity: root.diagnosticsReveal
-        scale: 0.97 + 0.03 * root.diagnosticsReveal
-        transformOrigin: Item.Center
-        transform: Translate { y: 8 * (1 - root.diagnosticsReveal) }
-        anchors.centerIn: parent
-        width: Math.max(340, Math.min(760, content.width - 80))
-        height: Math.min(Math.max(320, diagnosticsWantedHeight),
-          Math.max(240, content.height - Ui.l * 2))
-        radius: RoundingPolicy.radius
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.tint("foreground_1", 0.18)
-        z: 91
-
-        readonly property real diagnosticsWantedHeight:
-          diagnosticsHeader.height + diagnosticsSummary.implicitHeight
-          + diagnosticsGroups.implicitHeight + diagnosticsFooter.height
-          + Ui.l * 2 + Ui.m * 2
-
-        MouseArea { anchors.fill: parent }
-
-        Item {
-          id: diagnosticsHeader
-          anchors.top: parent.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.margins: Ui.l
-          height: 28
-
-          Title {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            level: 1
-            text: "Diagnostics"
-            objectName: "fileManagerDiagnosticsTitle"
-          }
-        }
-
-        Column {
-          id: diagnosticsSummary
-          objectName: "fileManagerDiagnosticsSummary"
-          anchors.top: diagnosticsHeader.bottom
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.leftMargin: Ui.l
-          anchors.rightMargin: Ui.l
-          anchors.topMargin: Ui.m
-          spacing: Ui.s
-
-          Item {
-            width: parent.width
-            height: 20
-
-            Row {
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Ui.s
-
-              Rectangle {
-                objectName: "fileManagerDiagnosticsSummaryDot"
-                width: 8
-                height: 8
-                // The summary dot follows the compositor's rounding token; at
-                // zero rounding it is a square, not a circle.
-                radius: Math.min(width / 2, RoundingPolicy.radius)
-                anchors.verticalCenter: parent.verticalCenter
-                color: root._diagnosticSummaryColor(String(root.diagnosticsSummary.state ?? ""))
-              }
-              Text {
-                objectName: "fileManagerDiagnosticsSummaryState"
-                anchors.verticalCenter: parent.verticalCenter
-                text: root._diagnosticSummaryLabel(String(root.diagnosticsSummary.state ?? ""))
-                color: Ui.solid("foreground_0")
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontM
-                font.bold: true
-                textFormat: Text.PlainText
-              }
-            }
-
-            Text {
-              objectName: "fileManagerDiagnosticsCheckCount"
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              visible: !root.diagnosticsLoading
-              text: Number(root.diagnosticsSummary.total ?? root.diagnosticsDaemons.length)
-                + " checks"
-              color: Ui.tint("foreground_1", 0.55)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              visible: root.diagnosticsLoading
-              text: "Checking…"
-              color: Ui.tint("foreground_1", 0.55)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              textFormat: Text.PlainText
-            }
-          }
-
-          Row {
-            objectName: "fileManagerDiagnosticsCounts"
-            spacing: Ui.l
-            Repeater {
-              model: root._diagnosticCountRows()
-              delegate: Text {
-                required property var modelData
-                text: modelData.count + " " + modelData.state
-                color: root._diagnosticColor(String(modelData.state))
-                font.family: Ui.fontFamily
-                font.pixelSize: Ui.fontS
-                textFormat: Text.PlainText
-              }
-            }
-          }
-
-          Rectangle {
-            objectName: "fileManagerDiagnosticsHealthBar"
-            width: parent.width
-            height: 6
-            // The health bar follows the compositor's rounding token too; at
-            // zero rounding it is a square-ended strip, at 3+ a pill.
-            radius: Math.min(height / 2, RoundingPolicy.radius)
-            color: Ui.tint("foreground_1", 0.12)
-            clip: true
-
-            readonly property real total: Number(root.diagnosticsSummary.total ?? 0)
-
-            Row {
-              anchors.fill: parent
-              spacing: 0
-              Repeater {
-                id: healthSegments
-                model: root._diagnosticSegments()
-                delegate: Rectangle {
-                  required property var modelData
-                  required property int index
-                  objectName: "fileManagerDiagnosticsHealthSegment"
-                  readonly property real corner:
-                    Math.min(height / 2, RoundingPolicy.radius)
-                  width: parent.parent.total > 0
-                    ? parent.parent.width * modelData.count / parent.parent.total : 0
-                  height: parent.height
-                  // Each segment owns its outer corners: the strip's rounded
-                  // ends survive the child fill, and the seam stays square.
-                  radius: 0
-                  topLeftRadius: index === 0 ? corner : 0
-                  bottomLeftRadius: index === 0 ? corner : 0
-                  topRightRadius: index === healthSegments.count - 1 ? corner : 0
-                  bottomRightRadius: index === healthSegments.count - 1 ? corner : 0
-                  color: root._diagnosticColor(String(modelData.state))
-                }
-              }
-            }
-          }
-        }
-
-        Item {
-          id: diagnosticsFooter
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          anchors.margins: Ui.l
-          height: 40
-
-          Button {
-            objectName: "fileManagerDiagnosticsCopyReport"
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            height: 28
-            variant: "outline"
-            animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
-            label: "Copy report"
-            enabled: root.diagnosticsGroups.length > 0 && !root.diagnosticsLoading
-            onClicked: root._copyDiagnosticsReport()
-          }
-
-          Row {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            spacing: Ui.s
-
-            Button {
-              objectName: "fileManagerDiagnosticsRecheck"
-              height: 28
-              variant: "outline"
-              animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
-              label: "Recheck"
-              enabled: !root.diagnosticsLoading
-              onClicked: root._recheckDiagnostics()
-            }
-
-            Button {
-              objectName: "fileManagerDiagnosticsDone"
-              height: 28
-              variant: "primary"
-              animationsEnabled: MotionPolicy.enabled && root.diagnosticsReveal >= 0.999
-              label: "Done"
-              onClicked: root._closeDiagnostics()
-            }
-          }
-        }
-
-        Item {
-          id: diagnosticsViewport
-          objectName: "fileManagerDiagnosticsViewport"
-          anchors.top: diagnosticsSummary.bottom
-          anchors.bottom: diagnosticsFooter.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.leftMargin: Ui.l
-          anchors.rightMargin: Ui.l
-          anchors.topMargin: Ui.m
-          anchors.bottomMargin: Ui.m
-          // Dedicated bar gutter. The list stops before the strip, so the
-          // shared scrollbar never paints over a check, its message or its
-          // background. Always reserved, so rows do not shift when it appears.
-          readonly property int barGutter: 12
-
-          Flickable {
-            id: diagnosticsScroll
-            objectName: "fileManagerDiagnosticsScroll"
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width - diagnosticsViewport.barGutter
-            contentWidth: width
-            contentHeight: diagnosticsGroups.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            interactive: contentHeight > height
-            clip: true
-
-            Column {
-              id: diagnosticsGroups
-              width: diagnosticsScroll.width
-              spacing: 0
-
-            Text {
-              visible: root.diagnosticsLoading && root.diagnosticsGroups.length === 0
-              width: parent.width
-              text: "Reading dependency status…"
-              color: Ui.tint("foreground_1", 0.55)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              textFormat: Text.PlainText
-            }
-
-            Text {
-              visible: !root.diagnosticsLoading && root.diagnosticsGroups.length === 0
-              width: parent.width
-              text: "No diagnostics were reported."
-              color: Ui.tint("foreground_1", 0.55)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontXs
-              textFormat: Text.PlainText
-            }
-
-            Repeater {
-              model: root.diagnosticsGroups
-              delegate: Column {
-                required property var modelData
-                width: diagnosticsGroups.width
-                spacing: 0
-
-                SettingsSection {
-                  objectName: "fileManagerSettingsSectionHeader"
-                  labelObjectName: "fileManagerSettingsSectionTitle"
-                  ruleObjectName: "fileManagerSettingsSectionRule"
-                  text: String(modelData.title ?? "")
-                  air: Ui.l
-                }
-
-                Repeater {
-                  // Nested JSON arrays reach QML as sequences, so this is a
-                  // plain model assignment rather than an Array.isArray test.
-                  model: modelData.checks ?? []
-                  delegate: Column {
-                    id: diagnosticCheck
-                    required property var modelData
-                    readonly property string checkId:
-                      String(modelData.id ?? modelData.name ?? "")
-                    readonly property string checkState: String(modelData.state ?? "")
-                    readonly property string checkVersion: String(modelData.version ?? "")
-                    readonly property string checkDescription: String(modelData.description ?? "")
-                    readonly property string checkMessage: String(modelData.message ?? "")
-                    readonly property string checkDetails: {
-                      const rows = modelData.details
-                      if (!rows || rows.length === undefined) return ""
-                      const lines = []
-                      for (let i = 0; i < rows.length; i++) lines.push(String(rows[i]))
-                      return lines.join("\n")
-                    }
-                    readonly property string checkImpact: String(modelData.impact ?? "")
-                    readonly property string checkResolution: String(modelData.resolution ?? "")
-
-                    objectName: "fileManagerDiagnosticsCheck"
-                    width: diagnosticsGroups.width
-                    spacing: 3
-                    bottomPadding: Ui.s
-
-                    Item {
-                      width: parent.width
-                      height: Math.max(checkNameText.implicitHeight, statusLabel.implicitHeight)
-
-                      Text {
-                        id: checkNameText
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: diagnosticCheck.checkId
-                        color: Ui.solid("foreground_0")
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontS
-                        font.bold: true
-                        textFormat: Text.PlainText
-                      }
-
-                      Text {
-                        id: checkVersionText
-                        anchors.left: checkNameText.right
-                        anchors.leftMargin: Ui.s
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: diagnosticCheck.checkVersion !== ""
-                        text: diagnosticCheck.checkVersion
-                        color: Ui.tint("foreground_1", 0.5)
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontXs
-                        textFormat: Text.PlainText
-                      }
-
-                      Text {
-                        anchors.left: checkVersionText.right
-                        anchors.leftMargin: Ui.s
-                        anchors.right: statusLabel.left
-                        anchors.rightMargin: Ui.m
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: diagnosticCheck.checkDescription !== ""
-                        text: diagnosticCheck.checkDescription
-                        color: Ui.tint("foreground_1", 0.5)
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontXs
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                      }
-
-                      Text {
-                        id: statusLabel
-                        objectName: "fileManagerDiagnosticsStatus"
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: diagnosticCheck.checkState
-                        color: root._diagnosticColor(diagnosticCheck.checkState)
-                        font.family: Ui.fontFamily
-                        font.pixelSize: Ui.fontS
-                        font.bold: true
-                        textFormat: Text.PlainText
-                      }
-                    }
-
-                    Item {
-                      objectName: "fileManagerDiagnosticsMessage"
-                      x: Ui.m
-                      width: parent.width - Ui.m
-                      height: messageColumn.implicitHeight
-
-                      Rectangle {
-                        objectName: "fileManagerDiagnosticsAccent"
-                        width: 2
-                        height: parent.height
-                        radius: 1
-                        color: root._diagnosticColor(diagnosticCheck.checkState)
-                      }
-
-                      Column {
-                        id: messageColumn
-                        anchors.left: parent.left
-                        anchors.leftMargin: Ui.s + 2
-                        anchors.right: parent.right
-                        spacing: 1
-
-                        Text {
-                          width: parent.width
-                          visible: diagnosticCheck.checkMessage !== ""
-                          text: diagnosticCheck.checkMessage
-                          color: Ui.tint("foreground_0", 0.88)
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontS
-                          wrapMode: Text.WordWrap
-                          textFormat: Text.PlainText
-                        }
-                        Text {
-                          width: parent.width
-                          visible: diagnosticCheck.checkDetails !== ""
-                          text: diagnosticCheck.checkDetails
-                          color: Ui.tint("foreground_1", 0.55)
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontS
-                          wrapMode: Text.WordWrap
-                          textFormat: Text.PlainText
-                        }
-                        Text {
-                          width: parent.width
-                          visible: diagnosticCheck.checkImpact !== ""
-                          text: "Impact: " + diagnosticCheck.checkImpact
-                          color: Ui.tint("foreground_1", 0.8)
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontS
-                          wrapMode: Text.WordWrap
-                          textFormat: Text.PlainText
-                        }
-                        Text {
-                          width: parent.width
-                          visible: diagnosticCheck.checkResolution !== ""
-                          text: "Resolution: " + diagnosticCheck.checkResolution
-                          color: Ui.tint("foreground_1", 0.5)
-                          font.family: Ui.fontFamily
-                          font.pixelSize: Ui.fontXs
-                          wrapMode: Text.WordWrap
-                          textFormat: Text.PlainText
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-
-          ScrollBar {
-            objectName: "fileManagerDiagnosticsScrollBar"
-            flickable: diagnosticsScroll
-            restingOpacity: 0.35
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            anchors.rightMargin: 2
-            thickness: 3
-          }
-        }
+      FileManagerDiagnosticsDialog {
+        id: diagnosticsDialog
+        reveal: root.diagnosticsReveal
+        loading: root.diagnosticsLoading
+        summary: root.diagnosticsSummary
+        groups: root.diagnosticsGroups
+        daemonCount: root.diagnosticsDaemons.length
+        onCloseRequested: root._closeDiagnostics()
+        onRecheckRequested: root._recheckDiagnostics()
+        onCopyRequested: root._copyDiagnosticsReport()
       }
 
       FileManagerArchiveDialog {
@@ -24355,38 +21877,18 @@ QtObject {
   // -------------------------------------------------------------- sort menu
   function _sortCascadeEntries(pane) {
     const targetPane = pane === "split" ? "split" : "main"
-    const key = targetPane === "split" ? root.splitSortKey : root.prefs.sortKey
-    const descending = targetPane === "split"
-      ? root.splitSortDescending : root.prefs.sortDescending === true
-    return [
-      { label: "Name", indicator: "radio", checked: key === "name", payload: "sort:name" },
-      { label: "Size", indicator: "radio", checked: key === "size", payload: "sort:size" },
-      { label: "Modified", indicator: "radio", checked: key === "modified", payload: "sort:modified" },
-      { label: "Type", indicator: "radio", checked: key === "type", payload: "sort:type" },
-      { label: "Git", indicator: "radio", checked: key === "git", payload: "sort:git" },
-      { label: "Created", indicator: "radio", checked: key === "created", payload: "sort:created" },
-      { separator: true },
-      { label: "Ascending", indicator: "radio", checked: !descending, payload: "direction:asc" },
-      { label: "Descending", indicator: "radio", checked: descending, payload: "direction:desc" },
-      { separator: true },
-      { label: "Hidden files last", indicator: "check", checked: root.prefs.hiddenLast === true, payload: "hiddenLast" },
-      { label: "Folders first", indicator: "check", checked: root.prefs.foldersFirst !== false, payload: "foldersFirst" },
-      { label: "Tree view", indicator: "check", checked: root.prefs.tree === true, payload: "tree" }
-    ]
+    return MenuEntries.sortCascadeEntries(
+      targetPane === "split" ? root.splitSortKey : root.prefs.sortKey,
+      targetPane === "split" ? root.splitSortDescending : root.prefs.sortDescending === true,
+      root.prefs.hiddenLast === true,
+      root.prefs.foldersFirst !== false,
+      root.prefs.tree === true)
   }
 
   function _groupCascadeEntries(pane) {
     const targetPane = pane === "split" ? "split" : "main"
-    const key = targetPane === "split" ? root.splitGroupKey : root.mainGroupKey
-    return [
-      { label: "Don't group", indicator: "radio", checked: key === "none", payload: "group:none" },
-      { separator: true },
-      { label: "Name", indicator: "radio", checked: key === "name", payload: "group:name" },
-      { label: "Type", indicator: "radio", checked: key === "type", payload: "group:type" },
-      { label: "Size", indicator: "radio", checked: key === "size", payload: "group:size" },
-      { label: "Date modified", indicator: "radio", checked: key === "modified", payload: "group:modified" },
-      { label: "Date created", indicator: "radio", checked: key === "created", payload: "group:created" }
-    ]
+    return MenuEntries.groupCascadeEntries(
+      targetPane === "split" ? root.splitGroupKey : root.mainGroupKey)
   }
 
   function _openSortMenu(pane) {

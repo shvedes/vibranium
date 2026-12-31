@@ -163,7 +163,7 @@ PYEOF
 )"
 t_eq "folder opens on the authoritative worker" "open-ok" "$OPEN_OUT"
 warn_gate "$TMP/open.log" "probe-open"
-
+source "$VB_REPO_ROOT/tools/checks/policy/legacy-suites/qml/file-manager-settings.sh"
 t_section "bundle import pinning"
 QML_IMPORT_PATH="$TMP/broken-common" run_app "$TMP/pinned.log" --probe-open "$FIX/docs"
 t_eq "pinned imports still exit 0" "0" "$?"

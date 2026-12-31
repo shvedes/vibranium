@@ -1,103 +1,133 @@
 #!/bin/bash
-
+# Bounded background update check for vibranium-update.service.
+# Checkout mode checks the git remote; package mode compares the installed
+# vibranium-core version with the local build source / latest tag. Every
+# network operation has a short timeout; offline is a clean no-op.
 set -euo pipefail
 
-# This script is triggered by a systemd timer and runs non-interactively.
-# It is intentionally silent (no log/usage functions) because all output
-# goes to the journal. The shell renders the update indicator in its update
-# module whenever the statusbar is enabled; notify-send is only for a
-# disabled statusbar, which the shell reports over its own IPC.
-
-# `enabled` is the persisted statusbar master switch. The transient hide flag
-# does not change the answer because the module still belongs to an enabled
-# bar. An unresponsive shell has no bar module either, so a failed query
-# keeps the notification enabled.
 statusbar_enabled() {
-	local state
-	state="$("$VIBRANIUM/bin/vb-shell" --json bar status 2> /dev/null)" || return 1
-	[[ "$(jq -r '.enabled // false' <<< "$state" 2> /dev/null)" == "true" ]]
+  local bin state
+  bin="${VIBRANIUM_PATH:-${VIBRANIUM:-/usr/share/vibranium}/bin}/vb-shell"
+  [[ -x "$bin" ]] || bin="$(command -v vb-shell 2>/dev/null || true)"
+  [[ -n "$bin" ]] || return 1
+  state="$(timeout 3 "$bin" --json settings get shell.statusbar.enabled 2>/dev/null)" || return 1
+  [[ "$(jq -r 'if type == "object" then (.value // .enabled // false) else . end' <<< "$state" 2>/dev/null)" == "true" ]]
 }
 
 notify_update() {
-	if statusbar_enabled; then
-		return 0
-	fi
-
-	local body=$1
-	local action=""
-
-	IFS= read -r action < <(
-		notify-send -r 1 -a "Vibranium" -t 180000 \
-			-A "update=Update" \
-			-A "ignore=Ignore" \
-			"New Version Available" \
-			"$body"
-	) || true
-
-	if [[ "$action" == "update" ]]; then
-		# This unit is oneshot, so its cgroup is torn down as soon as this
-		# script exits. A launcher forked here is killed before vb-launch-tui
-		# hands the terminal to app2unit, and no window ever appears. Start
-		# the launcher as a transient unit of its own and hold that unit open
-		# until the handoff is done (ExitType=cgroup), so the terminal outlives
-		# this service the same way it outlives any other caller.
-		systemd-run --user --quiet --collect \
-			--property=Type=exec --property=ExitType=cgroup \
-			"$VIBRANIUM/bin/vb-launch-tui" -- vb-update || true
-	fi
+  if statusbar_enabled; then
+    return 0
+  fi
+  local body=$1 action=""
+  command -v notify-send >/dev/null 2>&1 || return 0
+  IFS= read -r action < <(
+    timeout 8 notify-send -r 1 -a "Vibranium" -t 5000 \
+      -A "update=Update" -A "ignore=Ignore" \
+      "New Version Available" "$body" 2>/dev/null
+  ) || true
+  if [[ "$action" == "update" ]] && command -v systemd-run >/dev/null 2>&1 &&
+    [[ -x "$(command -v vb-launch-tui 2>/dev/null || true)" ]]; then
+    systemd-run --user --quiet --collect \
+      --property=Type=exec --property=ExitType=cgroup \
+      "$(command -v vb-launch-tui)" -- vb-update || true
+  fi
 }
 
-# ping targets a hard-coded public address as an availability heuristic, not a
-# repository-specific connectivity test. Each failed attempt can consume two
-# seconds plus sleep, so 60 attempts can span about 179 seconds.
-attempts=0
-while ! ping -c 1 -W 2 8.8.8.8 &> /dev/null; do
-	attempts=$((attempts + 1))
+write_marker() {
+  local value="$1" state_dir
+  state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+  mkdir -p "$state_dir"
+  local tmp="$state_dir/.update.available.$$"
+  printf '%s\n' "$value" > "$tmp"
+  mv -f "$tmp" "$state_dir/update.available"
+}
 
-	if ((attempts >= 60)); then
-		exit 1
-	fi
+clear_marker() {
+  local state_dir
+  state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+  rm -f "$state_dir/update.available" 2>/dev/null || true
+}
 
-	sleep 1
-done
+package_mode=false
+if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+  package_mode=true
+fi
 
-git -C "$VIBRANIUM" fetch --all --tags --prune --prune-tags &> /dev/null || exit 1
+if $package_mode; then
+  state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+  installed="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//' || true)"
+  [[ -n "$installed" ]] || exit 0
+  installed_commit=""
+  runtime_root="${VB_RUNTIME_ROOT:-}"
+  build_commit_file="${VB_BUILD_COMMIT_FILE:-${runtime_root%/}/usr/share/vibranium/build-commit}"
+  if [[ -r "$build_commit_file" ]]; then
+    installed_commit="$(tr -d '[:space:]' < "$build_commit_file" 2>/dev/null || true)"
+  fi
+  channel="${VB_PACKAGE_CHANNEL:-}"
+  if [[ -z "$channel" && -r "$state_dir/package-channel" ]]; then
+    channel="$(tr -d '[:space:]' < "$state_dir/package-channel" 2>/dev/null || true)"
+  fi
+  channel="${channel:-release}"
+  source_dir="${VB_PACKAGE_SOURCE:-}"
+  if [[ -z "$source_dir" || ! -d "$source_dir" ]]; then
+    source_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium/source"
+  fi
+  remote=""
+  remote_commit=""
+  if [[ -d "$source_dir/.git" ]]; then
+    timeout 15 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags 2>/dev/null || exit 0
+    if [[ "$channel" == "release" ]]; then
+      tag="$(timeout 5 git -C "$source_dir" for-each-ref --sort=-version:refname \
+        --format='%(refname:short)' --count=1 'refs/tags/*' 2>/dev/null || true)"
+      remote="${tag#v}"
+      if [[ -n "$tag" ]]; then
+        remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${tag}^{}" 2>/dev/null || true)"
+      fi
+    else
+      remote_ref="origin/master"
+      [[ "$channel" == "upstream" ]] || remote_ref="origin/$channel"
+      if timeout 5 git -C "$source_dir" rev-parse --verify --quiet "${remote_ref}^{}" >/dev/null 2>&1; then
+        remote_commit="$(timeout 5 git -C "$source_dir" rev-parse "${remote_ref}^{}" 2>/dev/null || true)"
+        remote="$(timeout 5 git -C "$source_dir" rev-parse --short "${remote_ref}^{}" 2>/dev/null || true)"
+      fi
+    fi
+  elif [[ -f "$source_dir/packaging/VERSION" ]]; then
+    remote="$(tr -d '[:space:]' < "$source_dir/packaging/VERSION" 2>/dev/null || true)"
+  fi
+  if [[ -n "$remote_commit" && -n "$installed_commit" && "$installed_commit" != "unknown" ]]; then
+    if [[ "$remote_commit" != "$installed_commit" ]]; then
+      write_marker "${remote:-$remote_commit}"
+      notify_update "To update, open Vibranium Menu"
+    else
+      clear_marker
+    fi
+  elif [[ -n "$remote" && "$remote" != "$installed" ]]; then
+    write_marker "$remote"
+    notify_update "To update, open Vibranium Menu"
+  else
+    clear_marker
+  fi
+  exit 0
+fi
 
-branch="$(git -C "$VIBRANIUM" branch --show-current)"
+# Checkout mode: one bounded fetch, never the old public-IP ping loop.
+[[ -n "${VIBRANIUM:-}" ]] || exit 0
+timeout 20 git -C "$VIBRANIUM" fetch --quiet --all --tags --prune --prune-tags >/dev/null 2>&1 || exit 0
+branch="$(git -C "$VIBRANIUM" branch --show-current 2>/dev/null || true)"
 
 if [[ -z "$branch" ]]; then
-	# Version sorting chooses the highest tag name across refs; commit ancestry
-	# is not considered during the detached release availability check.
-	remote_latest=$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')
-	if [[ -z "$remote_latest" ]]; then
-		exit 0
-	fi
-
-	# Exact-match describe returns HEAD's abbreviated hash whenever HEAD has no
-	# reachable exact tag, so any non-tag name mismatches the selected release tag.
-	local_latest=$(git -C "$VIBRANIUM" describe --tags --exact-match --always --abbrev=7 2> /dev/null)
-
-	if [[ "$remote_latest" != "$local_latest" ]]; then
-		# Shell redirection truncates the polled state file prior to writing its
-		# single line, so a concurrent reader can briefly observe an empty payload.
-		echo "$remote_latest" > "$VIBRANIUM_STATE/update.available"
-		notify_update "To update, open Vibranium Menu"
-	fi
+  remote_latest="$(git -C "$VIBRANIUM" for-each-ref --sort=-version:refname --format='%(refname:short)' --count=1 'refs/tags/*')"
+  [[ -n "$remote_latest" ]] || exit 0
+  local_latest="$(git -C "$VIBRANIUM" describe --tags --exact-match --always --abbrev=7 2>/dev/null || true)"
+  if [[ "$remote_latest" != "$local_latest" ]]; then
+    write_marker "$remote_latest"
+    notify_update "To update, open Vibranium Menu"
+  fi
 else
-	# Any attached branch tracks itself, so installs cloned from a custom
-	# branch are checked against that branch's remote ref.
-	if ! git -C "$VIBRANIUM" rev-parse --verify "origin/$branch" &> /dev/null; then
-		exit 0
-	fi
-
-	# A missing or invalid remote ref makes rev-list emit zero, suppressing
-	# notifications when an update count cannot be established.
-	behind=$(git -C "$VIBRANIUM" rev-list "HEAD..origin/$branch" --count 2> /dev/null || echo 0)
-
-	if ((behind > 0)); then
-		echo "$behind" > "$VIBRANIUM_STATE/update.available"
-		notify_update "To update, go to Vibranium Menu"
-	fi
+  git -C "$VIBRANIUM" rev-parse --verify "origin/$branch" >/dev/null 2>&1 || exit 0
+  behind="$(timeout 10 git -C "$VIBRANIUM" rev-list "HEAD..origin/$branch" --count 2>/dev/null || echo 0)"
+  if ((behind > 0)); then
+    write_marker "$behind"
+    notify_update "To update, go to Vibranium Menu"
+  fi
 fi
-# A no-update result leaves an existing marker untouched; update handling is
-# responsible for removing that persisted notification state.

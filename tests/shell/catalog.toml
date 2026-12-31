@@ -30,6 +30,7 @@ description = "VM session/compositor tests (QEMU provider)"
 
 [artifacts."app/audio-settings"]
 component = "src/apps/audio-settings"
+builder = "make"
 env_var = "VIBRANIUM_AUDIO_SETTINGS_BACKEND"
 produces = ["bin/vb-app-audio-settings", "bin/vb-audio-coordinator", "qml/AudioSettings/AudioSettings.qml", "tests/as-unit"]
 make_targets = ["all", "@BUILD@/tests/as-unit"]
@@ -37,13 +38,22 @@ output_env = { VB_AUDIO_SETTINGS_UNIT_BIN = "tests/as-unit" }
 
 [artifacts."app/canvas"]
 component = "src/apps/canvas"
+builder = "make"
 env_var = "VB_CANVAS_APP_BIN"
 entry_env_var = "VB_CANVAS_APP_ROOT"
 produces = ["bin/vb-app-canvas", "qml/Canvas/CanvasWindow.qml"]
 make_targets = ["all"]
 
+[artifacts."app/document-viewer"]
+component = "src/apps/document-viewer"
+builder = "make"
+env_var = "VB_DOCUMENT_VIEWER_APP_BIN"
+produces = ["bin/vb-app-document-viewer", "libexec/libvb-document-viewer-engine.so", "qml/DocumentViewer/DocumentViewerWindow.qml"]
+make_targets = ["all"]
+
 [artifacts."app/file-manager"]
 component = "src/apps/file-manager"
+builder = "make"
 env_var = "VIBRANIUM_FILE_MANAGER_BACKEND"
 produces = ["bin/vb-app-file-manager", "qml/FileManager/FileManagerApp.qml", "tests/file-manager-backend-harness"]
 make_targets = ["all", "@BUILD@/tests/file-manager-backend-harness"]
@@ -51,6 +61,7 @@ output_env = { VB_FILE_MANAGER_HARNESS_BIN = "tests/file-manager-backend-harness
 
 [artifacts."app/media-player"]
 component = "src/apps/media-player"
+builder = "make"
 env_var = "VIBRANIUM_MEDIA_PLAYER_BACKEND"
 produces = ["bin/vb-app-media-player", "qml/MediaPlayer/MediaPlayerController.qml", "tests/media-player-backend-harness"]
 make_targets = ["all", "@BUILD@/tests/media-player-backend-harness"]
@@ -58,6 +69,7 @@ output_env = { VB_MEDIA_PLAYER_HARNESS_BIN = "tests/media-player-backend-harness
 
 [artifacts."app/mpd-player"]
 component = "src/apps/mpd-player"
+builder = "make"
 env_var = "VIBRANIUM_MPD_PLAYER_BACKEND"
 produces = ["bin/vb-app-mpd-player", "qml/MpdPlayer/MpdPlayerApp.qml", "tests/mpd-backend-harness"]
 make_targets = ["all", "@BUILD@/tests/mpd-backend-harness"]
@@ -65,6 +77,7 @@ output_env = { VB_MPD_PLAYER_HARNESS_BIN = "tests/mpd-backend-harness" }
 
 [artifacts."app/paint"]
 component = "src/apps/paint"
+builder = "make"
 env_var = "VB_PAINT_APP_BIN"
 entry_env_var = "VB_PAINT_APP_ROOT"
 produces = ["bin/vb-app-paint", "qml/Paint/PaintWindow.qml"]
@@ -72,13 +85,14 @@ make_targets = ["all"]
 
 [artifacts."app/text-editor"]
 component = "src/apps/text-editor"
+builder = "cmake"
 env_var = "VIBRANIUM_TEXT_EDITOR_BACKEND"
 produces = ["bin/vb-app-text-editor", "qml/TextEditor/TextEditorController.qml", "tests/te-unit", "tests/te-backend-harness"]
-make_targets = ["all", "@BUILD@/tests/te-unit", "@BUILD@/tests/te-backend-harness"]
 output_env = { VB_TEXT_EDITOR_HARNESS_BIN = "tests/te-backend-harness", VB_TEXT_EDITOR_UNIT_BIN = "tests/te-unit" }
 
 [artifacts."app/yt-music"]
 component = "src/apps/yt-music"
+builder = "make"
 env_var = "VIBRANIUM_YT_MUSIC_BACKEND"
 produces = ["bin/vb-app-yt-music", "qml/YtMusic/YtMusicApp.qml", "tests/yt-unit", "tests/yt-music-backend-harness"]
 make_targets = ["all", "@BUILD@/tests/yt-unit", "@BUILD@/tests/yt-music-backend-harness"]
@@ -86,6 +100,7 @@ output_env = { VB_YT_MUSIC_BACKEND = "tests/yt-music-backend-harness", VB_YT_MUS
 
 [artifacts."lib/host"]
 component = "src/lib/host/tests"
+builder = "make"
 env_var = "VB_HOST_DRIVER_BIN"
 entry_env_var = "VB_HOST_TEST_ENTRY"
 produces = ["bin/host-driver", "obj/Vibranium/Host/libvb-host-qml.so", "obj/Vibranium/Host/qmldir"]
@@ -94,12 +109,14 @@ output_env = { VB_HOST_PLUGIN_FILE = "obj/Vibranium/Host/libvb-host-qml.so" }
 
 [artifacts."lib/layershell"]
 component = "src/lib/layershell"
+builder = "make"
 produces = ["tests/layershell-unit"]
 make_targets = ["@BUILD@/tests/layershell-unit"]
 output_env = { VB_LAYER_SHELL_UNIT_BIN = "tests/layershell-unit" }
 
 [artifacts."service/clipboard"]
 component = "src/services/clipboard"
+builder = "make"
 env_var = "VB_CLIPBOARD_BIN"
 produces = ["bin/vb-core-clipboard", "tests/clipboard-unit"]
 make_targets = ["all", "@BUILD@/tests/clipboard-unit"]
@@ -107,6 +124,7 @@ output_env = { VB_CLIPBOARD_UNIT_BIN = "tests/clipboard-unit" }
 
 [artifacts."service/vibranium"]
 component = "src/services/vibranium"
+builder = "make"
 env_var = "VIBRANIUM_DAEMON_BACKEND"
 produces = ["bin/vibranium", "tests/vibranium-unit", "tests/vibranium-hooks"]
 make_targets = ["all", "@BUILD@/tests/vibranium-unit", "@BUILD@/tests/vibranium-hooks"]
@@ -114,6 +132,7 @@ output_env = { VB_VIBRANIUM_HOOKS_BIN = "tests/vibranium-hooks", VB_VIBRANIUM_UN
 
 [artifacts."tool/file-picker-portal"]
 component = "src/tools/file-picker-portal"
+builder = "make"
 env_var = "VB_FILE_PICKER_PORTAL_BIN"
 produces = ["bin/vb-core-file-picker-portal", "bin/vb-portal-choose", "tests/vb-file-picker-portal-hooks"]
 make_targets = ["all", "@BUILD@/tests/vb-file-picker-portal-hooks"]
@@ -121,6 +140,7 @@ output_env = { VB_FILE_PICKER_PORTAL_HOOKS_BIN = "tests/vb-file-picker-portal-ho
 
 [artifacts."tool/screenshot"]
 component = "src/tools/screenshot"
+builder = "make"
 env_var = "VB_SCREENSHOT_BIN"
 produces = ["bin/vb-core-screenshot"]
 make_targets = ["all"]
@@ -397,6 +417,24 @@ adapter = "native-contract"
 owner = "default"
 
 [[target]]
+id = "app/file-manager/unit/file-manager-diagnostics"
+file = "src/apps/file-manager/tests/unit/file-manager-diagnostics.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
 id = "app/file-manager/unit/file-manager-grouping"
 file = "src/apps/file-manager/tests/unit/file-manager-grouping.test.mjs"
 category = "js-unit"
@@ -433,8 +471,44 @@ adapter = "node-vm"
 owner = "default"
 
 [[target]]
+id = "app/file-manager/unit/file-manager-menu-entries"
+file = "src/apps/file-manager/tests/unit/file-manager-menu-entries.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
 id = "app/file-manager/unit/file-manager-network-protocols"
 file = "src/apps/file-manager/tests/unit/file-manager-network-protocols.test.mjs"
+category = "js-unit"
+mechanisms = ["node"]
+capabilities = ["filesystem", "node"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 90
+estimate_s = 2
+profiles = ["headless", "all"]
+module = "app/file-manager"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+owner = "default"
+
+[[target]]
+id = "app/file-manager/unit/file-manager-operations"
+file = "src/apps/file-manager/tests/unit/file-manager-operations.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1804,6 +1878,7 @@ level = "contract"
 plane = "behavior"
 adapter = "bash-contract"
 owner = "default"
+exclusive = true
 
 [[target]]
 id = "service/vibranium/unit/daemon-parity"
@@ -2971,6 +3046,96 @@ artifacts = ["app/canvas", "app/paint", "app/text-editor", "app/file-manager", "
 isolation = "target"
 deadline_s = 300
 estimate_s = 30
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-migration"
+file = "shell/boot/tests/contract/package-migration-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 15
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-paths"
+file = "shell/boot/tests/contract/package-paths-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = ["app/text-editor"]
+isolation = "target"
+deadline_s = 300
+estimate_s = 30
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-privilege"
+file = "shell/boot/tests/contract/package-privilege-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 5
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-rollback"
+file = "shell/boot/tests/contract/package-rollback-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
+profiles = ["headless", "all"]
+module = "shell-composition"
+level = "contract"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
+id = "shell-composition/contract/package-update"
+file = "shell/boot/tests/contract/package-update-test.sh"
+category = "cli"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 240
+estimate_s = 10
 profiles = ["headless", "all"]
 module = "shell-composition"
 level = "contract"

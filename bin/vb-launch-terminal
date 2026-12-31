@@ -53,5 +53,13 @@ done
 # app2unit -T runs the terminal launch in a transient systemd scope. setsid
 # detaches the session, and the redirects keep the caller from retaining pipes
 # or waiting for the terminal.
+if ! command -v xdg-terminal-exec > /dev/null 2>&1; then
+  log Error "xdg-terminal-exec is required to open a terminal"
+  exit 1
+fi
+if ! command -v app2unit > /dev/null 2>&1; then
+  log Error "app2unit is required to open a terminal"
+  exit 1
+fi
 log Info "Launching terminal: ${*:-default}"
 exec setsid -f app2unit -T "$@" </dev/null >/dev/null 2>&1

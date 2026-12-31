@@ -17,6 +17,8 @@ Minimal Arch-based distributions may also work, provided they are close to upstr
 
 ## Installation
 
+The checkout installer is still the entry point for new installs:
+
 ```bash
 curl -sSfL https://raw.githubusercontent.com/shvedes/vibranium/master/install.sh | bash
 ```

@@ -1,4 +1,5 @@
 #!/bin/bash
+# vb-needs-root: true
 #
 # Quickshell migration: retire the Waybar/Rofi/Dunst stack and bring up
 # vibranium-shell. Idempotent: safe to re-run (the migrate runner retries

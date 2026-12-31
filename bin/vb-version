@@ -33,6 +33,29 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+  version=""
+  if command -v pacman >/dev/null 2>&1; then
+    version="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//')"
+  fi
+  [[ -n "$version" ]] || version="unknown"
+  if [[ "$QUIET" == true ]]; then
+    printf '%s\n' "$version"
+    exit 0
+  fi
+  printf 'Vibranium %s package\n' "$version"
+  if command -v pacman >/dev/null 2>&1; then
+    for pkg in vibranium-daemon vibranium-shell vibranium-apps vibranium-themes; do
+      pacman -Q "$pkg" 2>/dev/null || true
+    done
+  fi
+  if [[ -f "$VIBRANIUM_STATE/update.available" ]]; then
+    IFS= read -r _upd_avail < "$VIBRANIUM_STATE/update.available" || [[ -n $_upd_avail ]]
+    printf 'New version available: %s\n' "$_upd_avail"
+  fi
+  exit 0
+fi
+
 # Print subjects of the commits in REF that HEAD lacks, capped at 10.
 list_upcoming() {
   local ref="$1" total="$2"

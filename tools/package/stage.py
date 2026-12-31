@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Stage package roots (static /usr layout) from the source tree and artifacts.
+
+Modes:
+  --prefix DIR                 stage the full M10 package layout (manual/test use)
+  --package NAME               stage one package's files into DIR (PKGBUILD pkgdir)
+  --artifact-root DIR          prepared component artifacts named by module id
+                               with "/" replaced by "--" (app--text-editor, ...)
+  --text-editor-artifact DIR   compatibility alias for a prepared Text Editor artifact
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+FALLBACK_EXECUTABLES = {
+    "app/audio-settings": ("vb-app-audio-settings", "vb-audio-coordinator"),
+    "app/canvas": ("vb-app-canvas",),
+    "app/document-viewer": ("vb-app-document-viewer",),
+    "app/file-manager": ("vb-app-file-manager",),
+    "app/media-player": ("vb-app-media-player",),
+    "app/mpd-player": ("vb-app-mpd-player",),
+    "app/paint": ("vb-app-paint",),
+    "app/text-editor": ("vb-app-text-editor",),
+    "app/yt-music": ("vb-app-yt-music",),
+    "service/vibranium": ("vibranium",),
+    "service/clipboard": ("vb-core-clipboard",),
+    "tool/file-picker-portal": ("vb-core-file-picker-portal", "vb-portal-choose"),
+    "tool/screenshot": ("vb-core-screenshot",),
+}
+
+PACKAGES = (
+    "vibranium-core",
+    "vibranium-daemon",
+    "vibranium-shell",
+    "vibranium-apps",
+    "vibranium-themes",
+    "vibranium",
+)
+
+CORE_SYSTEMD = (
+    "alacritty.service",
+    "fetch-arch-updates.service", "fetch-arch-updates.timer",
+    "vibranium-update.service", "vibranium-update.timer",
+)
+DAEMON_SYSTEMD = ("vibranium.service", "vibranium-clipboard.service")
+SHELL_SYSTEMD = ("vibranium-shell.service",)
+APPS_SYSTEMD = (
+    "app-org.vibranium.AudioSettings.service",
+    "app-org.vibranium.Canvas.service",
+    "app-org.vibranium.DocumentViewer.service",
+    "app-org.vibranium.FileManager.service",
+    "app-org.vibranium.MediaPlayer.service",
+    "app-org.vibranium.MpdPlayer.service",
+    "app-org.vibranium.Paint.service",
+    "app-org.vibranium.TextEditor.service",
+    "app-org.vibranium.YtMusic.service",
+    "vibranium-audio.path", "vibranium-audio.service", "vibranium-equalizer.service",
+)
+
+
+def executable_for(module_dir: Path) -> str:
+    mod_id = f"{module_dir.parent.name}/{module_dir.name}"
+    try:
+        data = tomllib.loads((module_dir / "module.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        data = {}
+    for rel in (data.get("build") or {}).get("produces", []):
+        if str(rel).startswith("bin/"):
+            return Path(rel).name
+    return (FALLBACK_EXECUTABLES.get(mod_id) or ("",))[0]
+
+
+def copy_tree(src: Path, dst: Path, *, include: tuple[str, ...] | None = None,
+              ignore=()) -> None:
+    if not src.is_dir():
+        return
+    dst.mkdir(parents=True, exist_ok=True)
+    if include is not None:
+        for name in include:
+            path = src / name
+            if path.is_dir():
+                shutil.copytree(path, dst / name, dirs_exist_ok=True,
+                                symlinks=True, ignore=shutil.ignore_patterns(*ignore))
+            elif path.exists():
+                shutil.copy2(path, dst / name)
+        return
+    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True,
+                    ignore=shutil.ignore_patterns(*ignore))
+
+
+def expand_placeholders(text: str, executable: str) -> str:
+    bindir = "/usr/bin"
+    wrapped = f"{bindir}/vb-session-launch --exec {executable}"
+    # A few activation files name a fixed helper through @BINDIR@/name.
+    text = re.sub(r"@BINDIR@/(vb-[A-Za-z0-9._-]+)",
+                  lambda m: f"{bindir}/vb-session-launch --exec {m.group(1)}", text)
+    return text.replace("@EXECUTABLE@", wrapped).replace("@BINDIR@", bindir)
+
+
+def tree_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    if root.is_dir():
+        for path in sorted(root.rglob("*")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def build_commit() -> str:
+    explicit = os.environ.get("VB_BUILD_COMMIT", "").strip()
+    if explicit:
+        return explicit
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    value = proc.stdout.strip()
+    return value if proc.returncode == 0 and value else "unknown"
+
+
+def build_identity() -> str:
+    explicit = os.environ.get("VB_BUILD_ID", "").strip()
+    if explicit:
+        return explicit
+    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
+    commit = build_commit()
+    digest = hashlib.sha256(version.encode("utf-8") + b"\0" + commit.encode("utf-8"))
+    try:
+        diff = subprocess.run(
+            ["git", "-C", str(ROOT), "diff", "HEAD", "--binary"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=False, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        diff = b""
+    digest.update(hashlib.sha256(diff).digest())
+    return digest.hexdigest()[:32]
+
+
+def artifact_dir(artifact_root: Path | None, module_id: str) -> Path | None:
+    if artifact_root is None:
+        return None
+    candidate = artifact_root / module_id.replace("/", "--")
+    return candidate if candidate.is_dir() else None
+
+
+def stage_artifact_bins(root: Path, artifact: Path | None, bin_dir: Path) -> None:
+    if artifact is None or not (artifact / "bin").is_dir():
+        return
+    for path in sorted((artifact / "bin").iterdir()):
+        if path.is_file():
+            shutil.copy2(path, bin_dir / path.name)
+            (bin_dir / path.name).chmod(path.stat().st_mode | 0o755)
+
+
+def stage_artifact_qml(root: Path, artifact: Path | None, qml_dir: Path) -> None:
+    if artifact is None or not (artifact / "qml").is_dir():
+        return
+    for child in sorted((artifact / "qml").iterdir()):
+        if child.name == "Vibranium" or not child.is_dir():
+            continue
+        copy_tree(child, qml_dir / child.name)
+
+
+def write_module_templates(module_root: Path, applications_dir: Path,
+                           dbus_dir: Path, portal_dir: Path) -> None:
+    for module in sorted(module_root.iterdir()):
+        share = module / "share"
+        if not share.is_dir():
+            continue
+        exe = executable_for(module)
+        if not exe:
+            mod_id = f"{module.parent.name}/{module.name}"
+            raise SystemExit(
+                f"module {mod_id} ships activation files under {share} "
+                "but declares no bin/ executable in build.produces")
+        for path in sorted(share.iterdir()):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            if path.suffix == ".desktop":
+                (applications_dir / path.name).write_text(
+                    expand_placeholders(text, exe), encoding="utf-8")
+            elif path.name.endswith(".service"):
+                if text.lstrip().startswith("[D-BUS Service]"):
+                    (dbus_dir / path.name).write_text(
+                        expand_placeholders(text, exe), encoding="utf-8")
+            elif path.name.endswith(".service.in"):
+                (dbus_dir / path.name[:-3]).write_text(
+                    expand_placeholders(text, exe), encoding="utf-8")
+            elif path.suffix == ".portal":
+                shutil.copy2(path, portal_dir / path.name)
+
+
+def stage_common_data(share_dir: Path) -> None:
+    copy_tree(ROOT / "default", share_dir / "default")
+    shutil.copy2(ROOT / "default/uwsm/env.package", share_dir / "default/uwsm/env")
+    copy_tree(ROOT / "config", share_dir / "config", ignore=("systemd", "__pycache__"))
+    copy_tree(ROOT / "applications", share_dir / "applications")
+    copy_tree(ROOT / "shell/assets/icons", share_dir / "icons")
+    copy_tree(ROOT / "migrations", share_dir / "migrations")
+    copy_tree(ROOT / "install/helpers", share_dir / "install/helpers")
+    shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
+    shutil.copy2(ROOT / "packaging/compatibility.toml", share_dir / "compatibility.toml")
+    (share_dir / "build-id").write_text(build_identity() + "\n", encoding="utf-8")
+    (share_dir / "build-commit").write_text(build_commit() + "\n", encoding="utf-8")
+
+
+def stage_core(prefix: Path) -> None:
+    usr = prefix / "usr"
+    bin_dir = usr / "bin"
+    libexec = usr / "libexec/vibranium"
+    share = usr / "share/vibranium"
+    systemd = usr / "lib/systemd/user"
+    preset = usr / "lib/systemd/user-preset"
+    alpm = usr / "share/libalpm/hooks"
+    for d in (bin_dir, libexec, share, systemd, preset, alpm):
+        d.mkdir(parents=True, exist_ok=True)
+    copy_tree(ROOT / "bin", bin_dir,
+              ignore=("__pycache__", "*.pyc", ".shellcheckrc"))
+    copy_tree(ROOT / "packaging/scripts", libexec,
+              include=tuple(p.name for p in (ROOT / "packaging/scripts").glob("*")
+                            if p.is_file() and not p.name.startswith(".")))
+    copy_tree(ROOT / "packaging/alpm", alpm,
+              include=tuple(p.name for p in (ROOT / "packaging/alpm").glob("*.hook")))
+    udev = usr / "lib/udev/rules.d"
+    udev.mkdir(parents=True, exist_ok=True)
+    for rule in sorted((ROOT / "extras/usr/lib/udev/rules.d").glob("*")):
+        if rule.is_file():
+            shutil.copy2(rule, udev / rule.name)
+    copy_tree(ROOT / "packaging/systemd/user", systemd,
+              include=tuple(name for name in CORE_SYSTEMD
+                            if (ROOT / "packaging/systemd/user" / name).is_file()))
+    copy_tree(ROOT / "packaging/systemd/user-preset", preset,
+              include=tuple(p.name for p in (ROOT / "packaging/systemd/user-preset").glob("*")))
+    stage_common_data(share)
+    copy_tree(ROOT / "install/first-run", share / "install/first-run")
+    lic = usr / "share/licenses/vibranium"
+    lic.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "LICENSE", lic / "LICENSE")
+    for d in (bin_dir, libexec):
+        for path in d.iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                path.chmod(path.stat().st_mode | 0o751)
+
+
+def stage_daemon(prefix: Path, artifact_root: Path | None) -> None:
+    usr = prefix / "usr"
+    bin_dir = usr / "bin"
+    systemd = usr / "lib/systemd/user"
+    applications = usr / "share/applications"
+    dbus = usr / "share/dbus-1/services"
+    portal = usr / "share/xdg-desktop-portal/portals"
+    for d in (bin_dir, systemd, applications, dbus, portal):
+        d.mkdir(parents=True, exist_ok=True)
+    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/vibranium"), bin_dir)
+    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/clipboard"), bin_dir)
+    copy_tree(ROOT / "packaging/systemd/user", systemd,
+              include=tuple(name for name in DAEMON_SYSTEMD
+                            if (ROOT / "packaging/systemd/user" / name).is_file()))
+    clipboard = ROOT / "src/services/clipboard"
+    write_module_templates(clipboard.parent, applications, dbus, portal)
+    daemon = ROOT / "src/services/vibranium"
+    write_module_templates(daemon.parent, applications, dbus, portal)
+
+
+def stage_shell(prefix: Path, artifact_root: Path | None) -> None:
+    usr = prefix / "usr"
+    share = usr / "share/vibranium"
+    qml = usr / "lib/vibranium/qml"
+    qml_host = usr / "lib/vibranium/qml-host/Vibranium/Host"
+    systemd = usr / "lib/systemd/user"
+    for d in (share / "shell", qml, qml_host, systemd):
+        d.mkdir(parents=True, exist_ok=True)
+    copy_tree(ROOT / "shell", share / "shell")
+    copy_tree(ROOT / "qml/Vibranium/Common", qml / "Vibranium/Common")
+    host = artifact_dir(artifact_root, "lib/host")
+    if host is not None:
+        plugin_dir = host / "obj/Vibranium/Host"
+        if plugin_dir.is_dir():
+            copy_tree(plugin_dir, qml_host)
+    copy_tree(ROOT / "packaging/systemd/user", systemd,
+              include=tuple(name for name in SHELL_SYSTEMD
+                            if (ROOT / "packaging/systemd/user" / name).is_file()))
+    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
+    key = hashlib.sha256(
+        (version + "\0" + tree_digest(share / "shell") + "\0"
+         + tree_digest(qml / "Vibranium/Common")).encode("utf-8")
+    ).hexdigest()[:32]
+    (share / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
+
+
+def stage_apps(prefix: Path, artifact_root: Path | None) -> None:
+    usr = prefix / "usr"
+    bin_dir = usr / "bin"
+    qml = usr / "lib/vibranium/qml"
+    systemd = usr / "lib/systemd/user"
+    applications = usr / "share/applications"
+    dbus = usr / "share/dbus-1/services"
+    portal = usr / "share/xdg-desktop-portal/portals"
+    for d in (bin_dir, qml, systemd, applications, dbus, portal):
+        d.mkdir(parents=True, exist_ok=True)
+    for module in sorted((ROOT / "src/apps").iterdir()):
+        art = artifact_dir(artifact_root, f"app/{module.name}")
+        stage_artifact_bins(ROOT, art, bin_dir)
+        stage_artifact_qml(ROOT, art, qml)
+        if module.name == "document-viewer" and art is not None:
+            plugin_src = art / "libexec"
+            if plugin_src.is_dir():
+                copy_tree(plugin_src, usr / "libexec/document-viewer")
+    for module, module_id in (
+        (ROOT / "src/tools/file-picker-portal", "tool/file-picker-portal"),
+        (ROOT / "src/tools/screenshot", "tool/screenshot"),
+    ):
+        art = artifact_dir(artifact_root, module_id)
+        stage_artifact_bins(ROOT, art, bin_dir)
+        stage_artifact_qml(ROOT, art, qml)
+    copy_tree(ROOT / "packaging/systemd/user", systemd,
+              include=tuple(name for name in APPS_SYSTEMD
+                            if (ROOT / "packaging/systemd/user" / name).is_file()))
+    write_module_templates(ROOT / "src/apps", applications, dbus, portal)
+    write_module_templates(ROOT / "src/tools", applications, dbus, portal)
+    key = hashlib.sha256(
+        ((ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip() + "\0"
+         + tree_digest(qml)).encode("utf-8")
+    ).hexdigest()[:32]
+    cache_dir = usr / "share/vibranium"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "qml-cache-key.apps").write_text(key + "\n", encoding="utf-8")
+
+
+def stage_themes(prefix: Path) -> None:
+    share = prefix / "usr/share/vibranium"
+    share.mkdir(parents=True, exist_ok=True)
+    copy_tree(ROOT / "themes", share / "themes")
+
+
+def stage_meta(prefix: Path) -> None:
+    marker = prefix / "usr/share/vibranium/meta-package"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("vibranium meta package\n", encoding="utf-8")
+
+
+def stage_package(prefix: Path, package: str, artifact_root: Path | None) -> None:
+    prefix.mkdir(parents=True, exist_ok=True)
+    if package == "vibranium-core":
+        stage_core(prefix)
+    elif package == "vibranium-daemon":
+        stage_daemon(prefix, artifact_root)
+    elif package == "vibranium-shell":
+        stage_shell(prefix, artifact_root)
+    elif package == "vibranium-apps":
+        stage_apps(prefix, artifact_root)
+    elif package == "vibranium-themes":
+        stage_themes(prefix)
+    elif package == "vibranium":
+        stage_meta(prefix)
+    else:
+        raise SystemExit(f"unknown package {package!r}")
+
+
+def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> None:
+    usr = prefix / "usr"
+    if usr.exists():
+        if prefix.resolve() == Path("/"):
+            raise SystemExit("refusing to stage directly to /usr")
+        shutil.rmtree(usr)
+    bin_dir = usr / "bin"
+    lib_dir = usr / "lib/vibranium"
+    libexec_dir = usr / "libexec/vibranium"
+    share_dir = usr / "share/vibranium"
+    applications_dir = usr / "share/applications"
+    dbus_dir = usr / "share/dbus-1/services"
+    portal_dir = usr / "share/xdg-desktop-portal/portals"
+    systemd_user = usr / "lib/systemd/user"
+    preset_dir = usr / "lib/systemd/user-preset"
+    alpm_dir = usr / "share/libalpm/hooks"
+    for directory in (bin_dir, lib_dir / "qml", libexec_dir, share_dir,
+                      applications_dir, dbus_dir, portal_dir, systemd_user,
+                      preset_dir, alpm_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    copy_tree(ROOT / "bin", bin_dir,
+              ignore=("__pycache__", "*.pyc", ".shellcheckrc"))
+    copy_tree(ROOT / "packaging/systemd/user", systemd_user,
+              include=tuple(p.name for p in (ROOT / "packaging/systemd/user").glob("*")))
+    copy_tree(ROOT / "packaging/systemd/user-preset", preset_dir,
+              include=tuple(p.name for p in (ROOT / "packaging/systemd/user-preset").glob("*")))
+    copy_tree(ROOT / "packaging/alpm", alpm_dir,
+              include=tuple(p.name for p in (ROOT / "packaging/alpm").glob("*.hook")))
+    copy_tree(ROOT / "packaging/scripts", libexec_dir,
+              include=tuple(p.name for p in (ROOT / "packaging/scripts").glob("*")
+                            if p.is_file() and not p.name.startswith(".")))
+    stage_common_data(share_dir)
+    copy_tree(ROOT / "shell", share_dir / "shell")
+    copy_tree(ROOT / "qml/Vibranium/Common", lib_dir / "qml/Vibranium/Common")
+    udev_dir = usr / "lib/udev/rules.d"
+    udev_dir.mkdir(parents=True, exist_ok=True)
+    for rule in sorted((ROOT / "extras/usr/lib/udev/rules.d").glob("*")):
+        if rule.is_file():
+            shutil.copy2(rule, udev_dir / rule.name)
+    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
+    key = hashlib.sha256(
+        (version + "\0" + tree_digest(share_dir / "shell") + "\0"
+         + tree_digest(lib_dir / "qml/Vibranium/Common")).encode("utf-8")
+    ).hexdigest()[:32]
+    (share_dir / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
+    if with_themes:
+        copy_tree(ROOT / "themes", share_dir / "themes")
+    if artifact is not None:
+        # Existing callers pass one artifact; map it to the standard key.
+        if artifact.name.startswith("text-editor-") or artifact.name == "text-editor":
+            mapped = artifact.parent / "app--text-editor"
+            if not mapped.exists():
+                try:
+                    mapped.symlink_to(artifact)
+                except OSError:
+                    # The compatibility alias is best effort; never fail staging.
+                    pass
+        stage_artifact_bins(ROOT, artifact, bin_dir)
+        stage_artifact_qml(ROOT, artifact, lib_dir / "qml")
+        icons = artifact / "share/vibranium/icons"
+        if icons.is_dir():
+            copy_tree(icons, share_dir / "icons")
+    write_module_templates(ROOT / "src/apps", applications_dir, dbus_dir, portal_dir)
+    write_module_templates(ROOT / "src/services", applications_dir, dbus_dir, portal_dir)
+    write_module_templates(ROOT / "src/tools", applications_dir, dbus_dir, portal_dir)
+    for directory in (bin_dir, libexec_dir):
+        for path in directory.iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                path.chmod(path.stat().st_mode | 0o755)
+    print(f"staged package layout under {prefix}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--prefix", required=True, help="package root (e.g. /tmp/vb-stage)")
+    ap.add_argument("--package", choices=PACKAGES, default=None,
+                    help="stage only one package's files into prefix")
+    ap.add_argument("--artifact-root", default=None,
+                    help="prepared artifacts named by module id with -- separator")
+    ap.add_argument("--text-editor-artifact", default=None,
+                    help="compatibility alias for one prepared Text Editor artifact")
+    ap.add_argument("--with-themes", action="store_true",
+                    help="include themes in full-layout mode")
+    args = ap.parse_args(argv)
+    prefix = Path(args.prefix).resolve()
+    prefix.mkdir(parents=True, exist_ok=True)
+    artifact_root = Path(args.artifact_root).resolve() if args.artifact_root else None
+    artifact = None
+    if args.text_editor_artifact:
+        artifact = Path(args.text_editor_artifact).resolve()
+        if artifact_root is None:
+            artifact_root = artifact.parent
+    if args.package:
+        stage_package(prefix, args.package, artifact_root)
+        print(f"staged {args.package} under {prefix}")
+    else:
+        stage(prefix, artifact, with_themes=args.with_themes)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

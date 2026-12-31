@@ -18,6 +18,9 @@ class VbPaths : public QObject {
     Q_PROPERTY(QString vibraniumRuntime READ vibraniumRuntime CONSTANT)
     Q_PROPERTY(QString vibraniumCache READ vibraniumCache CONSTANT)
     Q_PROPERTY(QString generationRoot READ generationRoot CONSTANT)
+    Q_PROPERTY(QString binRoot READ binRoot CONSTANT)
+    Q_PROPERTY(QString libRoot READ libRoot CONSTANT)
+    Q_PROPERTY(QString shareRoot READ shareRoot CONSTANT)
 
 public:
     explicit VbPaths(QObject *parent = nullptr);
@@ -34,6 +37,9 @@ public:
     QString vibraniumRuntime() const { return _vibraniumRuntime; }
     QString vibraniumCache() const { return _vibraniumCache; }
     QString generationRoot() const { return _generationRoot; }
+    QString binRoot() const { return _binRoot; }
+    QString libRoot() const { return _libRoot; }
+    QString shareRoot() const { return _shareRoot; }
 
     Q_INVOKABLE QString appState(const QString &appId) const;
     Q_INVOKABLE QString asset(const QString &relative) const;
@@ -49,6 +55,9 @@ private:
     QString _vibraniumRuntime;
     QString _vibraniumCache;
     QString _generationRoot;
+    QString _binRoot;
+    QString _libRoot;
+    QString _shareRoot;
 };
 
 } // namespace vb::host

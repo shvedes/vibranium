@@ -1,0 +1,97 @@
+#!/bin/bash
+# Root-side fixed-subcommand helper for Vibranium system integration.
+# Run only through sudo by the target user: the target is derived from
+# SUDO_UID/PKEXEC_UID and the caller must match SUDO_USER. It never inherits
+# or exports the caller's session environment into child processes.
+set -euo pipefail
+
+die() { printf 'vb-sys: %s\n' "$*" >&2; exit 1; }
+usage() {
+  cat <<'USAGE'
+Usage: sudo /usr/libexec/vibranium/vb-sys <command> [args]
+
+Fixed system commands (target user comes from the sudo caller):
+  user-group-add GROUP...      Add caller to allowlisted group(s)
+  user-group-remove GROUP...   Remove caller from allowlisted group(s)
+  service-enable UNIT...       Enable + start allowlisted system unit(s)
+  service-disable UNIT...      Disable + stop allowlisted system unit(s)
+  refresh-desktop              Refresh system desktop/MIME/icon databases
+USAGE
+}
+
+[[ ${EUID:-$(id -u)} -eq 0 ]] || die "must be invoked through sudo"
+caller_uid="${SUDO_UID:-${PKEXEC_UID:-}}"
+[[ -n "$caller_uid" && "$caller_uid" =~ ^[0-9]+$ && "$caller_uid" -ne 0 ]] ||
+  die "refusing direct root invocation; run via sudo from the target user"
+target_user="$(getent passwd "$caller_uid" | cut -d: -f1)"
+[[ -n "$target_user" && "$target_user" != root ]] || die "cannot resolve non-root caller"
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "$target_user" ]]; then
+  die "caller identity mismatch"
+fi
+
+allowed_groups=(wheel video docker libvirt kvm)
+allowed_units=(
+  ly@tty1 power-profiles-daemon bluetooth bluetooth.service
+  docker.socket docker.service ufw ufw.service systemd-resolved
+  libvirtd.socket libvirtd.service cups.service cups-browsed.service
+  avahi-daemon.service
+)
+
+validate_group() {
+  local group=$1 allowed
+  for allowed in "${allowed_groups[@]}"; do
+    [[ "$group" == "$allowed" ]] && return 0
+  done
+  die "group not allowed: $group"
+}
+
+validate_unit() {
+  local unit=$1 allowed
+  for allowed in "${allowed_units[@]}"; do
+    [[ "$unit" == "$allowed" ]] && return 0
+  done
+  die "unit not allowed: $unit"
+}
+
+run_root() {
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/"$@"
+}
+
+case "${1:-}" in
+  user-group-add|user-group-remove)
+    op=$1; shift
+    (($# > 0)) || die "$op needs at least one group"
+    for group in "$@"; do validate_group "$group"; done
+    for group in "$@"; do
+      if [[ "$op" == user-group-add ]]; then
+        run_root usermod -aG "$group" "$target_user"
+      else
+        run_root gpasswd -d "$target_user" "$group"
+      fi
+    done
+    ;;
+  service-enable|service-disable)
+    op=$1; shift
+    (($# > 0)) || die "$op needs at least one unit"
+    for unit in "$@"; do validate_unit "$unit"; done
+    for unit in "$@"; do
+      if [[ "$op" == service-enable ]]; then
+        run_root systemctl enable --now "$unit"
+      else
+        run_root systemctl disable --now "$unit"
+      fi
+    done
+    ;;
+  refresh-desktop)
+    (($# == 0)) || die "refresh-desktop takes no arguments"
+    exec env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+      /usr/libexec/vibranium/vibranium-refresh-databases
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

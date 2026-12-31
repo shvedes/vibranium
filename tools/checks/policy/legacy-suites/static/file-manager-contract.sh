@@ -66,7 +66,7 @@ DECLARED="$(awk '$1 == "singleton" { print $2 } $1 != "singleton" && $1 != "inte
 t_eq "the module declares the facade, backend, controller, surface, content and shared sidebar movement" \
   "AppWindow AppWindowLoader Exec FileDragPreview FileManagerApp FileManagerBackend FileManagerController FileManagerSurface FileManagerWindow Icons Log Paths ShellState SidebarReorderColumn TimeFormat" "$DECLARED"
 t_eq "the module exports exactly eight singletons" "8" "$(grep -c '^singleton ' "$QMLDIR")"
-
+source "$VB_REPO_ROOT/tools/checks/policy/legacy-suites/static/file-manager-lint.sh"
 t_section "the facade owns the app id and its requests"
 t_file_contains "it carries the fileManager session section" 'readonly property string sessionSection: "fileManagerSession"' "$APP"
 t_file_contains "the tag is the app id" 'readonly property string tag: "fileManager"' "$APP"
@@ -339,7 +339,7 @@ t_file_not_contains "the status bar carries no hint" 'Click again or Enter to op
 t_file_contains "the settings heading has one shared definition in Vibranium.Common.Ui" \
   'SettingsSection 1.0 SettingsSection.qml' "$COMMON_QMLDIR"
 t_file_contains "the file manager keeps its heading probe identity" \
-  'labelObjectName: "fileManagerSettingsSectionTitle"' "$WINDOW"
+  'labelObjectName: "fileManagerSettingsSectionTitle"' "$FM/FileManagerSettingsDialog.qml"
 t_file_not_contains "the window no longer defines its own heading" \
   "component SettingsSectionTitle" "$WINDOW"
 t_file_not_contains "the window no longer defines its own section heading" \
@@ -376,9 +376,9 @@ t_contains "unlock targets the UDisks2 encrypted interface" 'kUDisksEncryptedInt
 t_contains "mounts ask UDisks2, and UDisks2 asks polkit" 'QStringLiteral("Mount")' "$DEVICE_SRC"
 t_not_contains "the backend has no udisksctl subprocess" 'udisksctl' "$DEVICE_SRC"
 t_not_contains "the backend writes no key file" 'QTemporaryFile keyFile' "$DEVICE_SRC"
-t_file_contains "the network dialog carries a password field" 'objectName: "fileManagerNetworkPassword"' "$WINDOW"
-t_file_contains "the network dialog says passwords are not saved" 'text: "Passwords are not saved."' "$WINDOW"
-t_file_not_contains "the network dialog no longer promises to remember credentials" 'SSH keys and your session ssh-agent are used automatically' "$WINDOW"
+t_file_contains "the network dialog carries a password field" 'objectName: "fileManagerNetworkPassword"' "$FM/FileManagerNetworkDialog.qml"
+t_file_contains "the network dialog says passwords are not saved" 'text: "Passwords are not saved."' "$FM/FileManagerNetworkDialog.qml"
+t_file_not_contains "the network dialog no longer promises to remember credentials" 'SSH keys and your session ssh-agent are used automatically' "$FM/FileManagerNetworkDialog.qml"
 t_file_contains "network Properties redacts the address userinfo" 'function _networkDisplayAddress(uri)' "$WINDOW"
 t_file_contains "encrypted prompts still mask their passphrase" 'sensitive: root.displayPrompt.sensitive === true' "$WINDOW"
 t_file_contains "the password prompt uses the shared field" 'objectName: "fileManagerPromptField"' "$WINDOW"
@@ -489,7 +489,7 @@ t_file_contains "a new tab opens the real folder unprivileged" 'dir: clean === "
 t_file_contains "a split pane never inherits root elevation" 'clean = root._unrootedLocation(clean)' "$WINDOW"
 t_file_contains "root mode is stored per tab" 'const rootPath = root.rootBrowseActive ? root._rootBrowsePath : ""' "$WINDOW"
 t_file_contains "split root mode is stored per split tab" 'const rootPath = root.splitRootBrowseActive ? root._splitRootBrowsePath : ""' "$WINDOW"
-t_file_contains "the root banner warns and offers an exit" 'Root mode is active. Be careful with your actions!' "$WINDOW"
+t_file_contains "the root banner warns and offers an exit" 'Root mode is active. Be careful with your actions!' "$FM/FileManagerRootWarningBanner.qml"
 
 t_section "SMART drive health contracts"
 t_contains "the backend exposes the health overview command" 'command == QLatin1String("deviceHealth")' "$FS_SRC"

@@ -419,28 +419,35 @@ QtObject {
       return Qt.createComponent(url, mode)
     }
     root.realLoader = loader
+    // The load result is assigned after loader.load() returns. A synchronous
+    // Ready during that call emits adopted before the assignment, so publish
+    // on the next turn to record the final result in the signal list.
     loader.adopted.connect(function (object, attemptId) {
       if (root.realDone) return
       root.realDone = true
-      show("realUrl.signals", normalized(cfg.log.signals))
-      kv("realUrl.state", loader.state)
-      kv("realUrl.id", Number(attemptId))
-      kv("realUrl.tag", object && object.tag ? String(object.tag) : "")
-      kv("realUrl.owner", object && object.boot === root ? "true" : "false")
-      kv("realUrl.async", cfg.log.factoryCalls.length > 0
-        ? String(cfg.log.factoryCalls[0].async) : "n/a")
-      kv("probe.complete", "true")
-      console.log("##DONE##")
+      Qt.callLater(function () {
+        show("realUrl.signals", normalized(cfg.log.signals))
+        kv("realUrl.state", loader.state)
+        kv("realUrl.id", Number(attemptId))
+        kv("realUrl.tag", object && object.tag ? String(object.tag) : "")
+        kv("realUrl.owner", object && object.boot === root ? "true" : "false")
+        kv("realUrl.async", cfg.log.factoryCalls.length > 0
+          ? String(cfg.log.factoryCalls[0].async) : "n/a")
+        kv("probe.complete", "true")
+        console.log("##DONE##")
+      })
     })
     loader.failed.connect(function (cls, attemptId, detail) {
       if (root.realDone) return
       root.realDone = true
-      show("realUrl.signals", cfg.log.signals)
-      kv("realUrl.state", loader.state)
-      kv("realUrl.failure", String(cls))
-      kv("probe.error", "real URL load failed: " + String(cls))
-      kv("probe.complete", "false")
-      console.log("##DONE##")
+      Qt.callLater(function () {
+        show("realUrl.signals", cfg.log.signals)
+        kv("realUrl.state", loader.state)
+        kv("realUrl.failure", String(cls))
+        kv("probe.error", "real URL load failed: " + String(cls))
+        kv("probe.complete", "false")
+        console.log("##DONE##")
+      })
     })
     realWatch.restart()
     load(loader, cfg)

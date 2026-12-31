@@ -1,0 +1,190 @@
+#!/bin/bash
+# Local package update for Update Vibranium (decision 0012): compatibility
+# preflight, source selection/build as the user with makepkg, one sudo prompt,
+# and a single pacman -U transaction over only Vibranium packages. It never
+# refreshes system repos or touches non-Vibranium packages.
+set -euo pipefail
+
+die() { printf 'vb-update-packages: %s\n' "$*" >&2; exit 1; }
+info() { printf 'vb-update-packages: %s\n' "$*"; }
+
+# Load the shared busy checks without requiring a checkout.
+lib_root="${VB_PACKAGE_SOURCE:-${VIBRANIUM:-}}"
+if [[ -n "$lib_root" && -f "$lib_root/bin/vb-lib-core" ]]; then
+  # shellcheck source=/dev/null
+  source "$lib_root/bin/vb-lib-core"
+elif [[ -f "$HOME/.local/share/vibranium/bin/vb-lib-core" ]]; then
+  # shellcheck source=/dev/null
+  source "$HOME/.local/share/vibranium/bin/vb-lib-core"
+elif command -v vb-lib-core >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "$(command -v vb-lib-core)"
+fi
+
+repo_url="${VB_PACKAGE_REPO_URL:-https://github.com/shvedes/vibranium}"
+channel=""
+source_override=""
+if [[ -n ${1:-} && "$1" != --* ]]; then
+  if [[ -d "$1" ]]; then source_override="$1"; else channel="$1"; fi
+fi
+
+state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium"
+mkdir -p "$state_dir" "$cache_dir"
+channel_file="$state_dir/package-channel"
+if [[ -z "$channel" && -r "$channel_file" ]]; then
+  channel="$(tr -d '[:space:]' < "$channel_file" 2>/dev/null || true)"
+fi
+[[ -n "$channel" ]] || channel="${VB_PACKAGE_CHANNEL:-release}"
+
+# Serialize updates: one transaction at a time per user state root.
+lock_file="$state_dir/update-packages.lock"
+exec {vb_update_lock}>"$lock_file"
+if ! flock -n "$vb_update_lock"; then
+  die "another package update is already running"
+fi
+trap 'flock -u "$vb_update_lock" 2>/dev/null || true' EXIT
+
+if declare -F vb::all_busy >/dev/null 2>&1; then
+  if detail=$(vb::all_busy); then
+    die "busy application or daemon: ${detail#busy }"
+  fi
+fi
+
+# Resolve the local source tree. VB_PACKAGE_SOURCE is the explicit override
+# used by tests and developers; otherwise the default source cache is
+# fetched from the selected channel.
+source_dir="${VB_PACKAGE_SOURCE:-$source_override}"
+if [[ -z "$source_dir" ]]; then
+  if [[ -n ${VIBRANIUM:-} && -f "$VIBRANIUM/tools/package/build.py" &&
+        "$VIBRANIUM" != /usr/share/vibranium ]]; then
+    source_dir="$VIBRANIUM"
+  else
+    source_dir="$cache_dir/source"
+    if [[ ! -d "$source_dir/.git" ]]; then
+      info "fetching Vibranium source into $source_dir"
+      timeout 120 git clone --quiet "$repo_url" "$source_dir" ||
+        die "could not fetch Vibranium source; system was not changed"
+    else
+      timeout 60 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags ||
+        die "could not fetch Vibranium updates; system was not changed"
+    fi
+    case "$channel" in
+      release)
+        target="$(git -C "$source_dir" for-each-ref --sort=-version:refname \
+          --format='%(refname:short)' --count=1 'refs/tags/*')"
+        [[ -n "$target" ]] || target="origin/master"
+        ;;
+      upstream) target="origin/master" ;;
+      *) target="origin/$channel" ;;
+    esac
+    if ! git -C "$source_dir" rev-parse --verify --quiet "$target" >/dev/null; then
+      die "source channel '$channel' not found; system was not changed"
+    fi
+    git -C "$source_dir" checkout --quiet --detach "$target" ||
+      die "could not check out $target; system was not changed"
+  fi
+fi
+[[ -d "$source_dir" ]] || die "package source tree not found: $source_dir"
+compat="$source_dir/packaging/compatibility.toml"
+[[ -f "$compat" ]] || die "compatibility declaration missing: $compat"
+[[ -f "$source_dir/tools/package/build.py" ]] || die "source tree lacks packaging tools: $source_dir"
+
+info "checking package compatibility"
+python3 "$source_dir/tools/package/compat.py" --file "$compat" --check ||
+  die "system is not compatible with this Vibranium build; run Update system first"
+
+work=""
+cleanup() { if [[ -n "$work" ]]; then rm -rf "$work"; fi; }
+trap 'cleanup; flock -u "$vb_update_lock" 2>/dev/null || true' EXIT
+
+packages="${VB_PACKAGE_PREBUILT_DIR:-}"
+if [[ -z "$packages" ]]; then
+  work="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-update.XXXXXX")"
+  packages="$work/packages"
+  info "building Vibranium packages from $source_dir"
+  if ! python3 "$source_dir/tools/package/build.py" \
+       --root "$source_dir" --out "$packages" --prepare-artifacts; then
+    die "package build failed; system was not changed"
+  fi
+fi
+[[ -d "$packages" ]] || die "package directory missing: $packages"
+mapfile -t built < <(find "$packages" -maxdepth 1 -type f -name '*.pkg.tar.zst' | LC_ALL=C sort)
+(( ${#built[@]} > 0 )) || die "no built packages found; system was not changed"
+
+names=()
+for pkg in "${built[@]}"; do
+  name="$(bsdtar -xOf "$pkg" .PKGINFO 2>/dev/null | sed -n 's/^pkgname = //p' | head -n1 || true)"
+  [[ -n "$name" ]] || die "cannot read package metadata: $pkg"
+  case "$name" in
+    vibranium|vibranium-*) names+=("$name") ;;
+    *) die "refusing to install non-Vibranium package: $name" ;;
+  esac
+done
+required=$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | tr '\n' ' ')
+for configured in vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes vibranium; do
+  found=false
+  for name in "${names[@]}"; do
+    [[ "$name" == "$configured" ]] && found=true
+  done
+  $found || die "package set is incomplete: missing $configured"
+done
+
+# Verify the transaction would only replace Vibranium packages. pacman -Up
+# with --print-format queries the full transaction without touching the DB;
+# a dependency-driven addition/replacement of another package is refused
+# before sudo, naming what needs installing.
+if command -v pacman >/dev/null 2>&1; then
+  check_file="$state_dir/update-transaction.$$"
+  if ! pacman -Up --print-format '%n' "${built[@]}" >"$check_file" 2>/dev/null; then
+    rm -f "$check_file"
+    die "could not compute the package transaction with pacman -Up; system was not changed"
+  fi
+  foreign=()
+  while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    case "$name" in
+      vibranium|vibranium-*) ;;
+      *) foreign+=("$name") ;;
+    esac
+  done < "$check_file"
+  rm -f "$check_file"
+  if (( ${#foreign[@]} > 0 )); then
+    joined=$(printf '%s, ' "${foreign[@]}")
+    joined=${joined%, }
+    die "transaction would touch non-Vibranium package(s): $joined; run Update system or install them first"
+  fi
+fi
+
+info "installing Vibranium packages (one sudo prompt)"
+sudo -v || die "sudo authentication failed; system was not changed"
+sudo -n pacman -U --noconfirm "${built[@]}" || die "pacman transaction failed"
+printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
+mv -f "$state_dir/.package-channel.$$" "$channel_file"
+
+# Post-transaction user-session convergence (decision 0010 §2).
+if [[ -x /usr/bin/vb-update-migrate ]]; then
+  VIBRANIUM="${VIBRANIUM:-/usr/share/vibranium}" \
+    VIBRANIUM_STATE="${VIBRANIUM_STATE:-$state_dir}" \
+    /usr/bin/vb-update-migrate || info "migration failed; see $state_dir/migrations/ and the notification"
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  systemctl --user try-reload-or-restart dbus-broker.service >/dev/null 2>&1 || true
+fi
+# Invalidate old per-user QML caches; the launcher keys new caches by package
+# version/content digest, so only the current key is kept.
+if [[ -d "$cache_dir/qml" ]]; then
+  keep=""
+  if [[ -x /usr/bin/vb-session-launch ]]; then
+    keep="$(/usr/bin/vb-session-launch --print-cache-key 2>/dev/null || true)"
+  elif [[ -f /usr/share/vibranium/qml-cache-key ]]; then
+    keep="$(tr -d '[:space:]' < /usr/share/vibranium/qml-cache-key)"
+  fi
+  find "$cache_dir/qml" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -rf {} + 2>/dev/null || true
+fi
+rm -f "$state_dir/update.available" 2>/dev/null || true
+if command -v vb-cmd-reload >/dev/null 2>&1; then
+  vb-cmd-reload --quiet >/dev/null 2>&1 || true
+fi
+info "Vibranium packages updated"

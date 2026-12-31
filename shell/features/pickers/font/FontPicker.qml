@@ -437,7 +437,7 @@ Singleton {
     const fam = String(family ?? "").trim()
     const sty = String(style ?? "").trim() || "Regular"
     if (fam === "") return "error"
-    Exec.run([Paths.vibraniumHome + "/bin/vb-font-set", fam, sty])
+    Exec.run([Paths.binRoot + "/vb-font-set", fam, sty])
     // Optimistic active flag; the authoritative value is re-read from
     // vb-font-get on the next open.
     root._current = sty === "Regular" ? fam : fam + " " + sty
@@ -476,7 +476,7 @@ Singleton {
 
   function _readCurrent() {
     const proc = currentProcComp.createObject(root, {
-      command: [Paths.vibraniumHome + "/bin/vb-font-get"]
+      command: [Paths.binRoot + "/vb-font-get"]
     })
     proc.running = true
   }

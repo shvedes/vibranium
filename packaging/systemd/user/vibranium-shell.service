@@ -1,0 +1,24 @@
+[Unit]
+Description=Vibranium Shell
+PartOf=graphical-session.target
+BindsTo=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+# Package mode owns the QML/shell roots directly; no vb-native generation
+# drop-in or exit post-hook is used.
+Environment="QS_CONFIG_PATH=/usr/share/vibranium/shell"
+Environment="QML_IMPORT_PATH=/usr/lib/vibranium/qml:/usr/lib/vibranium/qml-host"
+Environment="MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:3000"
+UMask=0077
+ExecStart=/usr/bin/vb-session-launch
+Restart=always
+RestartSec=1s
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Install]
+WantedBy=graphical-session.target
+
+# vim:ft=systemd

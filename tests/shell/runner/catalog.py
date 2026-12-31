@@ -75,8 +75,8 @@ ENV_FORBIDDEN_KEYS = frozenset(_ISOLATION_DROP) | {
     "VB_TEST_RUN_ID", "VB_TARGET_ID", "VB_TEST_TOKEN", "VB_TEST_ROOT",
 }
 ARTIFACT_FIELDS = {
-    "component", "env_var", "entry_env_var", "produces", "make_targets",
-    "make_vars", "description", "output_env",
+    "component", "builder", "env_var", "entry_env_var", "produces",
+    "make_targets", "make_vars", "cmake_targets", "description", "output_env",
 }
 PROFILE_FIELDS = {"description"}
 
@@ -138,11 +138,13 @@ class Target:
 class Artifact:
     name: str
     component: str
+    builder: str = "make"
     env_var: str = ""
     entry_env_var: str = ""
     produces: list = field(default_factory=list)
     make_targets: list = field(default_factory=list)
     make_vars: dict = field(default_factory=dict)
+    cmake_targets: list = field(default_factory=list)
     description: str = ""
     # output_env: {ENV_VAR: "relative/path/under/entry"} for additional
     # declared outputs of the same build (e.g. a unit-test binary built
@@ -207,11 +209,13 @@ def load_catalog(path, repo_root):
         art = Artifact(
             name=aname,
             component=adef.get("component", ""),
+            builder=adef.get("builder") or "make",
             env_var=adef.get("env_var", ""),
             entry_env_var=adef.get("entry_env_var", ""),
             produces=list(adef.get("produces") or []),
             make_targets=list(adef.get("make_targets") or []),
             make_vars={str(k): str(v) for k, v in (adef.get("make_vars") or {}).items()},
+            cmake_targets=list(adef.get("cmake_targets") or []),
             description=adef.get("description", ""),
             output_env={str(k): str(v) for k, v in (adef.get("output_env") or {}).items()},
         )
@@ -236,8 +240,17 @@ def load_catalog(path, repo_root):
                 errors.append(
                     f"artifact {aname!r}: output_env {var!r} names {rel!r}, "
                     "which is not a declared produces output")
+        if art.builder not in ("make", "cmake"):
+            errors.append(f"artifact {aname!r}: unsupported builder {art.builder!r}")
+        elif art.builder == "cmake" and (art.make_targets or art.make_vars):
+            errors.append(f"artifact {aname!r}: make fields are invalid with builder cmake")
+        elif art.builder == "make" and art.cmake_targets:
+            errors.append(f"artifact {aname!r}: cmake_targets is invalid with builder make")
         if not art.component:
             errors.append(f"artifact {aname!r}: missing component")
+        elif art.builder == "cmake":
+            if not os.path.isfile(os.path.join(repo_root, art.component, "CMakeLists.txt")):
+                errors.append(f"artifact {aname!r}: no CMakeLists.txt under {art.component!r}")
         elif not os.path.isfile(os.path.join(repo_root, art.component, "Makefile")):
             errors.append(f"artifact {aname!r}: no Makefile under {art.component!r}")
 

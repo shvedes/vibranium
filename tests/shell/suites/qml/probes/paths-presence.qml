@@ -118,6 +118,12 @@ Item {
     ticker.running = false
     kv("probe.steps.planned", probe.steps.length)
     kv("probe.steps.ran", probe.ran)
+    // Read at the end, after every FilePresence step has tracked and
+    // released its paths: the binding-loop leak only grows the catalog
+    // observer count on later track/release cycles, so an early read
+    // (in pathDerivation) would still show 1 with the bug present.
+    const shareDiag = Paths.shareCatalogPath !== "" ? FilePresence.diagnostics()[Paths.shareCatalogPath] : null
+    kv("derive.shareCatalog.observers", shareDiag ? String(shareDiag.observers) : "-1")
     console.log("##DONE##")
   }
 
@@ -177,6 +183,7 @@ Item {
   readonly property var roots: ({
     home: Paths.home,
     vibraniumHome: Paths.vibraniumHome,
+    binRoot: Paths.binRoot,
     xdgConfigHome: Paths.xdgConfigHome,
     xdgCacheHome: Paths.xdgCacheHome,
     vibraniumCache: Paths.vibraniumCache,
@@ -330,6 +337,21 @@ Item {
     kv("derive.settingsCatalogPath.under", under(Paths.vibraniumHome, Paths.settingsCatalogPath))
     kv("derive.settingsCatalogPath.suffix", Paths.settingsCatalogPath === Paths.vibraniumHome + "/shell/common/settings/catalog.jsonc")
     kv("derive.settingsCatalogPath.equalsBundle", Paths.settingsCatalogPath === Paths.settingsBundlePath)
+    // The probe mirror is not a <generation>/shell config root, so the
+    // generation derivation stays empty and the catalog resolves from
+    // the checkout (vibraniumHome) tree in both launches.
+    kv("derive.generationRoot.emptyInMirror", Paths.generationRoot === "")
+    kv("derive.shareRoot.emptyInMirror", Paths.shareRoot === "")
+    // Staged-generation launch: QS_CONFIG_PATH=<gen>/shell with a share
+    // catalog present. The catalog observer count is the leak pin:
+    // track() must be called exactly once (from onCompleted), so any
+    // binding re-evaluation would show up here as observers > 1.
+    kv("derive.generationRoot.staged", Paths.generationRoot !== "" && Paths.shareRoot === Paths.generationRoot + "/share/vibranium")
+    kv("derive.settingsCatalogPath.underShareOrCheckout", Paths.shareCatalogPath !== "" ? Paths.settingsCatalogPath.indexOf(Paths.shareRoot + "/") === 0 : Paths.settingsCatalogPath.indexOf("/shell/common/settings/") > 0)
+    // derive.shareCatalog.observers is emitted by finish(): only the
+    // end-of-run count catches the track-in-binding leak.
+
+    kv("derive.binRoot.envOrFallback", Paths.binRoot === Paths.vibraniumHome + "/bin" || Paths.binRoot === String(Quickshell.env("VIBRANIUM_PATH") ?? "").replace(/\/+$/, ""))
 
     kv("derive.runtimeEnvFile.under", under(Paths.vibraniumRuntime, Paths.runtimeEnvFile))
     kv("derive.runtimeEnvFile.suffix", Paths.runtimeEnvFile === Paths.vibraniumRuntime + "/settings.env")
