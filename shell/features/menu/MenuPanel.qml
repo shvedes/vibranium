@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 // qmllint disable signal-handler-parameters
 import QtQuick
-import QtQuick as QQ
 import Quickshell
 import qs.common
 import qs.features.clipboard
@@ -621,252 +620,58 @@ Rectangle {
     else panel._latchedListH = fit
   }
 
-  // --- row-set delivery policy ---
-  //
-  // "Do these rows glide, and is this a wholesale rebuild" is ONE
-  // question with two answers, asked here and nowhere else. A call site
-  // states only what it knows - why the row set is being recomposed - and
-  // this function adds the input only the panel can see, so no call site
-  // can be silently overruled.
-  //
-  // Intents:
-  //
-  // "rebuild" - the row set is being replaced wholesale for a reason
-  // that is not a row appearing or disappearing: page navigation, a
-  // new bundle, search teardown, the open-time reconcile, a startup
-  // preload. Wholesale install, no row motion.
-  // "reveal" - rows were gained or lost in place while the user is
-  // looking: a showIf commit, a guard verdict, the "/" filter, a
-  // search keystroke, a column re-weave. Keyed incremental install,
-  // with the add/remove transitions running unless the projection is
-  // a ranked search (see rowSyncPlan).
-  //
-  // Any other intent is a rebuild. An unrecognised intent is the safe
-  // reading, never an accidental glide.
-  //
-  // A wholesale install CANNOT glide, and that is a property of the
-  // mechanism rather than a policy preference. The whole new set arrives
-  // through one model write, so a wholesale row set is a clear and a
-  // refill: the rows that leave have nothing left to animate them out,
-  // and the ones that arrive have no gap that reads as "a row appeared
-  // here". What a caller could ask for instead is the whole new set
-  // fading in over an empty list, which is the clear-and-refill the bulk
-  // path exists to perform, in slow motion, underneath a
-  // beginSwap/endSwap window that assumes a masked refill.
-  //
-  // What silences it is the gate and not the write: syncAnimated is false
-  // for every wholesale plan, and it is exactly what List.rowMotion and
-  // GridList.syncAnimated read, so no add, remove or displaced transition
-  // runs. The plan therefore never answers yes to both, and a caller that
-  // wants a rebuild says "rebuild" and never asks for motion, so there is
-  // no second answer sitting there ignored.
-  function rowSyncPlan(intent, rowCount, modeRestore) {
-    // Named here rather than folded into one boolean expression: a
-    // projection wider than the visible list is the state that makes an
-    // incremental install impossible rather than merely undesirable. The
-    // row set and the installed array are in step by construction - nothing
-    // outside this panel writes the model - so an incremental install is
-    // refused here because the projection is too wide to show, not because
-    // the model is behind.
-    const srcPage = panel.installedPage
-    return MenuLayout.rowSyncPlan({
-      intent: intent,
-      rowCount: rowCount,
-      searching: panel.searching,
-      scopedActive: Menu.scopedActive,
-      modeRestore: modeRestore === true,
-      sourceCount: !!srcPage && Array.isArray(srcPage.items) ? srcPage.items.length : 0,
-      fullRows: Ui.listFullRows,
-      animationsEnabled: MotionPolicy.enabled
-    })
+  // Row-set delivery lives in MenuPanelRowSync and MenuPanelRowInstall;
+  // the panel owns all row state and keeps the same function names as thin
+  // forwarders so external callers and probes are unchanged.
+  MenuPanelRowSync {
+    id: rowSync
+
+    panel: panel
+    list: list
+    grid: grid
+    metrics: metrics
+    rowInstall: rowInstall
   }
+
+  MenuPanelRowInstall {
+    id: rowInstall
+
+    panel: panel
+    list: list
+    listBox: listBox
+    grid: grid
+    searchField: searchField
+    widthAnim: widthAnim
+    rowSync: rowSync
+  }
+
+  function rowSyncPlan(intent, rowCount, modeRestore) { return rowSync.rowSyncPlan(intent, rowCount, modeRestore) }
+  function recomputeRows(intent, sameTurn, modeRestore) { return rowSync.recomputeRows(intent, sameTurn, modeRestore) }
+  function _anyRowOpen(rows) { return rowSync._anyRowOpen(rows) }
+  function _restFitReady() { return rowSync._restFitReady() }
+  function _anyRowMoving() { return rowSync._anyRowMoving() }
+  function _fitModelFromPending() { return rowSync._fitModelFromPending() }
+  function _tryFit() { return rowSync._tryFit() }
+  function queueFit(fromH) { return rowSync.queueFit(fromH) }
+  function fitFromModel() { return rowSync.fitFromModel() }
+  function keySeq(rows) { return rowSync.keySeq(rows) }
+  function keyedRows(candidate) { return rowSync.keyedRows(candidate) }
+  function cursorIndexAfter(fromIndex, next) { return rowSync.cursorIndexAfter(fromIndex, next) }
+  function _writeRecords(records, keepRow) { return rowSync._writeRecords(records, keepRow) }
+  function _quiesceLoad() { return rowSync._quiesceLoad() }
+  function _quiesceStore(state) { return rowSync._quiesceStore(state) }
+  function _quiesceDisarm() { return rowSync._quiesceDisarm() }
+  function _quiesceArm() { return rowSync._quiesceArm() }
+  function _quiesceReady() { return rowSync._quiesceReady() }
+  function _releaseSwap() { return rowSync._releaseSwap() }
+  function _sameRecords(records) { return rowSync._sameRecords(records) }
+  function _invalidatePendingRows() { return rowSync._invalidatePendingRows() }
+  function _clearCursorForSwap(records) { return rowSync._clearCursorForSwap(records) }
+  function _cursorSurvives(records) { return rowSync._cursorSurvives(records) }
 
   // Diagnostic: the plan the most recent install was resolved with. Not
   // read by any binding, so publishing it costs the install nothing.
   property var _lastSyncPlan: null
-
-  function recomputeRows(intent, sameTurn, modeRestore) {
-    // Nothing to render while closed - and skipping keeps killswitch
-    // closes free of four-digit row churn. Reopening re-triggers
-    // through the stack/query/bundle connections.
-    if (!Menu.open) return
-    // Degenerate-geometry guard: before the window's configure lands,
-    // grid math runs with junk column counts and would weave a throwaway
-    // model (plus a full delegate rebuild when real geometry arrives).
-    // onGridColsChanged re-triggers recomposition once width settles;
-    // minimum card widths keep cols > 1 in every legitimate layout.
-    if (panel.gridMode && panel.gridCols <= 1 && !panel.searching) return
-    // The page record these rows belong to, read from the FRAME rather than from
-    // Menu.page (a binding over pageId, still the outgoing page inside a change
-    // handler - the same reason the branch below reads the id fresh). Published
-    // as the panel's layout page here, so the width pass and the row-sync plan
-    // read the page this row set belongs to instead of asking a singleton
-    // mid-transition.
-    panel.installedPageId = Menu.frame ? Menu.frame.id : ""
-    panel.installedPage = panel.installedPageId !== "" ? Menu.pageById(panel.installedPageId) : null
-    let candidate
-    if (panel.searching) {
-      // Sectioning (bucket per owning page, separators opening each group)
-      // is a pure transform - it
-      // lives in MenuLib next to search/buildIndex.
-      //
-      // The resolver is Menu.pageById, not a bundle-only map: an indexed
-      // picker registers its rows under a dynamic page id (Menu.indexExternal
-      // via injectPage), and pageById spans bundle, dynamic and option pages.
-      // A bundle-only map left every such hit unresolvable, which cost the row
-      // its uid as well as its type and call, and keyedRows refuses an install
-      // on the first unkeyable row - so one font family or keybinding anywhere
-      // in the hit set suppressed the whole result, and a query with real
-      // matches read as a dead search bar.
-      // The query rides along so a row that names a section the user typed
-      // (the Blur link, under "blur") can lead the list instead of being
-      // filed under the page it lives on, after the rows it opens.
-      candidate = MenuLib.groupSearchResults(Menu.results, Menu.pageById, Menu.isVisible, Menu.query)
-    } else if (panel.scopedSearching) {
-      // "/" quick-filter stays on this page, but a nested match now renders
-      // as a flat top-level result row - the same visual language as global
-      // search - carrying the group chain its landing walks to open the real
-      // nesting. A row that matched in its own right keeps its subtree.
-      candidate = MenuLib.scopedResultRows(
-        panel.installedPage, Menu.scopedQuery)
-      if (!panel.searching && panel.gridMode)
-        candidate = panel.composeGridRows(candidate)
-    } else {
-      // Read the target page FRESH: panel.currentPageId (a cached var
-      // binding) hands back the PREVIOUS page inside change handlers,
-      // which would latch restore-protection onto the wrong page and let
-      // mid-swap cursor churn pollute the destination's saved state.
-      const pg = panel.installedPage
-      const src = pg ? pg.items : []
-      // isListed, not isVisible: a blocked row keeps its slot and is drawn
-      // under a mute box, so the row set only changes when the page itself is
-      // rebuilt.
-      candidate = src.filter(item => Menu.isListed(item))
-      // Only grid pages weave section headers and row-fill spacers into the
-      // flat slot list. Running this on a list page padded every labelled
-      // separator out to the grid column count, so plain menus grew blank
-      // spacer rows that the cursor could land on. Search results stay flat.
-      if (!panel.searching && panel.gridMode)
-        candidate = panel.composeGridRows(candidate)
-    }
-
-    // Giant unranked pages install the head window only: the viewport shows
-    // a dozen rows and typing narrows the rest, so installing thousands is
-    // open-time model churn for rows no delegate shows. The cap matches
-    // listFullRows, which keeps the installed set in the wall regime (a
-    // smaller cap would fully instantiate every installed delegate
-    // instead). Ranked global results stay whole and grid pages keep their
-    // chrome; small pages never reach this branch. The hint rides the same
-    // bare separator shape groupSearchResults weaves into result sets.
-    if (!panel.searching && !panel.gridMode && candidate.length > Ui.listFullRows) {
-      const total = candidate.length
-      candidate = candidate.slice(0, Ui.listFullRows)
-      candidate.push({
-        type: "separator",
-        uid: "sep:cap-hint",
-        label: (total - Ui.listFullRows) + " more - keep typing to narrow"
-      })
-    }
-
-    const records = panel.keyedRows(candidate)
-    if (records === null) {
-      panel._invalidatePendingRows()
-      return
-    }
-
-    const plan = panel.rowSyncPlan(intent, records.length, modeRestore)
-    const prev = panel.rowsModel
-    if (prev.length === candidate.length) {
-      let same = true
-      for (let i = 0; i < candidate.length; i++) {
-        if (prev[i] !== candidate[i]) {
-          same = false
-          break
-        }
-      }
-      // A rebuild is unconditional: it exists because the MODEL is out of
-      // step with the row set, and a candidate that compares equal says
-      // nothing about that. A reveal is a delta, so an equal candidate
-      // means there is nothing to reveal.
-      if (same && !plan.wholesale) return
-    }
-
-    // Publish the row set before the install. A search projection installs
-    // synchronously now, and its head seat resolves selectable rows against
-    // rowsModel; publishing after the install left the seat scanning the
-    // outgoing set, which parked the cursor on the incoming set's leading
-    // separator. The equality check above still compares against the outgoing
-    // set, captured in `prev`.
-    const fromH = panel._currentListH()
-    panel.rowsModel = candidate
-    if (!panel.syncRowsList(candidate, plan, records, sameTurn)) return
-    panel.projectRows(candidate)
-    // A close latch belongs to a row this model still lists. `candidate` is
-    // the authoritative "what the model will show", so the reconcile needs
-    // no view timing: keyed sync destroys a delegate exactly when its key
-    // leaves, so anything pruned here has no delegate left to report.
-    Menu.pruneSlotCloses(candidate)
-    // Width first: a grid fit reads gridGeometry, which now uses widthTarget,
-    // so the target must already describe THIS page's row set when the fit
-    // resolves - otherwise the first frame is sized from the old page's width.
-    metrics.recalcWidth()
-    // Capture the visible size before publishing the new projection. A filter
-    // that drops rows otherwise makes _currentListH read the NEW model by the
-    // time the fit arms, so the tween sees zero distance and snaps the card.
-    panel.queueFit(fromH)
-  }
-
-  // Whether this install can be sized from the MODEL: nothing open, closing,
-  // moving or swapping anywhere, so every row rests at RowGeometry's height
-  // and no delegate has to be read. The measured path exists to absorb an
-  // open slot's live geometry; without one it defers two event-loop turns and
-  // retries for a number the model already knows exactly. A ranked search
-  // projection is the shape this matters most for: it never renders a slot,
-  // and it re-installs on every keystroke.
-  // Whether any installed row is open, closing or holding its description.
-  // The resting-fit shortcut and the retry probe both have to answer this,
-  // and they have to answer it the same way: a row one of them counts as
-  // resting and the other does not is a card sized from a delegate the other
-  // is still waiting for. Model-level, so it covers rows no delegate shows.
-  function _anyRowOpen(rows) {
-    const pool = Array.isArray(rows) ? rows : []
-    for (let i = 0; i < pool.length; i++) {
-      const it = pool[i]
-      if (it && (Menu.isExpanded(it) || Menu.infoOpen(it) || Menu.isSlotClosing(it)))
-        return true
-    }
-    return false
-  }
-
-  function _restFitReady() {
-    if (panel.expansionNeedH > 0) return false
-    if (Menu.slotClosing || panel._rowsMoving || list.inSwap) return false
-    if (panel._anyRowOpen(panel.rowsModel)) return false
-    if (panel._anyRowMoving()) return false
-    return true
-  }
-
-  // Whether any live row delegate is still opening, closing or moving its
-  // slot. Those fields live on the delegates only, so the model cannot answer
-  // this and the resting-fit shortcut and the retry probe must ask the same
-  // question.
-  function _anyRowMoving() {
-    const kids = list.contentItem ? list.contentItem.children : []
-    for (let i = 0; i < kids.length; i++) {
-      const d = kids[i]
-      if (!(d instanceof Entry)) continue
-      if (d.slotMotionMs > 0 || d.descSlotH > 0 || d.expandSlotH > 0) return true
-    }
-    return false
-  }
-
-  // The model height is final: publish it without waiting for delegates.
-  // The latch is left to _resolveFit, which arms the height before publishing
-  // it; a write here would invalidate the region binding a turn early.
-  function _fitModelFromPending() {
-    panel._fitPending = false
-    panel._resolveFit(-1, panel._fitGen, panel._fitTransGen)
-  }
 
   // A pending fit can commit a measurement only once every motion that would
   // move a delegate has stopped and the view can actually measure. Those are
@@ -883,92 +688,6 @@ Rectangle {
     && panel.availListH > 0 && list.width > 0 && list.height > 0
 
   on_FitSettledChanged: if (panel._fitSettled) panel._tryFit()
-
-  function _tryFit() {
-    if (!panel._fitPending || !panel._fitSettled) return
-    const rows = panel.rowsModel || []
-    if (panel.gridMode || rows.length === 0 || panel._rowsMoving
-      || !panel._anyRowOpen(rows)) {
-      // The resting height cannot be measured yet, but the card does not
-      // have to wait for the slide to finish before following it: the model
-      // knows how tall the row set is and reads no delegate geometry.
-      panel._fitModelFromPending()
-      return
-    }
-    const fit = list.fitHeight(panel.availListH, Math.min(10, rows.length))
-    // A fit that cannot be measured sizes the card from the model (see
-    // _resolveFit). A later edge that makes the delegates measurable queues
-    // a new fit and corrects it; nothing waits on a budget here.
-    if (fit < 0) {
-      panel._fitModelFromPending()
-      return
-    }
-    panel._fitPending = false
-    panel._resolveFit(fit, panel._fitGen, panel._fitTransGen)
-  }
-
-  function queueFit(fromH) {
-    const rows = panel.rowsModel || []
-    // A summon installs its grid rows a turn after the open edge. Fitting the
-    // empty set first drops the card to chrome height for one frame; the
-    // install's own fit immediately below is the one that matters.
-    if (panel.gridMode && rows.length === 0 && !panel.shown) return
-    if (panel._fitPending) {
-      panel._tryFit()
-      return
-    }
-    panel._fitFromH = fromH !== undefined ? fromH : -1
-    const fitGen = ++panel._fitGen
-    panel._fitTransGen = panel._transitionGen
-    if (panel.gridMode || rows.length === 0) {
-      panel._fitPending = false
-      panel._resolveFit(-1, fitGen, panel._fitTransGen)
-      return
-    }
-    // Without motion the measured fit cannot be absorbed, so it is not run:
-    // its two event-loop turns would each be a real frame and the card would
-    // show the row build before snapping to the measurement. The model height
-    // is a measurement of its own (rowRestHeight drives real Text probes), so
-    // it is final here.
-    if (!MotionPolicy.enabled) {
-      panel._fitPending = false
-      panel._resolveFit(
-        panel.snappedListH(panel.availListH, Math.min(10, rows.length)),
-        fitGen, panel._fitTransGen)
-      return
-    }
-    // A fit queued while a slot is open cannot reach _fitSettled: the slot
-    // keeps expansionNeedH above zero until it closes, which is exactly the
-    // state a result landing or a mode restore installs into. The model's
-    // resting height is final and the slot's growth is carried by the region,
-    // so commit from the model now instead of leaving a fit pending forever.
-    if (panel._restFitReady() || (!panel._transitionActive && panel._anyRowOpen(rows))) {
-      panel._fitModelFromPending()
-      return
-    }
-    panel._fitPending = true
-    panel._tryFit()
-  }
-
-  // The rows' own height, with no delegate read. Final - not an estimate - for
-  // a card too young to have anything open on it, and that is the whole
-  // condition queueFit's measurement turns wait on, so a caller that knows it
-  // holds can commit the height now instead of three frames from now.
-  function fitFromModel() {
-    panel._fitGen++
-    panel._fitPending = false
-    panel._resolveFit(-1, panel._fitGen, panel._transitionGen)
-  }
-
-  Connections {
-    target: list
-
-    // A failed measurement can recover on an edge that leaves _fitSettled
-    // true (a delegate finally lays out, a count heals, a swap releases).
-    function onCountChanged() { panel._tryFit() }
-    function onContentHeightChanged() { panel._tryFit() }
-    function on_InSwapChanged() { panel._tryFit() }
-  }
 
   // The one thing the add/remove transitions read (see the transition
   // block on `list` and, for grid pages, on GridList). Published from the
@@ -1059,146 +778,6 @@ Rectangle {
   // "hdr:" + label; a NUL in one would make two different row sets share a
   // sequence, which costs a missed reconcile and a table that re-learns -
   // never a wrong install.
-  function keySeq(rows) {
-    // Memoized on the array identity -> one fold per distinct instance.
-    if (rows === panel._keySeqSrc) return panel._keySeqVal
-    const seq = MenuLib.rowKeySeq(rows)
-    panel._keySeqSrc = rows
-    panel._keySeqVal = seq
-    return seq
-  }
-
-  // The row set this panel's own guard accepts, and the records the views
-  // show. The guard keeps the keyed-model validate vocabulary: four rows
-  // in, four rows out is not an install the height table can absorb when
-  // two share one identity (List refuses both, prunes both, raises an
-  // identityError nobody reports), so the codes name the refusals this
-  // panel can still make. What the array took away is the report on
-  // everything else: nothing names a plan that could not be applied, a
-  // payload that is not an object, or a state the model drifted into,
-  // because a single array assignment it cannot be asked to violate has no
-  // such states.
-  //
-  // Why the refusal has to stay: two live rows on one identity is the one
-  // failure List.qml cannot absorb. It refuses to measure either of them,
-  // prunes both from the table and raises identityError - and that
-  // property is reported by nobody, by design (List.identityError), so a
-  // duplicate that reached the model would degrade the height table with
-  // nothing anywhere saying why. Measured: three rows in, three out, both
-  // duplicates rendered, identityError "duplicate_identity", the table
-  // left holding only the row that had the identity to itself.
-  //
-  // The array is fresh, holding the caller's own row objects. A fresh
-  // array is what makes an install observable at all: assigning the array
-  // the model already holds would not notify, and a rebuild whose candidate
-  // is element-wise identical to the row set already installed - the same
-  // objects, the same order, which recomputeRows installs rather than
-  // dropping - is exactly that case.
-  function keyedRows(candidate) {
-    const guarded = MenuLib.rowSetGuard(candidate)
-    return guarded.rows
-  }
-
-  // The array assignment is the model's single write: the views read
-  // panel._records directly, so there is no result to inspect and no second
-  // verb to fall back from: the write lands, or the array handed to it was
-  // not one - and keyedRows above has already answered the only question
-  // this panel's rows can get wrong.
-  //
-  // `keepRow` says whether the cursor should stay on the ROW it was on
-  // across the write. The view is the only thing that knows a row by
-  // identity and the only thing that knows a change is coming, so it is
-  // the one that can put the cursor back - but only a caller that wants
-  // the cursor to stay may ask for it. A caller that seats the cursor
-  // itself (the search projections, which seat the head of the new order)
-  // must not: the keep answers a model change by restoring the row the
-  // cursor was on, and a projection that keeps that row at the same index
-  // moves no index at all, so the keep would outlive the change it was
-  // armed for - holding the bar at a width the card has already left, and
-  // swallowing the first cursor move the user makes afterwards.
-  // Where the cursor belongs in `next`, given where it was in the CURRENT row
-  // set (panel._records). The row is named by its uid in the payload this panel
-  // owns, never by asking the view: the view still holds the row set being
-  // replaced, so an identity lookup through it answers with the row that
-  // inherited the old index - in a menu, a separator. When that row is gone (a
-  // Delete on the row under the cursor) the answer is the nearest row that can
-  // hold a cursor: forward from the old index, else backward, so the cursor
-  // never parks on a separator or on the Add row. rowsModel already holds the
-  // set that is landing, which is what the selectable test must answer for.
-  // -1 means there is no row to put it on.
-  function cursorIndexAfter(fromIndex, next) {
-    return MenuRows.cursorIndexAfter(panel._records, fromIndex, next,
-      (i) => panel.isSelectableIndex(i))
-  }
-
-  function _writeRecords(records, keepRow) {
-    // A cleared search restores the row saved at entry, not the result row
-    // the cursor is on now. Arm that row by identity at the model's single
-    // write site, so both install shapes (keyed and wholesale) hand the same
-    // target to the view before it replaces the row set. The view restores
-    // it from the page rows it is adopting: no seat against the outgoing
-    // one-row projection, and no second correction once the page lands.
-    const armSavedRow = !panel.searching && !panel.scopedSearching && !panel.gridMode
-      && !panel._searchClearByResult && panel._searchReturnIdx >= 0
-      && panel._searchReturnUid !== ""
-      && panel._searchReturnPage === (Menu.frame ? Menu.frame.id : "")
-    if (armSavedRow)
-      list.keepRow(panel._searchReturnUid, panel._searchReturnY, panel._modelListH())
-    // An install that changes the row COUNT is a live row edit, not a
-    // re-order: a row was added or removed under the cursor while the cursor
-    // stayed on the row the user was looking at. Two answers follow, and this
-    // is the only place that holds the row set the view is leaving AND the one
-    // it is about to read.
-    //
-    // 1. The cursor's ROW keeps its place at a new index, resolved in the
-    // payload: a lookup in the view answers with whatever row inherited the
-    // old index (in a menu, a separator), because the view still holds the
-    // previous row set. reseatAfter applies the index once the count has
-    // moved (see List.onCountChanged).
-    // 2. The bar is put where the row is in the same frame instead of gliding
-    // across the gap the edit opened - a glide from the row's old y to its
-    // new one is a bar covering the bottom of the row above and the top of
-    // the row below. Re-orders (equal counts) keep the ordinary glide.
-    const countEdit = panel._records !== null && panel._records.length !== records.length
-    // A projection seats its own head (see _installRows and seatFilteredHead),
-    // so it must not arm the identity restore: the arm is consumed by the
-    // count change the head seat races, and applying it afterwards puts the
-    // cursor back on the row it held before the query at whatever index that
-    // row now has - the last row of a narrowed projection, not the head.
-    if (countEdit && keepRow !== false) {
-      list.snapHighlight()
-      list.reseatAfter(panel.cursorIndexAfter(list.currentIndex, records))
-    }
-    // The model is about to change, and a model change moves the cursor off
-    // the row it was on. The view puts it back on that row - the view is the
-    // only thing that knows a row by identity, and this is the only thing
-    // that knows a change is coming. A count edit is the exception: the
-    // destination above already names the row, and arming the identity
-    // restore as well would spend the arm on the stale lookup this avoids.
-    if (keepRow !== false && !countEdit) list.keepCursor()
-    else if (keepRow !== false) list.pinHighlight()
-    panel._records = records
-    // The saved-row target is resolved against the row set the view is
-    // adopting. Apply that set in this turn so the first frame after the
-    // erase already carries the target row instead of the empty projection.
-    if (armSavedRow) {
-      list.forceLayout()
-      list.restoreKeptRow()
-    }
-    // A model replacement ends user-motion provenance: any cursor move
-    // after this point is the view adjusting, not the user asking, until
-    // the next seat. Without this, a native adjustment landing on some
-    // row would be persisted by track as a remembered seat.
-    list.noteModelWrite()
-    // The identity epoch, advanced here and nowhere else: this is the
-    // model's one write, so it is the only place a new key sequence can
-    // appear.
-    const seq = panel.keySeq(records)
-    if (seq !== panel._lastSeq) {
-      panel._lastSeq = seq
-      panel._epoch++
-    }
-  }
 
   // Quiesce handshake for motionless installs. Back-to-back array
   // assignments while the view is still applying the previous one would
@@ -1217,422 +796,12 @@ Rectangle {
   // The four gate values the rules read, and the write that puts a decided
   // state back. MenuQuiesce owns what they become; these properties are the
   // reactive half.
-  function _quiesceLoad() {
-    return {
-      armed: panel._quiesceArmed,
-      events: panel._quiesceEvents,
-      seen: panel._quiesceSeen,
-      armedAt: panel._quiesceArmedAt
-    }
-  }
-
-  function _quiesceStore(state) {
-    panel._quiesceArmed = state.armed
-    panel._quiesceEvents = state.events
-    panel._quiesceSeen = state.seen
-    panel._quiesceArmedAt = state.armedAt
-  }
-
-  function _quiesceDisarm() {
-    panel._quiesceStore(MenuQuiesce.idle())
-  }
-
-  function _quiesceArm() {
-    panel._quiesceStore(MenuQuiesce.armed(Date.now()))
-  }
-
-  // True when a motionless install may write: nothing outstanding, the
-  // outstanding write quiesced (no new structural churn since the last
-  // check), or the wait ran out. Callers re-queue through the normal
-  // coalescing when held, so the latest wins and nothing freezes.
-  function _quiesceReady() {
-    const verdict = MenuQuiesce.check(panel._quiesceLoad(), Date.now(),
-      panel._quiesceWaitMs)
-    panel._quiesceStore(verdict.state)
-    return verdict.ready
-  }
-
-  Connections {
-    target: list.contentItem
-    function onChildrenChanged() {
-      if (panel._quiesceArmed)
-        panel._quiesceStore(MenuQuiesce.note(panel._quiesceLoad()))
-    }
-  }
-
-  function _releaseSwap() {
-    if (panel._swapping) {
-      panel._swapGen++
-      list.endSwap()
-      panel._swapping = false
-    }
-    panel._swapPendingGen = -1
-  }
-
-  // True when the candidate holds the very same row objects, in order, as
-  // the installed model. Same uids alone are not enough to skip: a fresh
-  // container rebuild mints new objects (payloads refreshed), and only the
-  // model write hands those to the delegates. Same references mean there
-  // is literally nothing to publish - and reassigning the array anyway
-  // resets the native view, whose cursor adjustment paints one wrong frame
-  // (the Help tail) with the highlight gliding there and back.
-  function _sameRecords(records) {
-    return MenuRows.sameRecords(panel._records, records)
-  }
-
-  function _invalidatePendingRows() {
-    panel._pendingGen++
-    panel._pendingCandidate = null
-    panel._pendingPlan = null
-    panel._releaseSwap()
-  }
-
-  // Clear the cursor ahead of a model write while a summon is settling.
-  // Whatever the view holds - a stale tail index, a rebind-seated head, a
-  // native clamp - is gone a turn later, and the index diff carries
-  // whatever is under the cursor across the swap (clamping a stale row to
-  // the new tail: the Help-first frame). A cleared cursor survives the
-  // diff untouched, so every frame until the landing seat is empty rather
-  // than wrong. Outside a summon this is a no-op by contract: callers only
-  // invoke it on the install paths below while _summonSeat is armed.
-  function _clearCursorForSwap(records) {
-    // A search exit replaces the hit projection with the page and restores
-    // the row saved at entry. The hit's index names nothing in the outgoing
-    // projection once the page is armed, and the view would paint it under
-    // the bar until the page rows land. Clear it for the swap, exactly as a
-    // summon does: an empty frame until the saved row is restored is the
-    // correct answer, and the identity target fills it on the model edge.
-    const savedReturn = !panel.gridMode && panel._searchReturnPending
-      && !panel._searchClearByResult && panel._searchReturnUid !== ""
-      && panel._searchReturnPage === (Menu.frame ? Menu.frame.id : "")
-    if (!panel._summonSeat && !savedReturn) return
-    if (panel.gridMode) {
-      if (grid.currentIndex !== -1) grid.currentIndex = -1
-      return
-    }
-    // A cursor whose ROW the incoming set still lists crosses the write
-    // instead of being cleared for it: _writeRecords arms the identity
-    // restore (hence keepCursor/PinHighlight), the bar holds the row's
-    // geometry, and the landing seat finds the cursor already where it was.
-    // Clearing it in this case made the first open of a page drop its
-    // selection bar - and the row under it - for one frame every time:
-    // the install cleared a cursor it then put back on the very same row.
-    if (panel._summonSeat && panel._cursorSurvives(records)) return
-    list.releaseHighlightHold()
-    if (list.currentIndex !== -1) list.seat(-1, "land", true)
-  }
-
-  // Whether the row under the cursor is still in `records`. Looked up by uid
-  // in the payload, never in the view: the view has not adopted the new set
-  // yet, so a lookup there answers with whatever row inherited the index.
-  function _cursorSurvives(records) {
-    return MenuRows.cursorSurvives(panel._records, list.currentIndex, records)
-  }
-
-  function _installRows(records, plan, generation, sameTurn) {
-    if (generation !== panel._pendingGen) return
-    // Motionless installs wait for the previous motionless write to land
-    // (see _quiesceReady); motion installs proceed as before. Held payloads
-    // re-queue through the normal coalescing, so the latest wins.
-    // A same-turn page install is one wholesale replacement with its own swap
-    // window; holding it for the previous motionless write is what leaves the
-    // outgoing page's rows painted in the new box on back navigation.
-    if (!plan.glide && sameTurn !== true && !panel._quiesceReady()) {
-      panel._queueRows(records, plan, true)
-      return
-    }
-    panel._releaseSwap()
-    // The plan answers row motion for the whole install; a wholesale one
-    // has already answered no, so publishing it here needs no second test.
-    panel.syncAnimated = plan.glide
-    // A seat a navigation already owns: the push armed it and its landing
-    // seat is the only answer for this row set. It is read before the write,
-    // because a row set arriving under it must not put the cursor anywhere of
-    // its own (see both branches below).
-    const navSeat = Menu.pendingSel >= 0
-
-    if (!plan.wholesale) {
-      panel._clearCursorForSwap(records)
-      // A projection is a new row set, not a delta: the view goes to the
-      // head before the write, so the model change has no old offset to
-      // anchor to. Anchoring while scrolled is what leaves an origin gap
-      // (originY) above row 0 - the empty space a re-ranked search opens
-      // over, with the head row pushed down by the offset it remembered.
-      // Both projections seat the head on every keystroke. A filter is a trim,
-      // so the cursor stays on the top result while the rows under it shrink
-      // away - the conventional filter behavior. The row held at arm time is
-      // remembered separately (see _scopedReturn*) and given back on clear.
-      if (panel.searching || panel.scopedSearching) panel.seatFilteredHead()
-      if (!panel._sameRecords(records)) {
-        panel._writeRecords(records,
-          !navSeat && !panel.searching && !panel.scopedSearching
-          && !panel._searchReturnPending)
-        if (plan.glide) panel._quiesceDisarm()
-        else panel._quiesceArm()
-      }
-      if (generation !== panel._pendingGen) return
-      // A re-ranked projection has no cursor worth keeping: the write holds
-      // the current ITEM and only shifts its index, so a cursor parked on a
-      // hit that survived the re-rank followed it down the ranking - often
-      // past the fold, leaving the selection bar nowhere near the row the
-      // user just typed. Both projections seat the head here, where the new
-      // order is already installed.
-      if (panel.searching || panel.scopedSearching) panel.seatFilteredHead()
-      // A launch still settling. The launch wants the head of the row set as
-      // it stands, and the head is what a re-seat names - a dead link coming
-      // back or a guard verdict landing above the head leaves the highlight
-      // one row too low with nothing left to correct it, so the wholesale
-      // path already re-asserts, and the summons that break are exactly the
-      // ones whose last install is this one. Deferred, because the view
-      // applies the array swap after this returns.
-      else if (panel._summonSeat) Idle.run(() => panel._reseatFrameSel(), 2)
-      // A page change whose rebuild was superseded by an in-place install -
-      // the push is queued, and the page's own owner recomposes behind it
-      // (the font page's current-font read). The wholesale path would have
-      // consumed the navigation seat; this one landed instead, so it does.
-      // Deferred for the same reason as the re-seat above.
-      else if (navSeat) Idle.run(() => panel.applyFrameState(), 2)
-      // A reveal with no launch in it: a showIf verdict, a guard verdict, a
-      // "/" filter. The row set moved under the cursor, and the cursor goes
-      // with the row it was on: the row that appeared or disappeared above
-      // it must not move it, and the row it was on must not be lost. The
-      // view owns that - a replaced model takes the cursor with it, and
-      // List gives the row back by identity.
-      panel.queueFit()
-      return
-    }
-
-    // The same answer as the incremental path above: park the view at the
-    // head before the write, so the swap captures and restores the top
-    // rather than the offset the previous query was scrolled to.
-    if (panel.searching || panel.scopedSearching) panel.seatFilteredHead()
-    panel._swapGen++
-    const g = panel._swapGen
-    const sameContent = panel._sameRecords(records)
-    if (!sameContent) {
-      list.beginSwap()
-      panel._swapping = true
-      // The pending generation describes the swap that is actually running.
-      // Set for an install that begins no swap it is a claim nobody retires,
-      // and the deferred release below then stamps a swap-recency window on a
-      // write that replaced nothing.
-      panel._swapPendingGen = generation
-    }
-    panel._clearCursorForSwap(records)
-    if (!sameContent) {
-        // The same answer as the incremental path above: the search
-        // projections seat the head of the new order instead of keeping
-        // the cursor's row, so they do not ask the view to keep it.
-        panel._writeRecords(records, !panel.searching && !panel.scopedSearching
-          && !panel._searchReturnPending)
-        // Wholesale never glides, so every write here arms the handshake.
-        panel._quiesceArm()
-        // The summon's own install: the deferred fit below lands three turns
-        // after the card is already on screen, so the region held a
-        // provisional height and the card grew once - on the first open of a
-        // page and never again, because a later open installs nothing. The
-        // show gate has not released, so no click can have opened a row; with
-        // nothing open and nothing closing, the model height is final.
-        if (!panel.shown && !panel.searching && !panel.scopedSearching
-          && panel.expansionNeedH <= 0 && !Menu.slotClosing) panel.fitFromModel()
-      }
-
-    // A page swap owns the whole frame: it is one wholesale replacement, so
-    // there is no outgoing highlight to hand off and recomputeRows has already
-    // run the fit in this turn. Closing the swap here (instead of two or three
-    // turns later) is what stops the card from painting a held highlight and
-    // re-fitting itself across several frames. The only thing left for a later
-    // turn is the re-seat safety net, which is invisible when it lands on the
-    // row the same-turn seat already chose.
-    if (sameTurn === true) {
-      if (panel._swapping) {
-        panel._swapping = false
-        panel._swapPendingGen = -1
-        list.endSwap()
-      }
-      // A search install also comes through this same-turn branch. The seat
-      // saved at entry belongs to the EXIT install, not to the keystrokes
-      // that build the projection: consuming it here left the erase with no
-      // saved seat, so the page restore kept the result row by identity for
-      // a frame (the Reload flash) before another seat corrected it.
-      const leavingSearch = !panel.searching
-      // A result landing owns the page cursor. Its query clear still comes
-      // through this edge, but there is no saved seat to restore: keep the
-      // whole restore block (fit recommit, settle waiter, re-seat) out of
-      // the landing's way and let the navigation's pending seat win.
-      const restoreSeat = leavingSearch && !panel._searchClearByResult
-      const returnIdx = restoreSeat ? panel._searchReturnIdx : -1
-      const returnY = restoreSeat ? panel._searchReturnY : -1
-      if (leavingSearch) {
-        panel._searchReturnIdx = -1
-        panel._searchReturnY = -1
-        panel._searchReturnUid = ""
-      }
-      if (panel.searching || panel.scopedSearching) panel.seatFilteredHead()
-      else {
-        if (typeof list.unpinHighlight === "function") list.unpinHighlight()
-        list.clearKeepCursor()
-        // A search restore installs the page's rows through this same-turn
-        // branch. Arming the claim here would let pursuit read the projection's
-        // transient short viewport and scroll a row that was already in view;
-        // the fit sizes the card from the restored rows in this turn. With no
-        // saved seat to honour, the ordinary path still arms immediately.
-        if (returnIdx < 0) panel._rearmOpenSlot()
-      }
-      Idle.run(() => {
-        // A result landing owns the page cursor. Re-asserting the page's
-        // remembered frame here would pull the cursor off the row the
-        // navigation just seated, one turn after it lands.
-        if (!panel._searchClearByResult) panel._reseatFrameSel()
-        if (panel.searching) {
-          panel._restoreSeatPending = false
-          return
-        }
-        // The frame does not always hold this page's seat. When the row held
-        // at search entry is still expanded, restore the cursor and the scroll
-        // offset: the bar is the slot's only background, and the offset keeps
-        // the unfolded list inside the viewport.
-        if (returnIdx >= 0 && returnIdx < panel.rowsModel.length) {
-          const it = panel.rowsModel[returnIdx]
-          if (it && (Menu.isExpanded(it) || Menu.infoOpen(it))) {
-            if (returnY >= 0) list.restoreAt(returnIdx, returnY)
-            else if (list.currentIndex !== returnIdx) list.seat(returnIdx, "land")
-          }
-        }
-        if (returnIdx >= 0) {
-          // A fit queued by the projection can never settle while an open
-          // slot holds expansionNeedH above zero. Retire it here: the
-          // restored model is the final size, and committing it directly is
-          // what lets the claim arm against the viewport the page will show.
-          panel._fitPending = false
-          panel._fitGen++
-          panel._recommitRestingH()
-          panel._restoreSeatPending = false
-          // Arm the claim only when the restored card has stopped moving.
-          // Arming against the projection's short viewport seats the row
-          // past its saved offset and leaves the page scrolled wrong.
-          panel.whenSettled(function() {
-            // A result can clear the query and land on another page, or on a
-            // different row of the same page. Either way the landing owns the
-            // cursor; the seat saved at search entry belongs to an intent the
-            // result superseded.
-            if (panel._searchClearByResult
-              || (panel._searchReturnPage !== ""
-                && Menu.frame && Menu.frame.id !== panel._searchReturnPage)) {
-              panel._searchReturnPage = ""
-              list.dropKeepRow()
-              panel._finishModeRestore()
-              panel._searchClearByResult = false
-              return
-            }
-            panel._searchReturnPage = ""
-            panel._finishModeRestore()
-            panel._rearmOpenSlot()
-            panel._followSlotRow()
-            panel._latchClaim()
-            if (returnY >= 0) list.restoreAt(returnIdx, returnY)
-            list.dropKeepRow()
-          }, function(row) {
-            return panel._modeRestoreSettled(row, returnIdx,
-              panel._searchReturnPage, panel._searchClearByResult)
-          })
-        }
-      }, 2)
-      return
-    }
-
-    Idle.run(() => {
-      if (panel._swapGen !== g || panel._pendingGen !== generation) {
-        if (panel._swapGen === g) panel._releaseSwap()
-        panel._reseatFrameSel()
-        return
-      }
-      if (panel.searching || panel.scopedSearching) panel.seatFilteredHead()
-      Qt.callLater(() => {
-        if (panel._swapGen !== g || panel._pendingGen !== generation) {
-          if (panel._swapGen === g) panel._releaseSwap()
-          panel._reseatFrameSel()
-          return
-        }
-        if (panel._swapping) {
-          panel._swapping = false
-          panel._swapPendingGen = -1
-          list.endSwap()
-        }
-        if (panel._swapGen !== g || panel._pendingGen !== generation) {
-          panel._reseatFrameSel()
-          return
-        }
-
-        // The restore install is a separate pass from the rev that cleared
-        // the claim; re-derive it here so the fit reads the restored rows.
-        if (!panel.searching && !panel.scopedSearching) panel._rearmOpenSlot()
-        panel.queueFit()
-        if (!panel.searching && !panel.scopedSearching) {
-          panel.applyFrameState()
-          if (list && typeof list.unpinHighlight === "function") list.unpinHighlight()
-          if (list) list.clearKeepCursor()
-        }
-        // The install's own landing, checked once more - but on a later
-        // turn, because that is when the moves land. applyFrameState seats
-        // the row it was asked for, yet the view carries the cursor across
-        // the moves this install just published, and the view applies
-        // its diff after the install returns: re-asserting here is right for
-        // an instant and the cursor is out of it again by the next one. The
-        // bail paths above cover an install that never got this far.
-        Idle.run(() => panel._reseatFrameSel(), 2)
-      })
-    }, 2)
-  }
-
-  function _queueRows(records, plan, defer, sameTurn) {
-    if (records === null) {
-      panel._invalidatePendingRows()
-      return
-    }
-    panel._pendingCandidate = records
-    panel._pendingPlan = plan
-    panel._pendingGen++
-    if (panel._swapping && panel._swapPendingGen !== panel._pendingGen)
-      panel._releaseSwap()
-    // A page swap takes over a still-queued install: its own flush would land
-    // the new candidate a turn late. The superseded closure returns on the
-    // cleared latch below, so only this turn writes.
-    if (panel._rowsPending && sameTurn !== true) return
-    panel._rowsPending = true
-    const flush = () => {
-      if (!panel._rowsPending) return
-      const generation = panel._pendingGen
-      const candidate = panel._pendingCandidate
-      const install = panel._pendingPlan
-      panel._pendingCandidate = null
-      panel._pendingPlan = null
-      panel._rowsPending = false
-      if (candidate === null || generation !== panel._pendingGen) return
-      // Search projections flush in this turn through the `searching` term
-      // below, not through the caller's sameTurn flag. Carry that decision
-      // into the install so a wide ranked set gets the same-turn swap close
-      // and seat as a page swap instead of the multi-turn finalize.
-      const installNow = sameTurn === true || panel.searching || panel.scopedSearching
-      panel._installRows(candidate, install, generation, installNow)
-    }
-    // A page swap, like a search projection, installs in this turn instead of
-    // on the next event-loop hop. recomputeRows has already published
-    // rowsModel and resized the card synchronously, so deferring only the
-    // view's model paints the resized window with the outgoing page's rows
-    // for a frame - visible on cold boot (no slide tween) and on back
-    // navigation, where the short submenu's rows sit in the taller card.
-    // Search is already a Qt.callLater turn out of the field's text-change
-    // signal; navigation runs from the page-id handler, and neither writes
-    // the property that triggered it. A write the quiesce handshake has not
-    // settled still defers, through the forced path in _installRows, so
-    // back-to-back installs cannot strand delegates.
-    if (defer !== true && (sameTurn === true || panel.searching || panel.scopedSearching)) {
-      flush()
-      return
-    }
-    Idle.run(flush)
-  }
+  function _installRows(records, plan, generation, sameTurn) { return rowInstall._installRows(records, plan, generation, sameTurn) }
+  function _queueRows(records, plan, defer, sameTurn) { return rowInstall._queueRows(records, plan, defer, sameTurn) }
+  function syncRowsList(candidate, plan, records, sameTurn) { return rowInstall.syncRowsList(candidate, plan, records, sameTurn) }
+  function _reweaveOnWidth() { return rowInstall._reweaveOnWidth() }
+  function _trackedOpenIdx() { return rowInstall._trackedOpenIdx() }
+  function _scanOpenSlot() { return rowInstall._scanOpenSlot() }
 
   // Arm the latch and start its window together: the sync that arms it is
   // the one whose install makes the rows move.
@@ -1641,72 +810,6 @@ Rectangle {
   // `plan` is rowSyncPlan's answer, handed in by the one entry point that
   // has the intent and the row count (recomputeRows). This function installs
   // it and never re-derives it.
-  function syncRowsList(candidate, plan, records, sameTurn) {
-    const keyed = records === undefined ? panel.keyedRows(candidate) : records
-    if (keyed === null) {
-      panel._invalidatePendingRows()
-      return false
-    }
-    // The last resolved plan, for the probe: a row set that stopped
-    // animating is otherwise indistinguishable from one that never
-    // changed, and those are different bugs in different places.
-    panel._lastSyncPlan = plan
-    // Only a wholesale install loses the cursor, so only it needs the
-    // remembered seat protected from the tracking a model change
-    // triggers. An incremental apply keeps the current item and shifts
-    // its index, which is the correct answer for a row set that gained
-    // or lost entries above the cursor; re-seating from the saved index
-    // there moved the cursor onto a different row. Latching only real
-    // swaps also keeps a content delta from parking scroll persistence
-    // until some later navigation ends the window.
-    if (plan.wholesale && !panel.searching && Menu.open)
-      Menu.beginRestore(panel.currentPageId)
-    // Arm the row-motion latch whenever this sync will glide rows. The
-    // fit measures the RESTING height off live delegate geometry, and a
-    // gliding row is not at rest: an inserted row is parented at the y it
-    // is sliding away from, and a removed one is still parented at the y
-    // it is sliding out of. Measuring inside that window returns the
-    // layout the rows are leaving, and because the delegate count already
-    // matches the model the result looks like a valid measurement and is
-    // kept - which is how a three-row page keeps a six-row card. The
-    // latch holds the fit for exactly the transition's own duration, the
-    // same shape as Menu.slotClosing holds it for a closing slot.
-    if (plan.glide) {
-      panel._rowsMoving = true
-      rowsMotionTimer.restart()
-    } else if (panel._rowsPending) {
-      // A queued install never wrote, so no rows glide for it: a latch
-      // armed by the plan it supersedes (search teardown's reveal,
-      // coalesced away by the rebuild behind it) must not outlive it, or
-      // the landing fit measures from the model estimate while the
-      // delegates it will show are already at rest.
-      panel._rowsMoving = false
-      rowsMotionTimer.stop()
-    }
-    panel._queueRows(keyed, plan, false, sameTurn)
-    return true
-  }
-
-  // Row-motion latch, true while the view's add/remove-displaced glide is
-  // still running. ListView does not publish an end edge for those
-  // transitions, so this is a grace window matched to their source clock
-  // (Ui.fastGraceMs), not a guess at readiness: the live fit verdict below
-  // still gates every measurement. Gated on MotionPolicy through the token,
-  // so a kill-switched shell never waits for a transition that is off.
-  Timer {
-    id: rowsMotionTimer
-
-    interval: Ui.fastGraceMs
-    repeat: false
-    onTriggered: {
-      panel._rowsMoving = false
-      // The rows have come to rest, so the height they imply is finally
-      // measurable. Nothing else will queue a fit on its own: the one
-      // that gave up already committed. A closed surface has no resting
-      // geometry to measure, and the next summon fits itself.
-      if (Menu.open) panel.queueFit()
-    }
-  }
 
   // Column-count changes (card settling after summon, resizes) invalidate
   // woven header/spacer slot positions - recompose once the width stops
@@ -1721,23 +824,6 @@ Rectangle {
     if (Menu.open && panel._summonSeat) panel._clearCursorForSwap()
   }
 
-  function _reweaveOnWidth() {
-    if (!Menu.open || panel.searching) return
-    if (panel._seenGridCols === panel.gridCols) return
-    panel._seenGridCols = panel.gridCols
-    // Keyed, not wholesale. A column change is a re-weave of the
-    // header/spacer slots, which the keyed sync expresses as insert,
-    // remove and move, so the cursor keeps its row and the
-    // repositioning glides. Forcing a bulk install here made every
-    // width change a clear-and-refill: the view was emptied for a
-    // tick, the cursor landed on row 0, and the remembered seat came
-    // back a frame later - a visible jump to the first entry on every
-    // summon and every back navigation, since both resize the card.
-    // Most columns do not reach a header at all, and the candidate
-    // then compares equal, which is the early return doing its job.
-    panel.recomputeRows("reveal", true)
-  }
-
   onGridColsChanged: {
     if (!Menu.open || panel.searching) return
     if (panel._seenGridCols === panel.gridCols) return
@@ -1747,12 +833,6 @@ Rectangle {
     // does the re-weave once, on the final column count.
     if (!panel.shown || !MotionPolicy.enabled || !widthAnim.running)
       panel._reweaveOnWidth()
-  }
-
-  Connections {
-    target: widthAnim
-
-    function onFinished() { panel._reweaveOnWidth() }
   }
 
   onSearchingChanged: {
@@ -1884,39 +964,6 @@ Rectangle {
       listBox.slideFor(pendingDepth, transitionGen, true)
     })
   }
-
-  // Open-slot lookup without a full scan. The tracked uid/index names the
-  // row holding expanded or info-open state -> O(1) check on every rev bump.
-  // Returns -2 when the tracked uid is absent, which is the only case that
-  // falls back to the full scan below.
-  function _trackedOpenIdx() {
-    const uid = panel._openSlotUid
-    const at = panel._openSlotIdx
-    if (uid === "" || at < 0 || at >= panel.rowsModel.length) return -2
-    const it = panel.rowsModel[at]
-    if (!it || String(it.uid) !== uid) return -2
-    if (Menu.isExpanded(it) || Menu.infoOpen(it)) return at
-    return -2
-  }
-
-  // Full scan for the open-slot row, preferring the last (bottom-most) match.
-  // Refreshes the tracked uid/index -> the rev handler stays O(1) while the
-  // open row is stable, and the answer is the one a full scan gives.
-  function _scanOpenSlot() {
-    let found = -1
-    let uid = ""
-    for (let i = 0; i < panel.rowsModel.length; i++) {
-      const it = panel.rowsModel[i]
-      if (it && (Menu.isExpanded(it) || Menu.infoOpen(it))) {
-        found = i
-        uid = String(it.uid)
-      }
-    }
-    panel._openSlotUid = uid
-    panel._openSlotIdx = found
-    return found
-  }
-
   // --- shared mode restore ---
   // Search and the scoped filter project a row set away and hand it back.
   // Their seats differ - global search re-seats from the frame, the filter
@@ -4548,7 +3595,6 @@ Rectangle {
     && Menu.pendingSel < 0
     && panel._settledRowOk()
 
-
   function _drainSettled() {
     settledWaiters.drain()
   }
@@ -5917,6 +4963,25 @@ Rectangle {
     })
   }
 
+  // Deep trace and frame-sync diagnostics live in MenuPanelFrameTrace; the
+  // panel owns the trace ring and arm flags, the sampler owns the clocks.
+  MenuPanelFrameTrace {
+    id: frameTrace
+
+    panel: panel
+    list: list
+    listBox: listBox
+    filterBar: filterBar
+  }
+
+  function _deepNum(v) { return frameTrace._deepNum(v) }
+  function _deepRow(r, depth) { return frameTrace._deepRow(r, depth) }
+  function deepSnapshot() { return frameTrace.deepSnapshot() }
+  function deepStart(phase) { return frameTrace.deepStart(phase) }
+  function deepMark(phase) { return frameTrace.deepMark(phase) }
+  function deepStop() { return frameTrace.deepStop() }
+  function deepFramesJson(from, count) { return frameTrace.deepFramesJson(from, count) }
+
   // --- deep live trace -------------------------------------------------
   // A frame sampler for the running shell. Armed only by `debugDeep`, it
   // records every visible row and every open dropdown at each tick, beside
@@ -5928,124 +4993,6 @@ Rectangle {
   property string deepPhase: ""
   property var deepFrames: []
   readonly property int deepLimit: 600
-
-  function _deepNum(v) {
-    return Math.round(Number(v || 0) * 10) / 10
-  }
-
-  function _deepRow(r, depth) {
-    if (!r || depth > 5) return null
-    const gv = r.isGroup && r._groupView ? r._groupView : null
-    const kids = []
-    const repeater = gv ? gv.childrenRepeater : null
-    if (repeater) {
-      for (let i = 0; i < repeater.count; i++) {
-        const it = repeater.itemAt(i)
-        if (it && it.liveRow) kids.push(_deepRow(it.liveRow, depth + 1))
-      }
-    }
-    return {
-      id: r.itm && r.itm.id !== undefined ? String(r.itm.id) : "",
-      label: r.itm ? String(r.itm.label ?? "") : "",
-      type: r.ptype,
-      idx: r.index !== undefined ? r.index : -1,
-      y: panel._deepNum(r.y), h: panel._deepNum(r.height),
-      settled: panel._deepNum(r.settledHeight),
-      barH: panel._deepNum(r.nestedBarH),
-      barSettled: panel._deepNum(r.nestedSettledBarH),
-      expanded: r.expanded === true, dropdown: r.dropdownOpen === true,
-      editor: r.editorOpen === true, info: r.infoOpen === true,
-      descH: panel._deepNum(r.descSlotH),
-      expandH: panel._deepNum(r.expandSlotH),
-      optionIndex: r.optionIndex, optionCount: r.optionCount,
-      childIndex: r.childIndex,
-      childCount: r.groupChildren ? r.groupChildren.length : 0,
-      group: gv ? {
-        h: panel._deepNum(gv.height),
-        natural: panel._deepNum(gv.naturalH),
-        viewport: panel._deepNum(gv.viewportH),
-        ceiling: panel._deepNum(gv.ceilingH),
-        capped: gv.capped === true,
-        colH: panel._deepNum(gv.groupCol ? gv.groupCol.height : 0),
-        colY: panel._deepNum(gv.groupCol ? gv.groupCol.y : 0),
-        barY: panel._deepNum(gv.focusBar ? gv.focusBar.y : 0),
-        barH: panel._deepNum(gv.focusBar ? gv.focusBar.height : 0),
-        scroll: panel._deepNum(gv.scrollY()),
-        overflow: panel._deepNum(gv.overflow),
-        box: panel._deepNum(gv.boxNeed),
-        push: Math.round(gv.pushProgress * 1000) / 1000
-      } : null,
-      children: kids
-    }
-  }
-
-  function deepSnapshot() {
-    const rows = []
-    for (let i = 0; i < list.count; i++) {
-      const it = list.itemAtIndex(i)
-      if (it) rows.push(_deepRow(it, 0))
-    }
-    const n = panel._deepNum
-    return {
-      t: Date.now() % 1000000,
-      phase: panel.deepPhase,
-      an: MotionPolicy.enabled,
-      base: JSON.parse(panel.probeSnapshot()),
-      rows: rows,
-      card: {
-        h: n(panel.height), listH: n(listBox.height), listY: n(listBox.y),
-        filterH: n(filterBar.height), chrome: n(panel.regionChromeH),
-        rendered: n(panel.renderedListH), model: n(panel.modelListH),
-        claim: n(panel._claimListH), region: n(panel._slotRegionH),
-        committed: n(panel._committedListH), hardMax: n(panel.hardMaxHeight),
-        max: n(panel.maxHeight), fitPending: panel._fitPending,
-        rowsMoving: panel._rowsMoving, transition: panel._transitionActive,
-        heightAnimating: panel._heightAnimating,
-        viewFade: Math.round(panel.viewFade * 1000) / 1000,
-        handoff: Math.round(panel.handoff * 1000) / 1000
-      },
-      scroll: {
-        contentY: n(list.contentY), contentH: n(list.contentHeight),
-        maxY: n(list.tableMaxY()), h: n(list.height),
-        moving: list.moving, sweeping: list.sweeping,
-        animating: list.debugAnimRunning, clip: list.clip
-      }
-    }
-  }
-
-  function deepStart(phase) {
-    panel.deepFrames = []
-    panel.deepPhase = String(phase || "")
-    panel.deepArmed = true
-    deepTimer.restart()
-    return "deep on"
-  }
-
-  function deepMark(phase) {
-    panel.deepPhase = String(phase || "")
-    return panel.deepPhase
-  }
-
-  function deepStop() {
-    panel.deepArmed = false
-    deepTimer.stop()
-    return "deep off"
-  }
-
-  function deepFramesJson(from, count) {
-    return JSON.stringify(panel.deepFrames.slice(from, from + count))
-  }
-
-  QQ.Timer {
-    id: deepTimer
-    interval: 16
-    repeat: true
-    running: panel.deepArmed
-    onTriggered: {
-      if (panel.deepFrames.length >= panel.deepLimit) panel.deepFrames.shift()
-      panel.deepFrames.push(panel.deepSnapshot())
-    }
-  }
 
   // Filter block: the header component owns the field's input contract (role,
   // chip, hint, the four routes); the panel keeps what those routes do and
@@ -6492,42 +5439,6 @@ Rectangle {
   }
 
   PointerGuard {}
-
-  // --- DIAGNOSTIC frame sync (armed only by `debugTrace on`) ---
-  // One compact geometry record per display frame while a trace is on. A
-  // one-frame jump of the top-level entries shows up here as a single row
-  // where cY/cardY/curY/hlY change far more than their neighbours, together
-  // with the one-shot flags that were live at that instant.
-  Timer {
-    interval: 16
-    repeat: true
-    running: Menu.traceEnabled && Menu.open
-    onTriggered: {
-      const it = list.currentItem
-      const hl = list.highlightItem
-      Menu.trace("frame.sync", {
-        t: Date.now() % 100000,
-        cY: Math.round(list.contentY * 10) / 10,
-        cH: Math.round(list.contentHeight * 10) / 10,
-        vH: Math.round(list.height * 10) / 10,
-        cardH: Math.round(panel.height * 10) / 10,
-        cardY: Math.round(panel.y * 10) / 10,
-        hlY: hl ? Math.round(hl.y * 10) / 10 : -1,
-        hlH: hl ? Math.round(hl.height * 10) / 10 : -1,
-        curY: it ? Math.round(it.y * 10) / 10 : -1,
-        curH: it ? Math.round(it.height * 10) / 10 : -1,
-        reg: Math.round(panel._slotRegionH * 10) / 10,
-        claim: Math.round(panel._claimListH * 10) / 10,
-        live: Math.round(panel._slotRegionH * 10) / 10,
-        slot: Menu.slotClosing, nest: panel._nestedSeatPending,
-        track: panel._trackingCloseSeat, pg: panel._closePageMode,
-        anim: list.debugAnimRunning, auto: list.autoRevealIndex,
-        seatN: Math.round(panel._nestedSeatY * 10) / 10,
-        seatO: Math.round(panel._revealOriginY * 10) / 10
-      })
-
-    }
-  }
 
   onHeightChanged: if (Menu.traceEnabled) Menu.trace("frame.cardH", {
     h: Math.round(panel.height * 10) / 10, y: Math.round(panel.y * 10) / 10,
