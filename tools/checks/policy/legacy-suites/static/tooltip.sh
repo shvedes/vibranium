@@ -105,7 +105,7 @@ VOLUME="$(<"$SHELL_DIR/features/bar/modules/Volume/Volume.qml")"
 AUDIO="$(<"$VIBRANIUM_DIR/src/apps/audio-settings/qml/AudioSettings/AudioSettingsWindow.qml")"
 CANVAS="$(<"$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasToolbar.qml")"
 CANVAS_PANEL="$(<"$VIBRANIUM_DIR/src/apps/canvas/qml/Canvas/CanvasStylePanel.qml")"
-MEDIA="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml")"
+MEDIA="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml")$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerChrome.qml")"
 EDIT="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerEditPanel.qml")"
 VIDEO="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerVideoTransport.qml")"
 
