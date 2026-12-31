@@ -37,7 +37,7 @@ if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
   APP_BIN="${VB_MEDIA_PLAYER_APP_BIN:-}"
   if [[ -z "$APP_BIN" || ! -x "$APP_BIN" ]]; then
     ROOT="${VB_TEST_ARTIFACT_MEDIA_PLAYER:-}"
-    [[ -n "$ROOT" && -x "$ROOT/src/commands/vb-app-media-player" ]] && APP_BIN="$ROOT/src/commands/vb-app-media-player"
+    [[ -n "$ROOT" && -x "$ROOT/bin/vb-app-media-player" ]] && APP_BIN="$ROOT/bin/vb-app-media-player"
   fi
   TE_APP_BIN=""
   if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
