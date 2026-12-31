@@ -72,7 +72,23 @@ ENGINE_PLUGIN := $(BUILD_DIR)/libexec/libvb-document-viewer-engine.so
 OBJECTS := $(OBJ_DIR)/documentviewer/main.o
 BRIDGE_MOC := $(OBJ_DIR)/documentviewer/moc_documentviewerbridge.cpp
 BRIDGE_MOC_OBJ := $(OBJ_DIR)/documentviewer/moc_documentviewerbridge.o
-ENGINE_OBJECTS := $(OBJ_DIR)/documentviewer/documentviewerbridge.o $(OBJ_DIR)/documentviewer/documentviewerdoc.o $(BRIDGE_MOC_OBJ) $(OBJ_DIR)/documentviewer/documentviewerplugin.o
+ENGINE_OBJECTS := \
+	$(OBJ_DIR)/documentviewer/documentviewerbridge.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_annotedit.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_annotations.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_io.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_ocr.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_redactions.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_render.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_shapes.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_signatures.o \
+	$(OBJ_DIR)/documentviewer/documentviewerdoc_text.o \
+	$(OBJ_DIR)/documentviewer/documentviewerimage.o \
+	$(OBJ_DIR)/documentviewer/documentviewerpdf.o \
+	$(OBJ_DIR)/documentviewer/documentviewersigning.o \
+	$(BRIDGE_MOC_OBJ) \
+	$(OBJ_DIR)/documentviewer/documentviewerplugin.o
 DEPS := $(OBJECTS:.o=.d) $(ENGINE_OBJECTS:.o=.d)
 
 STAGE_QML := $(BUILD_DIR)/qml
@@ -99,7 +115,7 @@ $(OBJ_DIR)/documentviewer/documentviewerbridge.o: app/documentviewerbridge.cpp a
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
-$(OBJ_DIR)/documentviewer/documentviewerdoc.o: src/documentviewerdoc.cpp src/documentviewerdoc.h Makefile
+$(OBJ_DIR)/documentviewer/%.o: src/%.cpp src/documentviewerdoc.h src/documentviewerpdf.h src/documentviewersigning.h Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 
