@@ -183,7 +183,7 @@ t_eq "vb-pkg-install keeps its help and feature in package mode" "0" "$inst_rc"
 base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" --help > "$T/pkgu.out" 2>&1
 t_eq "vb-pkg-update keeps its help and feature in package mode" "0" "$?"
 t_eq "no package tool process remains after help" "0" \
-  "$(pgrep -fc "bin/vb-pkg-(install|update) --help" 2>/dev/null || true)"
+  "$(pgrep -fc "src/commands/vb-pkg-(install|update) --help" 2>/dev/null || true)"
 set +e
 out=$(base_env VB_PACKAGE_MODE=1 VB_PKG_RELAUNCHED=1 "$PKG_INSTALL" --no-logo 2>&1)
 rc=$?
