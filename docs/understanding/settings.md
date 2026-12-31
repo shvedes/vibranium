@@ -345,7 +345,7 @@ by hand; the shell deliberately does not accept them under a new alias.
 
 ## Legacy migration
 
-The old annotated bash catalog (`bin/vb-core-defaults`) and the awk parser
+The old annotated bash catalog (`src/commands/vb-core-defaults`) and the awk parser
 are gone. On first start the shell imports a legacy
 `~/.config/vibranium/settings` into settings.json and renames it to
 `settings.migrated`. Values dropped from the schema are skipped with a

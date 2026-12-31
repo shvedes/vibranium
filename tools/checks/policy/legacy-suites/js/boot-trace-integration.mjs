@@ -6,7 +6,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 //
 // No fixture is registered in production code. The frozen report is read from
 // tests/shell/fixtures/boot-trace/frozen-report.json; the CLI probe imports the
-// installed bin/vb-shell module and calls render_data directly.
+// installed src/commands/vb-shell module and calls render_data directly.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -91,7 +91,7 @@ f = json.load(open(sys.argv[2], encoding='utf-8'))
 sys.stdout.write(m.render_data({'data': f}, {'kind': sys.argv[3]}, sys.argv[4] == 'json'))
 `
 function cliRender(kind, mode, file) {
-  return execFileSync('python3', ['-c', PY, path.join(VIBRANIUM_DIR, 'bin/vb-shell'),
+  return execFileSync('python3', ['-c', PY, path.join(VIBRANIUM_DIR, 'src/commands/vb-shell'),
     file || path.join(FIXTURES, 'frozen-report.json'), kind, mode], { encoding: 'utf8' })
 }
 
@@ -221,7 +221,7 @@ group('boot registration is observation-only', () => {
 section('live shell')
 
 group('vb-shell boot time', () => {
-  const live = spawnSync(path.join(VIBRANIUM_DIR, 'bin/vb-shell'), ['boot', 'time'],
+  const live = spawnSync(path.join(VIBRANIUM_DIR, 'src/commands/vb-shell'), ['boot', 'time'],
     { encoding: 'utf8', timeout: 6000 })
   const reachable = live.status === 0 && live.stdout.trim().startsWith('{')
   if (!reachable) {
@@ -233,7 +233,7 @@ group('vb-shell boot time', () => {
   try { parsed = JSON.parse(live.stdout.trim()) } catch { parsed = null }
   eq('the live gateway returns a report object', !!parsed, true)
   eq('the live report is sealed', parsed && parsed.sealed, true)
-  const liveJson = spawnSync(path.join(VIBRANIUM_DIR, 'bin/vb-shell'), ['boot', 'time', '--json'],
+  const liveJson = spawnSync(path.join(VIBRANIUM_DIR, 'src/commands/vb-shell'), ['boot', 'time', '--json'],
     { encoding: 'utf8', timeout: 6000 })
   let parsedJson = null
   try { parsedJson = JSON.parse(liveJson.stdout.trim()) } catch { parsedJson = null }

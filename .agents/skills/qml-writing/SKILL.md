@@ -109,5 +109,5 @@ No repo-compatible auto-formatter is configured. Do not run `qmlformat` (default
 - Unit/generated edits: `node shell/scripts/gen-units.mjs --check`; regenerate with `node shell/scripts/gen-units.mjs`.
 - File additions: `python3 tools/checks/harness.py --root . --only manifest-validation,ownership-partition`.
 - Behavior: pure JS in `node-vm`; construction/bindings/frame values in offscreen Quickshell; layer mapping, keyboard grants, exclusive zones, input regions, and hotplug only in a real compositor. Exercise reversal, replacement, disabled motion, close-during-load, output removal, and overlapping instances. Do not add behavior tests that read product source text.
-- QML-only shell reload: `./bin/vb-cmd-reload` or `systemctl --user restart vibranium-shell`.
+- QML-only shell reload: `./src/commands/vb-cmd-reload` or `systemctl --user restart vibranium-shell`.
 - Report the contract changed, checks run, and what remains unverified (especially compositor/performance claims).

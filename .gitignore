@@ -6,7 +6,7 @@ site/
 .work/
 specs/
 docs/.obsidian/
-bin/__pycache__/
+src/commands/__pycache__/
 __pycache__/
 
 # Build output

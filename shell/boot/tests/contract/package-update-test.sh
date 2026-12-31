@@ -11,23 +11,23 @@ t_init "package-update" "Update Vibranium package path, fences and bounded fetch
 require_tools bash bsdtar env git grep mkdir mktemp python3 rm touch
 
 ROOT="$VIBRANIUM_DIR"
-UPDATE_PACKAGES="$ROOT/bin/vb-update-packages"
-UPDATE="$ROOT/bin/vb-update"
-FETCH="$ROOT/bin/vb-update-fetch"
-ARCH_FETCH="$ROOT/bin/vb-cmd-fetch-arch-updates"
-PKG_UPDATE="$ROOT/bin/vb-pkg-update"
-PKG_INSTALL="$ROOT/bin/vb-pkg-install"
-VERSION="$ROOT/bin/vb-version"
+UPDATE_PACKAGES="$ROOT/src/commands/vb-update-packages"
+UPDATE="$ROOT/src/commands/vb-update"
+FETCH="$ROOT/src/commands/vb-update-fetch"
+ARCH_FETCH="$ROOT/src/commands/vb-cmd-fetch-arch-updates"
+PKG_UPDATE="$ROOT/src/commands/vb-pkg-update"
+PKG_INSTALL="$ROOT/src/commands/vb-pkg-install"
+VERSION="$ROOT/src/commands/vb-version"
 COMPAT="$ROOT/tools/package/compat.py"
 T="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-update.XXXXXX")"
 trap_add 'rm -rf "$T"'
 
-mkdir -p "$T/src/packaging" "$T/src/tools/package" "$T/src/bin" \
+mkdir -p "$T/src/packaging" "$T/src/tools/package" "$T/src/src/commands" \
   "$T/pkgs" "$T/home" "$T/fakebin" "$T/state" "$T/cache" "$T/run"
 cp "$ROOT/packaging/compatibility.toml" "$T/src/packaging/compatibility.toml"
 cp "$COMPAT" "$T/src/tools/package/compat.py"
 : > "$T/src/tools/package/build.py"
-: > "$T/src/bin/vb-lib-core"
+: > "$T/src/src/commands/vb-lib-core"
 make_pkg() {
   local name=$1 dir="$T/PKG_INFO_$$"
   mkdir -p "$dir"
@@ -87,7 +87,7 @@ chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/notify-send"   "$T/fa
 bsdtar_dir="$(dirname "$(command -v bsdtar)")"
 
 base_env() {
-  env -i PATH="$T/fakebin:$ROOT/bin:$bsdtar_dir:/usr/bin:/bin" HOME="$T/home" \
+  env -i PATH="$T/fakebin:$ROOT/src/commands:$bsdtar_dir:/usr/bin:/bin" HOME="$T/home" \
     XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/home/.local/state" \
     XDG_RUNTIME_DIR="$T/run" \
     FAKE_LOG="$T/log" FAKE_NOTIFY_LOG="$T/notify.log" FAKE_PING_LOG="$T/ping.log" \
@@ -149,12 +149,12 @@ t_contains "the failed query is reported" "could not compute" "$(<"$T/upfail.out
 t_not_contains "a failed query never installs" "pacman -U --noconfirm" "$(<"$T/log")"
 
 t_section "a busy application stops the package update before sudo"
-mkdir -p "$T/busy-src/bin" "$T/busy-src/packaging" "$T/busy-src/tools/package"
+mkdir -p "$T/busy-src/src/commands" "$T/busy-src/packaging" "$T/busy-src/tools/package"
 cp "$ROOT/packaging/compatibility.toml" "$T/busy-src/packaging/compatibility.toml"
 cp "$COMPAT" "$T/busy-src/tools/package/compat.py"
 : > "$T/busy-src/tools/package/build.py"
 printf 'vb::all_busy() { echo "busy: unsaved document"; return 0; }\n' \
-  > "$T/busy-src/bin/vb-lib-core"
+  > "$T/busy-src/src/commands/vb-lib-core"
 : > "$T/log"
 set +e
 base_env VIBRANIUM_STATE="$T/state" VB_PACKAGE_SOURCE="$T/busy-src" VB_PACKAGE_PREBUILT_DIR="$T/pkgs" \

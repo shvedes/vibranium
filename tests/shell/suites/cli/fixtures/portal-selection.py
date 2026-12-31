@@ -9,7 +9,7 @@ of the frontend also assumes) on the suite's private bus:
 
   Phase A  frontend up on the pre-enable conf (FileChooser=gtk);
            Settings/OpenURI selection lines are extracted from its log.
-  enable   `vb::portal_backend_enable` from bin/vb-lib-core plus `status`.
+  enable   `vb::portal_backend_enable` from src/commands/vb-lib-core plus `status`.
   Phase B  frontend restarted on the enabled conf; a frontend OpenFile
            must reach org.freedesktop.impl.portal.desktop.vibranium
            (name owner poll + impl Request Created delta), completed by
@@ -68,7 +68,7 @@ FRONTEND_OBJ = "/org/freedesktop/portal/desktop"
 
 _repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
-TOOL_LIB = os.path.join(_repo, "bin", "vb-lib-core")
+TOOL_LIB = os.path.join(_repo, "src", "commands", "vb-lib-core")
 TOOL_SH = r'''
 : "${VIBRANIUM_RUNTIME:=${XDG_RUNTIME_DIR:-/tmp}/vibranium}"
 : "${VIBRANIUM_STATE:=${XDG_STATE_HOME:-${HOME:-}/.local/state}/vibranium}"

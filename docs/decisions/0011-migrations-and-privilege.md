@@ -4,11 +4,11 @@
 
 ## Context
 
-`bin/vb-update-migrate` currently identifies migrations by basename only,
+`src/commands/vb-update-migrate` currently identifies migrations by basename only,
 has no lock, timeout, backup or non-interactive failure path, and prompts
 `Skip and continue?` on failure. `vb-update-add-migration` pre-creates markers
 and derives names from git HEAD time. Migrations run from
-`data/system/install/post-install/40-migrations.sh` and `bin/vb-update`; no migrate unit
+`data/system/install/post-install/40-migrations.sh` and `src/commands/vb-update`; no migrate unit
 exists. `vb-setup` has no root rights. `data/system/extras/usr/local/bin/su-bridge`
 exports the whole session environment to root and selects a user heuristically;
 foreign-package ALPM hooks call it, and `data/system/extras/etc/pacman.d/hooks/70-spotify.hook` changes `/opt`.

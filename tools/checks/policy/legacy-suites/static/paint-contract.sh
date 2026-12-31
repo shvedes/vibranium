@@ -18,8 +18,8 @@ require_tools awk sed grep sort wc cut
 
 PAINT="$VIBRANIUM_DIR/src/apps/paint/qml/Paint"
 QMLDIR="$PAINT/qmldir"
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
-CATALOG="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
+CATALOG="$VIBRANIUM_DIR/src/commands/vb-shell"
 APPEARANCE="$VIBRANIUM_DIR/qml/Vibranium/Common/Core/theme/Appearance.js"
 PICKER="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml"
 PALETTE="$SHELL_DIR/common/image/CanvasTheme.js"

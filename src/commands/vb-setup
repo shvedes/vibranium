@@ -9,7 +9,13 @@ if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
 fi
 
 SELF_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# Package mode lives at <prefix>/bin/vb-setup; checkout mode at
+# <repo>/src/commands/vb-setup. Prefer the package prefix when its share tree
+# is present, otherwise step up twice to the checkout root.
 SCRIPT_PREFIX="$(cd -- "$SELF_DIR/.." && pwd)"
+if [[ ! -d "$SCRIPT_PREFIX/share/vibranium/default" ]]; then
+  SCRIPT_PREFIX="$(cd -- "$SELF_DIR/../.." && pwd)"
+fi
 source "$SELF_DIR/vb-lib-asset"
 if [[ -n ${VB_SETUP_SHARE:-} ]]; then
   SHARE=$VB_SETUP_SHARE
@@ -314,7 +320,7 @@ explicit_mime_default() {
 
 seed_migrations() {
   local existing_install=${1:-false}
-  local runner="$SCRIPT_PREFIX/bin/vb-update-migrate"
+  local runner="$SCRIPT_PREFIX/src/commands/vb-update-migrate"
   [[ -x "$runner" ]] || runner="$(command -v vb-update-migrate 2>/dev/null || true)"
   [[ -n "$runner" && -d "$SHARE/migrations" ]] || return 0
   local fresh=false

@@ -193,8 +193,8 @@ THEME_SCAN = os.path.join(SHELL_DIR, "features", "pickers", "theme", "ThemeScan.
 IMAGE_EXTS = os.path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/ImageExts.js')
 MEDIAPLAYER_META = os.path.join(SHELL_DIR, '../src/apps/media-player/qml/MediaPlayer/MediaPlayerMeta.js')
 WALLPAPER_QML = os.path.join(SHELL_DIR, "features", "wallpaper", "Wallpaper.qml")
-THEME_SET = os.path.join(VIBRANIUM_DIR, "bin", "vb-theme-set")
-THEME_TEMPLATES = os.path.join(VIBRANIUM_DIR, "bin", "vb-theme-set-templates")
+THEME_SET = os.path.join(VIBRANIUM_DIR, "src", "commands", "vb-theme-set")
+THEME_TEMPLATES = os.path.join(VIBRANIUM_DIR, "src", "commands", "vb-theme-set-templates")
 THEME_DOC = os.path.join(VIBRANIUM_DIR, "docs", "understanding", "making-your-own-theme.md")
 #: the wallpaper cycler (listing/filter/sort/commit) and the
 # theme.name write are daemon-owned now; their source assertions below
@@ -714,7 +714,7 @@ for theme in THEMES:
 t.eq("and the project's own theme is one of them", "vibranium",
      "\n".join(x for x in _standalone if x == "vibranium"))
 t.eq("5 of the 50 themes declare LIGHT=true", "5", str(INFO_LIGHT))
-t.note("the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)$/i) and vb-theme-set-templates resolves it to dark instead (bin/vb-theme-set-templates:39); all 50 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other")
+t.note("the picker falls back to a folder-name heuristic when theme.info has no LIGHT (ThemePicker.qml, /(light|latte|dawn)$/i) and vb-theme-set-templates resolves it to dark instead (src/commands/vb-theme-set-templates:39); all 50 declare the field, so the two fallbacks are never reached and a future theme that omits it would get the heuristic from one tool and dark from the other")
 
 # --------------------------------------------------------------------------
 # colors.list
@@ -1205,7 +1205,7 @@ t.eq("and every picker label is unique too, so the 50 rows are 50 distinct rows"
      "0", str(_dup_group_count(_pick_labels)))
 t.eq("49 of the 50 directory names match their declared family and variant",
      "catppuccin-frappe", "".join(NAME_MISMATCH))
-t.note("catppuccin-frappe is the one mismatch and is deliberate rather than broken: theme.info spells VARIANT=Frappe with a grave accent, and the directory is the ASCII catppuccin-frappe. Nothing depends on the accent - vb-theme-set takes a folder name directly (bin/vb-theme-set:534) before it ever parses family/variant, and the picker label is built from the same field either way - but the tree's own convention is an ASCII directory name, so the assertion pins the exception by name rather than widening the rule to accept it anywhere")
+t.note("catppuccin-frappe is the one mismatch and is deliberate rather than broken: theme.info spells VARIANT=Frappe with a grave accent, and the directory is the ASCII catppuccin-frappe. Nothing depends on the accent - vb-theme-set takes a folder name directly (src/commands/vb-theme-set:534) before it ever parses family/variant, and the picker label is built from the same field either way - but the tree's own convention is an ASCII directory name, so the assertion pins the exception by name rather than widening the rule to accept it anywhere")
 t.contains("and the doc states the family may be left empty for a standalone theme",
            "Leave empty for standalone themes.", _doc)
 t.contains("while VARIANT is required and is the standalone theme's name",
@@ -1282,6 +1282,6 @@ t.contains("so a theme dropped from disk leaves a stale theme.name nothing resol
            "!root._contained(name)",
            grep_first_line(read_text(THEME_PICKER), re.compile(r"!root._contained\(name\)")))
 t.note("the .uninstalled marker is written by vb-theme-remove for an archived community theme and hides it from both the picker and vb-theme-set; no shipped theme carries one, so the 50 directories and the 50 listed names are the same set in both directions. There is no static manifest to go stale - a rename is caught by the directory-name rule above, and a deletion by this marker check")
-t.note("vb_hidden_themes in ~/.config/vibranium/settings.advanced can hide any of them from the picker at runtime (bin/vb-theme-set:80). That is a user file outside the repo, so it is not asserted here")
+t.note("vb_hidden_themes in ~/.config/vibranium/settings.advanced can hide any of them from the picker at runtime (src/commands/vb-theme-set:80). That is a user file outside the repo, so it is not asserted here")
 
 sys.exit(t.summary())

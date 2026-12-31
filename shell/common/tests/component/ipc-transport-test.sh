@@ -153,12 +153,12 @@ else
   "${ECHO_ENV[@]}" qs -p "$ECHO_CONFIG" ipc call shell noSuchVerb >"$ECHO_CALL" 2>/dev/null
   t_eq "a missing native method prints a sentinel with exit zero" \
     "Function not found." "$(cat "$ECHO_CALL")"
-  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" --verbose log status \
+  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/src/commands/vb-shell" --verbose log status \
     >"$ECHO_CFG/log.out" 2>"$ECHO_CALL"
   t_eq "a missing shell socket is unavailable" "1" "$?"
   t_contains "the client reports the missing shell" "couldn't find Quickshell PID" "$(cat "$ECHO_CALL")"
   t_empty "no log output is printed without a socket" "$(cat "$ECHO_CFG/log.out")"
-  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/bin/vb-shell" log ping >"$ECHO_CFG/log.out" 2>"$ECHO_CALL"
+  "${ECHO_ENV[@]}" "$VIBRANIUM_DIR/src/commands/vb-shell" log ping >"$ECHO_CFG/log.out" 2>"$ECHO_CALL"
   t_eq "log ping without a socket is unavailable" "1" "$?"
   t_empty "log ping prints nothing without a socket" "$(cat "$ECHO_CFG/log.out")"
 fi

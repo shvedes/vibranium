@@ -23,7 +23,7 @@ SYSTEMCTL_LOG="$TMP/systemctl.log"
 mkdir -p "$ROOT/generations/g1/shell" "$ROOT/generations/g1/qml" \
   "$ROOT/generations/g2/shell" "$ROOT/generations/g2/qml" \
   "$STATE" "$FAKE_HOME/.config" "$FAKE_HOME/.local/share" \
-  "$FAKE_HOME/.local/state" "$FAKE_HOME/.cache" "$FAKE_BIN" "$TMP/run" "$REPO/bin"
+  "$FAKE_HOME/.local/state" "$FAKE_HOME/.cache" "$FAKE_BIN" "$TMP/run" "$REPO/src/commands"
 chmod 700 "$TMP/run"
 
 printf 'import QtQuick\nItem {}\n' > "$ROOT/generations/g1/shell/shell.qml"
@@ -32,7 +32,7 @@ ln -s generations/g1 "$ROOT/previous"
 ln -s generations/g2 "$ROOT/current"
 
 for script in vb-native vb-lib-cli vb-lib-core; do
-  cp -a "$VIBRANIUM_DIR/bin/$script" "$REPO/bin/$script"
+  cp -a "$VIBRANIUM_DIR/src/commands/$script" "$REPO/src/commands/$script"
 done
 
 cat > "$FAKE_BIN/systemctl" << EOF
@@ -62,8 +62,8 @@ run_native() {
     VIBRANIUM_STATE="$TMP/state" \
     VB_NATIVE_ACTIVATION_RELOAD=1 \
     VB_LOCK_TIMEOUT=5 \
-    PATH="$FAKE_BIN:$REPO/bin:$PATH" \
-    "$REPO/bin/vb-native" "$@"
+    PATH="$FAKE_BIN:$REPO/src/commands:$PATH" \
+    "$REPO/src/commands/vb-native" "$@"
 }
 
 current_generation() {

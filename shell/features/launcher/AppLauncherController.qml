@@ -104,7 +104,7 @@ Item {
 
   // TryExec is the desktop entry's own install check, and DesktopEntries
   // neither exposes nor applies it. One scan resolves every entry's
-  // effective TryExec against PATH and $VIBRANIUM/bin, mirroring the XDG
+  // effective TryExec against PATH and $VIBRANIUM_PATH, mirroring the XDG
   // directory precedence of the live list; the index drops the ids it
   // reports. A walk already in flight is not aborted: the request is queued
   // and runs after it, so a stale verdict is never published by a killed

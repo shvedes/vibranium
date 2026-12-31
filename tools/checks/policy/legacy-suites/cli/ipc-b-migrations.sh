@@ -11,7 +11,7 @@ t_init "ipc-b-migrations" "callers and defaults follow the new app and audio ver
 
 t_section "the media player desktop entry"
 
-OLD_WRAPPER="$VIBRANIUM_DIR/bin/vb-app-imageviewer"
+OLD_WRAPPER="$VIBRANIUM_DIR/src/commands/vb-app-imageviewer"
 DESKTOP="$VIBRANIUM_DIR/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
 t_eq "the old zenity wrapper is gone" "false" \
   "$([ -e "$OLD_WRAPPER" ] && echo true || echo false)"
@@ -83,7 +83,7 @@ t_status "the B rows exist in the catalog" 0 catalog_rows
 # The app verbs left the QS catalog with the AppHost retirement: the
 # vb-shell D-Bus client owns their fixed tables now, and the toggle
 # spelling the volume clicks use above routes through it.
-VB_SHELL="$VIBRANIUM_DIR/bin/vb-shell"
+VB_SHELL="$VIBRANIUM_DIR/src/commands/vb-shell"
 t_contains "the client knows the mediaPlayer verbs" '"openPath": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "mediaPlayer": {/,/    "canvas": {/p')"
 t_contains "the client knows the canvas verbs" '"openPath": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "canvas": {/,/    "paint": {/p')"
 t_contains "the client knows the audioSettings tabs" '"openTab": {' "$(sed -n '/_APP_CALL_SPEC = {/,/^}/p' "$VB_SHELL" | sed -n '/    "audioSettings": {/,/    "mediaPlayer": {/p')"

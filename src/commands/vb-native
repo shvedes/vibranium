@@ -2,7 +2,7 @@
 
 # Resolve helpers beside the script first: the shell unit executes the staged
 # copy by absolute path, where its directory is not on PATH. Test fixtures
-# that copy only part of bin/ still find the helpers through PATH.
+# that copy only part of src/commands/ still find the helpers through PATH.
 _NATIVE_SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 if [[ -f "$_NATIVE_SCRIPT_DIR/vb-lib-cli" && -f "$_NATIVE_SCRIPT_DIR/vb-lib-core" ]]; then
 	source "$_NATIVE_SCRIPT_DIR/vb-lib-cli"
@@ -66,8 +66,8 @@ declare -A COMPONENT_EXECUTABLES_OF=()
 
 # Single-source path homes from tools/path-constants.conf; defaults keep a
 # standalone copied vb-native working without it.
-declare -A VB_PATHS=([COMMANDS_LEGACY]=bin [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
-_vb_path_conf="$_NATIVE_SCRIPT_DIR/../tools/path-constants.conf"
+declare -A VB_PATHS=([COMMANDS_LEGACY]=src/commands [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
+_vb_path_conf="$_NATIVE_SCRIPT_DIR/../../tools/path-constants.conf"
 if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
 readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
 
@@ -763,10 +763,10 @@ _generation_id() {
 				) || exit 1
 				printf 'host_fingerprint=%s\n' "${HOST_PLUGIN_FP:-}"
 			fi
-			if [[ -d "$source_root/bin" ]]; then
+			if [[ -d "$source_root/${VB_PATHS[COMMANDS_LEGACY]}" ]]; then
 				(
 					cd "$source_root" || exit 1
-					find bin -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+					find "${VB_PATHS[COMMANDS_LEGACY]}" -maxdepth 1 -type f -name 'vb-*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
 				) || exit 1
 			fi
 		} | sha256sum
@@ -966,7 +966,7 @@ _stage_share() {
 	done
 }
 
-# Stage the shell configuration and the bin/vb-* scripts the shell and units
+# Stage the shell configuration and the src/commands/vb-* scripts the shell and units
 # execute into <gen>/shell and <gen>/scripts. A running shell resolves its
 # QS_CONFIG_PATH to one generation, and PATH reaches scripts through the
 # generation, so a checkout change can never mix versions under it.

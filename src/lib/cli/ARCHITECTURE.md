@@ -67,7 +67,7 @@ failures keep each tool's own error contract.
 ## Usage rendering
 
 Fixed 80-column budget (never terminal width), matching the house
-renderers in `bin/vb-shell` and `bin/vb-native`:
+renderers in `src/commands/vb-shell` and `src/commands/vb-native`:
 
 ```text
 Usage: <program> [OPTIONS]

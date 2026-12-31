@@ -24,7 +24,7 @@
 /data/system/extras/ @shvedes
 /data/system/install/ @shvedes
 /data/skel/applications/ @shvedes
-/bin/ @shvedes
+/src/commands/ @shvedes
 /data/system/awk/ @shvedes
 /themes/ @shvedes
 /tools/ @shvedes

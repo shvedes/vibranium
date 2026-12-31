@@ -35,7 +35,7 @@ bus-name registration before touching any presenter state.
 
 The FileChooser adaptor exposes a read-only `Busy` property
 (`PortalService::hasPending()`). `vb::file_picker_busy` in
-`bin/vb-lib-core` checks `NameHasOwner` and then reads that property with
+`src/commands/vb-lib-core` checks `NameHasOwner` and then reads that property with
 `busctl --user --auto-start=no`; `vb-update` calls it before touching the
 checkout or reloading the shell. No owner means idle; an unexpected
 D-Bus error is reported as busy (`busy: unknown`).

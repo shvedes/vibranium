@@ -13,7 +13,7 @@ import "../../common/text/UnitIpc.js" as UnitIpc
 // on the lockscreen; logout delegates to vb-core-stop-session; the rest
 // are one-shot systemctl verbs. Locking asks the neutral SessionActions
 // contract, and the resident lock surface owns the PAM release. Mechanics
-// stay in bin/ scripts.
+// stay in src/commands/ scripts.
 //
 // Actions that end the session are gated here, not in a surface. The
 // confirmation authority is requestDestructive: a method on this singleton

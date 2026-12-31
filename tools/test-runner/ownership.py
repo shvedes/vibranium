@@ -49,7 +49,7 @@ SHELL_COMMON_BUCKETS = {
 _COMMON_QML_PARTS = tuple(PurePosixPath(PATHS["COMMON_QML"]).parts)
 _SHELL_SERVICES_QMLDIR = tuple(PurePosixPath(PATHS["SHELL_SERVICES"]).parts) + ("qmldir",)
 _SHELL_BOOT_PARTS = tuple(PurePosixPath(PATHS["SHELL_BOOT"]).parts)
-_COMMANDS_LEGACY_TOP = PurePosixPath(PATHS["COMMANDS_LEGACY"]).parts[0]
+_COMMANDS_LEGACY_PREFIX = PATHS["COMMANDS_LEGACY"] + "/"
 _THEMES_TOP = PurePosixPath(PATHS["THEMES"]).parts[0]
 
 DOC_PATHS = {
@@ -151,7 +151,7 @@ def _specific_bucket(path: str) -> Owner | None:
             return Owner("bucket", "data-defaults")
     if top == "migrations":
         return Owner("bucket", "data-defaults")
-    if top == _COMMANDS_LEGACY_TOP:
+    if path.startswith(_COMMANDS_LEGACY_PREFIX):
         return Owner("bucket", "commands-legacy")
     if top == _THEMES_TOP:
         return Owner("bucket", "themes")

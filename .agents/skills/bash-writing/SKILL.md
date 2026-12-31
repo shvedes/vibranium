@@ -1,10 +1,10 @@
 ---
 name: bash-writing
 description: >-
-  Write or review Vibranium Bash outside tests: bin/vb-* commands and vb-lib-*
+  Write or review Vibranium Bash outside tests: src/commands/vb-* commands and vb-lib-*
   libraries, data/system/install/ phases, migrations/, ci/, and tools/ shell helpers. Use
   for shell scripts in those locations. Don't use for ./tests, legacy-suites
-  fixtures, or Python files in bin/.
+  fixtures, or Python files in src/commands/.
 ---
 
 # Bash
@@ -35,7 +35,7 @@ Use `printf -v "$out" '%s' "$value"` for computed names. Use `eval` only for des
 
 ## Formatting
 
-- Use 2 spaces for new `bin/`/`ci/` scripts and all `tools/` Bash (the `.editorconfig` default). Many `migrations/` and several complex `bin/` files (`vb-native`, `vb-update`, `vb-lib-network`, `vb-pkg-*`) use tabs. Match the file; never reindent unrelated code. LF, final newline, no trailing whitespace.
+- Use 2 spaces for new `src/commands/`/`ci/` scripts and all `tools/` Bash (the `.editorconfig` default). Many `migrations/` and several complex `src/commands/` files (`vb-native`, `vb-update`, `vb-lib-network`, `vb-pkg-*`) use tabs. Match the file; never reindent unrelated code. LF, final newline, no trailing whitespace.
 - Use `[[ ... ]]`, `(( ... ))`, `$(...)`, `printf`. Redirects have a space after the operator: `> /dev/null 2>&1`, `2> /dev/null`, `> /dev/tty`.
 - `case` arms use `-v | --verbose)`. Help goes through `shcat << EOF` with `Usage: $SELF ...`; unknown options print `log Error` plus `Try '$SELF --help' for more information` and exit nonzero.
 - Quote expansions and use `--` before path operands unless splitting/globbing is intentional. Do not parse `ls` or localized output; use `LC_ALL=C`, machine fields (`nmcli -t`/`--get-values`, `--json`, `jq -e`), and `find -print0`/globs.
@@ -66,14 +66,14 @@ Use `printf -v "$out" '%s' "$value"` for computed names. Use `eval` only for des
 
 ## Script categories
 
-### `bin/vb-*`
+### `src/commands/vb-*`
 Keybinding/menu/IPC helpers: assume no terminal, keep startup light, and return useful exit codes. `vb-native` resolves libraries relative to its script; other installed scripts rely on the generation's `scripts/` directory being on `PATH`.
 
 ### `data/system/install/`
 `data/system/install/install` exports helpers and runs `NN-description.sh` files in glob order with `helpers::run_phase` → `helpers::run_step` (`bash -e "$script"` with retry/skip/abort). Call `helpers::log::*`; use `helpers::backup_path`/`write_file`/`copy`/`symlink`; return nonzero on failure so the runner can prompt. Keep root-only operations inside the helpers.
 
 ### `migrations/`
-`bin/vb-update-add-migration` is the interactive human helper (opens `$EDITOR`, nvim at line 8 in insert mode, using a `/dev/shm` buffer). Do not run it from an agent. Create the file directly with the same naming and prefill:
+`src/commands/vb-update-add-migration` is the interactive human helper (opens `$EDITOR`, nvim at line 8 in insert mode, using a `/dev/shm` buffer). Do not run it from an agent. Create the file directly with the same naming and prefill:
 
 1. Timestamp from HEAD's commit time: `timestamp="$(git log -1 --format=%cd --date=unix)"`; write `migrations/${timestamp}.sh`. Fixed-width Unix seconds keep lexical order chronological.
 2. Start from this exact prefill:
@@ -95,7 +95,7 @@ echo "${GREEN}[MIGRATION|$SELF]${RESET} Message"
 
 The human helper writes the repo file only if the buffer changed, then touches `$VIBRANIUM_STATE/migrations/<timestamp>.sh` as a handled marker (not proof it ran; delete that marker to run it locally with `vb-update-migrate`).
 
-Runner contract (`bin/vb-update-migrate` / `bin/vb-update`): each script runs in child Bash and gets its success marker only on exit 0. A crash between side effects and marker creation retries the whole script, so migrations must be idempotent and safe to re-run. Identity is the basename; replacing a script under a recorded name does not invalidate its marker. Guard interactive `sudo -v` with a real controlling terminal (`: 2> /dev/null <> /dev/tty`) and restore its state; use `sudo -n` afterward. Fail with a manual command when a step cannot run.
+Runner contract (`src/commands/vb-update-migrate` / `src/commands/vb-update`): each script runs in child Bash and gets its success marker only on exit 0. A crash between side effects and marker creation retries the whole script, so migrations must be idempotent and safe to re-run. Identity is the basename; replacing a script under a recorded name does not invalidate its marker. Guard interactive `sudo -v` with a real controlling terminal (`: 2> /dev/null <> /dev/tty`) and restore its state; use `sudo -n` afterward. Fail with a manual command when a step cannot run.
 
 ### `ci/`
 Standalone shell may use `set -euo pipefail` at the top (`ci/setup_github.sh`). Be idempotent, fail loudly, and name the external action.

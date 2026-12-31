@@ -182,7 +182,7 @@ export VB_PICKER_FIXTURE="$ROOT/fixture"
 export VB_PORTAL_SELECTION_ROOT="$ROOT"
 export VB_PORTAL_SELECTION_FRONTEND="$FRONTEND_BIN"
 export XDP_DEBUG="1"
-export PATH="$VIBRANIUM_DIR/bin:$PATH"
+export PATH="$VIBRANIUM_DIR/src/commands:$PATH"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME/xdg-desktop-portal" \
          "$XDG_DATA_HOME/dbus-1/services" \
          "$XDG_DATA_HOME/xdg-desktop-portal/portals" \

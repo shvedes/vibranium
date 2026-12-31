@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suite: video-downloader-cli - bin/vb-util-yt-dlp end to end.
+# Suite: video-downloader-cli - src/commands/vb-util-yt-dlp end to end.
 #
 # The wrapper is the part of the downloader the shell cannot see: the island
 # hands it a URL and reads exit statuses, stdout columns and the history file.
@@ -20,7 +20,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "video-downloader-cli" "the yt-dlp wrapper's result, history and file contract"
 
-CLI="$VIBRANIUM_DIR/bin/vb-util-yt-dlp"
+CLI="$VIBRANIUM_DIR/src/commands/vb-util-yt-dlp"
 t_file "the wrapper under test is in the tree" "$CLI"
 t_true "the wrapper is executable" test -x "$CLI"
 
@@ -54,7 +54,7 @@ for _tool in awk bash cat date dirname find grep mkdir mktemp mv od rm sed sleep
   _path="$(command -v "$_tool")" || continue
   ln -s "$_path" "$TOOLS/$_tool"
 done
-BASE_PATH="$VIBRANIUM_DIR/bin:$TOOLS"
+BASE_PATH="$VIBRANIUM_DIR/src/commands:$TOOLS"
 FAKE_BIN="$R/fake"
 mkdir -p "$FAKE_BIN"
 TOOL_PATH="$FAKE_BIN:$BASE_PATH"

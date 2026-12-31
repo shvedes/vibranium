@@ -350,7 +350,7 @@ class Scheduler:
             repo_root=self.repo)
         # The tested checkout's own CLI helpers are repository source, not
         # an installed generation. Host-home PATH entries stay dropped.
-        env["PATH"] = os.path.join(self.repo, "bin") + os.pathsep + env["PATH"]
+        env["PATH"] = os.path.join(self.repo, "src/commands") + os.pathsep + env["PATH"]
         env.update({
             # Repository-controlled source root: production sessions
             # export VIBRANIUM from the env file, and Paths.qml reads

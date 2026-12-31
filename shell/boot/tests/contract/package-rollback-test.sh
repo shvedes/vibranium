@@ -12,9 +12,9 @@ require_tools bash env grep mkdir mktemp python3 rm sleep touch
 
 ROOT="$VIBRANIUM_DIR"
 SNAPSHOT="$ROOT/packaging/scripts/vb-pkg-snapshot"
-LAUNCH="$ROOT/bin/vb-session-launch"
-CONFIRM="$ROOT/bin/vb-pkg-confirm"
-READY="$ROOT/bin/vb-session-ready"
+LAUNCH="$ROOT/src/commands/vb-session-launch"
+CONFIRM="$ROOT/src/commands/vb-pkg-confirm"
+READY="$ROOT/src/commands/vb-session-ready"
 T="$(mktemp -d "${TMPDIR:-/tmp}/vb-pkg-rollback.XXXXXX")"
 trap_add 'chmod -R u+w "$T" 2>/dev/null || true; rm -rf "$T"'
 

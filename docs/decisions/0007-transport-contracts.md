@@ -37,7 +37,7 @@ contracts while moving or splitting modules.
 4. **Shell socket protocol stays `v1:` JSON-lines.** The hello exchange
    (`{"hello":1,...}`), `v1:` request envelopes with ids, progress lines and
    the limits in `shell/common/ARCHITECTURE.md` are the contract implemented
-   by `shell/common/bus/**`, `bin/vb-shell` and
+   by `shell/common/bus/**`, `src/commands/vb-shell` and
    `src/lib/cli/include/vb/cli/shellclient.h`. The socket transport is kept
    (not replaced by D-Bus in Phase 0). An incompatible frame change bumps the
    protocol version in both server/client and keeps the old protocol until

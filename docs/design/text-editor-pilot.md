@@ -68,7 +68,7 @@ Build and typing evidence on the M8 tree:
   warnings are the repository's existing unqualified/implicit-import noise
   (mostly `Vibranium.Host` lacking `.qmltypes` and script JS imports); none are
   on the typed backend methods.
-* Deployed-tree cold smoke: copying `bin/`, `qml/`, `share/` under a temp
+* Deployed-tree cold smoke: copying `src/commands/`, `qml/`, `share/` under a temp
   prefix and running `vb-app-text-editor --probe-open` with no `VIBRANIUM`,
   `QML_IMPORT_PATH` or checkout path exits 0 and reports `KV DONE=open` with
   `backend_ready:true` and the icon count.
