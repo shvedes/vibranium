@@ -110,7 +110,7 @@ function likedTracks(page, overrides) {
     const items = sections[s]?.items ?? []
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
-      if (String(item?.kind ?? "") !== "track") continue
+      if (String(item?.kind ?? "track") !== "track") continue
       if ((overrides ?? {})[String(item?.id ?? "")] === false) continue
       out.push(item)
     }

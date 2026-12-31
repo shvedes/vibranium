@@ -62,6 +62,9 @@ eq('likedTracks keeps only track items',
 eq('likedTracks drops override-unliked rows',
   L.likedTracks(likedPage, { t1: false }).map(t => t.id), ['t2'])
 eq('likedTracks handles null page', L.likedTracks(null, {}), [])
+eq('likedTracks treats a missing kind as a track',
+  L.likedTracks({ sections: [{ items: [{ id: 't3' }] }] }, {}).map(t => t.id),
+  ['t3'])
 
 section('played episodes')
 eq('normalizePlayedEpisodes trims, dedupes and caps',

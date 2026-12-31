@@ -248,8 +248,8 @@ QtObject {
     library._libSegs, library._librarySegments)
   readonly property bool libraryNeedsSignIn: !controller.accountAuthenticated
     || library.libraryAuthRequired
-  readonly property bool libraryEmpty: Lib.libraryEmpty(
-    library._libSegs, library._librarySegments)
+  readonly property bool libraryEmpty: !library.libraryLoading
+    && Lib.libraryEmpty(library._libSegs, library._librarySegments)
 
   function _markLibSegStale(seg) {
     const s = String(seg ?? "")
