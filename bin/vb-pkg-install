@@ -596,19 +596,18 @@ _cleanup() {
 	fi
 }
 
-# The pre-scan keeps an embedded invocation out of the terminal relaunch
-# branch, so a process launch does not create a second terminal.
-_emb_early=false
+# Pre-scan help/embedded so --help works headless and embedded spawns no terminal.
+_no_terminal=false
 for _arg in "$@"; do
-	if [[ "$_arg" == "--embedded" ]]; then
-		_emb_early=true
-		break
-	fi
+	case "$_arg" in
+		--embedded | --help | -h) _no_terminal=true; break ;;
+		--) break ;;
+	esac
 done
-
-if [[ $_emb_early == false ]] && term::is_headless; then
-	vb-launch-terminal --app-id=org.vb.term.float --title="${0##*/}" -- "$0" "$@"
-	exit
+if [[ $_no_terminal == false ]] && term::is_headless; then
+	if [[ ${VB_PKG_RELAUNCHED:-0} == 1 ]]; then log Error "This command needs an interactive terminal"; exit 1; fi
+	VB_PKG_RELAUNCHED=1 vb-launch-terminal --app-id=org.vb.term.float --title="${0##*/}" -- env VB_PKG_RELAUNCHED=1 "$0" "$@"
+	exit $?
 fi
 
 NO_ASK=false

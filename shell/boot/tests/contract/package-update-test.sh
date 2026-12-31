@@ -182,6 +182,20 @@ set -e
 t_eq "vb-pkg-install keeps its help and feature in package mode" "0" "$inst_rc"
 base_env VB_PACKAGE_MODE=1 "$PKG_UPDATE" --help > "$T/pkgu.out" 2>&1
 t_eq "vb-pkg-update keeps its help and feature in package mode" "0" "$?"
+t_eq "no package tool process remains after help" "0" \
+  "$(pgrep -fc "bin/vb-pkg-(install|update) --help" 2>/dev/null || true)"
+set +e
+out=$(base_env VB_PACKAGE_MODE=1 VB_PKG_RELAUNCHED=1 "$PKG_INSTALL" --no-logo 2>&1)
+rc=$?
+set -e
+t_eq "vb-pkg-install refuses a second terminal relaunch" "1" "$rc"
+t_contains "vb-pkg-install names the terminal requirement" "interactive terminal" "$out"
+set +e
+out=$(base_env VB_PACKAGE_MODE=1 VB_PKG_RELAUNCHED=1 "$PKG_UPDATE" --no-logo 2>&1)
+rc=$?
+set -e
+t_eq "vb-pkg-update refuses a second terminal relaunch" "1" "$rc"
+t_contains "vb-pkg-update names the terminal requirement" "interactive terminal" "$out"
 out=$(base_env VB_PACKAGE_MODE=1 "$VERSION" -q)
 t_eq "vb-version reads the package version" "0.1.0" "$out"
 
