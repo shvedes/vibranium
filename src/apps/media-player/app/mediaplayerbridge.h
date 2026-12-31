@@ -90,6 +90,7 @@ public:
     // complete during engine.load's event spins, before exec
     // is entered and a plain Qt.quit would be lost).
     Q_INVOKABLE void quitNow();
+    Q_INVOKABLE void markCleanClose();
     Q_INVOKABLE bool beginAnnotationLocal(const QString &sourcePath,
                                           const QString &savePath);
     Q_INVOKABLE void annotationDone(int token, const QString &savedPath);
@@ -131,6 +132,7 @@ private:
     int _pendingToken = 0;
     int _nextToken = 0;
     bool _quitRequested = false;
+    bool _cleanCloseStarted = false;
 };
 
 } // namespace vb::mediaplayerapp

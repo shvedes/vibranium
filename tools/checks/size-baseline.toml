@@ -87,7 +87,7 @@ lines = 2007
 
 [[file]]
 path = "shell/boot/tests/contract/activation-contract-test.sh"
-lines = 911
+lines = 635
 
 [[file]]
 path = "shell/common/bus/IpcRouter.qml"
@@ -695,7 +695,7 @@ lines = 1622
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/cli/audio-coordinator.sh"
-lines = 1121
+lines = 1120
 
 [[file]]
 path = "tools/checks/policy/legacy-suites/cli/vb-shell-cli.sh"

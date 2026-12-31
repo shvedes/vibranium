@@ -279,13 +279,23 @@ for _ in $(seq 1 50); do
   kill -0 "$APP_PID" 2>/dev/null || break
   sleep 0.1
 done
+APP_RC=1
 if kill -0 "$APP_PID" 2>/dev/null; then
   t_no "app exited after GracefulClose" "still running"
 else
   t_ok "app exited after GracefulClose" ""
+  wait "$APP_PID" 2>/dev/null
+  APP_RC=$?
 fi
+t_eq "GracefulClose exits cleanly" "0" "$APP_RC"
 SESSION_JSON="$FIX/state/apps/org.vibranium.MediaPlayer/session.json"
-t_eq "clean exit wrote a clean checkpoint" "True" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clean"])' "$SESSION_JSON")"
+CLEAN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clean"])' "$SESSION_JSON" 2>/dev/null || echo missing)"
+if [[ "$CLEAN" == "True" ]]; then
+  t_ok "clean exit wrote a clean checkpoint" ""
+else
+  t_no "clean exit wrote a clean checkpoint" \
+    "rc=$APP_RC session=$(cat "$SESSION_JSON" 2>/dev/null || true) log=$(tail -20 "$TMP/app.log" 2>/dev/null | tr '\n' '|')"
+fi
 
 t_section "session restore after kill -9"
 rm -f "$SESSION_JSON"

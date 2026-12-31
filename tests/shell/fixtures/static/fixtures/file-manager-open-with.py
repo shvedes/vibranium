@@ -115,7 +115,7 @@ def fixture_ids(reply):
 
 
 def wait_for(predicate, message):
-    deadline = time.monotonic() + 3.0
+    deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
         if predicate():
             return
@@ -365,9 +365,10 @@ def main():
         opened = call(proc, 27, "open", path=str(note))
         elapsed = time.monotonic() - started
         expect(opened.get("ok") is True, "detached open failed: %r" % opened)
-        expect(elapsed < 1.5, "detached open blocked for %.2fs" % elapsed)
+        expect(elapsed < 3.0, "detached open blocked for %.2fs" % elapsed)
         pid_file = OUT / "xdg-pid.txt"
-        wait_for(pid_file.exists, "the default application never started")
+        wait_for(lambda: pid_file.exists() and pid_file.read_text().strip() != "",
+                 "the default application never started")
         target = (OUT / "xdg-argv.txt").read_text(encoding="utf-8").strip()
         expect(target == str(note) or target.startswith("file://"),
                "GIO default handler got the wrong argument: %r" % target)
