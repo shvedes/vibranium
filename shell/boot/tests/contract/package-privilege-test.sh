@@ -61,6 +61,7 @@ cat > "$T/fakebin/getent" <<'EOF'
 #!/bin/bash
 case "${1:-}:${2:-}" in
   passwd:1001) printf 'desk:x:1001:1001::/home/desk:/bin/bash\n' ;;
+  passwd:1002) printf 'guest:x:1002:1002::/home/guest:/bin/bash\n' ;;
   passwd:desk) printf 'desk:x:1001:1001::/home/desk:/bin/bash\n' ;;
   passwd:guest) printf 'guest:x:1002:1002::/home/guest:/bin/bash\n' ;;
   passwd:greeter) printf 'greeter:x:1003:1003::/home/greeter:/bin/bash\n' ;;
@@ -102,14 +103,14 @@ selected=$(env -u SUDO_USER -u PKEXEC_UID PATH="$T/fakebin:$PATH" \
   bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
   "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
 t_eq "the hook helper skips the SSH session and greeter for the desktop user" "desk" "$selected"
-selected=$(env -u PKEXEC_UID SUDO_USER=desk PATH="$T/fakebin:$PATH" \
+selected=$(env -u PKEXEC_UID SUDO_USER=guest PATH="$T/fakebin:$PATH" \
   bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
   "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
-t_eq "the hook helper prefers SUDO_USER" "desk" "$selected"
-selected=$(env -u SUDO_USER PKEXEC_UID=1001 PATH="$T/fakebin:$PATH" \
+t_eq "the hook helper prefers SUDO_USER over the session lookup" "guest" "$selected"
+selected=$(env -u SUDO_USER PKEXEC_UID=1002 PATH="$T/fakebin:$PATH" \
   bash -c 'source "$1"; vb_libalpm_hook_resolve_user "$2"' _ \
   "$ROOT/packaging/scripts/vb-libalpm-hook-lib" "$T/fakebin/loginctl")
-t_eq "the hook helper prefers PKEXEC_UID" "desk" "$selected"
+t_eq "the hook helper prefers PKEXEC_UID over the session lookup" "guest" "$selected"
 cp "$(command -v sleep)" "$T/fakebin/Hyprland"
 env VB_TEST_SESSION_KEY=session-marker "$T/fakebin/Hyprland" 5 &
 FAKE_HYPRLAND_PID=$!
