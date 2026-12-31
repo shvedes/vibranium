@@ -30,6 +30,18 @@ set -e
 t_true "vb-sys rejects every unprivileged command" test "$rc" -ne 0
 t_contains "the refusal names the sudo mechanism" "sudo" "$out"
 
+t_section "packaged ALPM user-hook helper stays fixed-subcommand"
+HOOK="$ROOT/packaging/scripts/vb-libalpm-hook"
+out=$(env -i PATH=/usr/bin:/bin "$HOOK" --help 2>&1)
+t_contains "the hook helper lists its fixed actions" "editor-code" "$out"
+set +e
+out=$(env -i PATH=/usr/bin:/bin "$HOOK" arbitrary 2>&1)
+rc=$?
+set -e
+t_true "the hook helper rejects unknown actions" test "$rc" -ne 0
+out=$(env -i PATH=/usr/bin:/bin "$HOOK" editor-code 2>&1) || rc=$?
+t_contains "the hook helper refuses direct non-root invocation" "root" "$out"
+
 t_section "local app2unit compatibility shim"
 cat > "$T/fakebin/systemd-run" <<'EOF'
 #!/bin/bash

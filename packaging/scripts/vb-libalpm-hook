@@ -1,0 +1,88 @@
+#!/bin/bash
+# Fixed-subcommand root helper for packaged ALPM user hooks.
+# Hooks call one allowlisted action; the helper resolves an active non-root
+# session user and runs only that action inside a sanitized user environment.
+# It never accepts an arbitrary command or inherits the root environment.
+set -euo pipefail
+
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export PATH
+
+die() { printf 'vb-libalpm-hook: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'USAGE'
+Usage: /usr/libexec/vibranium/vb-libalpm-hook <action>
+
+Fixed actions (run for the active session user):
+  editor-code       Install the Vibranium theme for VS Code OSS
+  editor-vscode     Install the Vibranium theme for VS Code
+  editor-insiders   Install the Vibranium theme for VS Code Insiders
+  editor-vscodium   Install the Vibranium theme for VSCodium
+  editor-cursor     Install the Vibranium theme for Cursor
+USAGE
+}
+
+[[ $# -ge 1 ]] || { usage >&2; exit 2; }
+action=$1
+shift
+target=()
+case "$action" in
+  editor-code) target=(/usr/bin/vb-libalpm-editor-theme code) ;;
+  editor-vscode) target=(/usr/bin/vb-libalpm-editor-theme visual-studio-code-bin) ;;
+  editor-insiders) target=(/usr/bin/vb-libalpm-editor-theme code-insiders) ;;
+  editor-vscodium) target=(/usr/bin/vb-libalpm-editor-theme vscodium-bin) ;;
+  editor-cursor) target=(/usr/bin/vb-libalpm-editor-theme cursor-bin) ;;
+  -h|--help|help) usage; exit 0 ;;
+  *) printf 'vb-libalpm-hook: unknown action: %s\n' "$action" >&2; usage >&2; exit 2 ;;
+esac
+if [[ "$action" == editor-* ]]; then
+  (($# == 0)) || die "$action takes no extra arguments"
+fi
+[[ ${EUID:-$(id -u)} -eq 0 ]] || die "must run as root (invoked by an ALPM hook)"
+
+loginctl_bin=$(command -v loginctl || true)
+[[ -n "$loginctl_bin" ]] || die "loginctl not found"
+
+target_user=""
+while IFS= read -r line; do
+  session=${line%% *}
+  [[ -n "$session" ]] || continue
+  active=$("$loginctl_bin" show-session "$session" -p Active --value 2>/dev/null || true)
+  [[ "$active" == yes ]] || continue
+  name=$("$loginctl_bin" show-session "$session" -p Name --value 2>/dev/null || true)
+  [[ -n "$name" && "$name" != root ]] || continue
+  target_user=$name
+  break
+done < <("$loginctl_bin" list-sessions --no-legend --no-pager 2>/dev/null || true)
+
+# No active user session: the package transaction succeeds without a hook run.
+[[ -n "$target_user" ]] || exit 0
+
+passwd_line=$(getent passwd "$target_user" || true)
+[[ -n "$passwd_line" ]] || die "cannot resolve user '$target_user'"
+home=$(printf '%s' "$passwd_line" | cut -d: -f6)
+[[ -n "$home" && "$home" != / ]] || die "invalid home for user '$target_user'"
+uid=$(id -u "$target_user" 2>/dev/null || true)
+[[ -n "$uid" ]] || die "cannot resolve uid for user '$target_user'"
+runtime="/run/user/$uid"
+[[ -d "$runtime" ]] || runtime="$home/.run"
+runuser_bin=$(command -v runuser || true)
+[[ -n "$runuser_bin" ]] || die "runuser not found"
+
+exec "$runuser_bin" -u "$target_user" -- /usr/bin/env -i \
+  HOME="$home" \
+  USER="$target_user" \
+  LOGNAME="$target_user" \
+  PATH=/usr/bin:/bin \
+  LANG=C.UTF-8 \
+  XDG_CONFIG_HOME="$home/.config" \
+  XDG_STATE_HOME="$home/.local/state" \
+  XDG_CACHE_HOME="$home/.cache" \
+  XDG_DATA_HOME="$home/.local/share" \
+  XDG_RUNTIME_DIR="$runtime" \
+  VIBRANIUM=/usr/share/vibranium \
+  VIBRANIUM_PATH=/usr/bin \
+  VIBRANIUM_STATE="$home/.local/state/vibranium" \
+  VIBRANIUM_CACHE="$home/.cache/vibranium" \
+  "${target[@]}"
