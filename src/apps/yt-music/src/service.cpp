@@ -1,5 +1,7 @@
 #include "service.h"
 
+#include "service_internal.h"
+
 #include "mediahttp.h"
 #include "album_discs.h"
 
@@ -32,92 +34,6 @@
 #include <unistd.h>
 
 namespace vb::ytmusic {
-namespace {
-
-constexpr qint64 kMaxJsonId = 9007199254740991LL;
-// Session-verification episode bounds (see Service::beginVerifyEpisode):
-// at most this many probe launches per sign-in/restore and this long
-// between Unknown verdicts.
-constexpr int kMaxVerifyAttempts = 3;
-constexpr int kVerifyRetryDelayMs = 1000;
-
-quint64 jsonU64(const QJsonValue &v)
-{
-    if (v.isString()) {
-        bool ok = false;
-        const quint64 parsed = v.toString().toULongLong(&ok);
-        return ok && parsed <= kMaxJsonId ? parsed : 0;
-    }
-    const qint64 parsed = v.toInteger(-1);
-    return parsed >= 0 && parsed <= kMaxJsonId ? parsed : 0;
-}
-
-int jsonIndex(const QJsonValue &v, int fallback = 0)
-{
-    return v.toInt(fallback);
-}
-
-QString pendingKey(const QString &clientId, const QJsonValue &id)
-{
-    return clientId + (id.isString() ? QStringLiteral("/s/") : QStringLiteral("/n/"))
-        + (id.isString() ? id.toString() : QString::number(id.toInteger()));
-}
-
-QString clientReplaceKey(const QString &clientId, const QString &replaceKey)
-{
-    return clientId + QLatin1Char('/') + replaceKey;
-}
-
-// Cache identity of a browse read: every BrowseRequest field that can
-// change the result, plus the provider mode and account namespace (so an
-// account's private pages can never be served to another identity).
-QString browseCacheKey(const QString &mode, const QString &account, const BrowseRequest &r)
-{
-    const QByteArray tuple = QJsonDocument(QJsonArray{
-        // Version the parsed page data so cached pages pick up parser changes.
-        QStringLiteral("browse-v10"), mode, account, r.kind, r.id, r.query, r.continuation,
-        r.kind == QLatin1String("search") ? r.searchType : QString(), r.params
-    }).toJson(QJsonDocument::Compact);
-    return QString::fromLatin1(QCryptographicHash::hash(tuple, QCryptographicHash::Sha256).toHex());
-}
-
-// Continuation-independent identity of a browse: the cache key the
-// first-page request would have. Entries of every page of one
-// browse carry it as their store scope, so invalidating a scope
-// drops the whole paginated browse, not just page one.
-QString browseScopeKey(const QString &mode, const QString &account, const BrowseRequest &r)
-{
-    BrowseRequest first = r;
-    first.continuation = QString();
-    return browseCacheKey(mode, account, first);
-}
-
-// Track cache budget default when the setting is unset: 1024 MiB, or
-// VB_YT_MUSIC_TRACK_CACHE_MIB (test seam: the driver turns the cache off
-// for sections that measure network recovery request-by-request).
-int defaultTrackCacheMiB()
-{
-    bool ok = false;
-    const int env = qEnvironmentVariableIntValue("VB_YT_MUSIC_TRACK_CACHE_MIB", &ok);
-    return ok ? qBound(0, env, 16384) : 1024;
-}
-
-bool localFixtureAllowed(const QUrl &url)
-{
-    if (!url.host().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty())
-        return false;
-    const QFileInfo file(url.toLocalFile());
-    if (!file.isAbsolute() || !file.isFile())
-        return false;
-    if (qEnvironmentVariable("VB_YT_MUSIC_ALLOW_LOCAL_FILES") == QLatin1String("1"))
-        return true;
-    const QString fixture = qEnvironmentVariable("VB_YT_MUSIC_FIXTURE_MEDIA_DIR");
-    const QString dir = fixture.isEmpty() ? QString{} : QFileInfo(fixture).canonicalFilePath();
-    return !dir.isEmpty() && dir != QLatin1String("/")
-        && file.canonicalFilePath().startsWith(dir + QLatin1Char('/'));
-}
-
-} // namespace
 
 static QString lyricsFileText(const QJsonObject &result, const Track &track, bool *synced);
 
@@ -714,7 +630,7 @@ void Service::applySettings(const QJsonObject &stored)
     // Crossfade seconds (0 = off, the gapful advance); the coordinator owns it.
     _playback.setCrossfade(qBound(0.0, stored.value(QStringLiteral("crossfadeSec")).toDouble(0), 12.0));
     if (_trackCache)
-        _trackCache->setBudgetBytes(qint64(qBound(0, stored.value(QStringLiteral("trackCacheMiB")).toInt(defaultTrackCacheMiB()), 16384))
+        _trackCache->setBudgetBytes(qint64(qBound(0, stored.value(QStringLiteral("trackCacheMiB")).toInt(detail::defaultTrackCacheMiB()), 16384))
                                     * 1024 * 1024);
     _lyrics.setAutoEnabled(stored.value(QStringLiteral("lyricsAuto")).toBool(true));
     const bool discordEnabled = stored.value(QStringLiteral("discordPresence")).toBool();
@@ -1070,7 +986,7 @@ void Service::invalidateAccountScopes(const QStringList &scopes, const QString &
         BrowseRequest r;
         r.kind = kind;
         r.id = id;
-        keys.append(browseCacheKey(_providerMode, account, r));
+        keys.append(detail::browseCacheKey(_providerMode, account, r));
     };
     for (const QString &scope : scopes) {
         if (scope.startsWith(QLatin1String("library:"))) {
@@ -1131,7 +1047,7 @@ void Service::refreshLibraryPlaylists()
     BrowseRequest request;
     request.kind = QStringLiteral("library");
     request.id = QStringLiteral("playlists");
-    const QString cacheKey = browseCacheKey(_providerMode, accountNamespace(), request);
+    const QString cacheKey = detail::browseCacheKey(_providerMode, accountNamespace(), request);
     if (_libraryPlaylistsGeneration != generation) {
         _libraryPlaylists = {};
         _libraryPlaylistsGeneration = generation;
@@ -1166,7 +1082,7 @@ void Service::refreshLibraryPlaylists()
         }
         _store.putBrowseCache(cacheKey,
                               QJsonDocument(browsePageToJsonObject(reply.page)).toJson(QJsonDocument::Compact),
-                              3600, browseScopeKey(_providerMode, accountNamespace(), request));
+                              3600, detail::browseScopeKey(_providerMode, accountNamespace(), request));
         publishLibraryPlaylists(reply.page, QStringLiteral("network"), generation);
     });
 }
@@ -1332,8 +1248,8 @@ void Service::startSessionProbe()
             // A RotateCookies failure never reaches this branch: it
             // is reported in renewal.* only, and the probe verdict
             // above is what decides validity.
-            if (_probeEpisode == generation && _probeAttempts < kMaxVerifyAttempts) {
-                _verifyRetryTimer.start(kVerifyRetryDelayMs);
+            if (_probeEpisode == generation && _probeAttempts < detail::kMaxVerifyAttempts) {
+                _verifyRetryTimer.start(detail::kVerifyRetryDelayMs);
                 publishSoon();
             } else {
                 failSessionVerification(QStringLiteral("verification-failed"));
@@ -2287,10 +2203,10 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
 {
     refreshIdle();
     if (!(id.isString() ? !id.toString().isEmpty() && id.toString().size() <= 128
-                        : id.isDouble() && id.toInteger(-1) >= 0 && id.toInteger() <= kMaxJsonId))
+                        : id.isDouble() && id.toInteger(-1) >= 0 && id.toInteger() <= detail::kMaxJsonId))
         return BrowseCommandReply::failure(QStringLiteral("invalid-argument"),
                                            QStringLiteral("Invalid request id."));
-    const QString key = pendingKey(clientId, id);
+    const QString key = detail::pendingKey(clientId, id);
     if (_pending.contains(key))
         return BrowseCommandReply::pendingReply();
     if (shutdownRequested())
@@ -2335,7 +2251,7 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
         return BrowseCommandReply::failure(QStringLiteral("authentication-required"),
                                            QStringLiteral("Sign in to view your library and history."));
     if (!replaceKey.isEmpty()) {
-        replaceKey = clientReplaceKey(clientId, replaceKey);
+        replaceKey = detail::clientReplaceKey(clientId, replaceKey);
         const QString prior = _byReplaceKey.value(replaceKey);
         if (!prior.isEmpty())
             failPending(prior, QStringLiteral("superseded"),
@@ -2372,7 +2288,7 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
                                            QStringLiteral("podcasts"), QStringLiteral("episodes")};
     read.searchType = kind == QLatin1String("search") && searchTypes.contains(requestedSearchType)
         ? requestedSearchType : QStringLiteral("songs");
-    const QString cacheKey = browseCacheKey(_providerMode, accountNamespace(), read);
+    const QString cacheKey = detail::browseCacheKey(_providerMode, accountNamespace(), read);
     const QPointer<Provider> provider(_provider);
     const quint64 cacheEpoch = _cacheEpoch;
     const quint64 cacheTicket = _store.getBrowseCache(cacheKey,
@@ -2451,7 +2367,7 @@ BrowseCommandReply Service::handleBrowse(const BrowseCommandRequest &request, co
                     }
                     if (cacheEpoch == _cacheEpoch && read.kind != QLatin1String("playlistSuggestions"))
                         _store.putBrowseCache(cacheKey, payload, 3600,
-                                              browseScopeKey(_providerMode,
+                                              detail::browseScopeKey(_providerMode,
                                                              accountNamespace(), read));
                     if (read.kind == QLatin1String("artist") && read.continuation.isEmpty())
                         maybeStartArtistSongCount(read.id, reply.page);
@@ -2476,13 +2392,13 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
     refreshIdle();
     const bool fromStdout = clientId == QLatin1String("stdout");
 
-    auto ok = [](QJsonObject result = {}) { return vb::ipc::Reply::ok(result); };
+    auto ok = [](QJsonObject result = {}) { return detail::okReply(std::move(result)); };
     auto fail = [](const QString &code, const QString &message) {
-        return vb::ipc::Reply::fail(code, message);
+        return detail::failReply(code, message);
     };
 
     if (!(id.isString() ? !id.toString().isEmpty() && id.toString().size() <= 128
-                        : id.isDouble() && id.toInteger(-1) >= 0 && id.toInteger() <= kMaxJsonId))
+                        : id.isDouble() && id.toInteger(-1) >= 0 && id.toInteger() <= detail::kMaxJsonId))
         return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid request id."));
     if (cmd == QLatin1String("browse")) {
         const BrowseCommandRequest typed = browseCommandRequestFromJson(request);
@@ -2497,7 +2413,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
             return ok(browsePageToJsonObject(reply.page));
         return fail(reply.error.code, reply.error.message);
     }
-    const QString key = pendingKey(clientId, id);
+    const QString key = detail::pendingKey(clientId, id);
     if (_pending.contains(key))
         return {};
     if (shutdownRequested())
@@ -2527,7 +2443,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
     }
     if (cmd == QLatin1String("resolveUri")) {
         const QJsonObject target = actions::resolveUri(request.value(QStringLiteral("uri")).toString());
-        const QString replaceKey = clientReplaceKey(clientId, QStringLiteral("resolveUri"));
+        const QString replaceKey = detail::clientReplaceKey(clientId, QStringLiteral("resolveUri"));
         const QString prior = _byReplaceKey.value(replaceKey);
         if (!prior.isEmpty())
             failPending(prior, QStringLiteral("superseded"), QStringLiteral("Superseded by a newer link."));
@@ -2539,7 +2455,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         if (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId))
             return fail(QStringLiteral("busy"), QStringLiteral("Too many pending requests."));
         const quint64 ticket = ++_nextTicket;
-        _pending.insert(key, Pending{id, sender, clientId, replaceKey, ticket, {}});
+        _pending.insert(key, Pending{id, sender, clientId, replaceKey, ticket, {}, {}});
         _byReplaceKey.insert(replaceKey, key);
         refreshIdle();
         const QPointer<Provider> provider(_provider);
@@ -2562,7 +2478,7 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
         return {};
     }
 
-    // --- transport -------------------------------------------------
+    // Commands that cancel any collection walk in flight.
     static const QSet<QString> supersedesCollection{
         QStringLiteral("play"), QStringLiteral("pause"), QStringLiteral("togglePlay"),
         QStringLiteral("stop"), QStringLiteral("next"), QStringLiteral("previous"),
@@ -2576,1078 +2492,25 @@ vb::ipc::Reply Service::handle(const QJsonObject &request, const ReplySender &se
     if (supersedesCollection.contains(cmd))
         cancelCollection();
 
-    if (cmd == QLatin1String("play")) { _playback.play(); return ok(); }
-    if (cmd == QLatin1String("pause")) { _playback.pause(); return ok(); }
-    if (cmd == QLatin1String("togglePlay")) { _playback.togglePlay(); return ok(); }
-    if (cmd == QLatin1String("stop")) { _playback.stop(); return ok(); }
-    if (cmd == QLatin1String("next")) { _playback.next(); return ok(); }
-    if (cmd == QLatin1String("previous")) { _playback.previous(); return ok(); }
-    if (cmd == QLatin1String("seek")) {
-        const double pos = request.value(QStringLiteral("positionSec")).toDouble(-1);
-        if (!std::isfinite(pos) || pos < 0)
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid seek position."));
-        if (!_playback.seek(pos))
-            return fail(QStringLiteral("not-seekable"),
-                        QStringLiteral("The current source is not seekable."));
-        return ok();
-    }
-    if (cmd == QLatin1String("setVolume")) {
-        const QJsonValue raw = request.contains(QStringLiteral("volume"))
-            ? request.value(QStringLiteral("volume"))
-            : request.value(QStringLiteral("value"));
-        if (!raw.isDouble())
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("Volume must be between 0 and 1."));
-        const double level = raw.toDouble();
-        if (!std::isfinite(level) || level < 0.0 || level > 1.0)
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("Volume must be between 0 and 1."));
-        if (!_playback.setVolume(level))
-            return fail(QStringLiteral("unavailable"),
-                        QStringLiteral("The PipeWire stream is not available."));
-        return ok();
-    }
-    if (cmd == QLatin1String("setMuted")) {
-        const QJsonValue raw = request.value(QStringLiteral("muted"));
-        if (!raw.isBool())
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("Muted must be true or false."));
-        if (!_playback.setMuted(raw.toBool()))
-            return fail(QStringLiteral("unavailable"),
-                        QStringLiteral("The PipeWire stream is not available."));
-        return ok();
-    }
-    if (cmd == QLatin1String("setShuffle")) {
-        _playback.setShuffle(request.value(QStringLiteral("enabled")).toBool());
-        return ok();
-    }
-    if (cmd == QLatin1String("setRepeat")) {
-        _playback.setRepeat(repeatFromString(
-            request.value(QStringLiteral("mode")).toString()));
-        return ok();
-    }
-    if (cmd == QLatin1String("playQueueEntry")) {
-        const quint64 entry = jsonU64(request.value(QStringLiteral("entryId")));
-        if (!_playback.queue().byEntry(entry))
-            return fail(QStringLiteral("not-found"), QStringLiteral("No such queue entry."));
-        _playback.playEntry(entry);
-        return ok();
-    }
-    if (cmd == QLatin1String("playTracks")) {
-        const auto items = request.value(QStringLiteral("tracks")).toArray();
-        if (items.isEmpty() || items.size() > kMaxQueueEntries)
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid track count."));
-        QList<Track> tracks;
-        tracks.reserve(items.size());
-        for (const QJsonValue &v : items)
-            tracks.append(Track::fromJson(v.toObject()));
-        const QJsonObject source = request.value(QStringLiteral("playOrigin")).toObject();
-        const PlaybackOrigin origin{source.value(QStringLiteral("kind")).toString(),
-                                    source.value(QStringLiteral("id")).toString()};
-        if (request.contains(QStringLiteral("playOrigin"))
-            && (origin.id.isEmpty() || origin.id.size() > 512 || origin.kind.isEmpty() || origin.kind.size() > 32))
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid playback origin."));
-        if (!_playback.playTracks(tracks, jsonIndex(request.value(QStringLiteral("startIndex"))), origin))
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Tracks exceed queue limits."));
-        return origin.id.isEmpty() ? ok()
-            : ok({{QStringLiteral("queueRevision"), double(_playback.queue().revision())}});
-    }
-    if (cmd == QLatin1String("queueAppend") || cmd == QLatin1String("queuePlayNext")) {
-        const Track t = Track::fromJson(request.value(QStringLiteral("track")).toObject());
-        const quint64 eid = cmd == QLatin1String("queueAppend")
-            ? _playback.appendTrack(t) : _playback.playNextTrack(t);
-        if (!eid)
-            return fail(QStringLiteral("queue-rejected"), QStringLiteral("Queue full or invalid track."));
-        return ok({{QStringLiteral("entryId"), double(eid)}});
-    }
-    if (cmd == QLatin1String("queueRemove")) {
-        const quint64 entry = jsonU64(request.value(QStringLiteral("entryId")));
-        if (!_playback.removeEntry(entry))
-            return fail(QStringLiteral("not-found"), QStringLiteral("No such queue entry."));
-        return ok();
-    }
-    if (cmd == QLatin1String("queueMove")) {
-        const quint64 entry = jsonU64(request.value(QStringLiteral("entryId")));
-        const int to = jsonIndex(request.value(QStringLiteral("toIndex")), -1);
-        const auto expected = request.value(QStringLiteral("revision"));
-        if (!expected.isUndefined() && jsonU64(expected) != _playback.queue().revision())
-            return fail(QStringLiteral("stale-queue"), QStringLiteral("The queue changed before the move."));
-        if (to < 0)
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid queue position."));
-        const int from = _playback.queue().indexOfEntry(entry);
-        if (from < 0)
-            return fail(QStringLiteral("not-found"), QStringLiteral("No such queue entry."));
-        if (from != to)
-            _playback.moveEntry(entry, to);
-        return ok();
-    }
-    if (cmd == QLatin1String("queueClear")) {
-        _playback.clearQueue();
-        return ok();
-    }
-    if (cmd == QLatin1String("queueWindow")) {
-        const int offset = jsonIndex(request.value(QStringLiteral("offset")));
-        const int limit = qBound(1, jsonIndex(request.value(QStringLiteral("limit")), 50), 200);
-        const Queue &q = _playback.queue();
-        QJsonArray arr;
-        const int from = qBound(0, offset, q.length());
-        const int to = qMin(q.length(), from + limit);
-        for (int i = from; i < to; ++i) {
-            const QueueEntry &e = q.entries()[i];
-            arr.append(QJsonObject{
-                {QStringLiteral("entryId"), double(e.entryId)},
-                {QStringLiteral("track"), e.track.toJson()}});
-        }
-        return ok({{QStringLiteral("entries"), arr},
-                   {QStringLiteral("revision"), double(q.revision())},
-                   {QStringLiteral("length"), q.length()},
-                   {QStringLiteral("offset"), from},
-                   {QStringLiteral("currentEntryId"), double(q.currentEntryId())}});
-    }
-    if (cmd == QLatin1String("playUrl")) {
-        const QString url = request.value(QStringLiteral("url")).toString();
-        const QUrl parsed(url, QUrl::StrictMode);
-        const QString scheme = parsed.scheme();
-        const bool remote = (scheme == QLatin1String("http") || scheme == QLatin1String("https"))
-            && !parsed.host().isEmpty() && parsed.userInfo().isEmpty();
-        if (url.size() > 8192 || !parsed.isValid()
-            || !(remote || (parsed.isLocalFile() && localFixtureAllowed(parsed))))
-            return fail(QStringLiteral("forbidden-source"),
-                        QStringLiteral("Use an http(s) URL or a file in the fixture media directory."));
-        Track track;
-        track.id = QString::fromLatin1(
-            QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex());
-        track.title = request.value(QStringLiteral("title")).toString(QStringLiteral("Local fixture"));
-        if (track.title.isEmpty())
-            track.title = QStringLiteral("Local fixture");
-        track.artist = request.value(QStringLiteral("artist")).toString();
-        track.durationSec = request.value(QStringLiteral("durationSec")).toDouble();
-        if (!queueTrackFits(track))
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid track metadata."));
-        SourceDesc src;
-        src.url = url;
-        src.trustedLocal = scheme == QLatin1String("file");
-        src.seekable = true;
-        src.durationSec = track.durationSec;
-        _playback.playSource(src, track);
-       
-        return ok();
-    }
-
-    // --- retries, downloads, lyrics state ------------------
-    if (cmd == QLatin1String("confirmContent")) {
-        if (_playback.errorCode() == QLatin1String("content-confirmation-required")
-            && _playback.retryCurrent(true))
-            return ok();
-        return fail(QStringLiteral("not-applicable"),
-                    QStringLiteral("Content confirmation is not applicable to the current playback state."));
-    }
-    if (cmd == QLatin1String("confirmSignedPlayback")) {
-        if (_playback.errorCode() == QLatin1String("age-restricted")
-            && accountVerified()
-            && _provider && _provider->capabilities().authenticatedPlayback
-            && _playback.retryCurrentSigned())
-            return ok();
-        return fail(QStringLiteral("not-applicable"),
-                    QStringLiteral("Signed playback is not applicable to the current playback state."));
-    }
-    if (cmd == QLatin1String("retryPlayback")) {
-        if (_playback.errorRetryable() && _playback.retryCurrent(false))
-            return ok();
-        return fail(QStringLiteral("not-applicable"),
-                    QStringLiteral("Retry is not applicable to the current playback state."));
-    }
-    if (cmd == QLatin1String("download")) {
-        const auto items = request.value(QStringLiteral("tracks")).toArray();
-        if (items.isEmpty() || items.size() > kMaxQueueEntries)
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid track count."));
-        QList<Track> tracks;
-        tracks.reserve(items.size());
-        for (const QJsonValue &v : items) {
-            Track track = Track::fromJson(v.toObject());
-            if (track.isValid())
-                _downloadTracks.insert(track.id, track);
-            tracks.append(std::move(track));
-        }
-        const DownloadManager::EnqueueResult result = _downloads.enqueue(tracks);
-        return ok({{QStringLiteral("queued"), result.queued},
-                   {QStringLiteral("skipped"), result.skipped}});
-    }
-    if (cmd == QLatin1String("downloads")) {
-        const int offset = jsonIndex(request.value(QStringLiteral("offset")));
-        const int limit = jsonIndex(request.value(QStringLiteral("limit")), 100);
-        return ok(_downloads.state(offset, limit));
-    }
-    if (cmd == QLatin1String("downloadCancel")) {
-        _downloads.cancel(request.value(QStringLiteral("trackId")).toString());
-        return ok();
-    }
-    if (cmd == QLatin1String("downloadRemove")) {
-        const QString trackId = request.value(QStringLiteral("trackId")).toString();
-        if (trackId.isEmpty())
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid download track id."));
-        if (!_downloads.remove(trackId, request.value(QStringLiteral("deleteFile")).toBool()))
-            return fail(QStringLiteral("not-found"), QStringLiteral("No such download."));
-        _downloadTracks.remove(trackId);
-        _localRescanTimer.start();
-        return ok();
-    }
-    // --- offline library + downloads management ---------------
-    if (cmd == QLatin1String("localLibrary")) {
-        const QString view = request.value(QStringLiteral("view")).toString(QStringLiteral("tracks"));
-        // `target` (not `id`: that is every request's envelope id).
-        const QString lid = request.value(QStringLiteral("target")).toString();
-        const QString path = request.value(QStringLiteral("path")).toString();
-        const QString query = request.value(QStringLiteral("query")).toString();
-        if (view.size() > 16 || lid.size() > 128 || path.size() > 1024 || query.size() > 256)
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid local library arguments."));
-        QJsonObject page = _local->page(view, lid, path, query, jsonIndex(request.value(QStringLiteral("offset"))),
-                                        jsonIndex(request.value(QStringLiteral("limit")), 200));
-        if (page.contains(QStringLiteral("error")))
-            return fail(QStringLiteral("invalid-argument"), page.value(QStringLiteral("error")).toString());
-        return ok(page);
-    }
-    if (cmd == QLatin1String("localRescan")) {
-        _local->rescan(downloadJoin());
-        return ok(_local->summary());
-    }
-    if (cmd == QLatin1String("localDelete")) {
-        const QString lid = request.value(QStringLiteral("trackId")).toString();
-        // App downloads are removed through the download manager (index +
-        // file + sidecars); other files directly by the library.
-        const bool removed = lid.startsWith(QLatin1String("local:"))
-            ? _local->deleteLocal(lid)
-            : _downloads.remove(lid, true);
-        if (!removed)
-            return fail(QStringLiteral("not-found"), QStringLiteral("No such local track."));
-        _localRescanTimer.start();
-        return ok();
-    }
-    if (cmd == QLatin1String("downloadRetry")) {
-        return ok({{QStringLiteral("queued"),
-                    _downloads.retryFailed(request.value(QStringLiteral("trackId")).toString().left(128))}});
-    }
-    if (cmd == QLatin1String("downloadsClear")) {
-        const QString what = request.value(QStringLiteral("what")).toString(QStringLiteral("done"));
-        if (what != QLatin1String("done") && what != QLatin1String("all"))
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("what must be done or all."));
-        return ok({{QStringLiteral("cleared"), _downloads.clearFinished(what == QLatin1String("all"))}});
-    }
-    if (cmd == QLatin1String("libraryPlaylists")) {
-        // Immediate: the warm list (see refreshLibraryPlaylists).
-        QJsonObject state = libraryPlaylistsJson();
-        state.remove(QStringLiteral("event"));
-        return ok(state);
-    }
-    if (cmd == QLatin1String("lyricsSave")) {
-        QString errorCode;
-        const auto path = _lyrics.saveCurrent(request.value(QStringLiteral("force")).toBool(), &errorCode);
-        if (!path) {
-            QString message = QStringLiteral("The lyrics could not be saved.");
-            if (errorCode == QLatin1String("not-ready"))
-                message = QStringLiteral("Lyrics are not ready to save.");
-            else if (errorCode == QLatin1String("exists"))
-                message = QStringLiteral("A different lyrics sidecar already exists.");
-            else if (errorCode == QLatin1String("no-path"))
-                message = QStringLiteral("No lyrics save path is available.");
-            else if (errorCode == QLatin1String("io-error"))
-                message = QStringLiteral("The lyrics file could not be written.");
-            return fail(errorCode.isEmpty() ? QStringLiteral("io-error") : errorCode, message);
-        }
-        return ok({{QStringLiteral("path"), *path}});
-    }
-    if (cmd == QLatin1String("lyrics")
-        && request.value(QStringLiteral("title")).toString().trimmed().isEmpty())
-        return ok(_lyrics.currentState()); // immediate: not a pending request
-
-    // --- account --------------------------------------------
-    // signIn validates and stores the pasted session header, installs
-    // it on the provider, and starts the one async probe; the reply
-    // is immediate and the verdict republishes the snapshot when it
-    // lands. The header value itself is never echoed, logged, or
-    // persisted anywhere except the Secret Service (account.cpp).
-    if (cmd == QLatin1String("signIn")) {
-        const QString cookie = request.value(QStringLiteral("cookie")).toString();
-        QString errorCode;
-        if (!_account.signIn(cookie, &errorCode)) {
-            return fail(errorCode.isEmpty() ? QStringLiteral("invalid-cookie") : errorCode,
-                        QStringLiteral("The cookie is not a valid session header (a SAPISID "
-                                       "cookie is required)."));
-        }
-        if (_sessionProbeToken && _provider)
-            _provider->cancel(_sessionProbeToken);
-        _sessionProbeToken = 0;
-        syncProviderSession(); // sessionChanged already synced; idempotent
-        startSessionProbe();
-        publishSoon();
-        return ok({{QStringLiteral("state"), QStringLiteral("verifying")},
-                   {QStringLiteral("persistence"),
-                    _account.persistenceIsSessionOnly() ? QStringLiteral("session")
-                                                        : QStringLiteral("secret-service")}});
-    }
-    if (cmd == QLatin1String("signOut")) {
-        if (_sessionProbeToken && _provider)
-            _provider->cancel(_sessionProbeToken);
-        _sessionProbeToken = 0;
-        _account.signOut(); // erases the secret, bumps the generation
-        syncProviderSession();
-        clearLikedState();
-        // Whole-cache clear (+ epoch fence): cache keys are SHA-256
-        // hashes with no namespace column, so a scoped delete is not
-        // possible; clearing everything is the accepted simplification.
-        ++_cacheEpoch;
-        _store.clearCaches();
-        failAllPendingSuperseded();
-        publishSoon();
-        return ok({{QStringLiteral("state"), _account.stateName()}});
-    }
-
-    // --- asynchronous reads and collection playback ----------------
-    // --- like/unlike ------------------------------------------
-    // albumDiscs{browseId, title, artist, trackCount} ->
-    // ok{browseId, discs:[n,...], source}. YouTube Music has no disc
-    // numbers (album_discs.h); the layout comes from MusicBrainz
-    // releases that match exactly and agree. `discs` is empty when there
-    // is no confident layout. Cached per album and track count: layouts
-    // for 30 days, "no layout" for 7; transport failures are not cached
-    // (a stale entry is served instead when there is one).
-    if (cmd == QLatin1String("albumDiscs")) {
-        const QString browseId = request.value(QStringLiteral("browseId")).toString();
-        const QString title = request.value(QStringLiteral("title")).toString().trimmed();
-        const QString artist = request.value(QStringLiteral("artist")).toString().trimmed();
-        const int trackCount = request.value(QStringLiteral("trackCount")).toInt();
-        if (!browseId.startsWith(QLatin1String("MPRE")) || browseId.size() > 64
-            || title.isEmpty() || title.size() > 512 || artist.isEmpty() || artist.size() > 512
-            || trackCount < 2 || trackCount > 500)
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("albumDiscs needs an album browseId, title, artist and trackCount (2-500)."));
-        if (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId))
-            return fail(QStringLiteral("busy"), QStringLiteral("Too many pending requests."));
-        const quint64 ticket = ++_nextTicket;
-        _pending.insert(key, Pending{id, sender, clientId, QString(), ticket, {}});
-        refreshIdle();
-        const QByteArray tuple = QJsonDocument(QJsonArray{
-            QStringLiteral("album-discs-v2"), browseId, trackCount,
-            discs::normalize(title), discs::normalize(artist)}).toJson(QJsonDocument::Compact);
-        const QString cacheKey = QString::fromLatin1(
-            QCryptographicHash::hash(tuple, QCryptographicHash::Sha256).toHex());
-        // `transient`: the lookup failed (MusicBrainz busy, network), so
-        // the empty layout means "unknown", not "single disc"; the
-        // client may ask again later.
-        const auto replyWith = [this, key, ticket, browseId](const QJsonArray &layout,
-                                                             bool transient = false) {
-            QJsonObject out{{QStringLiteral("browseId"), browseId},
-                            {QStringLiteral("discs"), layout},
-                            {QStringLiteral("source"), QStringLiteral("musicbrainz")}};
-            if (transient)
-                out.insert(QStringLiteral("transient"), true);
-            settle(key, ticket, vb::ipc::Reply::ok(out));
-        };
-        _store.getBrowseCache(cacheKey,
-            [this, key, ticket, title, artist, trackCount, cacheKey, replyWith](QByteArray json, bool fresh) {
-                if (!pendingCurrent(key, ticket))
-                    return;
-                const QJsonArray cached = QJsonDocument::fromJson(json).object()
-                                              .value(QStringLiteral("discs")).toArray();
-                if (!json.isEmpty() && fresh) {
-                    replyWith(cached);
-                    return;
-                }
-                const bool haveStale = !json.isEmpty();
-                // Self-reference is weak (no cycle); the request in flight
-                // holds the strong one until its reply settles.
-                auto attempt = std::make_shared<std::function<bool(int)>>();
-                const std::weak_ptr<std::function<bool(int)>> weakAttempt = attempt;
-                *attempt = [this, key, ticket, title, artist, trackCount, cacheKey,
-                            replyWith, cached, haveStale, weakAttempt](int tries) -> bool {
-                    const auto self = weakAttempt.lock();
-                    if (!pendingCurrent(key, ticket))
-                        return false; // the client left: no request, no slot used
-                    const QUrl url = discs::releaseSearchUrl(_mbBase, title, artist);
-                    QNetworkRequest req(url);
-                    req.setRawHeader("User-Agent", "vibranium-yt-music/1.0");
-                    req.setRawHeader("Accept", "application/json");
-                    const quint64 token = _http.submit(HttpPriority::Speculative,
-                        QStringLiteral("mb:") + url.toString(), req, QByteArray(), true,
-                        [this, key, ticket, title, artist, trackCount, cacheKey, replyWith, cached,
-                         haveStale, self, tries](const HttpResult &result) {
-                            if (!pendingCurrent(key, ticket))
-                                return;
-                            if (!result.ok || result.httpStatus != 200) {
-                                // MusicBrainz sheds load with 503: one
-                                // more try through the gate, later.
-                                if (self && tries < 1 && (result.httpStatus == 503 || result.httpStatus == 0)) {
-                                    _mbNextMs = QDateTime::currentMSecsSinceEpoch() + 3000;
-                                    _mbQueue.append([self, tries] { return (*self)(tries + 1); });
-                                    pumpMusicBrainz();
-                                    return;
-                                }
-                                if (haveStale)
-                                    replyWith(cached);
-                                else
-                                    replyWith(QJsonArray{}, true);
-                                return;
-                            }
-                            const QList<int> layout = discs::pickLayout(
-                                QJsonDocument::fromJson(result.body).object(), title, artist, trackCount);
-                            QJsonArray out;
-                            for (int n : layout)
-                                out.append(n);
-                            _store.putBrowseCache(cacheKey,
-                                QJsonDocument(QJsonObject{{QStringLiteral("discs"), out}})
-                                    .toJson(QJsonDocument::Compact),
-                                out.isEmpty() ? 7 * 86400 : 30 * 86400);
-                            replyWith(out);
-                        },
-                        2 * 1024 * 1024);
-                    if (!token) {
-                        if (haveStale)
-                            replyWith(cached);
-                        else
-                            replyWith(QJsonArray{}, true);
-                    }
-                    return true;
-                };
-                _mbQueue.append([attempt] { return (*attempt)(0); });
-                pumpMusicBrainz();
-            });
-        return {};
-    }
-
-    // setLiked{trackId, liked} -> ok{trackId, liked}. Gated on a
-    // probe-verified session before any request; the provider sends
-    // exactly one signed like/like|like/removelike request. On
-    // success the known map and the liked cache scopes update, so
-    // the snapshot and the next browse reflect the change.
-    if (cmd == QLatin1String("setLiked")) {
-        const QString trackId = request.value(QStringLiteral("trackId")).toString();
-        const QJsonValue likedValue = request.value(QStringLiteral("liked"));
-        if (trackId.isEmpty() || trackId.size() > 512
-            || trackId.contains(QLatin1Char('/')) || trackId.contains(QLatin1Char('?'))
-            || !likedValue.isBool())
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("setLiked needs a trackId and liked (bool)."));
-        if (!accountVerified())
-            return fail(QStringLiteral("authentication-required"),
-                        QStringLiteral("Sign in to like songs."));
-        if (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId))
-            return fail(QStringLiteral("busy"), QStringLiteral("Too many pending requests."));
-        const bool liked = likedValue.toBool();
-        const quint64 ticket = ++_nextTicket;
-        _pending.insert(key, Pending{id, sender, clientId, QString(), ticket, {}});
-        refreshIdle();
-        const QString account = accountNamespace();
-        const QPointer<Provider> provider(_provider);
-        const quint64 token = provider->setLiked(trackId, liked,
-            [this, key, ticket, trackId, liked, account](const ProviderError &error) {
-                if (!pendingCurrent(key, ticket))
-                    return;
-                if (!error.isEmpty()) {
-                    failPending(key, error.code, error.message);
-                    return;
-                }
-                noteRating(trackId, liked ? QStringLiteral("like") : QStringLiteral("indifferent"));
-                ++_cacheEpoch;
-                invalidateAccountScopes({QStringLiteral("library:liked")}, account);
-                broadcastEvent({{QStringLiteral("event"), QStringLiteral("libraryChanged")},
-                                {QStringLiteral("command"), QStringLiteral("setLiked")},
-                                {QStringLiteral("scopes"),
-                                 QJsonArray{QStringLiteral("library:liked")}}});
-                publishSoon();
-                settle(key, ticket, vb::ipc::Reply::ok(
-                    {{QStringLiteral("trackId"), trackId}, {QStringLiteral("liked"), liked}}));
-            });
-        if (token)
-            setPendingCancel(key, ticket, [provider, token] {
-                if (provider)
-                    provider->cancel(token);
-            });
-        return {};
-    }
-
-    // --- account writes ----------------------------------------
-    // like, librarySave, playlistCreate, playlistEdit, playlistDelete,
-    // subscribe, historyRemove. Validated into one request by the pure
-    // planner (innertube_write.cpp), gated on a probe-verified session,
-    // and replied to only after YouTube confirms. On success the pages
-    // the write changed are dropped from the browse cache and
-    // `libraryChanged{command, scopes}` is broadcast so open views can
-    // re-browse. Writes are never superseded or deduplicated by the
-    // service: each one is an explicit user action.
-    if (innertube::isWriteCommand(cmd)) {
-        // Playlist edits may carry a local artwork file: upload it
-        // first (provider step), then re-plan around the blob id it
-        // returns — the planner stays pure and never touches a file.
-        const bool thumbEdit = cmd == QLatin1String("playlistEdit")
-            && request.contains(QStringLiteral("thumbnailPath"));
-        if (thumbEdit && (!request.value(QStringLiteral("thumbnailPath")).isString()
-                          || request.value(QStringLiteral("thumbnailPath")).toString().isEmpty()))
-            return fail(QStringLiteral("invalid-argument"),
-                        QStringLiteral("thumbnailPath must be a non-empty file path."));
-        innertube::MutationPlan plan;
-        if (!thumbEdit) {
-            plan = innertube::planMutation(cmd, request);
-            if (!plan.ok)
-                return fail(QStringLiteral("invalid-argument"), plan.error);
-        }
-        if (!accountVerified())
-            return fail(QStringLiteral("authentication-required"),
-                        QStringLiteral("Sign in to change your YouTube Music library."));
-        if (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId))
-            return fail(QStringLiteral("busy"), QStringLiteral("Too many pending requests."));
-        const quint64 ticket = ++_nextTicket;
-        _pending.insert(key, Pending{id, sender, clientId, QString(), ticket, {}});
-        refreshIdle();
-        const QString account = accountNamespace();
-        const auto fireMutate = [this, key, ticket, account](const innertube::MutationPlan &p) {
-        _provider->mutate(p, [this, key, ticket, p, account](const MutateReply &reply) {
-            if (reply.ok && p.invalidates.contains(QStringLiteral("library:playlists")))
-                QTimer::singleShot(0, this, [this] { refreshLibraryPlaylists(); });
-            if (reply.ok && p.command == QLatin1String("like")) {
-                // Rating state for the snapshot and later pages. Disliking
-                // the song that is playing skips it, as the web client does.
-                const QString videoId = p.body.value(QStringLiteral("target")).toObject()
-                                            .value(QStringLiteral("videoId")).toString();
-                const QString status = p.endpoint == QLatin1String("like/like") ? QStringLiteral("like")
-                    : p.endpoint == QLatin1String("like/dislike")              ? QStringLiteral("dislike")
-                                                                                : QStringLiteral("indifferent");
-                noteRating(videoId, status);
-                const Track *current = _playback.currentTrack();
-                if (status == QLatin1String("dislike") && current && current->id == videoId)
-                    _playback.next();
-                publishSoon();
-            }
-            if (reply.ok) {
-                // Fence: reads already in flight still reply, but their
-                // (possibly pre-write) pages are no longer cached.
-                ++_cacheEpoch;
-                invalidateAccountScopes(p.invalidates, account);
-                broadcastEvent({{QStringLiteral("event"), QStringLiteral("libraryChanged")},
-                                {QStringLiteral("command"), p.command},
-                                {QStringLiteral("scopes"), QJsonArray::fromStringList(p.invalidates)}});
-            }
-            if (!pendingCurrent(key, ticket))
-                return;
-            if (!reply.ok) {
-                failPending(key, reply.error.code, reply.error.message);
-                return;
-            }
-            settle(key, ticket, vb::ipc::Reply::ok(reply.result));
-        });
-        };
-        if (thumbEdit) {
-            const QString thumbPath = request.value(QStringLiteral("thumbnailPath")).toString();
-            _provider->uploadPlaylistThumbnail(thumbPath,
-                [this, key, ticket, request, fireMutate](const QString &blobId, const ProviderError &error) {
-                    if (!pendingCurrent(key, ticket))
-                        return;
-                    if (!error.isEmpty()) {
-                        failPending(key, error.code, error.message);
-                        return;
-                    }
-                    QJsonObject args = request;
-                    args.remove(QStringLiteral("thumbnailPath"));
-                    args.insert(QStringLiteral("thumbnailBlobId"), blobId);
-                    const innertube::MutationPlan planned =
-                        innertube::planMutation(QStringLiteral("playlistEdit"), args);
-                    if (!planned.ok) {
-                        failPending(key, QStringLiteral("invalid-argument"), planned.error);
-                        return;
-                    }
-                    fireMutate(planned);
-                });
-            return {};
-        }
-        fireMutate(plan);
-        return {};
-    }
-
-    if (cmd == QLatin1String("artwork")
-        || cmd == QLatin1String("playCollection") || cmd == QLatin1String("downloadCollection")
-        || cmd == QLatin1String("suggest")
-        || cmd == QLatin1String("lyrics")) {
-        const QString kind = request.value(QStringLiteral("kind")).toString(QStringLiteral("home"));
-        const QString bid = request.value(QStringLiteral("browseId")).toString();
-        const QString query = request.value(QStringLiteral("query")).toString();
-        const QString continuation = request.value(QStringLiteral("continuation")).toString();
-        const QString params = request.value(QStringLiteral("params")).toString();
-        const QString sub = request.value(QStringLiteral("sub")).toString();
-        const QString url = request.value(QStringLiteral("url")).toString();
-        const int edge = jsonIndex(request.value(QStringLiteral("size")), 256);
-        QString replaceKey;
-        if (cmd == QLatin1String("browse")) {
-            const QString fallback = QStringLiteral("browse:") + kind + QLatin1Char(':')
-                + (kind == QLatin1String("search") ? query
-                   : kind == QLatin1String("library") ? sub : bid);
-            replaceKey = request.value(QStringLiteral("replaceKey")).toString(fallback);
-        } else if (cmd == QLatin1String("lyrics")) {
-            replaceKey = request.value(QStringLiteral("replaceKey")).toString(QStringLiteral("lyrics"));
-        } else if (cmd == QLatin1String("suggest")) {
-            // Suggestions fire per keystroke: by default each one
-            // supersedes the previous one from the same client.
-            replaceKey = request.value(QStringLiteral("replaceKey")).toString(QStringLiteral("suggest"));
-        }
-        const bool detail = kind == QLatin1String("album") || kind == QLatin1String("artist")
-            || kind == QLatin1String("playlist") || kind == QLatin1String("podcast");
-        const bool playCollection = cmd == QLatin1String("playCollection");
-        const bool radio = kind == QLatin1String("radio");
-        const bool needsId = detail || radio || kind == QLatin1String("page")
-            || kind == QLatin1String("track") || kind == QLatin1String("trackMetadata")
-            || kind == QLatin1String("episode") || kind == QLatin1String("credits")
-            || kind == QLatin1String("playlistSuggestions");
-        // Suggestions exist only for the signed-in user's own playlists.
-        const bool libraryOrHistory = cmd == QLatin1String("browse")
-            && (kind == QLatin1String("library") || kind == QLatin1String("history")
-                || kind == QLatin1String("playlistSuggestions"));
-        const bool librarySubValid = sub == QLatin1String("liked")
-            || sub == QLatin1String("playlists") || sub == QLatin1String("albums")
-            || sub == QLatin1String("artists") || sub == QLatin1String("songs")
-            || sub == QLatin1String("subscriptions") || sub == QLatin1String("podcasts")
-            || sub == QLatin1String("channels") || sub == QLatin1String("episodes")
-            || sub == QLatin1String("newEpisodes");
-        if (bid.size() > 512 || query.size() > 512 || continuation.size() > 16384
-            || params.size() > 1024 || replaceKey.size() > 1024 || url.size() > 8192 || kind.size() > 32
-            || sub.size() > 32
-            || (needsId && bid.isEmpty())
-            || (kind == QLatin1String("library") && cmd == QLatin1String("browse") && !librarySubValid)
-            || (playCollection && !detail && !radio)
-            || (cmd == QLatin1String("downloadCollection") && !detail)
-            )
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Invalid read arguments."));
-        // Account pages are gated before any cache lookup or network
-        // request: without a probe-verified session they are a typed
-        // authentication-required error (request scope, not retryable;
-        // the IPC envelope carries code/message only).
-        if (libraryOrHistory && !accountVerified())
-            return fail(QStringLiteral("authentication-required"),
-                        QStringLiteral("Sign in to view your library and history."));
-        if (!replaceKey.isEmpty()) {
-            replaceKey = clientReplaceKey(clientId, replaceKey);
-            const QString prior = _byReplaceKey.value(replaceKey);
-            if (!prior.isEmpty())
-                failPending(prior, QStringLiteral("superseded"),
-                            QStringLiteral("Superseded by a newer browse request."));
-        }
-        // Artwork is exempt from the general request cap: a large grid plus
-        // the queue asks for hundreds of images at once, and a refused
-        // artwork request is final for the UI. The artwork cache
-        // bounds it itself (in-flight limits + a 2048-entry waiting list).
-        if (cmd == QLatin1String("artwork") ? _pending.size() >= 4096
-                                            : (_pending.size() >= kMaxPendingIpcPerClient || pendingAtClientLimit(clientId)))
-            return fail(QStringLiteral("busy"), QStringLiteral("Too many pending requests."));
-        const quint64 ticket = ++_nextTicket;
-        _pending.insert(key, Pending{id, sender, clientId, replaceKey, ticket, {}});
-        if (!replaceKey.isEmpty())
-            _byReplaceKey.insert(replaceKey, key);
-        refreshIdle();
-        if (cmd == QLatin1String("lyrics")) {
-            // On demand for any track: {title, artist, album, durationSec}.
-            // A no-title read returned the current state synchronously
-            // above, so reaching here means a real query is present.
-            const LyricsQuery lyricsQuery{
-                request.value(QStringLiteral("title")).toString().left(256),
-                request.value(QStringLiteral("artist")).toString().left(256),
-                request.value(QStringLiteral("album")).toString().left(256),
-                request.value(QStringLiteral("durationSec")).toDouble()};
-            _lyrics.fetchOnDemand(lyricsQuery, [this, key, ticket](const QJsonObject &result, bool ok) {
-                if (!pendingCurrent(key, ticket))
-                    return;
-                if (!ok) {
-                    failPending(key, QStringLiteral("lyrics-unavailable"),
-                                QStringLiteral("The lyrics service could not be reached."));
-                    return;
-                }
-                settle(key, ticket, vb::ipc::Reply::ok({{QStringLiteral("lyrics"), result}}));
-            });
-            return {};
-        }
-        if (cmd == QLatin1String("suggest")) {
-            const QPointer<Provider> provider(_provider);
-            const quint64 token = provider->suggest(query, [this, key, ticket](SuggestReply reply) {
-                if (!pendingCurrent(key, ticket))
-                    return;
-                if (!reply.ok) {
-                    failPending(key, reply.error.code, reply.error.message);
-                    return;
-                }
-                if (_songsOnly) {
-                    QJsonArray items;
-                    for (const QJsonValue &item : reply.result.value(QStringLiteral("items")).toArray()) {
-                        if (!actions::hiddenBySongsOnly(item.toObject(), QStringLiteral("search")))
-                            items.append(item);
-                    }
-                    reply.result.insert(QStringLiteral("items"), items);
-                }
-                settle(key, ticket, vb::ipc::Reply::ok(reply.result));
-            });
-            if (token)
-                setPendingCancel(key, ticket, [provider, token] {
-                    if (provider)
-                        provider->cancel(token);
-                });
-            return {};
-        }
-        if (cmd == QLatin1String("playCollection") || cmd == QLatin1String("downloadCollection")) {
-            _collectionPending = key;
-            _collectionTimer.start();
-            auto walk = std::make_shared<CollectionWalk>();
-            walk->first.kind = kind;
-            walk->first.id = bid;
-            walk->maxTracks = kMaxQueueEntries;
-            if (cmd == QLatin1String("playCollection")) {
-                // mode:"append" queues the collection behind what is
-                // already queued without disturbing playback (the
-                // card menu's Add to queue); the default replaces
-                // the queue and plays from its first track.
-                const bool append = request.value(QStringLiteral("mode")) == QLatin1String("append");
-                walk->done = [this, key, ticket, append, kind, bid](const QList<Track> &tracks, const QString &error) {
-                    if (!error.isEmpty()) {
-                        failPending(key, QStringLiteral("collection-incomplete"), error);
-                        return;
-                    }
-                    if (append) {
-                        int added = 0;
-                        for (const Track &track : tracks) {
-                            if (_playback.appendTrack(track))
-                                ++added;
-                        }
-                        if (added == 0) {
-                            failPending(key, QStringLiteral("collection-incomplete"),
-                                        QStringLiteral("There are no queueable tracks in this collection."));
-                            return;
-                        }
-                        settle(key, ticket, vb::ipc::Reply::ok(
-                            {{QStringLiteral("count"), added}, {QStringLiteral("appended"), true}}));
-                        return;
-                    }
-                    if (tracks.isEmpty() || !_playback.playTracks(tracks, 0, {kind, bid})) {
-                        failPending(key, QStringLiteral("collection-incomplete"),
-                                    QStringLiteral("There are no queueable tracks in this collection."));
-                        return;
-                    }
-                    settle(key, ticket, vb::ipc::Reply::ok(
-                        {{QStringLiteral("count"), tracks.size()},
-                         {QStringLiteral("queueRevision"), double(_playback.queue().revision())}}));
-                };
-            } else {
-                // Live per-collection progress: "preparing" while the
-                // song list is gathered, then counts per collection id.
-                _downloads.beginCollection(bid);
-                walk->done = [this, key, ticket, bid](const QList<Track> &tracks, const QString &error) {
-                    if (!error.isEmpty()) {
-                        _downloads.endCollection(bid);
-                        failPending(key, QStringLiteral("collection-incomplete"), error);
-                        return;
-                    }
-                    for (const Track &track : tracks)
-                        _downloadTracks.insert(track.id, track);
-                    const DownloadManager::EnqueueResult result = _downloads.enqueue(tracks);
-                    // After enqueueing: the collection never reads as idle in between.
-                    _downloads.setCollectionTracks(bid, tracks);
-                    settle(key, ticket, vb::ipc::Reply::ok({{QStringLiteral("queued"), result.queued},
-                                                            {QStringLiteral("skipped"), result.skipped}}));
-                };
-            }
-            enumerateCollection(key, ticket, std::move(walk));
-            return {};
-        }
-        if (cmd == QLatin1String("artwork")) {
-            const quint64 token = _artwork.fetch(url, edge, [this, key, ticket, url, edge](const QString &path) {
-                settle(key, ticket, vb::ipc::Reply::ok({{QStringLiteral("path"), path},
-                    {QStringLiteral("url"), url}, {QStringLiteral("size"), edge}}));
-            });
-            if (token)
-                setPendingCancel(key, ticket, [this, token] { _artwork.cancel(token); });
-            return {};
-        }
-
-        return {};
-    }
-
-    // --- settings / maintenance --------------------------------------
-    if (cmd == QLatin1String("settingsGet")) {
-        QJsonObject out = _settings;
-        out.insert(QStringLiteral("providerMode"), _providerMode);
-        out.insert(QStringLiteral("audioMode"), _audioMode);
-        out.insert(QStringLiteral("ipFamily"), _http.ipFamily());
-        out.insert(QStringLiteral("qualityPolicy"),
-                   _settings.value(QStringLiteral("qualityPolicy")).toString(QStringLiteral("default")));
-        out.insert(QStringLiteral("downloadDir"), _downloads.downloadDir());
-        out.insert(QStringLiteral("downloadQuality"),
-                   _settings.value(QStringLiteral("downloadQuality")).toString(QStringLiteral("best")));
-        out.insert(QStringLiteral("downloadLyrics"),
-                   _settings.value(QStringLiteral("downloadLyrics")).toBool(true));
-        out.insert(QStringLiteral("downloadConcurrency"),
-                   _settings.value(QStringLiteral("downloadConcurrency")).toInt(2));
-        out.insert(QStringLiteral("songsOnly"), _settings.value(QStringLiteral("songsOnly")).toBool(false));
-        out.insert(QStringLiteral("signedPlayback"), _settings.value(QStringLiteral("signedPlayback")).toBool(false));
-        out.insert(QStringLiteral("endlessPlayback"), _endlessPlayback);
-        out.insert(QStringLiteral("lyricsSidecar"), _settings.value(QStringLiteral("lyricsSidecar")).toBool(false));
-        out.insert(QStringLiteral("trackCacheMiB"), _settings.value(QStringLiteral("trackCacheMiB")).toInt(defaultTrackCacheMiB()));
-        out.insert(QStringLiteral("crossfadeSec"), _playback.crossfadeSec());
-        out.insert(QStringLiteral("lyricsAuto"),
-                   _settings.value(QStringLiteral("lyricsAuto")).toBool(true));
-        out.insert(QStringLiteral("discordPresence"), _settings.value(QStringLiteral("discordPresence")).toBool());
-        out.insert(QStringLiteral("authenticated"), accountVerified());
-        out.insert(QStringLiteral("account"), accountJson());
-        if (_provider)
-            out.insert(QStringLiteral("capabilities"), _provider->capabilities().toJson());
-        return ok(out);
-    }
-    if (cmd == QLatin1String("settingsSet")) {
-        const QString skey = request.value(QStringLiteral("key")).toString();
-        const QJsonValue sval = request.value(QStringLiteral("value"));
-        if (skey == QLatin1String("providerMode")) {
-            const QString mode = sval.toString();
-            if (mode != QLatin1String("fixture") && mode != QLatin1String("innertube"))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("providerMode must be fixture or innertube."));
-            _settings.insert(skey, mode);
-            applySettings(_settings);
-            if (!_changedTimer.isActive())
-                _changedTimer.start();
-           
-        } else if (skey == QLatin1String("ipFamily")) {
-            const QString family = sval.toString();
-            if (family != QLatin1String("automatic") && family != QLatin1String("ipv4")
-                && family != QLatin1String("ipv6"))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("Connection type must be Automatic, IPv4, or IPv6."));
-            if (!applyIpFamily(family))
-                return fail(QStringLiteral("network"), QStringLiteral("Could not switch the connection type."));
-            _settings.insert(skey, family);
-        } else if (skey == QLatin1String("audioMode")) {
-            const QString mode = sval.toString();
-            if (mode != QLatin1String("pipewire") && mode != QLatin1String("null")
-                && mode != QLatin1String("null-fast"))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("unknown audioMode."));
-            _settings.insert(skey, mode);
-            applySettings(_settings);
-            if (!_changedTimer.isActive())
-                _changedTimer.start();
-        } else if (skey == QLatin1String("qualityPolicy")) {
-            const QString mode = sval.toString();
-            if (mode != QLatin1String("default") && mode != QLatin1String("bandwidth-conscious"))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("qualityPolicy must be default or bandwidth-conscious."));
-            _settings.insert(skey, mode);
-            applySettings(_settings);
-        } else if (skey == QLatin1String("trayEnabled")) {
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-        } else if (skey == QLatin1String("downloadDir")) {
-            const QString dir = sval.toString();
-            if (!sval.isString() || dir.isEmpty() || !QDir::isAbsolutePath(dir))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("downloadDir must be an absolute path."));
-            _settings.insert(skey, dir);
-            applySettings(_settings);
-        } else if (skey == QLatin1String("downloadQuality")) {
-            const QString mode = sval.toString();
-            if (mode != QLatin1String("best") && mode != QLatin1String("bandwidth-conscious"))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("downloadQuality must be best or bandwidth-conscious."));
-            _settings.insert(skey, mode);
-            applySettings(_settings);
-        } else if (skey == QLatin1String("downloadLyrics")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("downloadLyrics must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-        } else if (skey == QLatin1String("lyricsSidecar")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"), QStringLiteral("lyricsSidecar must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-        } else if (skey == QLatin1String("songsOnly") || skey == QLatin1String("endlessPlayback")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("%1 must be a boolean.").arg(skey));
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-        } else if (skey == QLatin1String("signedPlayback")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("signedPlayback must be a boolean."));
-            const bool changed = _settings.value(skey).toBool(false) != sval.toBool();
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-            if (changed) {
-                // Enabling the setting during an age-restricted error is
-                // the same standing approval as having it on first: retry
-                // through the signed profile now.
-                if (sval.toBool()
-                    && _playback.errorCode() == QLatin1String("age-restricted")
-                    && accountVerified() && _provider
-                    && _provider->capabilities().authenticatedPlayback)
-                    _playback.retryCurrentSigned();
-                publishSoon();
-            }
-        } else if (skey == QLatin1String("crossfadeSec")) {
-            // Slider value in seconds, kept to one decimal; 0 turns it off.
-            const double value = sval.toDouble(-1);
-            if (!sval.isDouble() || !std::isfinite(value) || value < 0 || value > 12)
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("crossfadeSec must be a number of seconds from 0 (off) to 12."));
-            _settings.insert(skey, std::round(value * 10.0) / 10.0);
-            applySettings(_settings);
-        } else if (skey == QLatin1String("trackCacheMiB")) {
-            const double value = sval.toDouble(-1);
-            if (!sval.isDouble() || value < 0 || value > 16384 || value != int(value))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("trackCacheMiB must be an integer from 0 (off) to 16384."));
-            _settings.insert(skey, int(value));
-            applySettings(_settings);
-        } else if (skey == QLatin1String("downloadConcurrency")) {
-            const double value = sval.toDouble(-1);
-            if (!sval.isDouble() || value < 1 || value > 4 || value != int(value))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("downloadConcurrency must be an integer from 1 to 4."));
-            _settings.insert(skey, int(value));
-            applySettings(_settings);
-        } else if (skey == QLatin1String("lyricsAuto")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("lyricsAuto must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-            applySettings(_settings);
-        } else if (skey == QLatin1String("discordPresence")) {
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("discordPresence must be a boolean."));
-            _settings.insert(skey, sval);
-            applySettings(_settings);
-        } else if (skey == QLatin1String("sidebarLocked")) {
-            // Frontend-owned UI preference, persisted opaquely like
-            // trayEnabled's storage half. applySettings reads only
-            // specific keys, so it tolerates this key untouched; no
-            // backend side effect is needed here.
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("sidebarLocked must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-        } else if (skey == QLatin1String("trayHintShown")) {
-            // Frontend-owned preference: the first-close hint that the
-            // app keeps running in the tray is shown once.
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("trayHintShown must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-        } else if (skey == QLatin1String("queuePanelShown")) {
-            // Frontend-owned UI preference (window right panel, the
-            // mpd-player pattern): persisted opaquely, boolean only.
-            if (!sval.isBool())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("queuePanelShown must be a boolean."));
-            _settings.insert(skey, sval.toBool());
-        } else if (skey == QLatin1String("queuePanelWidth")) {
-            const double value = sval.toDouble(-1);
-            if (!sval.isDouble() || value < 360 || value > 560 || value != int(value))
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("queuePanelWidth must be an integer from 360 to 560."));
-            _settings.insert(skey, int(value));
-        } else if (skey == QLatin1String("recentSearches")) {
-            // Frontend-owned search history, persisted opaquely like
-            // sidebarLocked. Shape: newest first, each entry either a
-            // legacy query string or a {q, t} object (query + search
-            // type); kept in the shape sent, sanitized here so
-            // storage stays bounded.
-            if (!sval.isArray())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("recentSearches must be an array."));
-            static const QStringList kRecentTypes = {
-                QStringLiteral("all"), QStringLiteral("songs"),
-                QStringLiteral("videos"), QStringLiteral("artists"),
-                QStringLiteral("albums"), QStringLiteral("playlists")};
-            QJsonArray clean;
-            for (const QJsonValue &entry : sval.toArray()) {
-                if (clean.size() >= 24)
-                    break;
-                if (entry.isString()) {
-                    const QString q = entry.toString().trimmed();
-                    if (!q.isEmpty())
-                        clean.append(q.left(200));
-                } else if (entry.isObject()) {
-                    const QJsonObject obj = entry.toObject();
-                    const QString q = obj.value(QStringLiteral("q")).toString().trimmed();
-                    if (q.isEmpty())
-                        continue;
-                    QString t = obj.value(QStringLiteral("t")).toString();
-                    if (!kRecentTypes.contains(t))
-                        t = QStringLiteral("all");
-                    clean.append(QJsonObject{{QStringLiteral("q"), q.left(200)},
-                                             {QStringLiteral("t"), t}});
-                }
-            }
-            _settings.insert(skey, clean);
-        } else if (skey == QLatin1String("playedEpisodes")) {
-            // Frontend-owned local "Mark as played" episode list,
-            // persisted opaquely like recentSearches. Shape: newest
-            // first episode ids; trimmed, deduped, capped.
-            if (!sval.isArray())
-                return fail(QStringLiteral("invalid-argument"),
-                            QStringLiteral("playedEpisodes must be an array."));
-            QJsonArray clean;
-            QStringList seen;
-            for (const QJsonValue &entry : sval.toArray()) {
-                if (clean.size() >= 500)
-                    break;
-                if (!entry.isString())
-                    continue;
-                const QString id = entry.toString().trimmed();
-                if (id.isEmpty() || id.size() > 64 || seen.contains(id))
-                    continue;
-                seen.append(id);
-                clean.append(id);
-            }
-            _settings.insert(skey, clean);
-        } else {
-            return fail(QStringLiteral("invalid-argument"), QStringLiteral("Unknown settings key."));
-        }
-        persistSettings();
-        return ok({{QStringLiteral("settings"), _settings}});
-    }
-    if (cmd == QLatin1String("forceFetch")) {
-        // Outside-the-app edits (for example a playlist added on the
-        // web) leave the browse cache stale. Drop it, clear session
-        // rating overrides, fetch the sidebar playlist list from the
-        // network again, and tell open views to re-browse.
-        ++_cacheEpoch;
-        clearLikedState();
-        _store.clearCaches();
-        refreshLibraryPlaylists();
-        const QJsonArray scopes{
-            QStringLiteral("library:playlists"), QStringLiteral("library:albums"),
-            QStringLiteral("library:artists"), QStringLiteral("library:subscriptions"),
-            QStringLiteral("library:podcasts"), QStringLiteral("library:episodes"),
-            QStringLiteral("library:newEpisodes"), QStringLiteral("library:songs"),
-            QStringLiteral("library:liked"), QStringLiteral("history"),
-            QStringLiteral("home")};
-        broadcastEvent({{QStringLiteral("event"), QStringLiteral("libraryChanged")},
-                        {QStringLiteral("command"), QStringLiteral("forceFetch")},
-                        {QStringLiteral("scopes"), scopes}});
-        return ok({{QStringLiteral("cleared"), true},
-                   {QStringLiteral("scopes"), scopes}});
-    }
-    if (cmd == QLatin1String("cacheClear")) {
-        ++_cacheEpoch;
-        updateCurrentArtwork(QString{});
-        _artwork.clear();
-        _store.clearCaches();
-        if (!_changedTimer.isActive())
-            _changedTimer.start();
-        return ok({{QStringLiteral("cleared"), true}});
-    }
-    if (cmd == QLatin1String("cancelRead")) {
-        const QString rk = request.value(QStringLiteral("replaceKey")).toString();
-        const QString pendingRead = _byReplaceKey.value(clientReplaceKey(clientId, rk));
-        if (!pendingRead.isEmpty())
-            failPending(pendingRead, QStringLiteral("cancelled"), QStringLiteral("Cancelled by the client."));
-        return ok();
-    }
-
+    const CommandContext c{request, cmd, id, key, clientId, sender};
+    if (auto reply = handleTransportCommands(c))
+        return *reply;
+    if (auto reply = handleRetryCommands(c))
+        return *reply;
+    if (auto reply = handleDownloadCommands(c))
+        return *reply;
+    if (auto reply = handleAccountCommands(c))
+        return *reply;
+    if (auto reply = handleAlbumDiscsCommand(c))
+        return *reply;
+    if (auto reply = handleSetLikedCommand(c))
+        return *reply;
+    if (auto reply = handleWriteCommands(c))
+        return *reply;
+    if (auto reply = handleAsyncReadCommands(c))
+        return *reply;
+    if (auto reply = handleSettingsCommands(c))
+        return *reply;
     return fail(QStringLiteral("unknown-command"), QStringLiteral("Unknown command."));
 }
 

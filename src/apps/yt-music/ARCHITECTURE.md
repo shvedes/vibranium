@@ -168,6 +168,23 @@ playback queue.
 `playUrl` is a direct local/HTTP diagnostic seam. The frontend does not
 decode remote artwork or hold the playback source URL.
 
+- **Backend command dispatch:** `Service::handle` in `src/service.cpp`
+  owns request-id validation, the pending ledger key and shutdown gate,
+  `browse`/`resolveUri`, the collection-cancellation gate and final
+  dispatch to private `Service` command-handler methods. Each handler
+  returns `std::optional<Reply>` (`std::nullopt` = not handled, empty
+  `Reply` = ticketed pending registered, otherwise the immediate
+  reply) and lives in a cohesive translation unit sharing
+  `src/service_internal.h` helpers and the same authoritative state:
+  `service_transport.cpp` (transport + playback retries),
+  `service_downloads.cpp` (downloads, offline library, local lyrics
+  state), `service_library.cpp` (account, MusicBrainz disc layout,
+  likes, account mutations), `service_reads.cpp` (on-demand lyrics,
+  suggestions, collection walks, artwork) and `service_settings.cpp`
+  (settings, maintenance, `cancelRead`). No new state store is
+  introduced; every handler is a member of `Service` and uses the
+  single `_pending` ticket/replace-key ledger.
+
 
 ### Frontend-facing contract
 
