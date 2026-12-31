@@ -158,7 +158,7 @@ Item {
 }
 EOF
 
-  setsid env QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$VIBRANIUM_DIR/qml" \
+  setsid env QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$VIBRANIUM_DIR/src/ui-kit" \
     qs --no-color -p "$CFG/__data_rollback_probe.qml" >"$TMP/probe.log" 2>&1 &
   QS_PID=$!
   QS_RC=1
