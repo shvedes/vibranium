@@ -5,10 +5,9 @@
 ## Context
 
 The repository has no root `LICENSE`; the only GPL-3 text is
-`.github/LICENSE`. Seven themes carry `CREDITS.md` (`kintsugi`, `lapis`,
-`mosaic`, `verdigris`, `tyrian`, `impasto`, `lollipop`), with CC BY-SA rows
-in four (`kintsugi`, `lapis`, `mosaic`, `verdigris`) and `tyrian` carrying
-CC BY-SA only in prose while its rows are CC0/PD. Third-party assets include
+`.github/LICENSE`. Six themes carry `CREDITS.md` (`kintsugi`, `lapis`,
+`mosaic`, `verdigris`, `impasto`, `lollipop`), with CC BY-SA rows
+in four (`kintsugi`, `lapis`, `mosaic`, `verdigris`). Third-party assets include
 the yt-music solver (`src/apps/yt-music/assets/decipher_solver.js`,
 Unlicense/MIT/ISC), search-engine logos (`shell/assets/search-engines/`,
 Apache-2.0/PD with trademark caveats) and the Canvas font
@@ -27,8 +26,7 @@ Apache-2.0/PD with trademark caveats) and the Canvas font
    Canvas font remains in the apps package, not the themes package.
 3. **Themes ship as a separately licensed package.** Keep each theme's
    `CREDITS.md` and add a themes-package license/notice index; CC BY-SA,
-   CC BY, CC0 and PD components remain identified per file/theme. Resolve the
-   `tyrian` prose ambiguity from its credits rows before extraction. The
+   CC BY, CC0 and PD components remain identified per file/theme. The
    `vibranium` meta package always depends on the same themes package, and
    `Update Vibranium` updates both together.
 4. **Licensing gates release, not local proof.** Local `makepkg` builds for
