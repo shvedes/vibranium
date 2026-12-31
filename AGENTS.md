@@ -116,7 +116,7 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `app/canvas` | app | @shvedes | `src/apps/canvas` | 4 | — | — | app/canvas module |
 | `app/document-viewer` | app | @shvedes | `src/apps/document-viewer` | 4 | — | — | app/document-viewer module |
 | `app/file-manager` | app | @shvedes | `src/apps/file-manager` | 12 | — | — | app/file-manager module |
-| `app/media-player` | app | @shvedes | `src/apps/media-player` | 7 | — | — | app/media-player module |
+| `app/media-player` | app | @shvedes | `src/apps/media-player` | 8 | — | — | app/media-player module |
 | `app/mpd-player` | app | @shvedes | `src/apps/mpd-player` | 2 | — | — | app/mpd-player module |
 | `app/paint` | app | @shvedes | `src/apps/paint` | 4 | — | — | app/paint module |
 | `app/text-editor` | app | @shvedes | `src/apps/text-editor` | 5 | `lib/host`, `lib/ipc`, `lib/paths`, `lib/session`, `qml-common/context`, `qml-common/core`, `qml-common/io`, `qml-common/ui` | — | app/text-editor module |
