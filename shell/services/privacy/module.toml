@@ -7,6 +7,9 @@ owner = "default"
 api = []
 uses = []
 root = "shell/services/privacy"
-source = ["shell/services/privacy/**"]
+source = [
+  "shell/services/privacy/**",
+  "shell/services/privacy/Privacy.unit.json",
+]
 tests = []
 fixtures = []

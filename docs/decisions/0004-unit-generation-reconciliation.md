@@ -69,3 +69,17 @@ Shell unit registration uses a second generator beside `module.toml`:
 - The existing generator, declarations, hooks and outputs remain in place and
   green during Phase 0; the contract and ownership are settled before later
   shell restructuring depends on them.
+
+## Implementation (M16-P1)
+
+`test-shell` selected the second branch: `*.unit.json` stay validated
+per-module data explicitly referenced by the owning `module.toml` `source`
+arrays. No manifest schema field changes, no `qs.*` URI, hook path or
+generated-output changes: the 48 declarations, 13 hook paths (12
+`*UnitHooks.qml` plus `shell/services/screenshots/ScreenshotsProxy.qml`) and
+six generated outputs remain byte-identical, at digest `62aeb02b`.
+`node shell/scripts/gen-units.mjs --check` and publication now refuse any
+declaration or hook path not claimed by exactly one `module.toml`, any stale
+unit-data manifest reference, or any generated output outside
+`shell-composition`'s source globs. Isolated fixture roots without manifests
+stay declaration-driven.

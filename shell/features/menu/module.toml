@@ -11,6 +11,7 @@ source = [
   "shell/features/menu/*.qml",
   "shell/features/menu/*.js",
   "shell/features/menu/*.json",
+  "shell/features/menu/Menu.unit.json",
 ]
 tests = [
   "shell/features/menu/tests/**",

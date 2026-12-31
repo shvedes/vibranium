@@ -6,12 +6,13 @@
 // compare bytes; never mutate outputs
 // node shell/scripts/gen-units.mjs --root <dir> operate on an isolated fixture tree
 //
-// Ownership comes only from validated *.unit.json declarations discovered
-// under shell/common, shell/features, shell/services and shell/boot. The
-// declarations form one chain anchored at the virtual __head__ sentinel; the
-// first row is whichever declaration anchors to it. There is no seed file and
-// no authored handler table: previously generated output is never an input.
-// The golden is read for comparison only and is never written.
+// Ownership of unit data comes from validated *.unit.json declarations
+// discovered under shell/common, shell/features, shell/services and shell/boot,
+// retained as per-module data explicitly referenced by module.toml (decision
+// 0004). The declarations form one chain anchored at the virtual __head__
+// sentinel; the first row is whichever declaration anchors to it. There is no
+// seed file and no authored handler table: previously generated output is
+// never an input. The golden is read for comparison only and is never written.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +52,10 @@ function usage(rc = 0) {
   --root <dir>   use an isolated tree laid out like the repository
   --check        regenerate into a temporary tree and compare bytes; no writes
   -h, --help     show this text
+
+When the root contains module.toml manifests, declarations, hook files and
+generated outputs are also reconciled against their owning module's source
+entries. Isolated fixture roots without manifests stay declaration-driven.
 `
   process.stdout.write(text)
   process.exit(rc)
@@ -211,12 +216,105 @@ function scanHookMembers(root, declarations) {
   return hooks
 }
 
+// --- module.toml reconciliation --------------------------------------------
+// Decision 0004 retains *.unit.json as validated per-module data explicitly
+// referenced by the owning manifest. The generator and manifest.py share the
+// source partition: every declaration and hook path must appear as an exact
+// source entry in exactly one module.toml, no exact unit declaration source
+// entry may be stale, and the six generated outputs must stay covered by
+// shell-composition. Reading the manifests is intentionally limited to the
+// `id` and `source` fields; manifest.py remains the authority for the full
+// schema.
+
+function globToRegExp(glob) {
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*')
+  return new RegExp(`^${escaped}$`)
+}
+
+function readManifestSources(root) {
+  const manifests = []
+  const shellDir = path.join(root, 'shell')
+  if (!fs.existsSync(shellDir)) return manifests
+  const walkManifests = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => byPath(a.name, b.name))) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === 'generated' || entry.name.startsWith('.')) continue
+        walkManifests(full)
+      } else if (entry.isFile() && entry.name === 'module.toml') {
+        const rel = toPosix(path.relative(root, full))
+        const text = fs.readFileSync(full, 'utf8')
+        const id = /^\s*id\s*=\s*"([^"]+)"\s*(?:#.*)?$/m.exec(text)?.[1]
+        if (!id) fail(`${rel}: missing id`)
+        const block = /^\s*source\s*=\s*\[([\s\S]*?)\]/m.exec(text)?.[1]
+        if (block === undefined) fail(`${rel}: missing source array`)
+        const source = [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1])
+        manifests.push({ rel, id, source })
+      }
+    }
+  }
+  walkManifests(shellDir)
+  return manifests
+}
+
+function inDiscoveryRoots(rel) {
+  return DISCOVERY_ROOTS.some((base) => rel === base || rel.startsWith(`${base}/`))
+}
+
+function reconcileManifests(root, declarations) {
+  const manifests = readManifestSources(root)
+  if (!manifests.length) return null // isolated fixture root
+
+  const exactRefs = new Map()
+  const composition = manifests.find((item) => item.id === 'shell-composition')
+  if (!composition) fail('missing module.toml for shell-composition')
+  for (const manifest of manifests) {
+    for (const entry of manifest.source) {
+      if (entry.includes('*')) continue
+      if (!exactRefs.has(entry)) exactRefs.set(entry, [])
+      exactRefs.get(entry).push(manifest.rel)
+    }
+  }
+
+  const claim = (rel, label) => {
+    const claims = exactRefs.get(rel) || []
+    if (claims.length !== 1) {
+      fail(`${rel}: ${label} must be an exact source entry in exactly one module.toml (found ${claims.length})`)
+    }
+  }
+
+  const referenced = new Set()
+  for (const decl of declarations) {
+    claim(decl.source, 'unit declaration')
+    referenced.add(decl.source)
+    if (decl.hooks) {
+      claim(decl.hooks, 'hook file')
+      referenced.add(decl.hooks)
+    }
+  }
+  for (const [entry, claims] of exactRefs) {
+    if (entry.endsWith('.unit.json') && inDiscoveryRoots(entry) && !referenced.has(entry)) {
+      fail(`${claims[0]}: stale manifest reference to unit declaration ${entry}`)
+    }
+  }
+
+  const covers = (entry, rel) => entry === rel || globToRegExp(entry).test(rel)
+  for (const rel of outputPaths()) {
+    if (!composition.source.some((entry) => covers(entry, rel))) {
+      fail(`${composition.rel}: generated output ${rel} is not covered by shell-composition source globs`)
+    }
+  }
+  return { declarations: declarations.length, hooks: declarations.filter((d) => d.hooks).length }
+}
+
 function buildCandidates(root) {
   const declarations = discoverDeclarations(root)
   const rows = insertDeclarations(declarations)
   const digest = effectiveDigest(rows)
   const golden = readJson(path.join(root, GOLDEN))
   compareGolden(rows, golden, digest)
+  const reconciled = reconcileManifests(root, declarations)
 
   const moduleIndex = buildModuleIndex(root, declarations)
   moduleIndex.hooks = scanHookMembers(root, declarations)
@@ -226,7 +324,7 @@ function buildCandidates(root) {
     candidates.set(handlersPath(provider), emitHandlers(provider, rows, moduleIndex))
   }
   candidates.set(CATALOG_REL, emitCatalog(rows))
-  return { candidates, digest, declarations, rows }
+  return { candidates, digest, declarations, rows, reconciled }
 }
 
 function checkOutputs(root, candidates) {
@@ -324,10 +422,14 @@ function publish(root, candidates) {
 
 function main() {
   const { root, check } = parseArgs(process.argv.slice(2))
-  const { candidates, digest, declarations } = buildCandidates(root)
+  const { candidates, digest, declarations, reconciled } = buildCandidates(root)
   if (check) checkOutputs(root, candidates)
   else publish(root, candidates)
   process.stdout.write(`gen-units: ${declarations.length} declarations, digest ${digest}\n`)
+  if (reconciled) {
+    process.stdout.write(`gen-units: ${reconciled.declarations} declarations and ` +
+      `${reconciled.hooks} hook paths reconciled with module.toml\n`)
+  }
 }
 
 try {
