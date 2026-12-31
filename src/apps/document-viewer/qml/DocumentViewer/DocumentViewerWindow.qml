@@ -34,6 +34,10 @@ QtObject {
     win: root
   }
 
+  property QtObject signatures: DocumentViewerSignatures {
+    win: root
+  }
+
   Component.onCompleted: {
     if (ShellState.rev > 0) root._loadPrefs()
     root._refreshOcrInfo()
@@ -989,44 +993,6 @@ QtObject {
       signatureKeyReason: root.signatureKeyReason,
       signatureKeyLocation: root.signatureKeyLocation,
       recentFiles: root.recentFiles
-    })
-  }
-
-  function _validateStoredSigningKey() {
-    if (!root.signingSupported || String(root.signatureCertPath).trim() === "") {
-      root.signatureKeyValid = false
-      root.signatureKeySubject = ""
-      return false
-    }
-    const res = vbDocumentViewer.validateSigningKey(String(root.signatureCertPath),
-      String(root.signatureKeyPath), String(root.signatureKeyPassword))
-    if (res?.ok === true) {
-      root.signatureKeySubject = String(res.subject ?? "")
-      root.signatureKeyValid = true
-      return true
-    }
-    root.signatureKeySubject = ""
-    root.signatureKeyValid = false
-    return false
-  }
-
-  function _hasStroke(value) {
-    const strokes = root._deepList(value)
-    for (let i = 0; i < strokes.length; i++) {
-      const pts = root._list(strokes[i])
-      if (pts.length >= 2) return true
-    }
-    return false
-  }
-
-  function _signatureFingerprint(item) {
-    return JSON.stringify({
-      kind: String(item.kind ?? ""),
-      text: String(item.text ?? ""),
-      style: String(item.style ?? ""),
-      color: String(item.color ?? ""),
-      aspect: Number(item.aspect) || 0,
-      strokes: root._deepList(item.strokes)
     })
   }
 
@@ -4686,397 +4652,6 @@ QtObject {
     return false
   }
 
-  function openSignatureDialog(fromWidget, keepPlace) {
-    if (keepPlace !== true) root._sigPlace = null
-    if (fromWidget !== true) root.pendingSignatureWidget = null
-    root.dialogData = {}
-    root.dlgText = String(root.signatureText ?? "")
-    root.dlgStyle = String(root.signatureStyle ?? "script")
-    root.dlgColor = String(root.signatureColor ?? "#1d1d1d")
-    root.dlgSigKind = root.signatureKind === "drawn" ? "drawn"
-      : (root.signatureKind === "key" ? "key" : "typed")
-    root.dlgStrokes = root._deepList(root.signatureStrokes)
-    root.dlgSigAspect = root.signatureAspect > 0.2 ? root.signatureAspect : 3.0
-    root.dlgKeyCert = String(root.signatureCertPath ?? "")
-    root.dlgKeyKey = String(root.signatureKeyPath ?? "")
-    root.dlgKeyPassword = String(root.signatureKeyPassword ?? "")
-    root.dlgKeyReason = String(root.signatureKeyReason ?? "")
-    root.dlgKeyLocation = String(root.signatureKeyLocation ?? "")
-    root.dlgKeySubject = root.signatureKeyValid ? String(root.signatureKeySubject ?? "") : ""
-    root.dlgKeyError = ""
-    root.dlgSavedIndex = -1
-    root.sigRev++
-    root.activeDialog = "signature"
-  }
-
-  function sigPickKind(kind) {
-    root.dlgSigKind = kind === "drawn" ? "drawn"
-      : (kind === "key" ? "key" : "typed")
-    root.dlgSavedIndex = -1
-    root.dlgKeyError = ""
-    root.sigRev++
-  }
-
-  function pickSigningCert() {
-    root._startPicker("Choose signing certificate", [
-      { name: "Certificate files - PKCS#12 or PEM",
-        globs: ["*.p12", "*.pfx", "*.pem", "*.crt", "*.cer"] }
-    ], root.dlgKeyCert !== "" ? root.dlgKeyCert : Paths.home + "/", false, function(chosen) {
-      if (chosen !== "") {
-        root.dlgKeyCert = chosen
-        root.dlgKeySubject = ""
-        root.dlgKeyError = ""
-      }
-    })
-  }
-
-  function pickSigningKey() {
-    root._startPicker("Choose private key", [
-      { name: "Private key files - PEM or DER",
-        globs: ["*.pem", "*.key", "*.der"] }
-    ], root.dlgKeyKey !== "" ? root.dlgKeyKey : Paths.home + "/", false, function(chosen) {
-      if (chosen !== "") {
-        root.dlgKeyKey = chosen
-        root.dlgKeySubject = ""
-        root.dlgKeyError = ""
-      }
-    })
-  }
-
-  function selectSavedSignature(index) {
-    const lib = root._list(root.signatureLibrary)
-    const i = Number(index)
-    if (!(i >= 0 && i < lib.length)) return
-    const item = lib[i] ?? ({})
-    root.dlgSavedIndex = i
-    root.dlgSigKind = String(item.kind ?? "typed") === "drawn" ? "drawn" : "typed"
-    root.dlgText = String(item.text ?? "")
-    root.dlgStyle = String(item.style ?? "script")
-    root.dlgColor = String(item.color ?? root.dlgColor)
-    root.dlgStrokes = root._deepList(item.strokes)
-    root.dlgSigAspect = Number(item.aspect) > 0.2 ? Number(item.aspect) : 3.0
-    root.sigRev++
-  }
-
-  function removeSavedSignature(index) {
-    const lib = root._list(root.signatureLibrary).slice()
-    const i = Number(index)
-    if (!(i >= 0 && i < lib.length)) return
-    lib.splice(i, 1)
-    root.signatureLibrary = lib
-    if (root.dlgSavedIndex === i) root.dlgSavedIndex = -1
-    else if (root.dlgSavedIndex > i) root.dlgSavedIndex--
-    root._persistPrefs()
-    root.sigRev++
-  }
-
-  function openSignatureFromSettings(index) {
-    root.openSignatureDialog(false, false)
-    const i = Number(index)
-    if (i >= 0) {
-      root.selectSavedSignature(i)
-    } else {
-      root.dlgSavedIndex = -1
-      root.dlgText = ""
-      root.dlgStrokes = []
-      root.sigRev++
-    }
-  }
-
-  function signatureMatchesCurrent(item) {
-    if (item === null || item === undefined) return false
-    const kind = root.signatureKind === "drawn" ? "drawn" : "typed"
-    const current = {
-      kind: kind,
-      text: kind === "typed" ? String(root.signatureText ?? "") : "",
-      style: String(root.signatureStyle ?? "script"),
-      color: String(root.signatureColor ?? "#1d1d1d"),
-      strokes: kind === "drawn" ? root._deepList(root.signatureStrokes) : [],
-      aspect: Number(root.signatureAspect) > 0.2 ? Number(root.signatureAspect) : 3.0
-    }
-    return root._signatureFingerprint(current) === root._signatureFingerprint(item)
-  }
-
-  function useSavedSignature(index) {
-    const lib = root._list(root.signatureLibrary)
-    const i = Number(index)
-    if (!(i >= 0 && i < lib.length)) return false
-    const item = lib[i] ?? ({})
-    const kind = String(item.kind ?? "typed") === "drawn" ? "drawn" : "typed"
-    root.signatureKind = kind
-    if (kind === "drawn") {
-      root.signatureStrokes = root._deepList(item.strokes)
-      root.signatureAspect = Number(item.aspect) > 0.2 ? Number(item.aspect) : 3.0
-    } else {
-      root.signatureText = String(item.text ?? "")
-    }
-    root.signatureStyle = String(item.style ?? "script")
-    root.signatureColor = String(item.color ?? "#1d1d1d")
-    root._persistPrefs()
-    root.sigRev++
-    root.notify("Signature selected")
-    return true
-  }
-
-  function sigUndoStroke() {
-    const strokes = root._deepList(root.dlgStrokes)
-    if (strokes.length === 0) return
-    root.dlgStrokes = strokes.slice(0, strokes.length - 1)
-    root.dlgSavedIndex = -1
-    root.sigRev++
-  }
-
-  function sigStrokeStart(u, v) {
-    const strokes = root._deepList(root.dlgStrokes)
-    const next = strokes.slice()
-    next.push([[Utils.clamp(Number(u) || 0, 0, 1), Utils.clamp(Number(v) || 0, 0, 1)]])
-    root.dlgStrokes = next
-    root.dlgSavedIndex = -1
-    root.sigRev++
-  }
-
-  function sigStrokeMove(u, v) {
-    const strokes = root._deepList(root.dlgStrokes)
-    if (strokes.length === 0) return
-    const lastStroke = root._list(strokes[strokes.length - 1])
-    if (lastStroke.length === 0) return
-    const last = root._list(lastStroke[lastStroke.length - 1])
-    const uu = Utils.clamp(Number(u) || 0, 0, 1)
-    const vv = Utils.clamp(Number(v) || 0, 0, 1)
-    if (Math.hypot(uu - Number(last[0]), vv - Number(last[1])) < 0.004) return
-    const next = strokes.slice()
-    const stroke = lastStroke.slice()
-    stroke.push([uu, vv])
-    next[next.length - 1] = stroke
-    root.dlgStrokes = next
-    root.sigRev++
-  }
-
-  function clearSignatureDraft() {
-    root.dlgStrokes = []
-    root.dlgSavedIndex = -1
-    root.sigRev++
-  }
-
-  function _placeSignature(page, cx, cy) {
-    if (root.signatureKind === "drawn") return root._placeDrawnSignature(page, cx, cy)
-    if (root.signatureKind === "key") return root._placeKeySignature(page, cx, cy, 0, 0)
-    return root._placeTypedSignature(page, cx, cy)
-  }
-
-  function _placeKeySignature(page, cx, cy, customW, customH) {
-    if (!root.hasDoc || root.signatureKind !== "key" || !root.signatureKeyValid) return false
-    const size = root._overlaySize(page)
-    const w = Number(customW) > 0 ? Number(customW)
-      : Math.min(210, Math.max(130, size.w * 0.4))
-    const h = Number(customH) > 0 ? Number(customH) : Math.max(42, w * 0.34)
-    const x = Utils.clamp(cx - w / 2, 0, Math.max(0, size.w - w))
-    const y = Utils.clamp(cy - h / 2, 0, Math.max(0, size.h - h))
-    const res = vbDocumentViewer.addDigitalSignature(page, x, y, w, h,
-      String(root.signatureCertPath), String(root.signatureKeyPath),
-      String(root.signatureKeyPassword), String(root.signatureKeyReason),
-      String(root.signatureKeyLocation))
-    if (res?.ok === true) {
-      if (root.tool !== "select") root._applyTool("select", true)
-      root.selectedAnnot = null
-      root._markPageEdited(page)
-      root._refreshAfterPageMutation(page)
-      root.notify("Digital signature added. Save to finalize it.")
-      return true
-    }
-    root.notifyError("Could not add digital signature",
-      String(res?.error ?? "Unknown error"))
-    return false
-  }
-
-  function _placeTypedSignature(page, cx, cy) {
-    if (!root.hasDoc || String(root.signatureText).trim() === "") return false
-    const size = root._overlaySize(page)
-    const w = Math.min(210, Math.max(110, size.w * 0.4))
-    const h = Math.max(36, w * 0.34)
-    const x = Utils.clamp(cx - w / 2, 0, Math.max(0, size.w - w))
-    const y = Utils.clamp(cy - h / 2, 0, Math.max(0, size.h - h))
-    const res = vbDocumentViewer.addTypedSignature(page, x, y, w, h, String(root.signatureText),
-      String(root.signatureStyle), String(root.signatureColor))
-    if (res?.ok === true) {
-      if (root.tool !== "select") root._applyTool("select", true)
-      root._pendingSelect = { page: page, index: Number(res.index) || 0 }
-      root.selectedAnnot = null
-      root._markPageEdited(page)
-      root._refreshAfterPageMutation(page)
-      root.notify("Signature placed")
-      return true
-    }
-    root.notifyError("Could not place signature", String(res?.error ?? "Unknown error"))
-    return false
-  }
-
-  function _placeDrawnSignature(page, cx, cy) {
-    if (!root.hasDoc) return false
-    const strokesSrc = root._deepList(root.signatureStrokes)
-    if (!root._hasStroke(strokesSrc)) return false
-    const size = root._overlaySize(page)
-    const aspect = Math.max(1.2, Math.min(6, Number(root.signatureAspect) || 3.0))
-    const w = Math.min(230, Math.max(120, size.w * 0.42))
-    const h = Math.max(32, w / aspect)
-    const x = Utils.clamp(cx - w / 2, 0, Math.max(0, size.w - w))
-    const y = Utils.clamp(cy - h / 2, 0, Math.max(0, size.h - h))
-    const out = []
-    for (let i = 0; i < strokesSrc.length; i++) {
-      const src = root._list(strokesSrc[i])
-      if (src.length < 2) continue
-      const dst = []
-      for (let j = 0; j < src.length; j++) {
-        const pt = root._list(src[j])
-        const u = Utils.clamp(Number(pt[0]) || 0, 0, 1)
-        const v = Utils.clamp(Number(pt[1]) || 0, 0, 1)
-        dst.push([x + u * w, y + v * h])
-      }
-      out.push(dst)
-    }
-    if (out.length === 0) return false
-    const res = vbDocumentViewer.addSignatureInk(page, out, String(root.signatureColor), 1.8, 0.95)
-    if (res?.ok === true) {
-      if (root.tool !== "select") root._applyTool("select", true)
-      root._pendingSelect = { page: page, index: Number(res.index) || 0 }
-      root.selectedAnnot = null
-      root._markPageEdited(page)
-      root._refreshAfterPageMutation(page)
-      root.notify("Signature placed")
-      return true
-    }
-    root.notifyError("Could not place signature", String(res?.error ?? "Unknown error"))
-    return false
-  }
-
-  function commitSignatureDialog() {
-    if (!root.signatureDraftReady) return
-    const kind = root.dlgSigKind === "drawn" ? "drawn"
-      : (root.dlgSigKind === "key" ? "key" : "typed")
-    const widgetRef = root.pendingSignatureWidget
-    const placeRef = root._sigPlace
-    if (kind === "key") {
-      const cert = String(root.dlgKeyCert ?? "").trim()
-      const key = String(root.dlgKeyKey ?? "").trim()
-      const pass = String(root.dlgKeyPassword ?? "")
-      if (!root.signingSupported) {
-        root.dlgKeyError = "Key signing needs OpenSSL support in this build."
-        return
-      }
-      if (cert === "") {
-        root.dlgKeyError = "Choose a certificate file."
-        return
-      }
-      root.dlgKeyError = ""
-      const check = vbDocumentViewer.validateSigningKey(cert, key, pass)
-      if (check?.ok !== true) {
-        root.dlgKeyError = String(check?.error ?? "Could not unlock the signing key.")
-        return
-      }
-      root.signatureKind = "key"
-      root.signatureCertPath = cert
-      root.signatureKeyPath = key
-      root.signatureKeyPassword = pass
-      root.signatureKeyReason = String(root.dlgKeyReason ?? "").trim()
-      root.signatureKeyLocation = String(root.dlgKeyLocation ?? "").trim()
-      root.signatureKeySubject = String(check.subject ?? "")
-      root.signatureKeyValid = true
-      root._persistPrefs()
-      root.cancelDialog()
-      if (widgetRef !== null && widgetRef !== undefined) {
-        const wPage = Number(widgetRef.page) || 0
-        const ov = root.pageOverlays[wPage]
-        let cx = root._overlaySize(wPage).w / 2
-        let cy = root._overlaySize(wPage).h / 2
-        let ww = 0, hh = 0
-        if (ov && root._isList(ov.widgets) && Number(widgetRef.index) >= 0
-            && Number(widgetRef.index) < ov.widgets.length) {
-          const r = ov.widgets[Number(widgetRef.index)].rect
-          if (root._isList(r) && r.length >= 4) {
-            cx = (Number(r[0]) + Number(r[2])) / 2
-            cy = (Number(r[1]) + Number(r[3])) / 2
-            ww = Number(r[2]) - Number(r[0])
-            hh = Number(r[3]) - Number(r[1])
-          }
-        }
-        root._placeKeySignature(wPage, cx, cy, ww, hh)
-      } else if (placeRef !== null && placeRef !== undefined) {
-        root._placeKeySignature(Number(placeRef.page) || 0,
-          Number(placeRef.x) || 0, Number(placeRef.y) || 0, 0, 0)
-      }
-      return
-    }
-    const text = String(root.dlgText ?? "").trim()
-    const strokes = root._deepList(root.dlgStrokes)
-    if (kind === "typed" && text === "") return
-    if (kind === "drawn" && !root._hasStroke(strokes)) return
-    const widget = root.pendingSignatureWidget
-    const place = root._sigPlace
-    root.signatureKind = kind
-    if (kind === "typed") {
-      root.signatureText = text
-    } else {
-      root.signatureStrokes = strokes
-      root.signatureAspect = Number(root.dlgSigAspect) > 0.2 ? Number(root.dlgSigAspect) : 3.0
-    }
-    root.signatureStyle = String(root.dlgStyle ?? "script")
-    root.signatureColor = String(root.dlgColor ?? "#1d1d1d")
-    const item = {
-      kind: kind,
-      text: kind === "typed" ? root.signatureText : "",
-      style: root.signatureStyle,
-      color: root.signatureColor,
-      strokes: kind === "drawn" ? root._deepList(root.signatureStrokes) : [],
-      aspect: root.signatureAspect
-    }
-    const lib = root._list(root.signatureLibrary).slice()
-    const editAt = Number(root.dlgSavedIndex)
-    if (editAt >= 0 && editAt < lib.length) {
-      lib[editAt] = item
-    } else {
-      const fp = root._signatureFingerprint(item)
-      let at = -1
-      for (let i = 0; i < lib.length; i++) {
-        if (root._signatureFingerprint(lib[i]) === fp) { at = i; break }
-      }
-      if (at >= 0) lib.splice(at, 1)
-      lib.unshift(item)
-      if (lib.length > 12) lib.length = 12
-    }
-    root.signatureLibrary = lib
-    root._persistPrefs()
-    root.cancelDialog()
-    if (widget !== null && widget !== undefined) {
-      const wPage = Number(widget.page) || 0
-      if (kind === "typed") {
-        const res = vbDocumentViewer.setWidgetValue(wPage, Number(widget.index) || 0, text)
-        if (res?.ok === true) {
-          root._refreshAfterPageMutation(wPage)
-          root.notify("Signature field filled")
-        } else {
-          root.notifyError("Could not fill signature field",
-            String(res?.error ?? "Unknown error"))
-        }
-      } else {
-        const ov = root.pageOverlays[wPage]
-        let cx = root._overlaySize(wPage).w / 2
-        let cy = root._overlaySize(wPage).h / 2
-        if (ov && root._isList(ov.widgets) && Number(widget.index) >= 0
-            && Number(widget.index) < ov.widgets.length) {
-          const r = ov.widgets[Number(widget.index)].rect
-          if (root._isList(r) && r.length >= 4) {
-            cx = (Number(r[0]) + Number(r[2])) / 2
-            cy = (Number(r[1]) + Number(r[3])) / 2
-          }
-        }
-        root._placeDrawnSignature(wPage, cx, cy)
-      }
-      return
-    }
-    if (place !== null && place !== undefined)
-      root._placeSignature(Number(place.page) || 0, Number(place.x) || 0, Number(place.y) || 0)
-  }
-
   function commitTextDialog() {
     const text = String(root.dlgText ?? "").trim()
     if (text === "") return
@@ -5798,4 +5373,27 @@ QtObject {
       event.accepted = true
     }
   }
+
+  // Signature helpers delegate to the extracted signatures component
+  function _validateStoredSigningKey() { return signatures._validateStoredSigningKey() }
+  function _hasStroke(value) { return signatures._hasStroke(value) }
+  function _signatureFingerprint(item) { return signatures._signatureFingerprint(item) }
+  function openSignatureDialog(fromWidget, keepPlace) { signatures.openSignatureDialog(fromWidget, keepPlace) }
+  function sigPickKind(kind) { signatures.sigPickKind(kind) }
+  function pickSigningCert() { signatures.pickSigningCert() }
+  function pickSigningKey() { signatures.pickSigningKey() }
+  function selectSavedSignature(index) { signatures.selectSavedSignature(index) }
+  function removeSavedSignature(index) { signatures.removeSavedSignature(index) }
+  function openSignatureFromSettings(index) { signatures.openSignatureFromSettings(index) }
+  function signatureMatchesCurrent(item) { return signatures.signatureMatchesCurrent(item) }
+  function useSavedSignature(index) { return signatures.useSavedSignature(index) }
+  function sigUndoStroke() { signatures.sigUndoStroke() }
+  function sigStrokeStart(u, v) { signatures.sigStrokeStart(u, v) }
+  function sigStrokeMove(u, v) { signatures.sigStrokeMove(u, v) }
+  function clearSignatureDraft() { signatures.clearSignatureDraft() }
+  function _placeSignature(page, cx, cy) { return signatures._placeSignature(page, cx, cy) }
+  function _placeKeySignature(page, cx, cy, customW, customH) { return signatures._placeKeySignature(page, cx, cy, customW, customH) }
+  function _placeTypedSignature(page, cx, cy) { return signatures._placeTypedSignature(page, cx, cy) }
+  function _placeDrawnSignature(page, cx, cy) { return signatures._placeDrawnSignature(page, cx, cy) }
+  function commitSignatureDialog() { signatures.commitSignatureDialog() }
 }
