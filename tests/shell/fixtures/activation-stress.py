@@ -256,6 +256,7 @@ repeat_ok = True
 min_gap = 1.0
 max_gap = 0.0
 open_b_count = 0
+retries = 0
 for i in range(200):
     for name, fn, extra in (
         ("toggle-toggle", scenario_toggle_toggle, ()),
@@ -278,6 +279,7 @@ for i in range(200):
                 info.get("samples", 0) == 0 or info.get("slow") is True)
             if not retryable:
                 break
+            retries += 1
         if name == "open-open" and ok:
             open_b_count += 1
         if not ok:
@@ -288,8 +290,8 @@ for i in range(200):
     if not repeat_ok:
         break
 
-print("stress randomized: iterations=%d gaps=%.4f..%.4f open_path_b=%d repeat_ok=%s base_ok=%s"
-      % (200, min_gap, max_gap, open_b_count, repeat_ok, base_ok))
+print("stress randomized: iterations=%d gaps=%.4f..%.4f open_path_b=%d repeat_ok=%s base_ok=%s retries=%d"
+      % (200, min_gap, max_gap, open_b_count, repeat_ok, base_ok, retries))
 
 POLLER.stop_event.set()
 POLLER.join(timeout=1.0)
