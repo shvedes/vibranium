@@ -28,6 +28,7 @@ tests = [
   "src/apps/yt-music/tests/contract/yt-music-contract-test.sh",
   "src/apps/yt-music/tests/contract/yt-music-native-test.sh",
   "src/apps/yt-music/tests/unit/yt-music-browse.test.mjs",
+  "src/apps/yt-music/tests/unit/yt-music-downloads.test.mjs",
   "src/apps/yt-music/tests/unit/yt-music-hidden.test.mjs",
   "src/apps/yt-music/tests/unit/yt-music-playback.test.mjs",
   "tests/shell/wrappers/native-unit.py",
@@ -111,6 +112,15 @@ initial_estimate_s = 5
 [[target]]
 id = "app/yt-music/unit/yt-music-browse"
 file = "src/apps/yt-music/tests/unit/yt-music-browse.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "app/yt-music/unit/yt-music-downloads"
+file = "src/apps/yt-music/tests/unit/yt-music-downloads.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"
