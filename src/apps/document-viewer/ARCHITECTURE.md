@@ -59,6 +59,14 @@ The application exposes:
 - `AppControl1`: `Status`, `Toggle` and `GracefulClose`. A dirty
   document prompts before closing.
 
+`DocumentViewerWindow.qml` remains the single authoritative state owner and
+public verb surface. Its visual chrome, keyboard shortcuts and context-menu /
+OCR helpers are split into `DocumentViewerWindowChrome.qml`,
+`DocumentViewerShortcuts.qml` and `DocumentViewerMenus.qml` (registered in
+`qml/DocumentViewer/qmldir`). Each receives `win: root` and reads/writes state
+only through the holder; chrome item references are published back as readonly
+properties so holder functions keep one path to live objects.
+
 ## Editing and state
 
 Annotations, ink, text boxes, notes, shapes, typed signatures, image
