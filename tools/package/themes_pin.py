@@ -52,11 +52,14 @@ def materialize(dest: Path, *, commit: str | None = None,
         if not force and current == sha and (dest / "THEME_FORMAT").is_file():
             return dest
         # A git clone is a working checkout (possibly with uncommitted edits):
-        # never delete or replace it, even when its commit differs from the pin.
+        # keep it as-is and warn instead of enforcing the pin or replacing it.
         if (dest / ".git").exists():
-            raise SystemExit(
-                f"refusing to replace the themes git checkout at {dest}; "
-                "move it aside or set VB_THEMES_DIR")
+            print(
+                f"warning: using existing themes git checkout at {dest}; "
+                f"pinned commit {sha[:12]} is not enforced",
+                file=sys.stderr,
+            )
+            return dest
         if not (dest / "THEME_FORMAT").is_file() and any(dest.iterdir()):
             raise SystemExit(f"themes destination is not a themes checkout: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
