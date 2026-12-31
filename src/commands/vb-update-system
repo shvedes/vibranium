@@ -1,0 +1,6 @@
+#!/bin/bash
+# Compatibility alias for the Update system action. All flow (result window,
+# hooks, cached count refresh, restart prompt, full -Syu transaction) lives in
+# vb-pkg-update; menu and bar call vb-pkg-update directly.
+set -euo pipefail
+exec "$(dirname "$0")/vb-pkg-update" "$@"

@@ -43,10 +43,8 @@ _ask_for_sudo() {
 	term::disable_input
 }
 
-# This loop has no natural exit condition: the parent kills the background
-# job after the package command completes, then waits for it, preventing the
-# next package from starting until the child is reaped. This stops a stale
-# spinner from overwriting subsequent output.
+# Parent kills/reaps the spinner after each package so a stale frame never
+# overwrites subsequent output.
 _spinner() {
 	local spinner_frames=(
 		'[=     ]'
@@ -80,10 +78,8 @@ _spinner() {
 	done
 }
 
-# Discovers systemd units exposed by FILTERED packages. The pure-bash parser
-# below categorizes .service/.socket files from pacman -Ql output; aligned
-# arrays retain package, type, scope, and unit basename in priority order:
-# user socket, user service, system socket, system service.
+# Discovers systemd units from pacman -Ql; aligned arrays hold package, type,
+# scope and unit basename in priority order (user socket/service, system socket/service).
 _handle_systemd() {
 	log Info "Checking systemd units for ${#FILTERED[@]} packages"
 	local pkg
@@ -154,8 +150,8 @@ _handle_systemd() {
 	done
 }
 
-# Walks each package's ordered unit list. Active and static units are left
-# unchanged; the first unit accepted for enabling stops lower-priority checks.
+# Ordered unit list: active/static units unchanged; the first accepted unit
+# stops lower-priority checks.
 _enable_systemd_units() {
 	if ((${#prov_sysd_svc[@]} == 0)); then
 		log Info "No systemd units to enable"
@@ -267,9 +263,8 @@ pkg_prepare_result() {
 	fi
 }
 
-# Result helpers normalize terminal state for normal and embedded callers.
-# Conservative mode still restores input when a terminal has disabled input,
-# but bypasses the user-facing operation result and its wait behavior.
+# Result helpers normalize terminal state; conservative mode restores input
+# without the user-facing result/wait.
 pkg_result() {
 	local outcome="$1"
 	shift
@@ -308,10 +303,8 @@ pkg_signal_canceled() {
 	exit 1
 }
 
-# Filters out already-installed packages from PACKAGES and populates FILTERED.
-# Candidate preparation uses pacman -Qq so already-installed names can leave
-# the candidate set. FORCE_INST bypasses this filter, and the package-manager
-# --needed flag independently protects the non-forced path.
+# Populates FILTERED from PACKAGES via pacman -Qq; FORCE_INST bypasses the
+# filter while --needed independently protects the non-forced path.
 _filter_packages() {
 	log Info "Filtering ${#PACKAGES[@]} package(s), force=$FORCE_INST"
 	if [[ "$FORCE_INST" == true ]]; then
@@ -356,8 +349,7 @@ _filter_packages() {
 	fi
 }
 
-# Selections of up to five packages stay inline; longer selections are
-# rendered one per line. No terminal-height calculation is performed.
+# Up to five selections stay inline; longer ones render one per line.
 _show_overview() {
 	if [[ "$SKIP_OVW" == true ]]; then
 		return
@@ -388,11 +380,19 @@ _install_packages() {
 	if [[ "$AUR_MODE" == true ]]; then
 		if [[ "$FORCE_INST" == true ]]; then
 			yes | yay -S "${YAY_FLAGS[@]}" "${FILTERED[@]}"
+		elif $PACKAGE_MODE; then
+			yes | yay -Syu --needed --noconfirm --sudoloop "${FILTERED[@]}"
 		else
 			yes | yay --needed -S "${YAY_FLAGS[@]}" "${FILTERED[@]}"
 		fi
 	else
-		if [[ "$FORCE_INST" == true ]]; then
+		if $PACKAGE_MODE; then
+			if [[ "$FORCE_INST" == true ]]; then
+				sudo pacman -Syu --noconfirm "${FILTERED[@]}"
+			else
+				sudo pacman -Syu --needed --noconfirm "${FILTERED[@]}"
+			fi
+		elif [[ "$FORCE_INST" == true ]]; then
 			sudo pacman -S --noconfirm "${FILTERED[@]}"
 		else
 			sudo pacman -S --noconfirm --needed "${FILTERED[@]}"
@@ -400,56 +400,34 @@ _install_packages() {
 	fi
 }
 
-# Embedded mode invokes the package manager separately for each item so the
-# spinner can be stopped between items. The normal path kills and reaps each
-# spinner, then removes the shared frame file; a signal can interrupt that
-# lifecycle.
+# Embedded mode installs one package at a time so the spinner stops between
+# items; a signal can interrupt the shared frame-file lifecycle.
 _embed_install() {
 	log Info "Embedded install of ${#FILTERED[@]} package(s)"
-	local total=${#FILTERED[@]}
-	local current=0
-	local pkg
-	local spinner_pid
-	local frame_file
+	local total=${#FILTERED[@]} current=0 pkg spinner_pid frame_file tx="-S"
+	local -a runner=(sudo pacman --noconfirm)
+	if [[ "$AUR_MODE" == true ]]; then
+		runner=(yay --noconfirm)
+	fi
+	if [[ "$FORCE_INST" != true ]]; then
+		runner+=(--needed)
+	fi
+	$PACKAGE_MODE && tx="-Syu"
 	frame_file=$(mktemp)
 	echo 0 > "$frame_file"
 
-	if [[ "$AUR_MODE" == true ]]; then
-		local yay_opts="--needed"
-		if [[ "$FORCE_INST" == true ]]; then
-			yay_opts=""
-		fi
-
-		for pkg in "${FILTERED[@]}"; do
-			((current++))
-
-			_spinner "$pkg" "$current" "$total" "" "$frame_file" &
-			spinner_pid=$!
-
-			yay --noconfirm $yay_opts -Sy "$pkg" &> /dev/null
-
-			kill "$spinner_pid" 2> /dev/null
-			wait "$spinner_pid" 2> /dev/null
-		done
-	else
-		local pacman_opts="--needed"
-		if [[ "$FORCE_INST" == true ]]; then
-			pacman_opts=""
-		fi
-
-		for pkg in "${FILTERED[@]}"; do
-			((current++))
-
-			_spinner "$pkg" "$current" "$total" "" "$frame_file" &
-			spinner_pid=$!
-
-			sudo pacman --noconfirm $pacman_opts -S "$pkg" &> /dev/null
-
-			kill "$spinner_pid" 2> /dev/null
-			wait "$spinner_pid" 2> /dev/null
-		done
+	if $PACKAGE_MODE; then
+		vb::print "$Y" "Package mode: installing with a full system upgrade (-Syu); restart if the kernel or system components change."
 	fi
 
+	for pkg in "${FILTERED[@]}"; do
+		((current++))
+		_spinner "$pkg" "$current" "$total" "" "$frame_file" &
+		spinner_pid=$!
+		"${runner[@]}" "$tx" "$pkg" &> /dev/null
+		kill "$spinner_pid" 2> /dev/null
+		wait "$spinner_pid" 2> /dev/null
+	done
 	rm -f "$frame_file"
 
 	if ((total == 1)); then
@@ -461,10 +439,8 @@ _embed_install() {
 	fi
 }
 
-# Fetches list of available packages. Arch repos or AUR depending on --aur flag. Populates PACKAGES.
-# The producer writes a temporary list; term::spinner reaps it, then mapfile
-# reads the file. A producer failure can still leave a partial file that
-# mapfile consumes.
+# Fetches available packages from Arch repos or AUR into PACKAGES; a producer
+# failure may leave a partial list that mapfile still consumes.
 _get_packages() {
 	log Info "Fetching package list (aur=$AUR_MODE)"
 	if [[ "$AUR_MODE" == true ]]; then
@@ -509,9 +485,7 @@ _cleanup() {
 
 	local state_file="$VIBRANIUM_STATE/${0##*/}"
 
-	# The state file records only a cache decision. Only true selects cleanup
-	# immediately; false skips it; unset or any other value enters the prompt.
-	# Inputs other than y and n leave the local cleanup decision false.
+# Only true cleans cached packages immediately; false skips; other values prompt.
 	if [[ -f "$state_file" ]]; then
 		source "$state_file"
 		export remove_cache
@@ -595,6 +569,16 @@ _cleanup() {
 		fi
 	fi
 }
+
+# Source the channel policy without changing caller options; package mode
+# uses full -Syu --needed so installs never cause a partial upgrade.
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
+PACKAGE_MODE=false
+vb::channel::is_package_mode && PACKAGE_MODE=true
 
 # Pre-scan help/embedded so --help works headless and embedded spawns no terminal.
 _no_terminal=false
@@ -715,11 +699,7 @@ if [[ "$AUR_MODE" == true ]]; then
 	)
 fi
 
-# Single preview entry point for the fzf package list: repository metadata
-# when the package exists in the official repos, AUR metadata otherwise.
-# Keeps FZF_FLAGS below static while preserving per-mode behavior (official
-# info in repo mode, AUR info in AUR mode). Exported so fzf's preview
-# subshell (bash -c) can call it.
+# fzf preview helper (exported for its subshell): repo or AUR package info.
 _pkg_info() {
 	local pkg=$1
 	if pacman -Si "$pkg" 2> /dev/null; then
@@ -829,14 +809,11 @@ if ! _ask_for_sudo; then
 	exit 1
 fi
 
-# The install transaction follows this separate repository metadata refresh.
-# The package manager invocation below resolves the exact filtered names
-# against the refreshed databases.
-sudo pacman -Sy
+# Checkout mode refreshes metadata before resolving names; package mode's
+# full `pacman -Syu --needed` transaction owns the sync cycle.
+$PACKAGE_MODE || sudo pacman -Sy
 
-# Any unit discovery and the cleanup phase run only after the package
-# manager returns success, keeping their inputs tied to the installed
-# file set.
+# The unit discovery and cleanup run only after a successful install.
 if _install_packages; then
 	if [[ "$NO_SYSTEMD" == false ]]; then
 		_handle_systemd

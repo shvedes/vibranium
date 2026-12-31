@@ -111,6 +111,7 @@ nav:
       - Settings & validation: understanding/settings.md
       - Customizing keybindings: understanding/customize-keybindings.md
       - Updates & channels: understanding/updates.md
+      - Developer workflow: understanding/developer-workflow.md
       - Performance: understanding/performance.md
   - Internals:
       - Internals: internals/index.md

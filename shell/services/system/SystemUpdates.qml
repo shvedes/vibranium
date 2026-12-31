@@ -149,7 +149,7 @@ Singleton {
     root._launchUpdate(inner)
   }
 
-  // Official + AUR in one pass: vb-pkg-update --both runs yay over repos
+  // Official + AUR in one pass: vb-pkg-update --both runs yay -Syu over repos
   // and AUR together, so a full-system update needs a single sync cycle.
   function triggerUpdateBoth(pkgNames) {
     if (updateProc.running) return

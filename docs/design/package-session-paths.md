@@ -125,4 +125,7 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 * `vb-update`/`vb-update-packages` implement the local `makepkg` +
   `sudo pacman -U` update flow with busy checks, compatibility preflight, a
   single Vibranium-only transaction, per-user QML cache invalidation and
-  bounded update checks; `vb-pkg-install`/`vb-pkg-update` remain available.
+  bounded update checks; `vb-pkg-install`/`vb-pkg-update` keep their features
+  in package mode with full `-Syu --needed` transactions. `release`/`upstream`
+  are the only package channels; branch and uncommitted developer state uses
+  the `vb-dev` overlay or local build.

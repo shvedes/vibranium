@@ -2,6 +2,11 @@
 
 source vb-lib-cli
 source vb-lib-core
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
 
 set -euo pipefail
 
@@ -339,7 +344,9 @@ usage() {
 	shcat >&2 << EOF
 Usage: ${0##*/} [OPTION]... [CHANNEL]
 
-Update Vibranium to the latest version.
+Update Vibranium to the latest version. CHANNEL is a package channel
+(release or upstream); named branches and stashed local edits use the
+developer overlay or a local build via vb-dev.
 
 Options:
       --nuke            discard all local changes and reset to remote state
@@ -608,9 +615,13 @@ done
 # Package mode: the installed package set is the runtime owner. Delegate to
 # the local package updater, which checks compatibility and installs only
 # Vibranium packages.
-if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && pacman -Qq vibranium-core >/dev/null 2>&1; }; then
+if vb::channel::is_package_mode; then
 	if [[ "$nuke" == true ]]; then
 		echo "vb-update: --nuke is not supported in package mode" >&2
+		exit 1
+	fi
+	if [[ -n "$channel_arg" ]] && ! vb::channel::is_package_channel "$channel_arg"; then
+		echo "vb-update: $(vb::channel::developer_message "$channel_arg")" >&2
 		exit 1
 	fi
 	exec "$(dirname "$0")/vb-update-packages" ${channel_arg:+"$channel_arg"}
@@ -622,6 +633,12 @@ if [[ -d "$VIBRANIUM/bin" && ! -d "$VIBRANIUM/src/commands" ]] ||
    [[ -d "$VIBRANIUM/default" && ! -d "$VIBRANIUM/data/hypr" ]]; then
 	vb::print "$R" "This checkout uses the pre-relocation layout and cannot be updated in place." >&2
 	vb::print "$Y" "Reinstall Vibranium with the checkout installer (see docs/user/installation.md)." >&2
+	exit 1
+fi
+
+# Checkout updates must not fight an active developer overlay either.
+if vb::channel::overlay_active; then
+	vb::print "$R" "Developer overlay is active. Run 'vb-dev overlay off' before updating the checkout." >&2
 	exit 1
 fi
 

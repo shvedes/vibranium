@@ -28,14 +28,32 @@ if [[ -n ${1:-} && "$1" != --* ]]; then
   if [[ -d "$1" ]]; then source_override="$1"; else channel="$1"; fi
 fi
 
-state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
+# Explicit channel arguments are package channels only. A named branch is
+# developer state and must go through the developer overlay or local build.
+if [[ -n "$channel" ]] && ! vb::channel::is_package_channel "$channel"; then
+  die "$(vb::channel::developer_message "$channel")"
+fi
+
+state_dir="$(vb::channel::state_dir)"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/vibranium"
 mkdir -p "$state_dir" "$cache_dir"
-channel_file="$state_dir/package-channel"
+channel_file="$(vb::channel::file)"
 if [[ -z "$channel" && -r "$channel_file" ]]; then
-  channel="$(tr -d '[:space:]' < "$channel_file" 2>/dev/null || true)"
+  if [[ "${VB_DEV_LOCAL_BUILD:-0}" != 1 ]]; then
+    if ! channel="$(vb::channel::resolve)"; then
+      die "saved package channel is developer state; remove or reset $channel_file to release/upstream before updating packages"
+    fi
+  fi
 fi
 [[ -n "$channel" ]] || channel="${VB_PACKAGE_CHANNEL:-release}"
+if ! vb::channel::is_package_channel "$channel"; then
+  die "$(vb::channel::developer_message "$channel")"
+fi
 
 # Serialize updates: one transaction at a time per user state root.
 lock_file="$state_dir/update-packages.lock"
@@ -44,6 +62,12 @@ if ! flock -n "$vb_update_lock"; then
   die "another package update is already running"
 fi
 trap 'flock -u "$vb_update_lock" 2>/dev/null || true' EXIT
+
+# A developer overlay owns the installed systemd units until it is turned
+# off. Package updates must not clobber it silently.
+if vb::channel::overlay_active; then
+  die "developer overlay is active; run 'vb-dev overlay off' before updating packages"
+fi
 
 if declare -F vb::all_busy >/dev/null 2>&1; then
   if detail=$(vb::all_busy); then
@@ -168,8 +192,12 @@ fi
 info "installing Vibranium packages (one sudo prompt)"
 sudo -v || die "sudo authentication failed; system was not changed"
 sudo -n pacman -U --noconfirm "${built[@]}" || die "pacman transaction failed"
-printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
-mv -f "$state_dir/.package-channel.$$" "$channel_file"
+# A developer local build uses the same PKGBUILDs but never persists its
+# checkout/branch as a package channel.
+if [[ "${VB_DEV_LOCAL_BUILD:-0}" != 1 ]]; then
+  printf '%s\n' "$channel" > "$state_dir/.package-channel.$$"
+  mv -f "$state_dir/.package-channel.$$" "$channel_file"
+fi
 
 # Post-transaction user-session convergence (decision 0010 §2).
 if [[ -x /usr/bin/vb-update-migrate ]]; then

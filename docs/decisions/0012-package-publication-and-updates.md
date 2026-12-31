@@ -27,10 +27,13 @@ code to `sudo bash`.
    with one password prompt. Refuse if the transaction would touch another
    package or the system versions do not match; offer `Update system`
    instead. Never refresh system repos or perform a partial upgrade.
-3. **`Update system` stays full `-Syu`.** `vb-pkg-update` and `vb-pkg-install`
-   are fenced/removed in package mode so the two update actions cannot be
-   confused. `release`/`upstream` map to package channels; branch/stashed
-   developer state uses the developer overlay or local build.
+3. **`Update system` stays full `-Syu`.** `vb-pkg-update` remains the Update
+   system flow; in package mode it and `vb-pkg-install` use full
+   `pacman -Syu --needed` (or `yay -Syu`) transactions instead of partial
+   refreshes/targeted installs, so the menu features survive without partial
+   upgrades. `vb-update-system` is a compatibility alias for `vb-pkg-update`.
+   `release`/`upstream` map to package channels; branch/stashed developer
+   state uses the developer overlay or local build.
 4. **Fetch/timer contract.** Replace the git-based `vb-update-fetch` timer
    contract and the `8.8.8.8` ping loop with bounded metadata/version checks
    that do not block boot; `vibranium-update.service` must not retry
@@ -49,6 +52,27 @@ code to `sudo bash`.
    scenarios, Hyprland launch and pinned image) is required before Step 8
    proof; until then `BLOCK` is explicit gate debt (informational through
    Step 5 per #35 §5, blocking or waived before Step 8).
+
+## Finalized channel and developer-overlay contract (M16)
+
+`src/commands/vb-lib-channel` is the single policy owner:
+
+- `release` and `upstream` are the only package channels; all channel status
+  reads, writes and package-mode detection go through it.
+- In package mode `vb-dev-switch-channel release|upstream` only saves
+  `$VIBRANIUM_STATE/package-channel`; `vb-update` / `vb-update-packages`
+  build and install it. Named branches and stashed/uncommitted local edits
+  are refused as channel state and require `vb-dev overlay on` or
+  `vb-dev install` (local build).
+- `vb-pkg-update` and `vb-pkg-install` stay available in package mode and use
+  full `pacman -Syu --needed` (or `yay -Syu`) transactions; `Update system`
+  stays full `-Syu` through `vb-pkg-update` (`vb-update-system` alias).
+- `vb-dev` (thin wrapper over `tools/ci/run`) owns `run <app>`, `session`,
+  `overlay on/off/status/strike`, `test` and `install`, with copied settings
+  by default, a `--live-data` guard against unreleased migrations, and a
+  durable three-strike removal of crash-looping drop-ins. An active overlay
+  blocks package updates. See [Developer workflow](../understanding/developer-workflow.md)
+  for modes, caveats and the headless verification boundary.
 
 ## Consequences
 

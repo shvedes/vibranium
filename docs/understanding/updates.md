@@ -39,10 +39,15 @@ locally from the selected source and installs only Vibranium packages:
    activation configuration, invalidate the old per-user QML cache, and
    remove `$VIBRANIUM_STATE/update.available`.
 
-`vb-update` delegates here automatically when package mode is active. The
-existing `vb-pkg-install` and `vb-pkg-update` commands remain available for
-the package menu actions; `Update Vibranium` uses only the single Vibranium
-transaction above, and `Update system` upgrades the rest of Arch.
+`vb-update` delegates here automatically when package mode is active.
+`vb-pkg-install` and `vb-pkg-update` stay available for the menu actions and
+use full `pacman -Syu --needed` (or `yay -Syu`) transactions in package mode
+so installing or updating selected packages never performs a partial
+upgrade; package-mode installs also tell the user that the whole system is
+being upgraded. **Update system** runs that full-system action through
+`vb-pkg-update` (`vb-update-system` is a compatibility alias), while
+**Update Vibranium** uses only the single transaction above. In checkout
+mode those tools keep their original `pacman -S`/`-Su` and `yay` transactions.
 
 ### Compatibility
 
@@ -139,12 +144,13 @@ with instructions for resolving conflicts.
 ## Background update checks
 
 `vibranium-update.timer` runs `vb-update-fetch` with bounded timeouts. In
-package mode it compares the installed build commit with the selected source
-channel (latest release tag, `origin/master` for upstream, or the named
-branch) and falls back to the cached source version when no commit is
-installed; in checkout mode it performs one bounded
-`git fetch` and checks the release or branch state. There is no public-IP
-ping loop and no unbounded retry; offline is a clean no-op. Results are stored
+package mode it compares the installed build commit with the selected
+package channel (`release` = latest release tag, `upstream` = `origin/master`)
+and falls back to the cached source version when no commit is installed;
+a non-package channel is refused (or repaired from an invalid saved value to
+`release`). In checkout mode it performs one bounded `git fetch` and checks
+the release or branch state. There is no public-IP ping loop and no unbounded
+retry; offline is a clean no-op. Results are stored
 in `$VIBRANIUM_STATE/update.available` and read by the bar indicator, the
 update service and `vb-version`.
 
@@ -153,18 +159,30 @@ to a repo/AUR metadata query and never blocks boot.
 
 ## Channels
 
-| Channel | Description |
-|---|---|
-| `release` | Latest release tag (default for normal installs). |
-| `upstream` | Latest `origin/master` state. |
-| `<branch>` | A named remote branch. |
+| Channel | Owner | Description |
+|---|---|---|
+| `release` | packages | Latest release tag (default for normal installs). |
+| `upstream` | packages | Latest `origin/master` state. |
+| `<branch>` | developer checkout/overlay only | A named remote branch; never a package channel. |
 
-In package mode the channel selects the source revision used by the local
-build; branch/stashed developer work uses a developer checkout or local
-`VB_PACKAGE_SOURCE` build instead. A successful package update saves the
-selected channel in `$VIBRANIUM_STATE/package-channel`, and later updates
-without an explicit channel reuse it. In checkout mode switching channels
-moves the checkout and restarts the runtime.
+`release` and `upstream` are the only package channels. In package mode
+`vb-dev-switch-channel release|upstream` only records the choice in
+`$VIBRANIUM_STATE/package-channel`; run `vb-update` to build and install it.
+`vb-dev-switch-channel <branch>` is refused in package mode, and
+uncommitted local edits in a checkout block switching (old stash entries do
+not): branch work requires [`vb-dev` overlay or a local build](developer-workflow.md).
+A branch value found in `package-channel` is rejected by
+`vb-update`, `vb-update-packages` and `vb-update-fetch` rather than being
+built into packages; `vb-update-fetch` resets an invalid saved channel to
+`release`.
+
+In checkout mode switching channels moves the checkout and restarts the
+runtime; it never writes the package channel. A developer local build
+(`vb-dev install`) uses the same PKGBUILDs as a release update without
+persisting a package channel.
+
+See [Developer workflow](developer-workflow.md) for `vb-dev run`, `session`,
+`overlay on/off`, `test` and `install`.
 
 ## Versioning
 

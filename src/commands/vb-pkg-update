@@ -81,10 +81,11 @@ _check_updates() {
   log Info "${#PKG_LIST[@]} update(s) available"
 }
 
-# Without explicit names, source mode selects the transaction shape:
-# official-only upgrades use pacman, AUR-only upgrades use yay -Sua, and
-# combined mode uses yay -Su. The explicit and combined paths retain
-# --needed to avoid redundant reinstall work.
+# Checkout mode keeps its original transaction shapes: official targets use
+# pacman -S/-Su, AUR targets use yay -S/-Sua, and combined mode uses yay
+# -S/-Su. Package mode makes every mode a full -Syu so a selected or AUR
+# update never leaves a partial upgrade state; --needed avoids redundant
+# reinstall work on the explicit and combined paths.
 _perform_update() {
   log Info "Starting update (aur=$AUR_MODE, both=$BOTH_MODE, targets=${#PKG_LIST[@]}, explicit=$EXPLICIT_COUNT)"
 
@@ -96,10 +97,14 @@ _perform_update() {
     for entry in "${PKG_LIST[@]}"; do
       names+=("${entry%% *}")
     done
-    if [[ "$BOTH_MODE" == true ]]; then
+    if $PACKAGE_MODE; then
+      if [[ "$BOTH_MODE" == true || "$AUR_MODE" == true ]]; then
+        yes | yay -Syu --needed --noconfirm --sudoloop "${names[@]}"
+      else
+        sudo pacman -Syu --needed --noconfirm "${names[@]}"
+      fi
+    elif [[ "$BOTH_MODE" == true || "$AUR_MODE" == true ]]; then
       # yay resolves repo and AUR names in one run.
-      yes | yay -S --needed --noconfirm --sudoloop "${names[@]}"
-    elif [[ "$AUR_MODE" == true ]]; then
       yes | yay -S --needed --noconfirm --sudoloop "${names[@]}"
     else
       sudo pacman -S --needed --noconfirm "${names[@]}"
@@ -108,10 +113,22 @@ _perform_update() {
   fi
 
   if [[ "$BOTH_MODE" == true ]]; then
-    # yay -Su upgrades repos and AUR together in a single pass.
-    yes | yay -Su --needed --noconfirm --sudoloop
+    if $PACKAGE_MODE; then
+      yes | yay -Syu --needed --noconfirm --sudoloop
+    else
+      yes | yay -Su --needed --noconfirm --sudoloop
+    fi
   elif [[ "$AUR_MODE" == true ]]; then
-    yes | yay -Sua --noconfirm --sudoloop
+    if $PACKAGE_MODE; then
+      # Package mode always syncs and upgrades the system; never leave the
+      # databases refreshed without the matching official upgrade.
+      yes | yay -Syu --needed --noconfirm --sudoloop
+    else
+      yes | yay -Sua --noconfirm --sudoloop
+    fi
+  elif $PACKAGE_MODE; then
+    # Full -Syu: never a partial upgrade in package mode.
+    sudo pacman -Syu --noconfirm
   else
     sudo pacman -Su --noconfirm
   fi
@@ -138,6 +155,14 @@ _check_important() {
 # in a terminal window. Help is answered before the terminal check, and the
 # relaunched process carries a guard so a second headless environment stops
 # with an error instead of spawning another terminal window.
+# shellcheck source=/dev/null
+if ! source vb-lib-channel 2>/dev/null; then
+  # shellcheck source=/dev/null
+  source "$(dirname "$0")/vb-lib-channel"
+fi
+PACKAGE_MODE=false
+vb::channel::is_package_mode && PACKAGE_MODE=true
+
 _no_terminal=false
 for _arg in "$@"; do
   case "$_arg" in
@@ -243,10 +268,15 @@ fi
 
 term::disable_input
 
-# The selected update transaction follows this independent official metadata
-# synchronization. AUR-only and combined modes still use pacman for this
-# shared prerequisite.
-sudo pacman -Sy
+if $PACKAGE_MODE; then
+  vb::print "$Y" "Package mode: using a full system upgrade (-Syu)."
+fi
+
+# Checkout paths keep the independent official metadata refresh. Package mode
+# always owns its sync in the full -Syu transaction below.
+if ! $PACKAGE_MODE; then
+  sudo pacman -Sy
+fi
 
 # Specific targets were passed on the command line - skip the scan and
 # install exactly those. Otherwise check what is available to update.
