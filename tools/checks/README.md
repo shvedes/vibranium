@@ -22,23 +22,23 @@ scratch (`tools/checks/selftests/policy_fixture.py`).
 
 ## Migrated architecture and static policy checks
 
-| Check | Replaces | Shared analysis |
+| Check | Implementation | Shared analysis |
 | --- | --- | --- |
-| `architecture/imports` | `tests/shell/suites/architecture/imports-test.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
-| `architecture/layers` | `tests/shell/suites/architecture/layers-test.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
-| `architecture/qmldir` | `tests/shell/suites/architecture/qmldir-test.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
-| `architecture/common-tiers` | `tests/shell/suites/architecture/common-tiers-test.py` | private scratch probes (qmltestrunner/qmllint) |
-| `architecture/harness` | `tests/shell/suites/architecture/harness-test.sh` | `tests/shell/lib/harness.sh` via `selftests/harness_kit_suite.sh` |
-| `architecture/dependencies` | Rule 1 phase 1 | `check_dependencies.py` + `dependency-exemptions.toml` |
-| `static/no-workarounds` | `tests/shell/suites/static/no-workarounds-test.sh` | allowlist ratchet + built-in scanner controls |
-| `static/size-ratchet` | Rule 2 phase 1 | `check_size_ratchet.py` + `size-baseline.toml` |
+| `architecture/imports` | `policy/check_imports.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
+| `architecture/layers` | `policy/check_layers.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
+| `architecture/qmldir` | `policy/check_qmldir.py` | `policy/source_analysis.py`, `policy/shell_graph.py` |
+| `architecture/common-tiers` | `policy/check_common_tiers.py` | private scratch probes (qmltestrunner/qmllint) |
+| `architecture/harness` | `policy/check_harness_kit.py` | `tests/shell/lib/harness.sh` via `selftests/harness_kit_suite.sh` |
+| `architecture/dependencies` | `policy/check_dependencies.py` | `dependency-exemptions.toml` |
+| `static/no-workarounds` | `policy/check_no_workarounds.py` | allowlist ratchet + built-in scanner controls |
+| `static/size-ratchet` | `policy/check_size_ratchet.py` | `size-baseline.toml` |
 
 Exact file/type-count inventories were replaced with relational invariants and
 small ratchet allowlists. The static policy checks live under `policy/static/` and are registered
 as named `static/*` checks executed through `policy/run_suite_check.py`.
-The centralized `tests/shell/suites/` and `tools/checks/policy/legacy-suites/`
-homes are retired; their suite implementations, probes and fixtures were
-relocated into owning module `tests/` trees and `tests/shell/fixtures/`.
+The centralized legacy suite homes are retired; their suite implementations,
+probes and fixtures were relocated into owning module `tests/` trees and
+`tests/shell/fixtures/`.
 Every converted check has delta-based mutation fixtures in
 `tools/checks/selftests/test_policy_checks.py` and
 `test_no_workarounds.py`.
