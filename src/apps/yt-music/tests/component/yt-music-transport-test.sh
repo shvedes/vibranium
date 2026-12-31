@@ -116,6 +116,9 @@ s.bind(sys.argv[1])
 s.close()
 PY
 STALE_INODE="$(stat -c '%i' "$SOCK" 2>/dev/null || true)"
+# Keep the stale inode in use so the filesystem cannot hand the same number
+# to the replacement socket.
+ln "$SOCK" "$W/stale.sock" 2>/dev/null || true
 
 "$APP_BIN" --dbus-activate < /dev/null > "$W/owner.log" 2>&1 &
 OWNER_PID=$!

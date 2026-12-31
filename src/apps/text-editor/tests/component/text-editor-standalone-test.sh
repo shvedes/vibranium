@@ -283,13 +283,21 @@ t_eq "warm open switched the current file" "$FIX/other.txt" \
 t_match "Toggle hides" '"hidden"' "$(bus_call Toggle)"
 t_eq "Status after Toggle reports hidden" "False" "$(status_field visible)"
 t_match "Toggle shows again" '"shown"' "$(bus_call Toggle)"
-t_match "GracefulClose closes clean" '"closed"' "$(bus_call GracefulClose)"
+CLOSE_REPLY=""
+for _ in $(seq 1 30); do
+  CLOSE_REPLY="$(bus_call GracefulClose)"
+  [[ "$CLOSE_REPLY" == *"refused-busy"* ]] || break
+  sleep 0.1
+done
+t_match "GracefulClose closes clean" '"closed"' "$CLOSE_REPLY"
 for _ in $(seq 1 50); do
   kill -0 "$APP_PID" 2>/dev/null || break
   sleep 0.1
 done
 if kill -0 "$APP_PID" 2>/dev/null; then
   t_no "app exited after GracefulClose" "still running"
+  kill "$APP_PID" 2>/dev/null || true
+  wait "$APP_PID" 2>/dev/null || true
 else
   t_ok "app exited after GracefulClose" ""
 fi
