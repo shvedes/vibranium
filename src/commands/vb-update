@@ -616,6 +616,15 @@ if [[ "${VB_PACKAGE_MODE:-0}" == 1 ]] || { command -v pacman >/dev/null 2>&1 && 
 	exec "$(dirname "$0")/vb-update-packages" ${channel_arg:+"$channel_arg"}
 fi
 
+# Checkouts from before the folder-home relocation are not migrated in place.
+if [[ -d "$VIBRANIUM/bin" && ! -d "$VIBRANIUM/src/commands" ]] ||
+   [[ -d "$VIBRANIUM/qml/Vibranium" && ! -d "$VIBRANIUM/src/ui-kit" ]] ||
+   [[ -d "$VIBRANIUM/default" && ! -d "$VIBRANIUM/data/hypr" ]]; then
+	vb::print "$R" "This checkout uses the pre-relocation layout and cannot be updated in place." >&2
+	vb::print "$Y" "Reinstall it from the checkout installer, or use the package installation." >&2
+	exit 1
+fi
+
 term::show_header
 term::disable_input
 

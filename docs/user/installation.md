@@ -49,3 +49,5 @@ Some features are unavailable because they require physical hardware, including:
 Applications that depend on advanced GPU features may also have reduced functionality, depending on the virtual graphics adapter. For example, `mpv` hardware acceleration may not be available.
 
 The rest of Vibranium functions normally, including themes, menus, screenshots, and general desktop functionality.
+
+Checkouts created before the folder-home relocation are not updated in place; reinstall them with the installer above (or switch to the package installation). `vb-update` refuses that layout instead of leaving a mixed tree.
