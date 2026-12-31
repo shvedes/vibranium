@@ -1,6 +1,7 @@
 module Vibranium.Common.Menu
 # vb-version 1.0
 
+MenuAction 1.0 MenuAction.js
 MenuGuard 1.0 MenuGuard.js
 MenuIndex 1.0 MenuIndex.js
 MenuIpc 1.0 MenuIpc.js

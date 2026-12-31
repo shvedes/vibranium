@@ -9,6 +9,7 @@ uses = []
 root = "qml/Vibranium/Common/Menu"
 source = [
   "qml/Vibranium/Common/Menu/Compat.qml",
+  "qml/Vibranium/Common/Menu/MenuAction.js",
   "qml/Vibranium/Common/Menu/MenuGuard.js",
   "qml/Vibranium/Common/Menu/MenuIndex.js",
   "qml/Vibranium/Common/Menu/MenuIpc.js",
@@ -26,6 +27,7 @@ source = [
   "qml/Vibranium/Common/Menu/qmldir",
 ]
 tests = [
+  "qml/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs",
   "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs",
   "qml/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs",
   "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs",
@@ -36,6 +38,15 @@ fixtures = []
 [[target]]
 id = "qml-common/menu/unit/menu"
 file = "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/menu/unit/menu-action"
+file = "qml/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs"
 level = "unit"
 plane = "behavior"
 adapter = "node-vm"
