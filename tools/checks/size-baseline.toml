@@ -415,7 +415,7 @@ lines = 2463
 
 [[file]]
 path = "src/apps/file-manager/src/deviceservice.cpp"
-lines = 7802
+lines = 1888
 
 [[file]]
 path = "src/apps/file-manager/src/dispatcher.cpp"
