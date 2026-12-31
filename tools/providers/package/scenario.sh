@@ -39,6 +39,10 @@ verify_installed() {
   test ! -e /usr/local/bin/su-bridge
   test ! -e /usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy
   test ! -e /usr/share/libalpm/hooks/70-spotify.hook
+  test ! -e /usr/share/libalpm/hooks/80-spotify.hook
+  test ! -e /usr/share/libalpm/hooks/80-discord.hook
+  test ! -e /usr/bin/vb-libalpm-patch-spotify
+  test ! -e /usr/bin/vb-libalpm-patch-discord
   if pacman -Q vibranium-apps >/dev/null 2>&1; then
     test -x /usr/bin/vb-app-text-editor
     test -f /usr/lib/vibranium/qml/TextEditor/TextEditorController.qml

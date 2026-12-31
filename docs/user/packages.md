@@ -3,6 +3,11 @@
 Vibranium provides TUI frontends for common package management tasks while preserving the standard Arch Linux workflow.  
 Package installation, removal, and updates are available from the **Vibranium Menu**.
 
+> **Spotify and Discord update hooks:** Vibranium no longer installs ALPM hooks
+> that re-apply Spicetify or Vencord patches after Spotify/Discord updates.
+> Re-apply those patches manually after the package update; the old hook files
+> can be removed if they remain in `/etc/pacman.d/hooks/`.
+
 ## Installing and removing packages
 
 Open **Vibranium Menu** -> **Install** / **Remove** -> **Package**

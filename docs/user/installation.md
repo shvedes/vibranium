@@ -71,7 +71,14 @@ package-install switch-over command):
    checkout after reinstalling). The installer clones a fresh checkout, so
    changes inside that directory are not reused automatically.
 
-3. Run the installer from [Installation](#installation) above and reboot.
+3. If the old checkout installed system-wide Spotify/Discord hooks, remove
+   them (the current checkout installer removes matching old copies itself):
+
+   ```bash
+   sudo rm -f /etc/pacman.d/hooks/{70-spotify,80-spotify,80-discord}.hook
+   ```
+
+4. Run the installer from [Installation](#installation) above and reboot.
 
 What happens to your settings and themes:
 

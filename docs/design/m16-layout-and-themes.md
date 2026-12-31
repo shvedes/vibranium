@@ -56,16 +56,17 @@ environment), while `extras/vscode` is staged under
 `/usr/share/vibranium/extras/vscode` for `vb-libalpm-editor-theme`. The
 checkout `su-bridge`/policy path is not staged; checkout installers and
 `data/system/systemd/user/` units remain on the checkout fallback path per
-decisions 0010/0012.
+decisions 0010/0012. The Spotify and Discord hooks and their patch commands
+are removed completely; only the editor theme hooks remain.
 
 ## Verification
 
 - Policy and generated checks pass on the M16 head: manifest, catalog,
   AGENTS, CODEOWNERS, ownership, size ratchet, source coupling, qmllint and
   architecture checks.
-- `shell-composition/contract/package-paths` passes 139 assertions including
+`shell-composition/contract/package-paths` passes 146 assertions including
   staged hooks/helper and editor-theme copying from package roots;
-  `package-privilege` passes 23 assertions including the new fixed helper.
+  `package-privilege` passes 27 assertions including the new fixed helper.
 - Relocated contract suites pass: `shell-generation`, `themes-pin`,
   `package-update`, `themes` and the M15 module selection (see
   `m15-large-file-splits.md`).
