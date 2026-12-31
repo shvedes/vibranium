@@ -7,6 +7,9 @@ set -euo pipefail
 
 PATH=/usr/bin:/usr/sbin:/bin:/sbin
 export PATH
+_scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=packaging/scripts/vb-libalpm-hook-lib
+source "$_scripts_dir/vb-libalpm-hook-lib"
 
 die() { printf 'vb-libalpm-hook: %s\n' "$*" >&2; exit 1; }
 
@@ -44,18 +47,7 @@ fi
 loginctl_bin=$(command -v loginctl || true)
 [[ -n "$loginctl_bin" ]] || die "loginctl not found"
 
-target_user=""
-while IFS= read -r line; do
-  session=${line%% *}
-  [[ -n "$session" ]] || continue
-  active=$("$loginctl_bin" show-session "$session" -p Active --value 2>/dev/null || true)
-  [[ "$active" == yes ]] || continue
-  name=$("$loginctl_bin" show-session "$session" -p Name --value 2>/dev/null || true)
-  [[ -n "$name" && "$name" != root ]] || continue
-  target_user=$name
-  break
-done < <("$loginctl_bin" list-sessions --no-legend --no-pager 2>/dev/null || true)
-
+target_user=$(vb_libalpm_hook_resolve_user "$loginctl_bin")
 # No active user session: the package transaction succeeds without a hook run.
 [[ -n "$target_user" ]] || exit 0
 
@@ -65,7 +57,13 @@ home=$(printf '%s' "$passwd_line" | cut -d: -f6)
 [[ -n "$home" && "$home" != / ]] || die "invalid home for user '$target_user'"
 uid=$(id -u "$target_user" 2>/dev/null || true)
 [[ -n "$uid" ]] || die "cannot resolve uid for user '$target_user'"
-runtime="/run/user/$uid"
+xdg_config_home=$(vb_libalpm_hook_session_env XDG_CONFIG_HOME "$uid" "$home/.config")
+xdg_state_home=$(vb_libalpm_hook_session_env XDG_STATE_HOME "$uid" "$home/.local/state")
+xdg_cache_home=$(vb_libalpm_hook_session_env XDG_CACHE_HOME "$uid" "$home/.cache")
+xdg_data_home=$(vb_libalpm_hook_session_env XDG_DATA_HOME "$uid" "$home/.local/share")
+vibranium_state=$(vb_libalpm_hook_session_env VIBRANIUM_STATE "$uid" "$xdg_state_home/vibranium")
+vibranium_cache=$(vb_libalpm_hook_session_env VIBRANIUM_CACHE "$uid" "$xdg_cache_home/vibranium")
+runtime=$(vb_libalpm_hook_session_env XDG_RUNTIME_DIR "$uid" "/run/user/$uid")
 [[ -d "$runtime" ]] || runtime="$home/.run"
 runuser_bin=$(command -v runuser || true)
 [[ -n "$runuser_bin" ]] || die "runuser not found"
@@ -76,13 +74,13 @@ exec "$runuser_bin" -u "$target_user" -- /usr/bin/env -i \
   LOGNAME="$target_user" \
   PATH=/usr/bin:/bin \
   LANG=C.UTF-8 \
-  XDG_CONFIG_HOME="$home/.config" \
-  XDG_STATE_HOME="$home/.local/state" \
-  XDG_CACHE_HOME="$home/.cache" \
-  XDG_DATA_HOME="$home/.local/share" \
+  XDG_CONFIG_HOME="$xdg_config_home" \
+  XDG_STATE_HOME="$xdg_state_home" \
+  XDG_CACHE_HOME="$xdg_cache_home" \
+  XDG_DATA_HOME="$xdg_data_home" \
   XDG_RUNTIME_DIR="$runtime" \
   VIBRANIUM=/usr/share/vibranium \
   VIBRANIUM_PATH=/usr/bin \
-  VIBRANIUM_STATE="$home/.local/state/vibranium" \
-  VIBRANIUM_CACHE="$home/.cache/vibranium" \
+  VIBRANIUM_STATE="$vibranium_state" \
+  VIBRANIUM_CACHE="$vibranium_cache" \
   "${target[@]}"

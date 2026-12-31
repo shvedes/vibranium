@@ -77,7 +77,7 @@ binaries.
 ## Verification
 
 `shell/boot/tests/contract/package-paths-test.sh` stages a disposable
-`<prefix>/usr` tree with a prepared Text Editor artifact and runs 142 checks:
+`<prefix>/usr` tree with a prepared Text Editor artifact and runs 139 checks:
 layout/ownership of units, presets, QML, desktop entries, D-Bus/portal files,
 ALPM hook, package env and vb-setup; it launches the staged Text Editor with an
 empty HOME and no `VIBRANIUM`, `QML_IMPORT_PATH` or checkout, checks
@@ -108,8 +108,9 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   checkout `su-bridge`: `packaging/alpm/*.hook` ships under
   `/usr/share/libalpm/hooks/` and invokes the fixed-subcommand
   `/usr/libexec/vibranium/vb-libalpm-hook <action>` (allowlisted editor
-  actions only, active session user derived from logind, sanitized user
-  environment), while `extras/vscode` is staged under
+  actions only; prefers the sudo/pkexec caller, then an active seat/graphical
+  non-greeter session; reads the session's XDG/VIBRANIUM state paths and runs
+  in a sanitized user environment), while `extras/vscode` is staged under
   `/usr/share/vibranium/extras/vscode` for `vb-libalpm-editor-theme`.
   Udev/ALPM/polkit files ship from `/usr/share` and `/usr/lib`, never `/etc`.
 * Checkout-only installers (`data/system/install/`) and their remote setup
