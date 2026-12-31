@@ -451,7 +451,7 @@ lines = 977
 
 [[file]]
 path = "src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
-lines = 7172
+lines = 6620
 
 [[file]]
 path = "src/apps/media-player/qml/MediaPlayer/VideoPlayback.qml"

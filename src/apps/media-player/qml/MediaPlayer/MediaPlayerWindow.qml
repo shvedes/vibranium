@@ -16,7 +16,8 @@ import "lib/PhotoAdjust.js" as PhotoAdjust
 import "lib/ShotLib.js" as ShotLib
 import "../Vibranium/Common/Core/text/StringUtils.js" as SU
 import "../Vibranium/Common/Core/text/Format.js" as Format
-import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
+import "lib/RecentList.js" as RecentList
+import "lib/RevisionCache.js" as RevisionCache
 
 // The media player window: one image, its neighbours in the folder, a
 // full-width toolbar that can auto-hide, and a status bar over the bottom of
@@ -190,24 +191,23 @@ QtObject {
   // Saved-file thumbnail revisions (the holder-scoped copy of the
   // shell facade's cache): the pixmap cache outlives the window, so
   // a save bumps the revision and a stale preview cannot win.
+  readonly property MediaPlayerThumbnailQueue thumbnails: MediaPlayerThumbnailQueue {
+    window: root
+    backend: root.backend
+    thumbnailRevisionSeq: root._thumbnailRevisionSeq
+  }
   property var _thumbnailRevisions: null
   property int _thumbnailRevisionSeq: 0
+
+  function fileUrl(path) { return Paths.toFileUrl(path) }
+  function normalizeFileUrl(url) { return Paths.normalizeFileUrl(url) }
 
   function _invalidateThumbnail(path) {
     const url = Paths.toFileUrl(path)
     if (url === "") return
-    const revisions = root._thumbnailRevisions ?? BoundedCache.create(64)
-    BoundedCache.put(revisions, url, Date.now() + "-" + root._thumbnailRevisionSeq)
-    root._thumbnailRevisions = revisions
+    root._thumbnailRevisions = RevisionCache.invalidate(root._thumbnailRevisions,
+      url, Date.now() + "-" + root._thumbnailRevisionSeq)
     root._thumbnailRevisionSeq++
-  }
-
-  function _thumbnailUrl(source) {
-    if (source === "" || root._thumbnailRevisionSeq === 0) return source
-    const url = Paths.normalizeFileUrl(source)
-    const revision = BoundedCache.get(root._thumbnailRevisions, url)
-    // The local reader ignores the query; the pixmap cache includes it.
-    return revision === undefined ? source : url + "?vb-thumbnail=" + revision
   }
 
   // Whether the controller currently presents this holder. A holder
@@ -1318,110 +1318,38 @@ QtObject {
   // welcome. Individual frames of that session stay out of the file shelf.
   property bool _folderSession: false
 
-  // A JSON array read back from AppState is a sequence wrap, so
-  // Array.isArray is false for exactly the values that came from disk while it
-  // is true for the JS arrays this window writes in the same session. One JSON
-  // round trip normalizes both spellings before either shelf reads them.
-  function _pathList(value) {
-    if (value === null || value === undefined) return []
-    let list = value
-    if (!Array.isArray(list)) {
-      try { list = JSON.parse(JSON.stringify(list)) } catch (e) { return [] }
-    }
-    if (!Array.isArray(list)) return []
-    const out = []
-    for (let i = 0; i < list.length; i++) {
-      const path = String(list[i] ?? "")
-      if (path !== "") out.push(path)
-    }
-    return out
-  }
-
-  function _recentPathList(value) {
-    const list = root._pathList(value)
-    return list.length > 8 ? list.slice(0, 8) : list
-  }
-
+  // Recent shelves are projections of `editPrefs.recent` and
+  // `editPrefs.folders`; RecentList.js owns the pure list rules, and the
+  // window remains the single writer to ShellState and the ListModels.
   property ListModel recentModel: ListModel {}
   property ListModel recentFolderModel: ListModel {}
 
-  // Model moves keep existing thumbnails and folder listings alive when the
-  // recent order changes.
+  readonly property var recentFiles: RecentList.recentPathList(root.editPrefs.recent)
+  onRecentFilesChanged: RecentList.syncPreviewPaths(root.recentModel, root.recentFiles)
+  readonly property var recentFolders: RecentList.recentPathList(root.editPrefs.folders)
+  onRecentFoldersChanged: RecentList.syncPreviewPaths(root.recentFolderModel, root.recentFolders)
+
+  function _pathList(value) { return RecentList.pathList(value) }
   function _syncPreviewPaths(model, wanted) {
-    if (model === null || model === undefined) return
-    let target = 0
-    while (target < wanted.length) {
-      if (target < model.count
-          && String(model.get(target).path) === wanted[target]) {
-        target++
-        continue
-      }
-      let found = -1
-      for (let i = target + 1; i < model.count; i++) {
-        if (String(model.get(i).path) === wanted[target]) {
-          found = i
-          break
-        }
-      }
-      if (found >= 0) {
-        model.move(found, target, 1)
-      } else {
-        model.insert(target, { path: wanted[target] })
-      }
-      target++
-    }
-    while (model.count > wanted.length) model.remove(model.count - 1)
+    RecentList.syncPreviewPaths(model, wanted)
   }
-
-  readonly property var recentFiles: root._recentPathList(root.editPrefs.recent)
-  onRecentFilesChanged: root._syncPreviewPaths(root.recentModel, root.recentFiles)
-  readonly property var recentFolders: root._recentPathList(root.editPrefs.folders)
-  onRecentFoldersChanged: root._syncPreviewPaths(root.recentFolderModel, root.recentFolders)
-
   function _removeRecentFolder(path) {
-    const list = root._pathList(root.editPrefs.folders)
-    const target = String(path ?? "")
-    const next = []
-    let removed = false
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] === target) removed = true
-      else next.push(list[i])
-    }
-    if (!removed) return false
+    const next = RecentList.remove(root.editPrefs.folders, path)
+    if (next === null) return false
     ShellState.updateSection("mediaPlayer", { folders: next })
     return true
   }
-
-  // A capture temp never belongs on the welcome shelf. The annotation session
-  // already suppresses new entries; this also clears a stale entry from an
-  // earlier build that recorded the same path.
   function _forgetRecent(path) {
-    const target = String(path ?? "")
-    if (target === "") return false
-    const previous = root._pathList(root.editPrefs.recent)
-    const next = []
-    let removed = false
-    for (let i = 0; i < previous.length; i++) {
-      if (previous[i] === target) removed = true
-      else next.push(previous[i])
-    }
-    if (!removed) return false
+    const next = RecentList.remove(root.editPrefs.recent, path)
+    if (next === null) return false
     ShellState.updateSection("mediaPlayer", { recent: next })
     return true
   }
-
   function _noteRecentFolder(dir) {
-    const path = String(dir ?? "")
-    if (path === "") return
-    const previous = root._pathList(root.editPrefs.folders)
-    const list = [path]
-    for (let i = 0; i < previous.length && list.length < 8; i++) {
-      if (previous[i] !== path) list.push(previous[i])
-    }
-    if (previous.length === list.length && previous[0] === path) return
-    ShellState.updateSection("mediaPlayer", { folders: list })
+    const next = RecentList.note(root.editPrefs.folders, dir)
+    if (next === null) return
+    ShellState.updateSection("mediaPlayer", { folders: next })
   }
-
   // One entry per file actually shown, newest first, capped at eight. A path
   // is written only when it displaces something, so opening the same file
   // twice does not rewrite the section for nothing.
@@ -1438,14 +1366,11 @@ QtObject {
     // are removed with the session; a shelf entry for one would always be a
     // dead card. This also covers the instant before `_pasteSource` is set.
     if (path === root._pasteSource || path.startsWith(root.runtimeDir + "/")) return
-    const previous = root._pathList(root.editPrefs.recent)
-    const list = [path]
-    for (let i = 0; i < previous.length && list.length < 8; i++) {
-      if (previous[i] !== path) list.push(previous[i])
-    }
-    if (previous.length === list.length && previous[0] === path) return
-    ShellState.updateSection("mediaPlayer", { recent: list })
+    const next = RecentList.note(root.editPrefs.recent, path)
+    if (next === null) return
+    ShellState.updateSection("mediaPlayer", { recent: next })
   }
+
   onInfoRevealChanged: {
     if (!root.infoReveal) return
     root._infoPanelUsed = true
@@ -2204,180 +2129,27 @@ QtObject {
     }
   }
 
-  // Qt loads local asynchronous images on one reader thread. Keep at most
-  // one thumbnail in that thread's queue so opening a picture can jump in
-  // between previews and recently visible cards can overtake buffered cells.
-  property var _pendingThumbnails: []
-  property Item _decodingThumbnail: null
-  property VideoPreviewQueue videoPreviews: VideoPreviewQueue {
-    backend: root.backend
-  }
-  property Timer thumbnailWatchdog: Timer {
-    id: thumbnailWatchdog
+  // The thumbnail queue and its shared card types live in
+  // MediaPlayerThumbnailQueue.qml; the window owns the revision sequence and
+  // the backend that the queue's requests are routed through.
+  property alias _decodingThumbnail: root.thumbnails.decodingThumbnail
+  property alias _pendingThumbnails: root.thumbnails.pendingThumbnails
+  readonly property var videoPreviews: root.thumbnails.videoPreviews
 
-    interval: 12000
-    onTriggered: {
-      const stalled = root._decodingThumbnail
-      if (stalled === null) return
-      root._decodingThumbnail = null
-      // Detach the source so its late Ready cannot paint into a card that has
-      // moved on, then let the next queued preview take the slot.
-      if (stalled.status !== Image.Ready && stalled.status !== Image.Error)
-        stalled._decodeSource = ""
-      if (root._pendingThumbnails.length > 0) Qt.callLater(root._startThumbnail)
-    }
+  function _queueThumbnail(item) { root.thumbnails.queueThumbnail(item) }
+  function _retireThumbnail(item) { root.thumbnails.retireThumbnail(item) }
+  function _startThumbnail() { root.thumbnails.startThumbnail() }
+
+  readonly property bool _welcomeSessionActive: root._initialRequestHandled && root.pageShift > 0.5
+
+  component ThumbnailImage: MediaPlayerThumbnailImage {
+    queue: root.thumbnails
   }
 
-  function _queueThumbnail(item) {
-    root._retireThumbnail(item)
-    if (String(item.versionedSource) === "") return
-    root._pendingThumbnails.push(item)
-    Qt.callLater(root._startThumbnail)
+  component VideoCardPreview: MediaPlayerVideoCardPreview {
+    queue: root.thumbnails
   }
 
-  function _retireThumbnail(item) {
-    const index = root._pendingThumbnails.indexOf(item)
-    if (index >= 0) root._pendingThumbnails.splice(index, 1)
-    if (root._decodingThumbnail !== item) return
-    root._decodingThumbnail = null
-    thumbnailWatchdog.stop()
-    if (root._pendingThumbnails.length > 0) Qt.callLater(root._startThumbnail)
-  }
-
-  function _startThumbnail() {
-    if (root._destroying || root._decodingThumbnail !== null) return
-    const pending = root._pendingThumbnails
-    if (pending.length === 0) return
-    let next = 0
-    for (let i = 1; i < pending.length; i++) {
-      if (pending[i].decodePriority < pending[next].decodePriority) next = i
-    }
-    const item = pending.splice(next, 1)[0]
-    root._decodingThumbnail = item
-    // One unreadable or stalled source owns the single reader thread until
-    // it reports a terminal status. Cap that wait so a bad file cannot freeze
-    // every thumbnail behind it.
-    thumbnailWatchdog.restart()
-    item.startDecode()
-  }
-
-  component ThumbnailImage: Image {
-    id: thumbnail
-
-    property url requestedSource
-    readonly property url versionedSource: root._thumbnailUrl(String(thumbnail.requestedSource))
-    property int decodePriority: 0
-    property bool fadeIn: false
-    // Keep the Qt source stable until this delegate's request owns the slot.
-    property url _decodeSource
-
-    // PreserveAspectCrop expands the decode request to cover the sourceSize
-    // box. Keep the decode bounded and cover the clipped card at paint time.
-    readonly property real coverScale: implicitWidth > 0 && implicitHeight > 0
-      ? Math.max(parent.width / implicitWidth, parent.height / implicitHeight) : 0
-    anchors.centerIn: parent
-    width: implicitWidth * coverScale
-    height: implicitHeight * coverScale
-    fillMode: Image.Stretch
-    asynchronous: true
-    cache: true
-    source: _decodeSource
-    opacity: status === Image.Ready ? 1 : 0
-    Behavior on opacity {
-      enabled: thumbnail.fadeIn && root.animOn && thumbnail.status === Image.Ready
-      NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-    }
-
-    // Photograph thumbnails come from the backend's libvips
-    // shrink-on-load decoder (no full-resolution frontend decode, disk
-    // cache shared across visits); video posters keep the FFmpeg lane
-    // in VideoCardPreview. Any backend failure falls back to the Qt
-    // decode below, so a missing backend degrades, never blanks.
-    function startDecode() {
-      const wanted = String(thumbnail.requestedSource)
-      const path = wanted !== "" ? root.pathOf(wanted) : ""
-      const backend = root.backend
-      if (backend !== null && backend !== undefined && path.startsWith("/")
-          && !Meta.isMedia(path) && !Meta.isAudio(path)) {
-        // Cards are ~104-200px on screen; the tall sourceSize boxes are
-        // cover-crop headroom for Qt's decoder, not display resolution.
-        // Cap the backend request at a 512 bucket (still 2×+ the card
-        // at DPR 2) — generation cost scales with decoded pixels.
-        const edge = Math.min(512, Math.max(thumbnail.sourceSize.width || 0,
-                                            thumbnail.sourceSize.height || 0))
-        backend.imageThumb(path, edge > 0 ? edge : 512, function(result) {
-          if (String(thumbnail.requestedSource) !== wanted) return
-          const file = String(result?.path ?? "")
-          thumbnail._decodeSource = file !== ""
-            ? Paths.toFileUrl(file) : thumbnail.versionedSource
-          thumbnail.finishDecode()
-        }, function() {
-          if (String(thumbnail.requestedSource) !== wanted) return
-          thumbnail._decodeSource = thumbnail.versionedSource
-          thumbnail.finishDecode()
-        })
-        return
-      }
-      thumbnail._decodeSource = thumbnail.versionedSource
-      // A pixmap-cache hit can be Ready in this turn.
-      thumbnail.finishDecode()
-    }
-
-    function finishDecode() {
-      if (root._decodingThumbnail === thumbnail
-          && (thumbnail.status === Image.Ready || thumbnail.status === Image.Error)) {
-        root._retireThumbnail(thumbnail)
-      }
-    }
-
-    onVersionedSourceChanged: {
-      thumbnail._decodeSource = ""
-      root._queueThumbnail(thumbnail)
-    }
-    onStatusChanged: thumbnail.finishDecode()
-    Component.onCompleted: root._queueThumbnail(thumbnail)
-    Component.onDestruction: root._retireThumbnail(thumbnail)
-  }
-
-  component VideoCardPreview: Loader {
-    id: cardPreview
-
-    required property string path
-    required property bool requested
-
-    readonly property bool ready: item?.status === Image.Ready
-    active: Meta.isMedia(cardPreview.path)
-    anchors.fill: parent
-
-    sourceComponent: VideoPreview {
-      queue: root.videoPreviews
-      path: cardPreview.path
-      // An audio container has no video frame to decode. Asking the poster
-      // queue anyway paid a full ffmpeg start per card that could only fail;
-      // the music glyph is the card's preview.
-      requested: cardPreview.requested && !Meta.isAudio(cardPreview.path)
-      fillMode: Image.PreserveAspectCrop
-    }
-  }
-
-  component WelcomePreviewCard: Rectangle {
-    id: previewCard
-
-    required property real shelfY
-    required property bool layoutReady
-    readonly property bool sessionActive: root._initialRequestHandled && root.pageShift > 0.5
-    readonly property real previewTop: previewCard.shelfY + previewCard.y
-    readonly property bool previewVisible: previewCard.layoutReady
-      && previewCard.previewTop < welcomePage.contentY + welcomePage.height
-      && previewCard.previewTop + previewCard.height > welcomePage.contentY
-    // Keep an admitted preview warm as it scrolls offscreen. Hiding the
-    // welcome page ends the session and releases every card's image source.
-    property bool previewRequested: false
-    onPreviewVisibleChanged: {
-      if (previewVisible && sessionActive) previewRequested = true
-    }
-    onSessionActiveChanged: previewRequested = sessionActive && previewVisible
-  }
 
   // A button in the viewer's in-window prompts. Same flat surface as the edit
   // dock's actions, with a danger treatment for actions that destroy work.
@@ -4991,145 +4763,26 @@ QtObject {
 
               Repeater {
                 model: root.recentModel
-
-                delegate: WelcomePreviewCard {
-                  id: recentCard
-
-                  required property string path
-
-                  shelfY: welcome.y + recentShelf.y + recentGrid.y
-                  layoutReady: welcome.positioned && recentShelf.positioned && recentGrid.positioned
-                  readonly property int cols: Math.min(4, root.recentFiles.length)
-                  width: Math.min(root.welcomeCardW,
-                    Math.floor((welcome.width - (cols - 1) * root.welcomeCardGap) / cols))
-                  height: 104
-                  radius: RoundingPolicy.radius
-                  // The preview fills the whole card now; the fill is only
-                  // the ground behind a transparent picture.
-                  color: Ui.tint("background_2", 0.90)
-                  border.width: 1
-                  border.color: Ui.tint("foreground_0",
-                    recentMa.containsMouse ? 0.30 : 0.12)
-                  clip: true
-
-                  // A Rectangle's clip is its bounding box, not its rounded
-                  // path. One mask over the picture and its name bar keeps
-                  // both inside the card's corners; a square theme has
-                  // nothing to mask and skips the offscreen pass.
-                  Item {
-                    id: recentContent
-
-                    anchors.fill: parent
-                    clip: true
-                    layer.enabled: recentCard.previewVisible && RoundingPolicy.radius > 0
-                    layer.smooth: true
-                    layer.effect: MultiEffect {
-                      maskEnabled: true
-                      maskSource: recentMask
-                      maskThresholdMin: 0.5
-                      maskSpreadAtMin: 0.5
-                    }
-
-                    ThumbnailImage {
-                      requestedSource: recentCard.previewRequested && !Meta.isMedia(recentCard.path)
-                        ? Paths.toFileUrl(recentCard.path) : ""
-                      decodePriority: recentCard.previewVisible ? 0 : 2
-                      fadeIn: true
-                      // Allow extra vertical detail for the center crop of
-                      // portraits while bounding the decoded raster.
-                      sourceSize.width: 320
-                      sourceSize.height: 960
-                    }
-
-                    VideoCardPreview {
-                      id: recentVideo
-                      path: recentCard.path
-                      requested: recentCard.previewRequested
-                    }
-
-                    Icon {
-                      anchors.centerIn: parent
-                      visible: recentVideo.active && !recentVideo.ready
-                      name: Meta.isAudio(recentCard.path) ? "music" : "play"
-                      size: 28
-                    }
-
-                    // Hover is a tint on the picture, kept above it but below
-                    // the name bar so the label stays legible.
-                    Rectangle {
-                      anchors.fill: parent
-                      anchors.bottomMargin: 22
-                      color: Ui.tint("foreground_0", 0.10)
-                      opacity: recentMa.containsMouse ? 1 : 0
-                      Behavior on opacity {
-                        enabled: root.animOn
-                        NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-                      }
-                    }
-
-                    // One full-width strip at the foot carries the name. The
-                    // picture runs to the card edge behind it, so the shelf
-                    // uses the whole card instead of a separate caption row.
-                    Rectangle {
-                      anchors.left: parent.left
-                      anchors.right: parent.right
-                      anchors.bottom: parent.bottom
-                      height: 22
-                      color: Ui.tint("background_0", 0.66)
-                      bottomLeftRadius: recentContent.layer.enabled ? 0 : recentCard.radius
-                      bottomRightRadius: bottomLeftRadius
-
-                      Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        text: SU.basename(recentCard.path)
-                        color: Ui.tint("foreground_0", 0.92)
-                        font.pixelSize: Ui.fontS
-                        font.family: Ui.fontFamily
-                        elide: Text.ElideMiddle
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                      }
-                    }
-                  }
-
-                  // The shape the content is masked to: the card's own
-                  // corners, painted opaque for the mask to read and never
-                  // drawn itself. Its layer keeps the texture available.
-                  Rectangle {
-                    id: recentMask
-
-                    anchors.fill: parent
-                    radius: RoundingPolicy.radius
-                    color: "#000000"
-                    visible: false
-                    layer.enabled: recentContent.layer.enabled
-                    layer.smooth: true
-                  }
-
-                  // The card's border sits above the full-bleed picture, so
-                  // the frame still reads at the edge.
-                  Rectangle {
-                    anchors.fill: parent
-                    radius: RoundingPolicy.radius
-                    color: "transparent"
-                    border.width: recentCard.border.width
-                    border.color: recentCard.border.color
-                  }
-
-                  MouseArea {
-                    id: recentMa
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.ArrowCursor
-                    onClicked: {
-                      root.openPath(recentCard.path)
-                    }
-                  }
-
+                // qmllint disable property-override
+                delegate: MediaPlayerRecentMediaCard {
+                  shelfCount: root.recentFiles.length
+                  thumbnails: root.thumbnails
+                  animOn: root.animOn
+                  sessionActive: root._welcomeSessionActive
+                  windowSessionActive: root._welcomeSessionActive
+                  cardWidth: root.welcomeCardW
+                  cardGap: root.welcomeCardGap
+                  fileUrl: root.fileUrl
+                  isMedia: function(p) { return Meta.isMedia(p) }
+                  isAudio: function(p) { return Meta.isAudio(p) }
+                  basename: function(p) { return SU.basename(p) }
+                  openPath: root.openPath
+                  welcome: welcome
+                  welcomePage: welcomePage
+                  recentShelf: recentShelf
+                  recentGrid: recentGrid
                 }
+                // qmllint enable property-override
               }
             }
           }
@@ -5164,10 +4817,6 @@ QtObject {
               }
             }
 
-            // Folders are the same card as the pictures above them, not a
-            // row of chips: a shelf that mixes both should read as one shelf.
-            // The previews run to the card edge, and the name rides the same
-            // translucent foot as a recent picture.
             Grid {
               id: folderGrid
 
@@ -5180,229 +4829,28 @@ QtObject {
 
               Repeater {
                 model: root.recentFolderModel
-
-                delegate: WelcomePreviewCard {
-                  id: folderCard
-
-                  required property string path
-
-                  shelfY: welcome.y + folderShelf.y + folderGrid.y
-                  layoutReady: welcome.positioned && folderShelf.positioned && folderGrid.positioned
-                  readonly property int cols: Math.min(4, root.recentFolders.length)
-                  width: Math.min(root.welcomeCardW,
-                    Math.floor((welcome.width - (cols - 1) * root.welcomeCardGap) / cols))
-                  height: 104
-                  radius: RoundingPolicy.radius
-                  border.width: 1
-                  border.color: Ui.tint("foreground_0",
-                    folderMa.containsMouse ? 0.24 : 0.12)
-
-                  Rectangle {
-                    id: folderPlate
-
-                    anchors.fill: parent
-                    // Full-bleed, like the picture cards: the plate is the
-                    // card, so its corners follow the same rounding.
-                    radius: RoundingPolicy.radius
-                    color: Ui.tint("background_2", 0.90)
-                    clip: true
-
-                    // A folder is a place, not a file: its tile spreads the
-                    // first pictures inside it across the plate, leaning east
-                    // like a hand of prints. The listing is read only while
-                    // the welcome owns the screen, so a shelf of folders
-                    // cannot hold decoders while a picture is being viewed.
-                    FolderListModel {
-                      id: folderPreview
-
-                      folder: folderCard.previewRequested
-                        ? Paths.toFileUrl(folderCard.path) : ""
-                      nameFilters: Meta.nameFilters()
-                      showDirs: false
-                      sortField: FolderListModel.Name
-
-                      function updatePreviewPaths() {
-                        if (folderCard.previewRequested && status !== FolderListModel.Ready) return
-                        const paths = []
-                        if (folderCard.previewRequested) {
-                          const previewCount = Math.min(5, folderPreview.count)
-                          for (let i = 0; i < previewCount; i++) {
-                            paths.push(String(folderPreview.get(i, "fileUrl")))
-                          }
-                        }
-                        root._syncPreviewPaths(folderPreviewPaths, paths)
-                      }
-
-                      onFolderChanged: Qt.callLater(updatePreviewPaths)
-                      onStatusChanged: Qt.callLater(updatePreviewPaths)
-                      onCountChanged: Qt.callLater(updatePreviewPaths)
-                      onDataChanged: Qt.callLater(updatePreviewPaths)
-                    }
-
-                    ListModel { id: folderPreviewPaths }
-
-                    readonly property int previewCount: folderPreviewPaths.count
-                    // A shear keeps the strips full height and lets adjacent
-                    // sheets share the same slanted edge: the fan tiles the
-                    // plate instead of leaving the corner wedges a rotation
-                    // would. `previewSlant` is the overhang the end strips
-                    // need so the plate is covered at both edges.
-                    readonly property real previewSlant:
-                      Math.round(height * Math.tan(18 * Math.PI / 180))
-                    readonly property real previewFanW: width + 2 * previewSlant
-
-                    Item {
-                      id: folderPlateContent
-
-                      anchors.fill: parent
-                      clip: true
-                      // The fan is not layered: this layer rasterizes its
-                      // sheared slice geometry with 4x MSAA, so the diagonal
-                      // cuts are smooth. The same pass masks the full-bleed
-                      // previews back to the plate's rounded corners, which
-                      // Rectangle.clip alone cannot follow.
-                      layer.enabled: folderCard.previewVisible
-                        && folderPlate.previewCount > 0
-                      layer.smooth: true
-                      layer.samples: 4
-                      layer.effect: MultiEffect {
-                        maskEnabled: folderPlate.radius > 0
-                        maskSource: folderPlateMask
-                        maskThresholdMin: 0.5
-                        maskSpreadAtMin: 0.5
-                      }
-
-                      Item {
-                        id: previewFan
-
-                        x: -folderPlate.previewSlant
-                        y: 0
-                        width: folderPlate.previewFanW
-                        height: folderPlate.height
-                        visible: folderPlate.previewCount > 0
-                        // East, like a handful of prints spread in a hand.
-                        transform: Shear { xAngle: -18 }
-
-                        Repeater {
-                          model: folderPreviewPaths
-
-                          delegate: Rectangle {
-                            id: previewSlice
-
-                            required property int index
-                            required property string path
-
-                            // Equal shares of the full-size fan: two pictures
-                            // split the plate in two, five split it in five.
-                            width: previewFan.width / folderPlate.previewCount
-                            height: previewFan.height
-                            x: previewSlice.index * width
-                            color: Ui.solid("background_2")
-                            border.width: 1
-                            border.color: Ui.tint("background_0", 0.60)
-                            antialiasing: true
-                            clip: true
-
-                            ThumbnailImage {
-                              requestedSource: folderCard.previewRequested ? previewSlice.path : ""
-                              decodePriority: folderCard.previewVisible ? 1 : 2
-                              sourceSize.width: 160
-                              sourceSize.height: 480
-                            }
-                          }
-                        }
-                      }
-
-                      // A folder without a readable picture still needs a
-                      // folder mark rather than an empty plate.
-                      Icon {
-                        anchors.centerIn: parent
-                        visible: folderPlate.previewCount === 0
-                        name: "file-folder"
-                        // Proportional to the card, so a narrow welcome
-                        // shrinks the glyph with the plate instead of leaving
-                        // a full-size folder in a small tile.
-                        size: Math.round(folderCard.width * 0.23)
-                        colorKey: "foreground_0"
-                        opacity: 0.62
-                      }
-
-                      // Hover tint above the previews, below the name foot,
-                      // matching the picture card.
-                      Rectangle {
-                        anchors.fill: parent
-                        anchors.bottomMargin: 22
-                        color: Ui.tint("foreground_0", 0.10)
-                        topLeftRadius: folderPlateContent.layer.enabled ? 0 : folderPlate.radius
-                        topRightRadius: topLeftRadius
-                        opacity: folderMa.containsMouse ? 1 : 0
-                        Behavior on opacity {
-                          enabled: root.animOn
-                          NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-                        }
-                      }
-
-                      // One full-width strip at the foot, exactly like a
-                      // recent picture's name bar; the previews show through
-                      // behind it.
-                      Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 22
-                        color: Ui.tint("background_0", 0.66)
-                        bottomLeftRadius: folderPlateContent.layer.enabled ? 0 : folderPlate.radius
-                        bottomRightRadius: bottomLeftRadius
-
-                        Text {
-                          anchors.fill: parent
-                          anchors.leftMargin: 6
-                          anchors.rightMargin: 6
-                          text: SU.basename(folderCard.path) || folderCard.path
-                          color: Ui.tint("foreground_0", 0.92)
-                          font.pixelSize: Ui.fontS
-                          font.family: Ui.fontFamily
-                          elide: Text.ElideMiddle
-                          horizontalAlignment: Text.AlignHCenter
-                          verticalAlignment: Text.AlignVCenter
-                        }
-                      }
-                    }
-
-                    // The plate's rounded path, read only by the content
-                    // layer's mask above. Never painted itself.
-                    Rectangle {
-                      id: folderPlateMask
-
-                      anchors.fill: parent
-                      radius: folderPlate.radius
-                      color: "#000000"
-                      visible: false
-                      layer.enabled: folderPlateContent.layer.enabled && folderPlate.radius > 0
-                      layer.smooth: true
-                    }
-                  }
-
-                  // The card's own border is behind the full-bleed plate, so
-                  // repeat it above the previews to keep the frame.
-                  Rectangle {
-                    anchors.fill: parent
-                    radius: RoundingPolicy.radius
-                    color: "transparent"
-                    border.width: folderCard.border.width
-                    border.color: folderCard.border.color
-                    antialiasing: true
-                  }
-
-                  MouseArea {
-                    id: folderMa
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.ArrowCursor
-                    onClicked: root.openFolder(folderCard.path)
-                  }
+                // qmllint disable property-override
+                delegate: MediaPlayerRecentFolderCard {
+                  shelfCount: root.recentFolders.length
+                  thumbnails: root.thumbnails
+                  animOn: root.animOn
+                  sessionActive: root._welcomeSessionActive
+                  windowSessionActive: root._welcomeSessionActive
+                  cardWidth: root.welcomeCardW
+                  cardGap: root.welcomeCardGap
+                  fileUrl: root.fileUrl
+                  isMedia: function(p) { return Meta.isMedia(p) }
+                  isAudio: function(p) { return Meta.isAudio(p) }
+                  basename: function(p) { return SU.basename(p) }
+                  openFolder: root.openFolder
+                  syncPreviewPaths: root._syncPreviewPaths
+                  nameFilters: function() { return Meta.nameFilters() }
+                  welcome: welcome
+                  welcomePage: welcomePage
+                  folderShelf: folderShelf
+                  folderGrid: folderGrid
                 }
+                // qmllint enable property-override
               }
             }
           }

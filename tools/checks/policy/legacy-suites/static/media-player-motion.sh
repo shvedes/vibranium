@@ -63,6 +63,11 @@ ANN_SRC="$(<"$ANNOTATIONS")"
 META_SRC="$(<"$META")"
 INFO_SERVICE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoService.qml")"
 EXPORTER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerExporter.qml")"
+THUMB_QUEUE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailQueue.qml")"; THUMB_IMAGE_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+RECENT_LIB="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/lib/RecentList.js"; RECENT_LIB_SRC="$(<"$RECENT_LIB")"
+RECENT_MEDIA_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentMediaCard.qml"; RECENT_FOLDER_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/components/MediaPlayerRecentFolderCard.qml"
+WELCOME_CARD="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWelcomePreviewCard.qml"
+
 IMAGEWORKER_SRC="$(<"$VIBRANIUM_DIR/src/apps/media-player/src/imageworker.cpp")"
 MEDIALIB_SRC="$(<"$VIBRANIUM_DIR/src/lib/mediainfo/src/mediainfo.cpp")"
 CATALOG_SRC="$(<"$CATALOG")"
@@ -1143,41 +1148,37 @@ t_contains "the empty state still invites a drop" \
 t_not_contains "the keycap hints are gone" "KeyCap" "$SRC"
 t_contains "the welcome screen is a recent shelf" 'text: "RECENT MEDIA"' "$SRC"
 t_contains "the shelf reads the incremental model" "model: root.recentModel" "$SRC"
-t_contains "a recent card opens its file" \
-  "root.openPath(recentCard.path)" "$SRC"
+t_contains "a recent card opens its file" "recentCard.openPath(recentCard.path)" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "folders opened from the welcome are recorded" \
   "root._noteRecentFolder(request.dir)" "$SRC"
-t_contains "folders persist under their own key" \
-  'ShellState.updateSection("mediaPlayer", { folders: list })' "$SRC"
+t_contains "folders persist under their own key" 'ShellState.updateSection("mediaPlayer", { folders: next })' "$SRC"
 t_contains "folders get their own recent shelf" 'text: "RECENT FOLDERS"' "$SRC"
-t_contains "a recent folder opens its folder" \
-  "root.openFolder(folderCard.path)" "$SRC"
+t_contains "a recent folder opens its folder" "folderCard.openFolder(folderCard.path)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder uses the picture card's plate" \
-  "size: Math.round(folderCard.width * 0.23)" "$SRC"
+  "size: Math.round(folderCard.width * 0.23)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the folder glyph is muted, not accented" \
   "colorKey: \"foreground_0\"" "$SRC"
 t_contains "the folder plate follows the card rounding" \
   "radius: RoundingPolicy.radius" "$SRC"
-t_contains "the folder previews are masked to the card" \
-  "maskSource: folderPlateMask" "$SRC"
+t_contains "the folder previews are masked to the card" "maskSource: folderPlateMask" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a folder's name rides a full-width translucent foot" \
-  "// One full-width strip at the foot, exactly like a" "$SRC"
+  "// One full-width strip at the foot, exactly like a" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder lists its pictures" \
-  "id: folderPreview" "$SRC"
+  "id: folderPreview" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a recent folder previews its first pictures" \
-  'folderPreview.get(i, "fileUrl")' "$SRC"
-t_contains "the folder stack leans east" "Shear { xAngle: -18 }" "$SRC"
+  'folderPreview.get(i, "fileUrl")' "$(<"$RECENT_FOLDER_CARD")"
+t_contains "the folder stack leans east" "Shear { xAngle: -18 }" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "a folder spreads up to five previews across the plate" \
-  "Math.min(5, folderPreview.count)" "$SRC"
+  "Math.min(5, folderPreview.count)" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the slices tile the fan without gaps" \
-  "width: previewFan.width / folderPlate.previewCount" "$SRC"
+  "width: previewFan.width / folderPlate.previewCount" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the fan covers the plate's full width" \
-  "width: folderPlate.previewFanW" "$SRC"
+  "width: folderPlate.previewFanW" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "the end slices overhang the clipped plate" \
-  "x: -folderPlate.previewSlant" "$SRC"
-t_contains "the sheared fan is anti-aliased" "layer.samples: 4" "$SRC"
+  "x: -folderPlate.previewSlant" "$(<"$RECENT_FOLDER_CARD")"
+t_contains "the sheared fan is anti-aliased" "layer.samples: 4" "$(<"$RECENT_FOLDER_CARD")"
 t_contains "an empty folder falls back to its glyph" \
-  "visible: folderPlate.previewCount === 0" "$SRC"
+  "visible: folderPlate.previewCount === 0" "$(<"$RECENT_FOLDER_CARD")"
 RECENT_IMAGES_HEAD="$(awk '/text: "RECENT MEDIA"/ { inside = 1 } inside { print } inside && /Layout.fillWidth: true/ { exit }' "$WINDOW")"
 t_contains "the recent-image heading rules off to the edge" \
   "Layout.fillWidth: true" "$RECENT_IMAGES_HEAD"
@@ -1185,11 +1186,11 @@ RECENT_FOLDERS_HEAD="$(awk '/text: "RECENT FOLDERS"/ { inside = 1 } inside { pri
 t_contains "the recent-folder heading rules off to the edge" \
   "Layout.fillWidth: true" "$RECENT_FOLDERS_HEAD"
 t_contains "a recent picture fills the whole card" \
-  "id: recentContent" "$SRC"
+  "id: recentContent" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "its name sits on a full-width translucent foot" \
-  'color: Ui.tint("background_0", 0.66)' "$SRC"
+  'color: Ui.tint("background_0", 0.66)' "$(<"$RECENT_MEDIA_CARD")"
 t_contains "the rounded card masks its full-bleed content" \
-  "maskSource: recentMask" "$SRC"
+  "maskSource: recentMask" "$(<"$RECENT_MEDIA_CARD")"
 t_not_contains "a recent file has no delete control" \
   "root._removeRecent(recentCard.path)" "$SRC"
 t_not_contains "a recent folder has no delete control" \
@@ -1199,15 +1200,15 @@ t_contains "opening a folder turns the strip on" \
 t_contains "disk arrays are normalized before the shelves read them" \
   "function _pathList(value)" "$SRC"
 t_contains "the normalizer round-trips the sequence wrapper" \
-  "JSON.parse(JSON.stringify(list))" "$SRC"
+  "JSON.parse(JSON.stringify(list))" "$RECENT_LIB_SRC"
 t_contains "the file shelf uses an incremental model" \
   "property ListModel recentModel" "$SRC"
 t_contains "deleting one row reuses the other previews" \
-  "model.move(found, target, 1)" "$SRC"
+  "model.move(found, target, 1)" "$RECENT_LIB_SRC"
 t_contains "only the rows that left the list are removed" \
-  "while (model.count > wanted.length) model.remove(model.count - 1)" "$SRC"
+  "while (model.count > wanted.length) model.remove(model.count - 1)" "$RECENT_LIB_SRC"
 t_contains "a surviving row keeps its path role" \
-  "required property string path" "$SRC"
+  "required property string path" "$(<"$RECENT_MEDIA_CARD")$(<"$RECENT_FOLDER_CARD")"
 t_contains "an empty folder ends the folder session" \
   "root._folderSession = false" "$SRC"
 t_contains "an empty folder is rejected explicitly" \
@@ -1215,23 +1216,23 @@ t_contains "an empty folder is rejected explicitly" \
 t_contains "an empty folder is pruned from the shelf" \
   "root._removeRecentFolder(request.dir)" "$SRC"
 t_contains "recent previews decode at a bounded size" \
-  "sourceSize.width: 320" "$SRC"
+  "sourceSize.width: 320" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "portrait previews also have a height bound" \
-  "sourceSize.height: 960" "$SRC"
+  "sourceSize.height: 960" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "preview cover sizing happens after the decode" \
-  "width: implicitWidth * coverScale" "$SRC"
+  "width: implicitWidth * coverScale" "$THUMB_IMAGE_SRC"
 t_contains "shelf previews wait until the card enters the viewport" \
-  "if (previewVisible && sessionActive) previewRequested = true" "$SRC"
+  "if (previewVisible && sessionActive) previewRequested = true" "$(<"$WELCOME_CARD")$(<"$RECENT_MEDIA_CARD")$(<"$RECENT_FOLDER_CARD")"
 t_contains "recent previews only load while the welcome is up" \
   "root.pageShift > 0.5" "$SRC"
 t_contains "recent previews start hidden and fade when ready" \
-  "opacity: status === Image.Ready ? 1 : 0" "$SRC"
+  "opacity: status === Image.Ready ? 1 : 0" "$THUMB_IMAGE_SRC"
 t_contains "a warm thumbnail releases the slot immediately" \
-  "thumbnail.finishDecode()" "$SRC"
+  "thumbnail.finishDecode()" "$THUMB_IMAGE_SRC"
 t_contains "the preview queue admits only one decode at a time" \
-  "root._decodingThumbnail !== null" "$SRC"
+  "root.decodingThumbnail !== null" "$THUMB_QUEUE_SRC"
 t_contains "the shelf is capped at eight previews" \
-  "list.length > 8 ? list.slice(0, 8)" "$SRC"
+  "list.length > CAP ? list.slice(0, CAP)" "$RECENT_LIB_SRC"
 t_contains "the file shelf wraps into rows" "columns: Math.min(4, Math.max(1, root.recentFiles.length))" "$SRC"
 t_not_contains "recent entries have no delete glyph" 'name: "remove"' "$SRC"
 t_contains "a folder session stays out of the file shelf" \
@@ -1241,7 +1242,7 @@ t_contains "opening a folder starts a folder session" \
 t_contains "the folder shelf reads an incremental projection of saved state" \
   "model: root.recentFolderModel" "$SRC"
 t_contains "every shown file is recorded once, newest first" \
-  'ShellState.updateSection("mediaPlayer", { recent: list })' "$SRC"
+  'ShellState.updateSection("mediaPlayer", { recent: next })' "$SRC"
 t_contains "Open keeps the default surface" \
   'label: "Open"' "$SRC"
 t_not_match "Open is not accent-filled" \
@@ -1464,7 +1465,7 @@ t_contains "visible strip previews survive a file switch" \
 t_not_contains "no hidden preloader queues ahead of the visible row" \
   "function _stripPreloadIndices()" "$SRC"
 t_contains "a recycled strip cell starts its fade again" \
-  'thumbnail._decodeSource = ""' "$SRC"
+  'thumbnail._decodeSource = ""' "$THUMB_IMAGE_SRC"
 t_contains "the current frame is scrolled into view" \
   "root._stripScrollTo(root._stripCenterX(i))" "$SRC"
 t_contains "a reveal snaps to the current frame" \
@@ -1504,10 +1505,9 @@ t_contains "visible row decodes are the strip's first jobs" \
   "queued ahead of its visible cells" "$SRC"
 t_contains "the row still warms its neighbours" \
   "cacheBuffer: 480" "$SRC"
-t_eq "the strip and the bounded shelves use the shared thumbnail type" "3" \
-  "$(grep -c 'ThumbnailImage {' "$WINDOW")"
-t_eq "the shared thumbnail type enables the pixmap cache" "1" \
-  "$(grep -c 'cache: true' "$WINDOW")"
+t_eq "the strip and the bounded shelves use the shared thumbnail type" "4" "$(cat "$WINDOW" "$RECENT_MEDIA_CARD" "$RECENT_FOLDER_CARD" | grep -c 'ThumbnailImage {')"
+t_eq "the shared thumbnail type enables the pixmap cache" "1" "$(grep -c 'cache: true' "$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerThumbnailImage.qml")"
+t_contains "the split thumbnail cards read the window's queue" "queue: root.thumbnails" "$SRC"
 SLIDE_PICTURE="$(awk '/id: slidePicture/ { inside = 1 } inside { print } inside && /^            }/ { exit }' "$WINDOW")"
 t_contains "the bounded outgoing slide stays out of the pixmap cache" \
   "cache: false" "$SLIDE_PICTURE"
@@ -1830,9 +1830,9 @@ t_contains "video controls follow the viewer's auto-hide policy" \
   "item.autoHideControls = Qt.binding(() => !root.chromePinned)" "$SRC"
 t_contains "video blur samples the decoded output" "sourceItem: output" "$VIDEO_SRC"
 t_contains "recent videos use the shared video preview loader" \
-  "id: recentVideo" "$SRC"
+  "id: recentVideo" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "recent video requests follow the welcome card lifetime" \
-  "requested: recentCard.previewRequested" "$SRC"
+  "requested: recentCard.previewRequested" "$(<"$RECENT_MEDIA_CARD")"
 t_contains "the video dock is hosted above the strip at window level" \
   "item.adjustmentDockHost = content" "$SRC"
 t_contains "the video dock follows the toolbar's live edge" \
