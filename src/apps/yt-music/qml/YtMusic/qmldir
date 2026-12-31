@@ -27,3 +27,6 @@ internal YtMusicLocalLibrary YtMusicLocalLibrary.qml
 internal YtMusicSearch YtMusicSearch.qml
 internal YtMusicBrowsePages YtMusicBrowsePages.qml
 internal YtMusicExplorePages YtMusicExplorePages.qml
+internal YtMusicLibrary YtMusicLibrary.qml
+internal YtMusicAccountWrites YtMusicAccountWrites.qml
+internal YtMusicPlaylistWrites YtMusicPlaylistWrites.qml

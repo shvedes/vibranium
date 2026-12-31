@@ -5,11 +5,9 @@ import Vibranium.Common.Ui 1.0
 import Vibranium.Common.Core 1.0
 import Vibranium.Host 1.0
 import "../Vibranium/Common/Ui/NowPlaying.js" as NP
-import "../Vibranium/Common/Core/collections/BoundedCache.js" as BoundedCache
 import "YtMusicPlayback.js" as Playback
 import "YtMusicBrowse.js" as Browse
 import "YtMusicPageLayout.js" as Layout
-import "YtMusicHidden.js" as Hidden
 
 // The YT Music controller: the single owner between the resident
 // backend and whatever window is currently showing it.
@@ -314,13 +312,7 @@ Item {
     }
 
     function onArtistTrackCount(payload) {
-      if (payload === null || payload === undefined) return
-      const browseId = String(payload.browseId ?? "")
-      const count = Number(payload.count ?? -1) || 0
-      if (browseId === "" || count < 0) return
-      const next = Object.assign({}, root._artistTrackCounts)
-      next[browseId] = count
-      root._artistTrackCounts = next
+      root._onArtistTrackCount(payload)
     }
 
   }
@@ -334,15 +326,6 @@ Item {
     root._syncClock()
   }
 
-  // warm playlist list (sidebar/add-to-playlist cascade):
-  // replaced wholesale by every libraryPlaylists publication.
-  property var sidebarPlaylists: []
-
-  function requestLibraryPlaylists() {
-    root._call("libraryPlaylists", {}, function(result) {
-      root._onLibraryPlaylists(result ?? ({}))
-    }, function() { })
-  }
 
   // Force fetch (Ctrl+Shift+R): ask the backend to drop its browse
   // cache and refresh the sidebar playlists from the network. The
@@ -354,60 +337,6 @@ Item {
     })
   }
 
-  // Membership fact for playlist surfaces: home/library shelf
-  // items carry no inLibrary field, so "already in your library"
-  // derives from the warm own-playlists list (the loaded library
-  // segment as fallback). Owned and saved playlists alike.
-  function playlistInLibrary(id) {
-    const pid = String(id ?? "")
-    if (pid === "") return false
-    const warm = Array.isArray(root.sidebarPlaylists)
-      ? root.sidebarPlaylists : []
-    for (let i = 0; i < warm.length; i++) {
-      if (String(warm[i]?.id ?? "") === pid) return true
-    }
-    const sections = root.librarySegSections("playlists")
-    for (let s = 0; s < sections.length; s++) {
-      const items = sections[s].items ?? []
-      for (let i = 0; i < items.length; i++) {
-        if (String(items[i]?.id ?? "") === pid) return true
-      }
-    }
-    return false
-  }
-
-  // Ids inserted optimistically by createPlaylist. Any
-  // publication that predates the create (cache read, stale warm
-  // state, or a network fetch that raced server propagation)
-  // must not wipe them; an id leaves the set only when a
-  // publication actually contains it (or it is deleted/hidden).
-  property var _optimisticPlaylistIds: []
-
-  function _onLibraryPlaylists(payload) {
-    const p = payload !== null && payload !== undefined
-      && typeof payload === "object" ? payload : ({})
-    const items = Array.isArray(p.items) ? p.items : []
-    const published = items.filter(function(it) {
-      return String(it?.kind ?? "") === "playlist"
-        && String(it?.id ?? "").startsWith("VL")
-        && !root.isItemHidden(it)
-    })
-    const known = {}
-    for (let i = 0; i < published.length; i++)
-      known[String(published[i].id ?? "")] = true
-    const merged = published.slice()
-    for (let i = 0; i < root.sidebarPlaylists.length; i++) {
-      const it = root.sidebarPlaylists[i]
-      const id = String(it?.id ?? "")
-      if (id !== "" && known[id] !== true
-          && root._optimisticPlaylistIds.indexOf(id) >= 0
-          && !root.isItemHidden(it))
-        merged.push(it)
-    }
-    root._optimisticPlaylistIds = root._optimisticPlaylistIds.filter(
-      function(oid) { return known[String(oid ?? "")] !== true })
-    root.sidebarPlaylists = merged
-  }
 
   function detach() {
     if (!root.attached) return
@@ -504,13 +433,7 @@ Item {
       root.explorePage = null
       root.exploreLoading = false
       if (root.page === "explore") root.loadExplore()
-      root._libSegs = ({})
-      root.libraryAuthRequired = false
-      root.likedPage = null
-      root.likedLoading = false
-      root._likedLoaded = false
-      root._hiddenState = Hidden.emptyState()
-      root._hiddenApplied = []
+      root._clearForSignOut()
       // Warm page cache holds account-annotated pages: none of it
       // may survive into the signed-out (or next-account) session.
       root._cacheForgetAll()
@@ -525,7 +448,7 @@ Item {
       root.currentLyricsTrackId = nextTrackId
       root.currentLyrics = null
       root.lyricsStatus = nextTrackId !== "" ? "loading" : "idle"
-      root.likeErrorText = ""
+      root._clearLikeError()
       if (nextTrackId !== "") root.refreshLyrics()
     }
     // A provider switch invalidates every page drawn from the old one.
@@ -928,521 +851,7 @@ Item {
       })
   }
 
-  // Add one track to a playlist the user owns (the track menu's
-  // Add to playlist cascade): playlistEdit add action, confirmed
-  // state only like the other writes.
-  function addTrackToPlaylist(playlistId, trackId, onDone) {
-    const pid = String(playlistId ?? "")
-    const tid = String(trackId ?? "")
-    if (pid === "" || tid === "" || root.librarySaveBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No playlist or track" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const mark = root._markApplied("playlistEdit", root._playlistScopes(pid))
-    root._call("playlistEdit", { playlistId: pid, add: [tid] },
-      function(result) {
-        root.librarySaveBusy = false
-        root.likeErrorText = ""
-        const track = root._findTrackById(tid)
-        if (track !== null)
-          root._appendToOpenPlaylist(pid, track, root._addedSetIdFor(result, tid))
-        root.notify("Added to playlist")
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root._clearApplied(mark)
-        root.librarySaveBusy = false
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        root.likeErrorText = message !== ""
-          ? "Couldn't add to playlist: " + message : "Couldn't add to playlist"
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
 
-  // --- in-place account updates: hidden overlay + applied marks -------------
-  //
-  // Account writes apply locally and mark themselves applied: the
-  // matching libraryChanged broadcast is then consumed without
-  // reloading the open view (the backend cache is already
-  // invalidated, and views are marked stale so the next normal
-  // visit re-browses). Removals never replace section arrays:
-  // delegates bind height/opacity to isItemHidden(item) over
-  // these key sets, so only the target collapses and every other
-  // delegate keeps its instance, model and scroll position.
-  // Keys: "set:<setVideoId>" for playlist entries (identity is
-  // the entry, not the song), "hist:<feedbackToken>" for history
-  // rows (scoped to history items by the token itself), else
-  // "<kind>:<id>". Artist hides live in their own id/name sets.
-  // The single replacement value for the hidden overlay; applied-write
-  // marks live separately so bookkeeping never re-evaluates row bindings.
-  property var _hiddenState: Hidden.emptyState()
-  property var _hiddenApplied: []
-  // Maintained alongside the sets so per-delegate isItemHidden
-  // bindings on huge resident lists answer in one check.
-  readonly property bool _hasHiddenItems: Hidden.hasHidden(root._hiddenState)
-
-  function hiddenKeyFor(item) {
-    return Hidden.hiddenKeyFor(item)
-  }
-
-  function isItemHidden(item) {
-    return Hidden.isItemHidden(root._hiddenState, item)
-  }
-
-  function _hideKey(key) {
-    const next = Hidden.hideKey(root._hiddenState, key)
-    root._hiddenState = next.state
-    return next.changed
-  }
-
-  function _unhideKey(key) {
-    const next = Hidden.unhideKey(root._hiddenState, key)
-    root._hiddenState = next.state
-    return next.changed
-  }
-
-  function visibleItems(items) {
-    return Hidden.visibleItems(root._hiddenState, items)
-  }
-
-  function allItemsHidden(items) {
-    return Hidden.allItemsHidden(root._hiddenState, items)
-  }
-
-  function _markApplied(command, scopes) {
-    const next = Hidden.markApplied(root._hiddenApplied, command, scopes)
-    root._hiddenApplied = next.marks
-    return next.mark
-  }
-
-  function _clearApplied(mark) {
-    root._hiddenApplied = Hidden.clearApplied(root._hiddenApplied, mark)
-  }
-
-  function _consumeApplied(command, scopes) {
-    const next = Hidden.consumeApplied(root._hiddenApplied, command, scopes)
-    root._hiddenApplied = next.marks
-    return next.consumed
-  }
-
-  function _playlistScopes(playlistId) {
-    return Hidden.playlistScopes(root._barePlaylistId(playlistId))
-  }
-
-  // --- owned-playlist row edits + history removal ------------------------------
-  //
-  // Confirmed-state writes like the other account writes: the local
-  // row change lands only from the ok reply (remove/history), or
-  // optimistically on drop with a revert on error (move). The
-  // libraryChanged broadcast that follows re-browses the open views
-  // in its scopes, so the server's own page is the final word; the
-  // local edits also land in the detail page cache, so a warm
-  // revalidation cannot resurrect a removed/moved row meanwhile.
-
-  function _barePlaylistId(id) {
-    const s = String(id ?? "")
-    return s.startsWith("VL") ? s.slice(2) : s
-  }
-
-  function _writeErrorText(prefix, error) {
-    const message = error !== null && error !== undefined
-      && error.message ? String(error.message) : ""
-    return message !== "" ? prefix + ": " + message : prefix
-  }
-
-  function _settleWriteBusy(onOk, onFail) {
-    return {
-      ok: function(result) {
-        root.librarySaveBusy = false
-        root.likeErrorText = ""
-        onOk(result ?? ({}))
-      },
-      fail: function(error) {
-        root.librarySaveBusy = false
-        onFail(error)
-      }
-    }
-  }
-
-  function _publishDetail(detail) {
-    root.detail = detail
-    if (root.detailItem !== null && root.detailItem !== undefined)
-      root._cachePage(root._detailKey(root.detailItem), detail)
-  }
-
-  function _forgetDetailCache(item) {
-    const key = root._detailKey(item)
-    BoundedCache.remove(root._browsePageCache, key)
-  }
-
-  // Hide the playlist entry named by setVideoId in place (the
-  // section arrays keep their items and delegates; the row's own
-  // delegate collapses) and decrement a known trackCount. The
-  // detail object is republished only for the count, so section
-  // objects keep their identity. Returns true when newly hidden.
-  function _removeDetailTrack(item) {
-    if (item === null || item === undefined) return false
-    if (!root._hideKey(root.hiddenKeyFor(item))) return false
-    if (root.detail !== null && root.detail !== undefined
-        && root.detail.info !== null && root.detail.info !== undefined
-        && typeof root.detail.info === "object"
-        && Number(root.detail.info.trackCount ?? 0) > 0) {
-      const info = Object.assign({}, root.detail.info,
-        { trackCount: Number(root.detail.info.trackCount) - 1 })
-      root._publishDetail(Object.assign({}, root.detail, { info: info }))
-    }
-    return true
-  }
-
-  function _addedSetIdFor(result, videoId) {
-    const added = result !== null && result !== undefined
-      && typeof result === "object" ? result.added : null
-    if (added === null || added === undefined
-        || typeof added.length !== "number") return ""
-    const vid = String(videoId ?? "")
-    for (let i = 0; i < added.length; i++) {
-      if (vid === "" || String(added[i]?.videoId ?? "") === vid)
-        return String(added[i]?.setVideoId ?? "")
-    }
-    return ""
-  }
-
-  function _findTrackById(trackId) {
-    const tid = String(trackId ?? "")
-    if (tid === "") return null
-    const lists = [root.detailTracks, root.suggestionsItems,
-      root.searchItems, root._flatten(root.homeSections)]
-    for (let l = 0; l < lists.length; l++) {
-      const list = lists[l] ?? []
-      for (let i = 0; i < list.length; i++) {
-        if (String(list[i]?.id ?? "") === tid) return list[i]
-      }
-    }
-    return null
-  }
-
-  // Append a just-added track to the open playlist page: only the
-  // section receiving it gets a new items array, the entry carries
-  // the setVideoId the edit reply returned, and a known
-  // trackCount increments. Not-open playlists update nothing.
-  function _appendToOpenPlaylist(playlistId, trackItem, addedSetId) {
-    if (root.page !== "detail" || root.detailItem === null
-        || root.detailItem === undefined
-        || String(root.detailItem.kind ?? "") !== "playlist"
-        || root._barePlaylistId(root.detailItem.id)
-          !== root._barePlaylistId(playlistId)
-        || root.detail === null || root.detail === undefined
-        || trackItem === null || trackItem === undefined) return false
-    const sections = root.detail.sections ?? []
-    const item = Object.assign({}, trackItem, { kind: "track" })
-    if (String(addedSetId ?? "") !== "") {
-      item.setVideoId = String(addedSetId)
-      // Mirror the server annotation for a row of an owned
-      // playlist: without it the menu's structural remove check
-      // cannot see this locally appended row until a reload.
-      const acts = Array.isArray(trackItem.actions)
-        ? trackItem.actions.slice() : []
-      if (acts.indexOf("removeFromPlaylist") < 0)
-        acts.push("removeFromPlaylist")
-      item.actions = acts
-    }
-    let nextSections
-    if (sections.length === 0) {
-      // Empty playlist: no shelf exists yet — the appended track
-      // becomes the first section (the shape a one-track playlist
-      // parses to), which also lifts the page's empty state.
-      nextSections = [{ title: "", items: [item] }]
-    } else {
-      let idx = -1
-      for (let s = 0; s < sections.length; s++) {
-        const items = sections[s].items ?? []
-        for (let i = 0; i < items.length; i++) {
-          if (String(items[i]?.setVideoId ?? "") !== ""
-              && String(items[i].setVideoId) === String(addedSetId ?? "")) {
-            if (String(addedSetId ?? "") !== "") return false
-          }
-        }
-        if (idx < 0 && items.some(function(it) {
-          return String(it?.kind ?? "track") === "track"
-        })) idx = s
-      }
-      if (idx < 0) idx = 0
-      // Replace only the receiving section, in a NEW sections
-      // array: mutating the published array in place leaves the
-      // page's section Repeater holding the old section object,
-      // so the appended row never renders. Section delegates
-      // keep identity by index; only this section's track model
-      // changes.
-      nextSections = sections.slice()
-      nextSections[idx] = Object.assign({}, sections[idx],
-        { items: (sections[idx].items ?? []).concat([item]) })
-    }
-    const next = Object.assign({}, root.detail, { sections: nextSections })
-    if (root.detail.info !== null && root.detail.info !== undefined
-        && typeof root.detail.info === "object"
-        && Number(root.detail.info.trackCount ?? 0) > 0) {
-      next.info = Object.assign({}, root.detail.info,
-        { trackCount: Number(root.detail.info.trackCount) + 1 })
-    }
-    root._publishDetail(next)
-    return true
-  }
-
-  // Reorder the open detail page: take the setVideoId entry out and
-  // reinsert it before beforeSetVideoId (or at the end when empty).
-  function _reorderDetailTrack(setVideoId, beforeSetVideoId) {
-    if (root.detail === null || root.detail === undefined) return false
-    const movedId = String(setVideoId ?? "")
-    const beforeId = String(beforeSetVideoId ?? "")
-    if (movedId === "") return false
-    const sections = root.detail.sections ?? []
-    for (let s = 0; s < sections.length; s++) {
-      const items = (sections[s].items ?? []).slice()
-      let from = -1
-      for (let i = 0; i < items.length; i++) {
-        if (String(items[i]?.setVideoId ?? "") === movedId) { from = i; break }
-      }
-      if (from < 0) continue
-      const moved = items.splice(from, 1)[0]
-      let to = items.length
-      if (beforeId !== "") {
-        for (let i = 0; i < items.length; i++) {
-          if (String(items[i]?.setVideoId ?? "") === beforeId) { to = i; break }
-        }
-      }
-      items.splice(to, 0, moved)
-      const nextSections = sections.slice()
-      nextSections[s] = Object.assign({}, sections[s], { items: items })
-      root._publishDetail(Object.assign({}, root.detail,
-        { sections: nextSections }))
-      return true
-    }
-    return false
-  }
-
-  // Hide one history row by its feedback token (scoped to
-  // history items: the key only matches items carrying that
-  // token), leaving the segment's sections and delegates intact.
-  function _removeHistoryTrack(item) {
-    if (item === null || item === undefined) return false
-    const token = String(item.feedbackToken ?? "")
-    if (token !== "") return root._hideKey("hist:" + token)
-    return root._hideKey(root.hiddenKeyFor(item))
-  }
-
-  // Remove one owned-playlist row: playlistEdit remove needs both
-  // the video id and the entry's setVideoId. The row leaves the
-  // open detail page on the confirmed reply.
-  function removeTrackFromPlaylist(playlistId, item, onDone) {
-    const pid = String(playlistId ?? "")
-    const vid = item !== null && item !== undefined && typeof item === "object"
-      ? String(item.id ?? "") : ""
-    const setId = item !== null && item !== undefined && typeof item === "object"
-      ? String(item.setVideoId ?? "") : ""
-    if (pid === "" || vid === "" || setId === "" || root.librarySaveBusy
-        || !root._snapshotActionAvailable("removeFromPlaylist")
-        || (item !== null && item !== undefined && typeof item === "object"
-            && item.actions !== null && item.actions !== undefined
-            && typeof item.actions.length === "number"
-            && !root.hasItemAction(item, "removeFromPlaylist"))) {
-      root._settleDone(onDone, null, { code: "invalid-argument",
-        message: "This track cannot be removed from the playlist" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const mark = root._markApplied("playlistEdit", root._playlistScopes(pid))
-    const settle = root._settleWriteBusy(
-      function(result) {
-        root._removeDetailTrack(item)
-        root.notify("Removed from playlist")
-        if (typeof onDone === "function") onDone(result, null)
-      }, function(error) {
-        root._clearApplied(mark)
-        root.likeErrorText = root._writeErrorText(
-          "Couldn't remove from playlist", error)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-    root._call("playlistEdit", { playlistId: pid,
-      remove: [{ videoId: vid, setVideoId: setId }] },
-      settle.ok, settle.fail)
-  }
-
-  // Reorder one owned-playlist row on drop: playlistEdit move with
-  // {setVideoId, beforeSetVideoId?} (omitted for the end). The local
-  // order applies immediately; a refused move restores the page the
-  // user dropped from and notices. moved/before may be track items
-  // or bare setVideoId strings (before null/"" means the end).
-  function movePlaylistTrack(playlistId, moved, before, onDone) {
-    const pid = String(playlistId ?? "")
-    const movedSetId = moved !== null && moved !== undefined
-        && typeof moved === "object" ? String(moved.setVideoId ?? "")
-      : String(moved ?? "")
-    const beforeSetId = before === null || before === undefined || before === ""
-      ? "" : (typeof before === "object" ? String(before.setVideoId ?? "")
-        : String(before))
-    if (pid === "" || movedSetId === "" || root.librarySaveBusy
-        || (beforeSetId !== "" && beforeSetId === movedSetId)
-        || !root._snapshotActionAvailable("editPlaylist")
-        || root.detailInfoForMove() !== true) {
-      root._settleDone(onDone, null, { code: "invalid-argument",
-        message: "This track cannot be moved" })
-      return
-    }
-    const previous = root.detail
-    const onThisPage = root.page === "detail"
-      && root.detailItem !== null && root.detailItem !== undefined
-      && root._barePlaylistId(root.detailItem.id) === root._barePlaylistId(pid)
-    const applied = onThisPage
-      && root._reorderDetailTrack(movedSetId, beforeSetId)
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const move = { setVideoId: movedSetId }
-    if (beforeSetId !== "" && beforeSetId !== movedSetId)
-      move.beforeSetVideoId = beforeSetId
-    const mark = root._markApplied("playlistEdit", root._playlistScopes(pid))
-    const settle = root._settleWriteBusy(
-      function(result) {
-        if (typeof onDone === "function") onDone(result, null)
-      }, function(error) {
-        root._clearApplied(mark)
-        if (applied && previous !== null && previous !== undefined
-            && root.page === "detail" && root.detailItem !== null
-            && root._barePlaylistId(root.detailItem.id) === root._barePlaylistId(pid))
-          root._publishDetail(previous)
-        const text = root._writeErrorText("Couldn't move track", error)
-        root.likeErrorText = text
-        root.notify(text)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-    root._call("playlistEdit", { playlistId: pid, move: move },
-      settle.ok, settle.fail)
-  }
-
-  // True unless the open detail page is a playlist that is not
-  // editable (then a move is never offered). No detail page open
-  // (a direct call) does not block on this structural fact.
-  function detailInfoForMove() {
-    if (root.page !== "detail" || root.detailItem === null
-        || root.detailItem === undefined
-        || String(root.detailItem.kind ?? "") !== "playlist") return true
-    const info = root.detail !== null && root.detail.info !== null
-        && root.detail.info !== undefined && typeof root.detail.info === "object"
-      ? root.detail.info : ({})
-    return info.editable === true
-  }
-
-  // Pending context-menu playlist deletion: the modal confirm
-  // dialog (DeletePlaylistDialog) binds to this {id, title};
-  // null when closed. Requesting gates exactly like the menu
-  // entry (canDeletePlaylist in BrowseItemMenu): owned playlist
-  // shape (auto playlists excluded) + the deletePlaylist action
-  // structurally offered and snapshot-available.
-  property var pendingPlaylistDelete: null
-
-  function requestDeletePlaylist(item) {
-    if (item === null || item === undefined || root.librarySaveBusy) return
-    const id = String(item.id ?? "")
-    if (String(item.kind ?? "") !== "playlist"
-        || id === "VLLM" || id === "VLRDPN"
-        || !(id.startsWith("VLPL") || id.startsWith("PL"))
-        || !root._snapshotActionAvailable("deletePlaylist")
-        || !root.hasItemAction(item, "deletePlaylist")) return
-    root.pendingPlaylistDelete = { id: id,
-      title: String(item.title ?? "") }
-  }
-
-  function dismissDeletePlaylist() {
-    root.pendingPlaylistDelete = null
-  }
-
-  // Delete an owned playlist: playlistDelete. On success the open
-  // page for it is left (the detail stack pops/returns) and its
-  // cache entry forgotten; the libraryChanged scopes refresh the
-  // sidebar/library lists.
-  function deletePlaylist(playlistId, onDone) {
-    const pid = String(playlistId ?? "")
-    if (pid === "" || pid === "LM" || root._barePlaylistId(pid) === "LM"
-        || root.librarySaveBusy
-        || !root._snapshotActionAvailable("deletePlaylist")) {
-      root._settleDone(onDone, null, { code: "invalid-argument",
-        message: "This playlist cannot be deleted" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const mark = root._markApplied("playlistDelete",
-      root._playlistScopes(pid))
-    const settle = root._settleWriteBusy(
-      function(result) {
-        root._leaveDeletedPlaylist(pid)
-        root.notify("Playlist deleted")
-        if (typeof onDone === "function") onDone(result, null)
-      }, function(error) {
-        root._clearApplied(mark)
-        root.likeErrorText = root._writeErrorText(
-          "Couldn't delete playlist", error)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-    root._call("playlistDelete", { playlistId: pid }, settle.ok, settle.fail)
-  }
-
-  function _leaveDeletedPlaylist(playlistId) {
-    const pid = String(playlistId ?? "")
-    // Hide in place first: the Library segment (and any warm
-    // list) keeps showing its cached page until the next visit
-    // re-browses, and a broadcast landing after that page is
-    // already open must not leave the deleted entry visible.
-    root._hideKey("playlist:" + pid)
-    root._hideKey("playlist:VL" + root._barePlaylistId(pid))
-    root._optimisticPlaylistIds = root._optimisticPlaylistIds.filter(
-      function(oid) {
-        return String(oid ?? "") !== pid
-          && String(oid ?? "") !== "VL" + root._barePlaylistId(pid)
-      })
-    if (root.detailItem !== null && root.detailItem !== undefined
-        && root._barePlaylistId(root.detailItem.id) === root._barePlaylistId(pid))
-      root._forgetDetailCache(root.detailItem)
-    if (root.page === "detail" && root.detailItem !== null
-        && root.detailItem !== undefined
-        && root._barePlaylistId(root.detailItem.id) === root._barePlaylistId(pid))
-      root.closeDetail()
-  }
-
-  // Remove one history row: historyRemove replays the item's own
-  // feedbackToken. The row leaves the history segment on success.
-  function removeTrackFromHistory(item, onDone) {
-    const token = item !== null && item !== undefined
-        && typeof item === "object" ? String(item.feedbackToken ?? "") : ""
-    if (token === "" || root.librarySaveBusy
-        || !root._snapshotActionAvailable("removeFromHistory")
-        || (item !== null && item.actions !== null && item.actions !== undefined
-            && typeof item.actions.length === "number"
-            && !root.hasItemAction(item, "removeFromHistory"))) {
-      root._settleDone(onDone, null, { code: "invalid-argument",
-        message: "This track cannot be removed from history" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const mark = root._markApplied("historyRemove", ["history"])
-    const settle = root._settleWriteBusy(
-      function(result) {
-        root._removeHistoryTrack(item)
-        root.notify("Removed from history")
-        if (typeof onDone === "function") onDone(result, null)
-      }, function(error) {
-        root._clearApplied(mark)
-        root.likeErrorText = root._writeErrorText(
-          "Couldn't remove from history", error)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-    root._call("historyRemove", { feedbackTokens: [token] },
-      settle.ok, settle.fail)
-  }
 
   // Start radio for a menu item of any kind: tracks and mixes
   // ride their own ids as seeds; playlists derive RDAMPL+id;
@@ -1587,501 +996,6 @@ Item {
       + String(item !== null && item !== undefined ? (item.params ?? "") : "")
   }
   // --- library / history ------------------------------------------------
-  //
-  // Account pages over the same browse machinery, gated on the
-  // verified session: loadLibrary issues NO request while signed
-  // out. Replies land through the "library" RequestGate scope, so
-  // segment switches supersede cleanly and never collide with the
-  // detail scope. An authentication-required reply (signed out
-  // mid-load) drops to the sign-in prompt state.
-
-  // Locally played podcast episodes ("Mark as played", frontend-owned,
-  // persisted via the playedEpisodes setting): newest first, deduped,
-  // capped. Used only to hide them from the New Episodes segment; other
-  // pages keep the episode so it can be marked unplayed.
-  readonly property var playedEpisodes: {
-    const raw = root.settings.playedEpisodes
-    if (!Array.isArray(raw)) return []
-    const out = []
-    const seen = ({})
-    for (let i = 0; i < raw.length; i++) {
-      const id = String(raw[i] ?? "").trim()
-      if (id === "" || id.length > 64 || seen["k:" + id] === true) continue
-      seen["k:" + id] = true
-      out.push(id)
-      if (out.length >= 500) break
-    }
-    return out
-  }
-
-  function isEpisodeEntry(item) {
-    if (item === null || item === undefined || typeof item !== "object"
-        || String(item.kind ?? "") !== "track") return false
-    return String(item.itemType ?? "") === "episode"
-      || String(item.videoType ?? "") === "episode"
-      || String(item.episodeId ?? "") !== ""
-  }
-
-  function episodePlayedKey(item) {
-    if (!root.isEpisodeEntry(item)) return ""
-    const id = String(item.id ?? "").trim()
-    if (id !== "" && id.length <= 64) return id
-    const episodeId = String(item.episodeId ?? "").trim()
-    return episodeId !== "" && episodeId.length <= 64 ? episodeId : ""
-  }
-
-  function isEpisodePlayed(item) {
-    const key = root.episodePlayedKey(item)
-    if (key === "") return false
-    const list = root.playedEpisodes
-    for (let i = 0; i < list.length; i++) {
-      if (String(list[i]) === key) return true
-    }
-    return false
-  }
-
-  // The auto-generated New Episodes playlist (VLRDPN) and its
-  // library sub-page are the only pages that hide played episodes.
-  function isNewEpisodesSource(item) {
-    if (item === null || item === undefined || typeof item !== "object")
-      return false
-    const kind = String(item.kind ?? "")
-    const raw = String(item.id ?? "")
-    if (raw === "newEpisodes") return kind !== "track"
-    if (kind !== "playlist" && kind !== "page") return false
-    const bare = root._barePlaylistId(raw)
-    return bare === "RDPN" || bare === "newEpisodes"
-  }
-
-  // Sections without locally played episodes. Returns the caller's
-  // array unchanged when nothing is filtered so row delegates and
-  // sibling lists keep their identity.
-  function _withoutPlayedEpisodes(sections) {
-    if (!Array.isArray(sections)) return []
-    let filteredAny = false
-    for (let s = 0; s < sections.length && !filteredAny; s++) {
-      const items = sections[s].items ?? []
-      for (let i = 0; i < items.length; i++) {
-        if (root.isEpisodePlayed(items[i])) {
-          filteredAny = true
-          break
-        }
-      }
-    }
-    if (!filteredAny) return sections
-    const out = []
-    for (let s = 0; s < sections.length; s++) {
-      const section = sections[s]
-      const items = Array.isArray(section.items) ? section.items : []
-      const kept = []
-      for (let i = 0; i < items.length; i++) {
-        if (!root.isEpisodePlayed(items[i])) kept.push(items[i])
-      }
-      if (kept.length === items.length)
-        out.push(section)
-      else if (kept.length > 0)
-        out.push(Object.assign({}, section, { items: kept }))
-    }
-    return out
-  }
-
-  // Page form of the filter: drops the played episodes and keeps a
-  // known header track count in step.
-  function _withoutPlayedEpisodesPage(page) {
-    if (page === null || page === undefined || !Array.isArray(page.sections))
-      return page
-    const filtered = root._withoutPlayedEpisodes(page.sections)
-    if (filtered === page.sections) return page
-    let removed = 0
-    for (let s = 0; s < page.sections.length; s++) {
-      const items = page.sections[s].items ?? []
-      for (let i = 0; i < items.length; i++) {
-        if (root.isEpisodePlayed(items[i])) removed++
-      }
-    }
-    const out = Object.assign({}, page, { sections: filtered })
-    const info = page.info
-    if (removed > 0 && info !== null && info !== undefined
-        && typeof info === "object" && Number(info.trackCount ?? 0) > 0) {
-      out.info = Object.assign({}, info, {
-        trackCount: Math.max(0, Number(info.trackCount) - removed)
-      })
-    }
-    return out
-  }
-
-  function setEpisodePlayed(item, played) {
-    const key = root.episodePlayedKey(item)
-    if (key === "") return
-    const want = played === true
-    if (want === root.isEpisodePlayed(item)) return
-    const list = root.playedEpisodes
-    const next = []
-    if (want) {
-      next.push(key)
-      for (let i = 0; i < list.length && next.length < 500; i++) {
-        if (String(list[i]) !== key) next.push(list[i])
-      }
-    } else {
-      for (let i = 0; i < list.length; i++) {
-        if (String(list[i]) !== key) next.push(list[i])
-      }
-    }
-    root.setSetting("playedEpisodes", next, function(result, error) {
-      void result
-      if (error !== null && error !== undefined) {
-        root._fail(error)
-        return
-      }
-      if (!want) {
-        root.notify("Marked as unplayed", "check")
-        return
-      }
-      root.notifyApp("Marked as played", "check", "Undo", function() {
-        root.setEpisodePlayed(item, false)
-      })
-    })
-  }
-
-  // Per-segment state: every segment loads independently (own
-  // RequestGate) into _libSegs[seg] = {page, loading}; the map is
-  // replaced wholesale on every write so bindings re-evaluate.
-  // The library page renders all segments as one dynamic page.
-  property var _libSegs: ({})
-  // Segments whose on-screen page was updated in place by an
-  // applied write (or invalidated by an external one): the next
-  // initial load re-browses them instead of serving the page.
-  property var _libSegStale: ({})
-  property bool libraryAuthRequired: false
-
-  function _markLibSegStale(seg) {
-    const s = String(seg ?? "")
-    if (s === "" || root._libSegStale[s] === true) return
-    const next = Object.assign({}, root._libSegStale)
-    next[s] = true
-    root._libSegStale = next
-  }
-
-  function _clearLibSegStale(seg) {
-    const s = String(seg ?? "")
-    if (root._libSegStale[s] !== true) return
-    const next = Object.assign({}, root._libSegStale)
-    delete next[s]
-    root._libSegStale = next
-  }
-  readonly property var _librarySegments: ["playlists", "albums", "artists",
-    "podcasts", "channels", "episodes", "newEpisodes", "history"]
-  readonly property bool libraryLoading: {
-    const segs = root._libSegs
-    for (let i = 0; i < root._librarySegments.length; i++) {
-      const e = segs[root._librarySegments[i]]
-      if (e !== undefined && e.loading === true) return true
-    }
-    return false
-  }
-  readonly property bool libraryNeedsSignIn: !root.accountAuthenticated
-    || root.libraryAuthRequired
-  readonly property bool libraryEmpty: {
-    if (root.libraryLoading) return false
-    let anyLoaded = false
-    for (let i = 0; i < root._librarySegments.length; i++) {
-      const e = root._libSegs[root._librarySegments[i]]
-      if (e === undefined || e.page === null || e.page === undefined)
-        return false
-      anyLoaded = true
-      if (Array.isArray(e.page.sections) && e.page.sections.length > 0)
-        return false
-    }
-    return anyLoaded
-  }
-
-  function _setLibSeg(seg, patch) {
-    const next = Object.assign({}, root._libSegs)
-    next[seg] = Object.assign({}, next[seg] ?? {}, patch)
-    root._libSegs = next
-  }
-  function librarySegPage(seg) {
-    const e = root._libSegs[String(seg ?? "")]
-    return e !== undefined && e.page ? e.page : null
-  }
-  function librarySegSections(seg) {
-    const p = root.librarySegPage(seg)
-    if (p === null || !Array.isArray(p.sections)) return []
-    const sections = p.sections
-    if (String(seg ?? "") !== "newEpisodes") return sections
-    // Locally played episodes leave New Episodes only.
-    return root._withoutPlayedEpisodes(sections)
-  }
-  function librarySegContinuation(seg) {
-    const p = root.librarySegPage(seg)
-    return p !== null ? String(p.continuation ?? "") : ""
-  }
-  function librarySegLoading(seg) {
-    const e = root._libSegs[String(seg ?? "")]
-    return e !== undefined && e.loading === true
-  }
-  function librarySegAppending(seg) {
-    const e = root._libSegs[String(seg ?? "")]
-    return e !== undefined && e.appending === true
-  }
-  function librarySegTitle(seg) {
-    switch (String(seg ?? "")) {
-    case "playlists": return "Playlists"
-    case "albums": return "Albums"
-    case "artists": return "Artists"
-    case "podcasts": return "Podcasts"
-    case "channels": return "Channels"
-    case "episodes": return "Episodes"
-    case "newEpisodes": return "New episodes"
-    case "history": return "History"
-    default: return ""
-    }
-  }
-
-  // Liked songs live on their own page/state (rail Liked tab);
-  // Library segments are collections + history only.
-  property var likedPage: null
-  property bool likedLoading: false
-  property bool _likedLoaded: false
-  // Override-unliked tracks leave the list at once (the reset on
-  // broadcast is deferred while this page's reload is pending —
-  // see _onLibraryChanged), so the page responds instantly even
-  // if the refetch races server propagation.
-  readonly property var likedTracks: root._flattenKind(
-    root.likedPage !== null && Array.isArray(root.likedPage.sections)
-      ? root.likedPage.sections : [], "track").filter(function(t) {
-        return root._likedOverrides[String(t?.id ?? "")] !== false
-      })
-
-  function loadLiked() {
-    if (!root.accountAuthenticated) {
-      root.likedPage = null
-      root.likedLoading = false
-      root._likedLoaded = false
-      return
-    }
-    if (root.likedLoading || root._likedLoaded) return
-    const token = root._gate("library")
-    root.likedLoading = true
-    root._call("browse", root._libraryArgs("liked", ""), function(result) {
-      if (!root._gateOk(token)) return
-      root.likedLoading = false
-      if (!root.accountAuthenticated) {
-        root.likedPage = null
-        root._likedLoaded = false
-        return
-      }
-      root.likedPage = result !== null && result !== undefined
-        && typeof result === "object" ? result : ({})
-      root._likedLoaded = true
-      // Fresh page landed: backend truth replaces the deferred
-      // override reset (see _onLibraryChanged).
-      root._likedOverrides = ({})
-      root._dislikedOverrides = ({})
-    }, function(error) {
-      if (!root._gateOk(token)) return
-      root.likedLoading = false
-      root._likedLoaded = false
-      if (error !== null && error !== undefined
-          && String(error.code ?? "") === "authentication-required") return
-      root._fail(error)
-    })
-  }
-
-  function playLiked() {
-    const tracks = []
-    for (let i = 0; i < root.likedTracks.length; i++) {
-      if (root._queueable(root.likedTracks[i])) tracks.push(root.likedTracks[i])
-    }
-    if (tracks.length === 0) return
-    root.playTracks(tracks, 0, { kind: "library", id: "liked" })
-  }
-
-  function _libraryArgs(segment, continuation) {
-    // The Artists segment shows subscribed artists (the web Library
-    // surface), not the track-corpus artists the backend's "artists"
-    // sub names.
-    const sub = segment === "artists" ? "subscriptions" : segment
-    return segment === "history"
-      ? root._browseArgs("history", "", "", continuation)
-      : root._browseArgs("library", "", "", continuation, null, sub)
-  }
-
-  function loadLibraryAll() {
-    if (!root.accountAuthenticated) {
-      root._libSegs = ({})
-      root.libraryAuthRequired = false
-      return
-    }
-    for (let i = 0; i < root._librarySegments.length; i++)
-      root._loadLibrarySegment(root._librarySegments[i], "")
-  }
-
-  // Compat: page activation / auth-flip callers used to load the
-  // one active segment; the dynamic page loads them all.
-  function loadLibrary() { root.loadLibraryAll() }
-
-  function _loadLibrarySegment(segment, continuation) {
-    const seg = String(segment ?? "")
-    if (!root.accountAuthenticated) return
-    const entry = root._libSegs[seg]
-    const cont = String(continuation ?? "")
-    if (cont === "") {
-      if (entry !== undefined && entry.loading === true) return
-      if (entry !== undefined && entry.page
-          && root._libSegStale[seg] !== true) return
-      // Stale page (applied/external write): re-browse now, keeping
-      // the old page on screen until the reply lands (no skeleton).
-      root._clearLibSegStale(seg)
-    } else if (entry === undefined || !entry.page || entry.loading === true
-        || entry.appending === true) {
-      return
-    }
-    const token = root._gate("lib-" + seg)
-    // Initial loads raise `loading` (the segment skeleton); appends
-    // raise `appending` instead, so paging never skeleton-swaps a
-    // segment that is already on screen.
-    root._setLibSeg(seg, cont === "" ? { loading: true } : { appending: true })
-    root.libraryAuthRequired = false
-    root._call("browse", root._libraryArgs(seg, cont), function(result) {
-      if (!root._gateOk(token)) return
-      if (!root.accountAuthenticated) {
-        root._setLibSeg(seg, { page: null, loading: false, appending: false })
-        return
-      }
-      const reply = Object.assign({}, result ?? ({}))
-      if (!Array.isArray(reply.sections)) reply.sections = []
-      reply.sections = root._trimSections(reply.sections, root.detailResidentLimit)
-      // Playlists segment only: a reload that raced creation
-      // propagation can land without a just-created playlist —
-      // keep the optimistic entries until a reply contains them.
-      if (cont === "" && seg === "playlists"
-          && root._optimisticPlaylistIds.length > 0) {
-        const present = {}
-        for (let s = 0; s < reply.sections.length; s++) {
-          const its = reply.sections[s].items ?? []
-          for (let i = 0; i < its.length; i++)
-            present[String(its[i]?.id ?? "")] = true
-        }
-        const stillOptimistic = []
-        let secs = null
-        for (let i = 0; i < root._optimisticPlaylistIds.length; i++) {
-          const oid = String(root._optimisticPlaylistIds[i] ?? "")
-          if (present[oid] === true) continue
-          stillOptimistic.push(oid)
-          const warm = root.sidebarPlaylists.find(function(it) {
-            return String(it?.id ?? "") === oid
-          })
-          if (warm !== undefined && reply.sections.length > 0) {
-            if (secs === null) secs = reply.sections.slice()
-            const first = secs[0]
-            secs[0] = Object.assign({}, first,
-              { items: (first.items ?? []).concat([warm]) })
-          }
-        }
-        if (secs !== null) reply.sections = secs
-        root._optimisticPlaylistIds = stillOptimistic
-      }
-      if (cont !== "") {
-        const existing = root.librarySegPage(seg)
-        if (existing !== null) {
-          const merged = Object.assign({}, existing)
-          merged.sections = root._trimSections(
-            (existing.sections ?? []).concat(reply.sections),
-            root.detailResidentLimit)
-          merged.continuation = String(reply.continuation ?? "")
-          root._setLibSeg(seg, { page: merged, loading: false, appending: false })
-          return
-        }
-      }
-      root._setLibSeg(seg, { page: reply, loading: false, appending: false })
-    }, function(error) {
-      if (!root._gateOk(token)) return
-      root._setLibSeg(seg, { loading: false, appending: false })
-      if (cont === "") root._markLibSegStale(seg)
-      if (error !== null && error !== undefined
-          && String(error.code ?? "") === "authentication-required") {
-        root._setLibSeg(seg, { page: null, appending: false })
-        root.libraryAuthRequired = true
-        return
-      }
-      root._fail(error)
-    })
-  }
-
-  function loadMoreLibrarySegment(segment) {
-    const seg = String(segment ?? "")
-    if (root.librarySegLoading(seg) || root.librarySegAppending(seg)
-        || root.librarySegPage(seg) === null
-        || root.librarySegContinuation(seg) === "" || !root.accountAuthenticated)
-      return
-    root._loadLibrarySegment(seg, root.librarySegContinuation(seg))
-  }
-
-  // Rail Liked tab activation: dedicated liked-songs page, one
-  // deduped browse (page creation joins the same in-flight load).
-  function openLikedTab() {
-    root.setPage("liked")
-    root.loadLiked()
-  }
-
-  // (Liked Play All lives on the dedicated Liked page: playLiked.)
-
-  // --- account actions --------------------------------------------------
-  //
-  // The cookie rides the signIn call only: this function keeps no
-  // reference to it in any property, settings, diagnostics, or log,
-  // and neither callback captures it. Success is signalled by the
-  // snapshot republishing (verifying -> signedIn), not by the
-  // immediate reply, which only acknowledges acceptance.
-
-  function signIn(cookie, onDone) {
-    root._call("signIn", { cookie: String(cookie ?? "") }, function(result) {
-      root.loadSettings()
-      root._settleDone(onDone, result ?? ({}), null)
-    }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
-  function signOut(onDone) {
-    root._call("signOut", {}, function(result) {
-      root.loadSettings()
-      root._settleDone(onDone, result ?? ({}), null)
-    }, function(error) { root._settleDone(onDone, null, error) })
-  }
-
-  // Like/unlike the current track in the signed-in library.
-  // Optimistic: the override flips now (no spinner), the ok
-  // reply confirms it, and a refusal (or a dropped connection
-  // settling the call as failed) restores the prior override
-  // state and surfaces through likeErrorText (the banner above
-  // the player panel).
-  function setLiked(trackId, liked, onDone) {
-    const tid = String(trackId ?? "")
-    if (tid === "" || root.likedBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No track to like" })
-      return
-    }
-    const prevLiked = root._likedOverrides[tid]
-    const prevDisliked = root._dislikedOverrides[tid]
-    root.likedBusy = true
-    root.likeErrorText = ""
-    root._recordLiked(tid, liked === true)
-    root._recordDisliked(tid, false)
-    root._call("setLiked", { trackId: tid, liked: liked === true }, function(result) {
-      root.likedBusy = false
-      root.likeErrorText = ""
-      if (typeof onDone === "function") onDone(result ?? ({}), null)
-    }, function(error) {
-      root.likedBusy = false
-      root._restoreLikeOverrides(tid, prevLiked, prevDisliked)
-      const message = error !== null && error !== undefined
-        && error.message ? String(error.message) : ""
-      root.likeErrorText = message !== ""
-        ? "Couldn't save like: " + message : "Couldn't save like"
-      if (typeof onDone === "function") onDone(null, error)
-    })
-  }
 
   // --- browse, search and page state ------------------------------------------
   //
@@ -2465,6 +1379,162 @@ Item {
   }
 
 
+  // --- library, account writes and broadcast reconciliation ------------------
+  //
+  // Four single-writer sibling QtObjects own the remaining library,
+  // history, account-write and reconciliation state:
+  //   YtMusicLibrary.qml         — library/history segments, liked page,
+  //                                sidebar playlists, played episodes,
+  //                                hidden overlay and backend broadcasts
+  //   YtMusicAccountWrites.qml   — like/dislike overrides, library and
+  //                                subscription saves, playlist create/edit,
+  //                                recommendation feedback and credits
+  //   YtMusicPlaylistWrites.qml  — owned-playlist row edits, history
+  //                                removal, deletion and suggestions
+  // Pure projections live in YtMusicLibrary.js (node-vm unit suite
+  // yt-music-library). Aliases keep every surface binding on the
+  // controller root; thin wrappers keep its public action API intact.
+  property YtMusicLibrary libraryState: YtMusicLibrary {
+    id: libraryState
+    controller: root
+  }
+  property YtMusicAccountWrites accountWritesState: YtMusicAccountWrites {
+    id: accountWritesState
+    controller: root
+  }
+  property YtMusicPlaylistWrites playlistWritesState: YtMusicPlaylistWrites {
+    id: playlistWritesState
+    controller: root
+  }
+  // YtMusicLibrary.qml aliases
+  property alias playedEpisodes: libraryState.playedEpisodes
+  property alias _libSegs: libraryState._libSegs
+  property alias _libSegStale: libraryState._libSegStale
+  property alias libraryAuthRequired: libraryState.libraryAuthRequired
+  property alias _librarySegments: libraryState._librarySegments
+  property alias libraryLoading: libraryState.libraryLoading
+  property alias libraryNeedsSignIn: libraryState.libraryNeedsSignIn
+  property alias libraryEmpty: libraryState.libraryEmpty
+  property alias likedPage: libraryState.likedPage
+  property alias likedLoading: libraryState.likedLoading
+  property alias _likedLoaded: libraryState._likedLoaded
+  property alias likedTracks: libraryState.likedTracks
+  property alias _hiddenState: libraryState._hiddenState
+  property alias _hiddenApplied: libraryState._hiddenApplied
+  property alias _hasHiddenItems: libraryState._hasHiddenItems
+  property alias _optimisticPlaylistIds: libraryState._optimisticPlaylistIds
+  property alias sidebarPlaylists: libraryState.sidebarPlaylists
+  // YtMusicAccountWrites.qml aliases
+  property alias likeErrorText: accountWritesState.likeErrorText
+  property alias likedBusy: accountWritesState.likedBusy
+  property alias librarySaveBusy: accountWritesState.librarySaveBusy
+  property alias _likedOverrides: accountWritesState._likedOverrides
+  property alias _dislikedOverrides: accountWritesState._dislikedOverrides
+  property alias subscribeBusy: accountWritesState.subscribeBusy
+  property alias _artistTrackCounts: accountWritesState._artistTrackCounts
+  property alias creditsReply: accountWritesState.creditsReply
+  property alias creditsOpen: accountWritesState.creditsOpen
+  // YtMusicPlaylistWrites.qml aliases
+  property alias pendingPlaylistDelete: playlistWritesState.pendingPlaylistDelete
+  property alias suggestionsItems: playlistWritesState.suggestionsItems
+  property alias suggestionsContinuation: playlistWritesState.suggestionsContinuation
+  property alias suggestionsPlaylistId: playlistWritesState.suggestionsPlaylistId
+  property alias suggestionsForId: playlistWritesState.suggestionsForId
+  property alias suggestionsLoading: playlistWritesState.suggestionsLoading
+  function isEpisodeEntry(item) { return root.libraryState.isEpisodeEntry(item) }
+  function episodePlayedKey(item) { return root.libraryState.episodePlayedKey(item) }
+  function isEpisodePlayed(item) { return root.libraryState.isEpisodePlayed(item) }
+  function isNewEpisodesSource(item) { return root.libraryState.isNewEpisodesSource(item) }
+  function _withoutPlayedEpisodes(sections) { return root.libraryState._withoutPlayedEpisodes(sections) }
+  function _withoutPlayedEpisodesPage(page) { return root.libraryState._withoutPlayedEpisodesPage(page) }
+  function setEpisodePlayed(item, played) { return root.libraryState.setEpisodePlayed(item, played) }
+  function _markLibSegStale(seg) { return root.libraryState._markLibSegStale(seg) }
+  function _clearLibSegStale(seg) { return root.libraryState._clearLibSegStale(seg) }
+  function _setLibSeg(seg, patch) { return root.libraryState._setLibSeg(seg, patch) }
+  function librarySegPage(seg) { return root.libraryState.librarySegPage(seg) }
+  function librarySegSections(seg) { return root.libraryState.librarySegSections(seg) }
+  function librarySegContinuation(seg) { return root.libraryState.librarySegContinuation(seg) }
+  function librarySegLoading(seg) { return root.libraryState.librarySegLoading(seg) }
+  function librarySegAppending(seg) { return root.libraryState.librarySegAppending(seg) }
+  function librarySegTitle(seg) { return root.libraryState.librarySegTitle(seg) }
+  function loadLiked() { return root.libraryState.loadLiked() }
+  function playLiked() { return root.libraryState.playLiked() }
+  function _libraryArgs(segment, continuation) { return root.libraryState._libraryArgs(segment, continuation) }
+  function loadLibraryAll() { return root.libraryState.loadLibraryAll() }
+  function loadLibrary() { return root.libraryState.loadLibrary() }
+  function _loadLibrarySegment(segment, continuation) { return root.libraryState._loadLibrarySegment(segment, continuation) }
+  function loadMoreLibrarySegment(segment) { return root.libraryState.loadMoreLibrarySegment(segment) }
+  function openLikedTab() { return root.libraryState.openLikedTab() }
+  function signIn(cookie, onDone) { return root.libraryState.signIn(cookie, onDone) }
+  function signOut(onDone) { return root.libraryState.signOut(onDone) }
+  function hiddenKeyFor(item) { return root.libraryState.hiddenKeyFor(item) }
+  function isItemHidden(item) { return root.libraryState.isItemHidden(item) }
+  function _hideKey(key) { return root.libraryState._hideKey(key) }
+  function _unhideKey(key) { return root.libraryState._unhideKey(key) }
+  function visibleItems(items) { return root.libraryState.visibleItems(items) }
+  function allItemsHidden(items) { return root.libraryState.allItemsHidden(items) }
+  function _markApplied(command, scopes) { return root.libraryState._markApplied(command, scopes) }
+  function _clearApplied(mark) { return root.libraryState._clearApplied(mark) }
+  function _consumeApplied(command, scopes) { return root.libraryState._consumeApplied(command, scopes) }
+  function _playlistScopes(playlistId) { return root.libraryState._playlistScopes(playlistId) }
+  function requestLibraryPlaylists() { return root.libraryState.requestLibraryPlaylists() }
+  function playlistInLibrary(id) { return root.libraryState.playlistInLibrary(id) }
+  function _onLibraryPlaylists(payload) { return root.libraryState._onLibraryPlaylists(payload) }
+  function _onForceFetch() { return root.libraryState._onForceFetch() }
+  function _onLibraryChanged(payload) { return root.libraryState._onLibraryChanged(payload) }
+  function hideItemLocally(item) { return root.libraryState.hideItemLocally(item) }
+  function unhideItemLocally(item) { return root.libraryState.unhideItemLocally(item) }
+  function hideArtistLocally(artistId, artistName) { return root.libraryState.hideArtistLocally(artistId, artistName) }
+  function unhideArtistLocally(artistId, artistName) { return root.libraryState.unhideArtistLocally(artistId, artistName) }
+  function trackLiked(item) { return root.accountWritesState.trackLiked(item) }
+  function _recordLiked(trackId, liked) { return root.accountWritesState._recordLiked(trackId, liked) }
+  function trackDisliked(item) { return root.accountWritesState.trackDisliked(item) }
+  function _recordDisliked(trackId, disliked) { return root.accountWritesState._recordDisliked(trackId, disliked) }
+  function _restoreLikeOverrides(trackId, prevLiked, prevDisliked) { return root.accountWritesState._restoreLikeOverrides(trackId, prevLiked, prevDisliked) }
+  function setLiked(trackId, liked, onDone) { return root.accountWritesState.setLiked(trackId, liked, onDone) }
+  function setDisliked(trackId, disliked, onDone) { return root.accountWritesState.setDisliked(trackId, disliked, onDone) }
+  function librarySaveForItem(item, saved, onDone) { return root.accountWritesState.librarySaveForItem(item, saved, onDone) }
+  function songLibrarySave(track, save, onDone) { return root.accountWritesState.songLibrarySave(track, save, onDone) }
+  function librarySave(playlistId, saved, onDone) { return root.accountWritesState.librarySave(playlistId, saved, onDone) }
+  function artistTrackCount(browseId) { return root.accountWritesState.artistTrackCount(browseId) }
+  function _onArtistTrackCount(payload) { return root.accountWritesState._onArtistTrackCount(payload) }
+  function _clearLikeError() { return root.accountWritesState._clearLikeError() }
+  function _clearForSignOut() { return root.libraryState._clearForSignOut() }
+  function subscribe(channelId, subscribed, browseId, onDone) { return root.accountWritesState.subscribe(channelId, subscribed, browseId, onDone) }
+  function createPlaylist(title, onDone) { return root.accountWritesState.createPlaylist(title, onDone) }
+  function editPlaylist(playlistId, fields, onDone) { return root.accountWritesState.editPlaylist(playlistId, fields, onDone) }
+  function _feedback(token, onDone) { return root.accountWritesState._feedback(token, onDone) }
+  function notInterested(item) { return root.accountWritesState.notInterested(item) }
+  function hideArtist(item) { return root.accountWritesState.hideArtist(item) }
+  function viewCredits(item) { return root.accountWritesState.viewCredits(item) }
+  function closeCredits() { return root.accountWritesState.closeCredits() }
+  function saveEpisode(videoId, saved, onDone) { return root.accountWritesState.saveEpisode(videoId, saved, onDone) }
+  function _barePlaylistId(id) { return root.accountWritesState._barePlaylistId(id) }
+  function _writeErrorText(prefix, error) { return root.accountWritesState._writeErrorText(prefix, error) }
+  function _settleWriteBusy(onOk, onFail) { return root.accountWritesState._settleWriteBusy(onOk, onFail) }
+  function clearSuggestions() { return root.playlistWritesState.clearSuggestions() }
+  function loadSuggestions(item) { return root.playlistWritesState.loadSuggestions(item) }
+  function refreshSuggestions() { return root.playlistWritesState.refreshSuggestions() }
+  function _loadSuggestionsBatch(browseId, continuation) { return root.playlistWritesState._loadSuggestionsBatch(browseId, continuation) }
+  function addSuggestion(track) { return root.playlistWritesState.addSuggestion(track) }
+  function _publishDetail(detail) { return root.playlistWritesState._publishDetail(detail) }
+  function _forgetDetailCache(item) { return root.playlistWritesState._forgetDetailCache(item) }
+  function _removeDetailTrack(item) { return root.playlistWritesState._removeDetailTrack(item) }
+  function _addedSetIdFor(result, videoId) { return root.playlistWritesState._addedSetIdFor(result, videoId) }
+  function _findTrackById(trackId) { return root.playlistWritesState._findTrackById(trackId) }
+  function _appendToOpenPlaylist(playlistId, trackItem, addedSetId) { return root.playlistWritesState._appendToOpenPlaylist(playlistId, trackItem, addedSetId) }
+  function _reorderDetailTrack(setVideoId, beforeSetVideoId) { return root.playlistWritesState._reorderDetailTrack(setVideoId, beforeSetVideoId) }
+  function _removeHistoryTrack(item) { return root.playlistWritesState._removeHistoryTrack(item) }
+  function removeTrackFromPlaylist(playlistId, item, onDone) { return root.playlistWritesState.removeTrackFromPlaylist(playlistId, item, onDone) }
+  function movePlaylistTrack(playlistId, moved, before, onDone) { return root.playlistWritesState.movePlaylistTrack(playlistId, moved, before, onDone) }
+  function detailInfoForMove() { return root.playlistWritesState.detailInfoForMove() }
+  function requestDeletePlaylist(item) { return root.playlistWritesState.requestDeletePlaylist(item) }
+  function dismissDeletePlaylist() { return root.playlistWritesState.dismissDeletePlaylist() }
+  function deletePlaylist(playlistId, onDone) { return root.playlistWritesState.deletePlaylist(playlistId, onDone) }
+  function _leaveDeletedPlaylist(playlistId) { return root.playlistWritesState._leaveDeletedPlaylist(playlistId) }
+  function removeTrackFromHistory(item, onDone) { return root.playlistWritesState.removeTrackFromHistory(item, onDone) }
+  function addTrackToPlaylist(playlistId, trackId, onDone) { return root.playlistWritesState.addTrackToPlaylist(playlistId, trackId, onDone) }
+
   // --- navigation -------------------------------------------------------------
 
   function setPage(next) {
@@ -2806,730 +1876,6 @@ Item {
   function clearCache(onDone) { return root.settingsState.clearCache(onDone) }
   function _resetBrowseCache() {
     root._cacheForgetAll()
-  }
-
-  // --- backend lifecycle -----------------------------------------------------
-
-
-  // The last refused like toggle, same single above-bar surface as
-  // settingsErrorText (the window banner takes whichever is set,
-  // settings first). Cleared on the next attempt/success and on
-  // track change; never also routed through notifyText.
-  property string likeErrorText: ""
-  property bool likedBusy: false
-  property bool librarySaveBusy: false
-  // Confirmed like toggles from this session, keyed by track id.
-  // Browse annotations (item.liked) are the base state; an override
-  // wins until the next libraryChanged reload refreshes from the
-  // backend. Replaced wholesale on change so bindings re-evaluate.
-  property var _likedOverrides: ({})
-
-  function trackLiked(item) {
-    if (item === null || item === undefined) return false
-    const id = String(item.id ?? "")
-    if (id !== "" && root._likedOverrides[id] !== undefined)
-      return root._likedOverrides[id] === true
-    return item.liked === true
-  }
-
-  function _recordLiked(trackId, liked) {
-    const next = Object.assign({}, root._likedOverrides)
-    next[String(trackId ?? "")] = liked === true
-    root._likedOverrides = next
-  }
-
-  property var _dislikedOverrides: ({})
-
-  function trackDisliked(item) {
-    if (item === null || item === undefined) return false
-    const id = String(item.id ?? "")
-    if (id !== "" && root._dislikedOverrides[id] !== undefined)
-      return root._dislikedOverrides[id] === true
-    return item.disliked === true
-  }
-
-  function _recordDisliked(trackId, disliked) {
-    const next = Object.assign({}, root._dislikedOverrides)
-    next[String(trackId ?? "")] = disliked === true
-    root._dislikedOverrides = next
-  }
-
-  // Undo one optimistic flip: restore the exact prior override
-  // state (absent key included) for both axes.
-  function _restoreLikeOverrides(trackId, prevLiked, prevDisliked) {
-    const tid = String(trackId ?? "")
-    const likedNext = Object.assign({}, root._likedOverrides)
-    if (prevLiked === undefined) delete likedNext[tid]
-    else likedNext[tid] = prevLiked === true
-    root._likedOverrides = likedNext
-    const dislikedNext = Object.assign({}, root._dislikedOverrides)
-    if (prevDisliked === undefined) delete dislikedNext[tid]
-    else dislikedNext[tid] = prevDisliked === true
-    root._dislikedOverrides = dislikedNext
-  }
-
-  // Dislike (or clear a dislike) the current/identified track:
-  // like{status:"dislike"|"none"}; a confirmed dislike also clears
-  // the like locally (the snapshot republishes both states).
-  function setDisliked(trackId, disliked, onDone) {
-    const tid = String(trackId ?? "")
-    if (tid === "" || root.likedBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No track to dislike" })
-      return
-    }
-    const prevLiked = root._likedOverrides[tid]
-    const prevDisliked = root._dislikedOverrides[tid]
-    root.likedBusy = true
-    root.likeErrorText = ""
-    root._recordDisliked(tid, disliked === true)
-    root._recordLiked(tid, false)
-    root._call("like",
-      { videoId: tid, status: disliked === true ? "dislike" : "none" },
-      function(result) {
-        root.likedBusy = false
-        root.likeErrorText = ""
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root.likedBusy = false
-        root._restoreLikeOverrides(tid, prevLiked, prevDisliked)
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        root.likeErrorText = message !== ""
-          ? "Couldn't save dislike: " + message : "Couldn't save dislike"
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
-
-  // Account library write for the open playlist/album header:
-  // librarySave{playlistId, saved} (album: info.libraryTarget).
-  // Confirmed-state only: callers flip local state from onDone.
-  // Save/un-save a browse item (card menu): the target rides on
-  // the item when the surface carries it (playlists, header-known
-  // albums); plain album cards carry only their MPRE id, so the
-  // audio-playlist target resolves through one detail browse
-  // first (no navigation — the reply's info is all we read).
-  function librarySaveForItem(item, saved, onDone) {
-    if (item === null || item === undefined) {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No item" })
-      return
-    }
-    const target = String(item.libraryTarget ?? "")
-    if (target !== "") {
-      root.librarySave(target, saved, onDone)
-      return
-    }
-    const kind = String(item.kind ?? "")
-    if (kind === "playlist") {
-      const pid = String(item.id ?? "").replace(/^VL/, "")
-      if (pid !== "" && pid !== "LM") {
-        root.librarySave(pid, saved, onDone)
-        return
-      }
-    }
-    if (kind === "album") {
-      root._call("browse", root._browseArgs("album", String(item.id ?? ""), "", ""),
-        function(result) {
-          const t = String(result?.info?.libraryTarget ?? "")
-          if (t === "") {
-            root._settleDone(onDone, null, { code: "provider-unavailable",
-              message: "Could not resolve this album's library target" })
-            return
-          }
-          root.librarySave(t, saved, onDone)
-        }, function(error) { root._settleDone(onDone, null, error) })
-      return
-    }
-    root._settleDone(onDone, null,
-      { code: "invalid-argument", message: "No library target" })
-  }
-
-  // Song library save/removal through the row's own feedback
-  // tokens (the parser's libraryAdd/RemoveToken extras).
-  function songLibrarySave(track, save, onDone) {
-    if (track === null || track === undefined || root.librarySaveBusy) {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No song to save" })
-      return
-    }
-    const token = String(save === true
-      ? (track.libraryAddToken ?? "") : (track.libraryRemoveToken ?? ""))
-    if (token === "") {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No library token for this song" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    root._call("songLibrarySave", { feedbackToken: token }, function(result) {
-      root.librarySaveBusy = false
-      root.likeErrorText = ""
-      if (typeof onDone === "function") onDone(result ?? ({}), null)
-    }, function(error) {
-      root.librarySaveBusy = false
-      const message = error !== null && error !== undefined
-        && error.message ? String(error.message) : ""
-      root.likeErrorText = message !== ""
-        ? "Couldn't update library: " + message : "Couldn't update library"
-      if (typeof onDone === "function") onDone(null, error)
-    })
-  }
-
-  function librarySave(playlistId, saved, onDone) {
-    const pid = String(playlistId ?? "")
-    if (pid === "" || root.librarySaveBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No library target" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    root._call("librarySave", { playlistId: pid, saved: saved === true },
-      function(result) {
-        root.librarySaveBusy = false
-        root.likeErrorText = ""
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root.librarySaveBusy = false
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        root.likeErrorText = message !== ""
-          ? "Couldn't update library: " + message : "Couldn't update library"
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
-
-  property bool subscribeBusy: false
-  // Total songs per artist browse id, counted by the backend walk
-  // and broadcast as artistTrackCount; -1 = unknown yet.
-  property var _artistTrackCounts: ({})
-  function artistTrackCount(browseId) {
-    const v = root._artistTrackCounts[String(browseId ?? "")]
-    return v === undefined ? -1 : Number(v)
-  }
-
-  // Artist subscribe/unsubscribe: subscribe{channelId,
-  // subscribed, browseId?}. Confirmed-state only, like librarySave.
-  function subscribe(channelId, subscribed, browseId, onDone) {
-    const cid = String(channelId ?? "")
-    if (cid === "" || root.subscribeBusy) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No channel to subscribe to" })
-      return
-    }
-    root.subscribeBusy = true
-    root.likeErrorText = ""
-    const args = { channelId: cid, subscribed: subscribed === true }
-    if (String(browseId ?? "") !== "")
-      args.browseId = String(browseId)
-    root._call("subscribe", args, function(result) {
-      root.subscribeBusy = false
-      root.likeErrorText = ""
-      if (typeof onDone === "function") onDone(result ?? ({}), null)
-    }, function(error) {
-      root.subscribeBusy = false
-      const message = error !== null && error !== undefined
-        && error.message ? String(error.message) : ""
-      root.likeErrorText = message !== ""
-        ? "Couldn't update subscription: " + message
-        : "Couldn't update subscription"
-      if (typeof onDone === "function") onDone(null, error)
-    })
-  }
-
-  // Create a playlist (playlistCreate) for the Library
-  // empty-state card; reloads the playlists segment on success.
-  function createPlaylist(title, onDone) {
-    const t = String(title ?? "").trim()
-    if (t === "" || root.librarySaveBusy
-        || !root._snapshotActionAvailable("createPlaylist")) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No playlist title" })
-      return
-    }
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    root._call("playlistCreate", { title: t, privacy: "private" },
-      function(result) {
-        root.librarySaveBusy = false
-        root.likeErrorText = ""
-        // Optimistic inserts: the daemon's refresh/reload can
-        // race server-side propagation and publish lists without
-        // the new playlist (it then sticks until the next
-        // refresh/restart). The create reply carries the new id;
-        // publications merge it until one actually contains it.
-        const newId = String(result?.browseId ?? "")
-        if (newId !== "") {
-          if (!root.sidebarPlaylists.some(function(it) {
-                return String(it?.id ?? "") === newId
-              })) {
-            root.sidebarPlaylists = root.sidebarPlaylists.concat(
-              [{ kind: "playlist", id: newId, title: t }])
-          }
-          if (root._optimisticPlaylistIds.indexOf(newId) < 0)
-            root._optimisticPlaylistIds =
-              root._optimisticPlaylistIds.concat([newId])
-          const segEntry = root._libSegs["playlists"]
-          if (segEntry !== undefined && segEntry.page !== null
-              && segEntry.page !== undefined
-              && Array.isArray(segEntry.page.sections)
-              && segEntry.page.sections.length > 0) {
-            const secs = segEntry.page.sections.slice()
-            const firstItems = secs[0].items ?? []
-            if (!firstItems.some(function(it) {
-                  return String(it?.id ?? "") === newId
-                })) {
-              secs[0] = Object.assign({}, secs[0],
-                { items: firstItems.concat(
-                    [{ kind: "playlist", id: newId, title: t }]) })
-              root._setLibSeg("playlists",
-                { page: Object.assign({}, segEntry.page,
-                    { sections: secs }) })
-            }
-          }
-        }
-        root.requestLibraryPlaylists()
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root.librarySaveBusy = false
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        root.likeErrorText = message !== ""
-          ? "Couldn't create playlist: " + message
-          : "Couldn't create playlist"
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
-
-  // Edit an owned playlist (playlistEdit): any of title,
-  // description, privacy, and a local artwork file (uploaded by the backend
-  // before the edit lands). Confirmed-state only, like the other
-  // writes; the libraryChanged broadcast re-browses the open page.
-  function editPlaylist(playlistId, fields, onDone) {
-    const pid = String(playlistId ?? "")
-    const f = fields !== null && fields !== undefined && typeof fields === "object"
-      ? fields : ({})
-    if (pid === "" || root.librarySaveBusy
-        || !root._snapshotActionAvailable("editPlaylist")) {
-      if (typeof onDone === "function")
-        onDone(null, { code: "invalid-argument", message: "No playlist to edit" })
-      return
-    }
-    const args = { playlistId: pid }
-    if (f.title !== undefined) args.title = String(f.title)
-    if (f.description !== undefined) args.description = String(f.description)
-    if (f.privacy !== undefined) args.privacy = String(f.privacy)
-    if (f.thumbnailPath !== undefined && String(f.thumbnailPath ?? "") !== "")
-      args.thumbnailPath = String(f.thumbnailPath)
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    root._call("playlistEdit", args, function(result) {
-      root.librarySaveBusy = false
-      root.likeErrorText = ""
-      if (typeof onDone === "function") onDone(result ?? ({}), null)
-    }, function(error) {
-      root.librarySaveBusy = false
-      const message = error !== null && error !== undefined
-        && error.message ? String(error.message) : ""
-      root.likeErrorText = message !== ""
-        ? "Couldn't save playlist: " + message : "Couldn't save playlist"
-      if (typeof onDone === "function") onDone(null, error)
-    })
-  }
-
-  // --- recommendation feedback: Not interested / Hide artist ---
-  //
-  // Confirmed-state like the other writes: the item is hidden in
-  // place on success (the hidden overlay above — section arrays
-  // and delegates untouched, only the target collapses) and the
-  // notification strip offers Undo (the undo/unhide token);
-  // undoing un-hides the same keys locally, no shelf reload.
-
-  function hideItemLocally(item) {
-    root._hideKey(root.hiddenKeyFor(item))
-  }
-
-  function unhideItemLocally(item) {
-    root._unhideKey(root.hiddenKeyFor(item))
-  }
-
-  function hideArtistLocally(artistId, artistName) {
-    root._hiddenState = Hidden.hideArtist(root._hiddenState, artistId, artistName)
-  }
-
-  function unhideArtistLocally(artistId, artistName) {
-    root._hiddenState = Hidden.unhideArtist(root._hiddenState, artistId, artistName)
-  }
-
-  function _feedback(token, onDone) {
-    const mark = root._markApplied("recommendationFeedback", ["home"])
-    root._call("recommendationFeedback", { feedbackToken: token },
-      function(result) {
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root._clearApplied(mark)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
-
-  function notInterested(item) {
-    const token = String(item?.notInterestedToken ?? "")
-    if (token === "") return
-    root._feedback(token, function(result, error) {
-      void result
-      if (error !== null && error !== undefined) {
-        root._fail(error)
-        return
-      }
-      root.hideItemLocally(item)
-      const undoToken = String(item.notInterestedUndoToken ?? "")
-      root.notifyApp("We'll show you less like this", "info",
-        undoToken !== "" ? "Undo" : "", function() {
-          root._feedback(undoToken, function(r2, e2) {
-            void r2
-            if (e2 === null || e2 === undefined)
-              root.unhideItemLocally(item)
-          })
-        })
-    })
-  }
-
-  function hideArtist(item) {
-    const hidden = item?.artistHidden === true
-    const token = String(hidden
-      ? (item?.unhideArtistToken ?? "") : (item?.hideArtistToken ?? ""))
-    if (token === "") return
-    const artistId = String(item?.artistId ?? item?.artists?.[0]?.id
-      ?? (String(item?.kind ?? "") === "artist" ? item?.id : "") ?? "")
-    const artistName = String(item?.artist
-      ?? item?.artists?.[0]?.name ?? item?.title ?? "")
-    root._feedback(token, function(result, error) {
-      void result
-      if (error !== null && error !== undefined) {
-        root._fail(error)
-        return
-      }
-      if (!hidden) {
-        root.hideArtistLocally(artistId, artistName)
-        const unhideToken = String(item.unhideArtistToken ?? "")
-        root.notifyApp("You won't see this artist as much", "info",
-          unhideToken !== "" ? "Undo" : "", function() {
-            root._feedback(unhideToken, function(r2, e2) {
-              void r2
-              if (e2 === null || e2 === undefined)
-                root.unhideArtistLocally(artistId, artistName)
-            })
-          })
-      } else {
-        root.unhideArtistLocally(artistId, artistName)
-      }
-    })
-  }
-
-  // Credits dialog state (kind:"credits" browse).
-  property var creditsReply: ({})
-  property bool creditsOpen: false
-
-  function viewCredits(item) {
-    const cid = String(item?.creditsId ?? "")
-    if (cid === "") return
-    const token = root._gate("credits")
-    root._call("browse", root._browseArgs("credits", cid, "", ""),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.creditsReply = result !== null && result !== undefined
-          && typeof result === "object" ? result : ({})
-        root.creditsOpen = true
-      }, function(error) {
-        if (root._gateOk(token)) root._fail(error)
-      })
-  }
-
-  function closeCredits() { root.creditsOpen = false }
-
-  // Episodes-for-later toggle (episodeSave); the episode page
-  // keeps its local state flip from the confirmed reply.
-  function saveEpisode(videoId, saved, onDone) {
-    const vid = String(videoId ?? "")
-    if (vid === "") {
-      root._settleDone(onDone, null,
-        { code: "invalid-argument", message: "No episode to save" })
-      return
-    }
-    const mark = root._markApplied("episodeSave",
-      ["playlist:VLSE", "library:episodes"])
-    root._call("episodeSave", { videoId: vid, saved: saved === true },
-      function(result) {
-        if (typeof onDone === "function") onDone(result ?? ({}), null)
-      }, function(error) {
-        root._clearApplied(mark)
-        if (typeof onDone === "function") onDone(null, error)
-      })
-  }
-
-  // --- playlist suggestions (owned playlists) ----------------------
-  //
-  // The suggestions batch under an owned playlist: browse
-  // playlistSuggestions; the reply's continuation is a refresh
-  // token (re-browse for a new batch), info.playlistId is the bare
-  // id addSuggestion targets. Adding a row drops it locally; the
-  // libraryChanged broadcast re-browses the open detail page.
-
-  property var suggestionsItems: []
-  property string suggestionsContinuation: ""
-  property string suggestionsPlaylistId: ""
-  property string suggestionsForId: ""
-  property bool suggestionsLoading: false
-
-  function clearSuggestions() {
-    root.suggestionsItems = []
-    root.suggestionsContinuation = ""
-    root.suggestionsPlaylistId = ""
-    root.suggestionsForId = ""
-  }
-
-  function loadSuggestions(item) {
-    if (item === null || item === undefined) return
-    const bid = String(item.id ?? "")
-    if (bid === "" || root.suggestionsForId === bid) return
-    root.suggestionsForId = bid
-    root._loadSuggestionsBatch(bid, "")
-  }
-
-  function refreshSuggestions() {
-    if (root.suggestionsForId === "" || root.suggestionsLoading) return
-    root._loadSuggestionsBatch(root.suggestionsForId,
-      root.suggestionsContinuation)
-  }
-
-  function _loadSuggestionsBatch(browseId, continuation) {
-    const token = root._gate("suggestions")
-    root.suggestionsLoading = true
-    root._call("browse",
-      root._browseArgs("playlistSuggestions", browseId, "", continuation),
-      function(result) {
-        if (!root._gateOk(token)) return
-        root.suggestionsLoading = false
-        const items = []
-        const sections = root._sections(result)
-        for (let s = 0; s < sections.length; s++) {
-          const secItems = sections[s].items ?? []
-          for (let i = 0; i < secItems.length; i++) {
-            if (String(secItems[i].kind ?? "track") === "track")
-              items.push(secItems[i])
-          }
-        }
-        root.suggestionsItems = items
-        root.suggestionsContinuation = String(result?.continuation ?? "")
-        root.suggestionsPlaylistId =
-          String(result?.info?.playlistId ?? "")
-      }, function(error) {
-        if (!root._gateOk(token)) return
-        root.suggestionsLoading = false
-        if (error.code !== "superseded") root._fail(error)
-      })
-  }
-
-  function addSuggestion(track) {
-    if (track === null || track === undefined || root.librarySaveBusy
-        || root.suggestionsPlaylistId === "") return
-    const tid = String(track.id ?? "")
-    if (tid === "") return
-    root.librarySaveBusy = true
-    root.likeErrorText = ""
-    const mark = root._markApplied("playlistEdit",
-      root._playlistScopes(root.suggestionsPlaylistId))
-    root._call("playlistEdit",
-      { playlistId: root.suggestionsPlaylistId, add: [tid] },
-      function(result) {
-        root.librarySaveBusy = false
-        root.likeErrorText = ""
-        const setId = root._addedSetIdFor(result, tid)
-        const appended = root._appendToOpenPlaylist(
-          root.suggestionsPlaylistId, track, setId)
-        // Drop the suggestion row: in place by hidden key when
-        // the append carried a setVideoId (the appended row's
-        // identity differs from the suggestion's, so the key
-        // cannot hide it too); otherwise by array filter — with
-        // no setVideoId the key would match the appended row.
-        if (appended && setId !== "")
-          root._hideKey(root.hiddenKeyFor(track))
-        else
-          root.suggestionsItems = root.suggestionsItems.filter(
-            function(it) { return String(it?.id ?? "") !== tid })
-        root.notify("Added to playlist")
-      }, function(error) {
-        root._clearApplied(mark)
-        root.librarySaveBusy = false
-        const message = error !== null && error !== undefined
-          && error.message ? String(error.message) : ""
-        root.likeErrorText = message !== ""
-          ? "Couldn't add to playlist: " + message
-          : "Couldn't add to playlist"
-      })
-  }
-
-  // Backend write broadcasts: drop session like overrides (the
-  // backend is truth again). Own writes (applied marks, command +
-  // scopes) are consumed so their mark retires, but reconciliation
-  // is unified: open segments/home/liked re-browse behind their
-  // existing pages (no skeleton on any of these paths) whether
-  // the write was ours or external, with local in-place
-  // application as the instant layer on top. The detail reload
-  // alone stays skipped for consumed writes, whose local
-  // application already landed there. A playlist delete scope
-  // matching the open detail leaves that page instead of
-  // re-browsing a deleted playlist (the broadcast can land
-  // before the write's own reply).
-  // Force fetch: drop presentation-side page copies, clear in-flight
-  // load flags, and reload the visible surface from cache-less backend
-  // reads. Library segments are marked stale so the next visit also
-  // fetches fresh data.
-  function _onForceFetch() {
-    root._cacheForgetAll()
-    root._likedOverrides = ({})
-    root._dislikedOverrides = ({})
-    root._likedLoaded = false
-    root.requestLibraryPlaylists()
-    for (let i = 0; i < root._librarySegments.length; i++)
-      root._markLibSegStale(root._librarySegments[i])
-    RequestGate.invalidateScope("ytMusic", "explore")
-    root.explorePage = null
-    root.exploreLoading = false
-    root.homeLoaded = false
-    if (root.page === "home") {
-      root.homeLoading = false
-      root.homeAppending = false
-      root.loadHome()
-    } else if (root.page === "library") {
-      const segs = ({})
-      for (let i = 0; i < root._librarySegments.length; i++) {
-        const key = root._librarySegments[i]
-        const entry = root._libSegs[key]
-        if (entry !== undefined)
-          segs[key] = Object.assign({}, entry, { loading: false, appending: false })
-      }
-      root._libSegs = segs
-      for (let i = 0; i < root._librarySegments.length; i++)
-        root._loadLibrarySegment(root._librarySegments[i], "")
-    } else if (root.page === "liked") {
-      root.likedLoading = false
-      root.loadLiked()
-    } else if (root.page === "search") {
-      const query = root.searchQuery.trim()
-      if (query !== "" && !root._looksLikeMusicUri(query)) {
-        root.searchLoading = false
-        root.searchAppending = false
-        root.runSearch(false)
-      }
-    } else if (root.page === "explore") {
-      root.loadExplore()
-    } else if (root.page === "page") {
-      if (root.genericPageItem !== null) {
-        root.genericPageLoading = false
-        root.genericAppending = false
-        root._loadGenericPage(root.genericPageItem, "")
-      }
-    } else if (root.page === "podcast") {
-      if (root.podcastItem !== null) {
-        root.podcastLoading = false
-        root.podcastAppending = false
-        root.podcastContinuation = ""
-        root.loadPodcast(root.podcastItem)
-      }
-    } else if (root.page === "episode") {
-      if (root.episodeItem !== null) {
-        root.episodeLoading = false
-        root.loadEpisode(root.episodeItem)
-      }
-    } else if (root.page === "detail") {
-      if (root.detailItem !== null
-          && ["album", "playlist", "artist"].includes(root.detailItem.kind)) {
-        root.detailLoading = false
-        root.detailAppending = false
-        root.loadDetail(root.detailItem)
-      }
-    } else if (root.page === "local") {
-      root.localLoading = false
-      root.loadLocalLibrary()
-    } else if (root.page === "downloads") {
-      root.loadDownloads()
-    }
-  }
-
-  function _onLibraryChanged(payload) {
-    const p = payload !== null && payload !== undefined
-      && typeof payload === "object" ? payload : ({})
-    const scopes = Array.isArray(p.scopes) ? p.scopes : []
-    const command = String(p.command ?? "")
-    if (command === "forceFetch") {
-      root._onForceFetch()
-      return
-    }
-    // Backend is truth again — except a library:liked broadcast
-    // landing on the open Liked page: keep the overrides until
-    // that reload lands (loadLiked clears them on success), so
-    // just-unliked rows don't flicker back while it is pending.
-    if (!(scopes.indexOf("library:liked") >= 0 && root.page === "liked")) {
-      root._likedOverrides = ({})
-      root._dislikedOverrides = ({})
-    }
-    const segByScope = {
-      "library:playlists": "playlists", "library:albums": "albums",
-      "library:artists": "artists", "library:subscriptions": "artists",
-      "library:podcasts": "podcasts", "library:episodes": "episodes",
-      "library:newEpisodes": "newEpisodes", "history": "history"
-    }
-    // Own writes are consumed (their mark retires) but reconcile
-    // exactly like external ones: local in-place application is
-    // the instant layer, and the reload below is the backstop
-    // that makes every open view converge on server truth
-    // instead of depending on each write having applied locally
-    // perfectly. The one exception is the detail reload further
-    // down, skipped for consumed writes whose local application
-    // already landed in place (append/remove/reorder/edit).
-    const consumed = root._consumeApplied(command, scopes)
-    if (scopes.indexOf("library:playlists") >= 0)
-      root.requestLibraryPlaylists()
-    if (scopes.indexOf("library:liked") >= 0) {
-      root._likedLoaded = false
-      if (root.page === "liked") root.loadLiked()
-    }
-    const reloadedSegs = ({})
-    for (let i = 0; i < scopes.length; i++) {
-      const seg = segByScope[String(scopes[i] ?? "")]
-      if (seg === undefined || reloadedSegs[seg] === true) continue
-      reloadedSegs[seg] = true
-      // Mark stale, then reload behind the existing page: the
-      // stale flag lets _loadLibrarySegment past its cache guard
-      // while the old sections stay on screen (no skeleton).
-      root._markLibSegStale(seg)
-      if (root.page === "library") root._loadLibrarySegment(seg, "")
-    }
-    if (root.page === "detail" && root.detailItem !== null
-        && root.detailItem !== undefined) {
-      let playlistScopeHit = false
-      for (let i = 0; i < scopes.length; i++) {
-        const scope = String(scopes[i] ?? "")
-        if (!scope.startsWith("playlist:")) continue
-        if (root._barePlaylistId(scope.slice("playlist:".length))
-            === root._barePlaylistId(root.detailItem.id)) {
-          playlistScopeHit = true
-          break
-        }
-      }
-      if (command === "playlistDelete" && playlistScopeHit) {
-        root._leaveDeletedPlaylist(root.detailItem.id)
-      } else if (!consumed
-          && ["album", "playlist", "artist"].includes(root.detailItem?.kind)) {
-        root.loadDetail(root.detailItem)
-      }
-    }
-    if (scopes.indexOf("home") >= 0) {
-      root.homeLoaded = false
-      if (root.page === "home") root.loadHome()
-    }
   }
 
 
