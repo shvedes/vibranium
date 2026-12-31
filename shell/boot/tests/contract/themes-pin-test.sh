@@ -114,16 +114,16 @@ t_eq "the new checkout carries the new content" "name = Alpha two" \
   "$(<"$T/work/themes/alpha/theme.info")"
 git clone -q "$T/themes-src" "$T/work/clone"
 printf 'local edit\n' > "$T/work/clone/keep.txt"
-set +e
 VB_THEMES_REPO="$THEMES_REMOTE" python3 "$T/tree/tools/package/themes_pin.py" \
-  --dest "$T/work/clone" >/dev/null 2>&1
+  --dest "$T/work/clone" >"$T/work/clone.out" 2>"$T/work/clone.err"
 clone_rc=$?
 VB_THEMES_REPO="$THEMES_REMOTE" python3 "$T/tree/tools/package/themes_pin.py" \
-  --dest "$T/work/clone" --force >/dev/null 2>&1
+  --dest "$T/work/clone" --force >/dev/null 2>"$T/work/clone-force.err"
 force_clone_rc=$?
-set -e
-t_eq "themes_pin.py refuses to replace a git clone" "1" "$clone_rc"
-t_eq "even --force refuses to replace a git clone" "1" "$force_clone_rc"
+t_eq "themes_pin.py uses a git clone as-is" "0" "$clone_rc"
+t_eq "even --force uses the git clone as-is" "0" "$force_clone_rc"
+t_contains "using a clone prints a warning" "not enforced" "$(<"$T/work/clone.err")"
+t_contains "using a clone with --force prints a warning" "not enforced" "$(<"$T/work/clone-force.err")"
 t_true "the git clone keeps its .git directory" test -d "$T/work/clone/.git"
 t_eq "the git clone keeps uncommitted edits" "local edit" \
   "$(<"$T/work/clone/keep.txt")"
@@ -173,11 +173,10 @@ printf '%s\n' "$C2" > "$T/checkout-git/packaging/themes.commit"
 cp "$BASE/src/commands/vb-lib-themes" "$T/checkout-git/src/commands/vb-lib-themes"
 git clone -q "$T/themes-src" "$T/checkout-git/themes"
 printf 'local edit\n' > "$T/checkout-git/themes/keep.txt"
-set +e
-fetch_checkout "$T/checkout-git" "$T/cache" >/dev/null 2>&1
+fetch_checkout "$T/checkout-git" "$T/cache" >"$T/checkout-git/fetch.out" 2>&1
 git_fetch_rc=$?
-set -e
-t_eq "vb::themes_fetch refuses to replace a git clone" "1" "$git_fetch_rc"
+t_eq "vb::themes_fetch uses a git clone as-is" "0" "$git_fetch_rc"
+t_contains "vb::themes_fetch warns when using a clone" "not enforced" "$(<"$T/checkout-git/fetch.out")"
 t_true "the checkout git clone keeps its .git directory" test -d "$T/checkout-git/themes/.git"
 t_eq "the checkout git clone keeps uncommitted edits" "local edit" \
   "$(<"$T/checkout-git/themes/keep.txt")"

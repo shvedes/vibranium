@@ -31,7 +31,20 @@ printf 'module FakeApp\n' > "$REPO/src/apps/fake/qml/FakeApp/qmldir"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
 cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 cp "$VIBRANIUM_BIN/vb-native" "$VIBRANIUM_BIN/vb-lib-core" \
-  "$VIBRANIUM_BIN/vb-update-migrate" "$REPO/src/commands/"
+  "$VIBRANIUM_BIN/vb-lib-themes" "$VIBRANIUM_BIN/vb-update-migrate" \
+  "$REPO/src/commands/"
+# Local vibranium-themes stand-in for the updater's pinned theme sync.
+git init -q "$TMP/themes-src"
+git -C "$TMP/themes-src" config user.email themes@example.com
+git -C "$TMP/themes-src" config user.name Themes
+printf 'theme_format=1\n' > "$TMP/themes-src/THEME_FORMAT"
+printf 'themes/\n' > "$REPO/.gitignore"
+git -C "$TMP/themes-src" add -A
+git -C "$TMP/themes-src" commit -qm themes
+THEMES_PIN="$(git -C "$TMP/themes-src" rev-parse HEAD)"
+mkdir -p "$REPO/packaging"
+printf '%s\n' "$THEMES_PIN" > "$REPO/packaging/themes.commit"
+export VB_THEMES_REPO="$TMP/themes-src"
 cat > "$REPO/migrations/100-update-recovery.sh" << EOF
 #!/bin/bash
 printf 'ran\n' >> "$TMP/update-migration"

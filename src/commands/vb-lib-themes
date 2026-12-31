@@ -30,10 +30,11 @@ vb::themes_fetch() {
     return 0
   fi
   # A git clone is a working checkout (possibly with uncommitted edits):
-  # never delete or replace it, even when its commit differs from the pin.
+  # keep it as-is and warn instead of enforcing the pin or replacing it.
   if [[ -d $_tf_dest/.git ]]; then
-    printf 'vb-lib-themes: refusing to replace the themes git checkout at %s; move it aside or set VB_THEMES_DIR\n' "$_tf_dest" >&2
-    return 1
+    printf 'vb-lib-themes: warning: using existing themes git checkout at %s; pinned commit %s is not enforced\n' \
+      "$_tf_dest" "${_tf_sha:0:12}" >&2
+    return 0
   fi
   if [[ -e $_tf_dest ]]; then
     if [[ ! -d $_tf_dest ]]; then

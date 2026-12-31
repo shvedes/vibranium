@@ -389,8 +389,9 @@ def require_themes_source(source: Path) -> None:
         raise SystemExit(
             f"themes source not found: {source}. The 50 shipped themes now live "
             "in https://github.com/shvedes/vibranium-themes; clone it into "
-            "themes/, set VB_THEMES_DIR, or run tools/package/themes_pin.py "
-            "--dest themes for --package vibranium-themes or --with-themes"
+            "themes/ (used as a local checkout with a warning), set VB_THEMES_DIR, "
+            "or run tools/package/themes_pin.py --dest themes for --package "
+            "vibranium-themes or --with-themes"
         )
 
 
