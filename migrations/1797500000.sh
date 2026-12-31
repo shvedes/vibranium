@@ -4,7 +4,7 @@
 # Install the packages the newer native components link directly:
 # ffmpeg and libmediainfo (media player), libpipewire (audio settings).
 #
-# Fresh installs get them from install/vb-base.pkgs, but vb-update never
+# Fresh installs get them from data/system/install/vb-base.pkgs, but vb-update never
 # installs packages, so an existing install would keep building those
 # components in their degraded, dependency-absent mode (previews and graph
 # operations reporting unavailable) until something installed them.

@@ -46,8 +46,8 @@ t_contains "SettingsLib substitutes only the two full keys" \
 
 t_section "audio keybinds"
 
-MAIN="$VIBRANIUM_DIR/default/hypr/binds.lua"
-USER="$VIBRANIUM_DIR/config/hypr/hyprland.conf.d/binds.lua"
+MAIN="$VIBRANIUM_DIR/data/hypr/binds.lua"
+USER="$VIBRANIUM_DIR/data/skel/config/hypr/hyprland.conf.d/binds.lua"
 for old in voldown volup voltoggle mictoggle; do
   t_eq "the old $old spelling is gone from the shipped binds" "0" \
     "$(grep -c "audio $old" "$MAIN" "$USER" | awk -F: '{ s += $2 } END { print s + 0 }')"

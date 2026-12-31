@@ -1355,20 +1355,22 @@ def _make_plan(modules: list[ModuleSpec], governance: Governance) -> dict:
     return plan
 
 
-
 # --- CODEOWNERS generation -------------------------------------------------
 
+_P = ownership_mod.PATHS
 _BUCKET_CODEOWNERS = {
     "repo-build": ["/Makefile", "/*.mk", "/src/build/"],
     "ci": ["/.github/", "/ci/"],
     "docs": ["/docs/", "/mkdocs.yml", "/src/ARCHITECTURE.md",
              "/AGENTS.md", "/.agents/"],
     "governance-docs": ["/specs/"],
-    "packaging": ["/install/", "/install.sh", "/extras/", "/applications/",
-                  "/packaging/"],
-    "data-defaults": ["/default/", "/config/", "/migrations/", "/data/"],
-    "commands-legacy": [f"/{ownership_mod.PATHS['COMMANDS_LEGACY']}/", "/awk/"],
-    "themes": [f"/{ownership_mod.PATHS['THEMES']}/"],
+    "packaging": ["/install.sh", "/packaging/",
+                  *[f"/{_P['DATA_SYSTEM']}/{s}" for s in ("extras/", "install/")], f"/{_P['DATA_SKEL']}/applications/"],
+    "data-defaults": ["/migrations/", *[f"/{_P[k]}/" for k in ("DATA_HYPR", "DATA_TEMPLATES")],
+                      f"/{_P['DATA_SKEL']}/config/",
+                      *[f"/{_P['DATA_SYSTEM']}/{s}" for s in ("uwsm/", "hooks/", "systemd/", "banner.txt")]],
+    "commands-legacy": [f"/{_P['COMMANDS_LEGACY']}/", f"/{_P['DATA_SYSTEM']}/awk/"],
+    "themes": [f"/{_P['THEMES']}/"],
     "top-tests": ["/tests/integration/", "/tests/package/", "/tests/session/"],
     "test-infrastructure": [
         "/tools/", "/tests/shell/", "/tests/benchmarks/",
@@ -1381,11 +1383,9 @@ _BUCKET_CODEOWNERS = {
 }
 # Last matching pattern wins in CODEOWNERS. Emit broader buckets first and
 # the specific test-infrastructure patterns after /tests/shell/.
-_BUCKET_ORDER = [
-    "repo-build", "ci", "docs", "governance-docs", "packaging",
-    "data-defaults", "commands-legacy", "themes", "top-tests",
-    "test-infrastructure", "root-files",
-]
+_BUCKET_ORDER = ["repo-build", "ci", "docs", "governance-docs", "data-defaults",
+                 "packaging", "commands-legacy", "themes", "top-tests",
+                 "test-infrastructure", "root-files"]
 
 
 def generate_codeowners(root: Path, modules: list[ModuleSpec],

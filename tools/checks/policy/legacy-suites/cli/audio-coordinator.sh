@@ -25,8 +25,8 @@ require_tools python3 dbus-daemon busctl dbus-monitor timeout sha256sum
 NATIVE="$VIBRANIUM_DIR/src/apps/audio-settings"
 FIX="$TESTS_SHELL_DIR/suites/cli/fixtures/audio-coordinator.py"
 PW_FIX="$TESTS_SHELL_DIR/suites/cli/fixtures/audio-coordinator-pipewire.py"
-UNIT="$VIBRANIUM_DIR/config/systemd/user/vibranium-audio.service"
-PATH_UNIT="$VIBRANIUM_DIR/config/systemd/user/vibranium-audio.path"
+UNIT="$VIBRANIUM_DIR/data/system/systemd/user/vibranium-audio.service"
+PATH_UNIT="$VIBRANIUM_DIR/data/system/systemd/user/vibranium-audio.path"
 DBUS_SVC="$NATIVE/share/org.vibranium.Audio.service"
 
 if [[ -n ${VB_TEST_RUN_ID:-} ]]; then
@@ -58,8 +58,8 @@ t_contains "the unit is Type=dbus" "Type=dbus" "$(<"$UNIT")"
 t_contains "the unit claims org.vibranium.Audio" "BusName=org.vibranium.Audio" "$(<"$UNIT")"
 t_not_contains "the unit has no ExecCondition" "ExecCondition" "$(<"$UNIT")"
 t_contains "the unit runs the coordinator" "ExecStart=%h/.local/bin/vibranium/vb-audio-coordinator" "$(<"$UNIT")"
-t_contains "fresh install enables the audio service" "vibranium-audio" "$(<"$VIBRANIUM_DIR/install/post-install/20-systemd.sh")"
-t_contains "fresh install enables the audio path unit" '"vibranium-audio.path"' "$(<"$VIBRANIUM_DIR/install/post-install/20-systemd.sh")"
+t_contains "fresh install enables the audio service" "vibranium-audio" "$(<"$VIBRANIUM_DIR/data/system/install/post-install/20-systemd.sh")"
+t_contains "fresh install enables the audio path unit" '"vibranium-audio.path"' "$(<"$VIBRANIUM_DIR/data/system/install/post-install/20-systemd.sh")"
 t_contains "the unit is part of the graphical session" "PartOf=graphical-session.target" "$(<"$UNIT")"
 t_contains "the unit starts after PipeWire and WirePlumber" "After=pipewire.service wireplumber.service" "$(<"$UNIT")"
 t_contains "the path unit watches the publication manifest" "PathChanged=%t/vibranium/pub/manifest.json" "$(<"$PATH_UNIT")"
@@ -1072,7 +1072,7 @@ else
       systemd_user stop vibranium-audio.path vibranium-audio.service >/dev/null 2>&1 || true
       if command -v pipewire >/dev/null 2>&1; then
         t_section "equalizer startup through the graphical session target"
-        ln -s "$VIBRANIUM_DIR/config/systemd/user/vibranium-equalizer.service" \
+        ln -s "$VIBRANIUM_DIR/data/system/systemd/user/vibranium-equalizer.service" \
           "$SYS_CFG/systemd/user/vibranium-equalizer.service"
         cat > "$SYS_CFG/systemd/user/test-session.target" <<'UNIT'
 [Unit]

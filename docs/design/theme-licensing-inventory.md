@@ -78,6 +78,6 @@ an explicit provenance gap rather than evidence of a licence.
   currently asserted format contract is the three required components in
   `docs/understanding/making-your-own-theme.md` (`colors.list`, `theme.info`
   with `FAMILY`/`VARIANT`/`LIGHT`, and at least one image in `backgrounds/`),
-  the 14-color palette and the `default/themed/*.tpl` render set checked by
+  the 14-color palette and the `data/templates/*.tpl` render set checked by
   `tools/checks/policy/legacy-suites/static/themes.py`. Declaring a version
   remains with the themes package when packaging rollout proceeds.

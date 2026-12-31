@@ -11,7 +11,7 @@ to empty/null. Twelve `*UnitHooks.qml` files exist across `shell/common`,
 generated `shell/boot/generated/**` handlers through `Qt.createComponent` and
 supply readiness/teardown hooks for production boot. Tracked product source
 currently has 1,102 `objectName` and 231 `Accessible.*` occurrences, and zero
-`qsTr(`/`tr(` calls. `install/post-install/20-systemd.sh` masks the
+`qsTr(`/`tr(` calls. `data/system/install/post-install/20-systemd.sh` masks the
 `at-spi-dbus-bus` user service for every user, which conflicts with any test
 selector strategy that depends on the AT-SPI daemon.
 
@@ -43,7 +43,7 @@ selector strategy that depends on the AT-SPI daemon.
 4. **Tests do not use AT-SPI.** Assertions read the in-process QML object tree
    and properties in offscreen component tests; no test requires an AT-SPI
    bus or screen reader. The `at-spi-dbus-bus` mask in
-   `install/post-install/20-systemd.sh` (`masked_user_services`) remains in
+   `data/system/install/post-install/20-systemd.sh` (`masked_user_services`) remains in
    place through Phase 0 and the pilot; removing it is a separate accessibility
    decision, not a test-enablement change. Test enablement must work with the
    mask regardless.

@@ -7,7 +7,7 @@
 // folder, isLight, fault}.
 //
 // A commit stages the theme (official folder, user overlay, rendered
-// templates from default/themed through the C++ template engine),
+// templates from data/templates (staged to default/themed) through the C++ template engine),
 // seals it read-only under theme-generations/<rev>-<folder>, swaps the
 // `theme` symlink and theme.name atomically, auto-picks a wallpaper
 // for the new theme, commits, then prunes generations no live process

@@ -2,7 +2,7 @@
 name: bash-writing
 description: >-
   Write or review Vibranium Bash outside tests: bin/vb-* commands and vb-lib-*
-  libraries, install/ phases, migrations/, ci/, and tools/ shell helpers. Use
+  libraries, data/system/install/ phases, migrations/, ci/, and tools/ shell helpers. Use
   for shell scripts in those locations. Don't use for ./tests, legacy-suites
   fixtures, or Python files in bin/.
 ---
@@ -52,7 +52,7 @@ Use `printf -v "$out" '%s' "$value"` for computed names. Use `eval` only for des
 | `term::*` | `tty_available`, `tty_print`, `disable_input`, `enable_input`, `wait_key`, `prompt_line`, `ask_yes_no`, `spinner`. Reads keypresses from `/dev/tty`, never stdin; pair disable/enable on every path. |
 | `vb::lock_fd/native/update/release` | Shared locking; caller owns the `EXIT`/signal trap. Do not invent lock directories. |
 | `vb::*_busy` | App status checks via `busctl --user --auto-start=no`; 0 busy, 1 no owner, unexpected D-Bus error fails closed as `busy: unknown`. |
-| `install/helpers/*` | `helpers::log::*`, `backup_path`, `write_file`, `copy`, `symlink`, `sed`, `append_once`, `remove`, `run_phase`, `run_step`. |
+| `data/system/install/helpers/*` | `helpers::log::*`, `backup_path`, `write_file`, `copy`, `symlink`, `sed`, `append_once`, `remove`, `run_phase`, `run_step`. |
 
 `vb-lib-core` supplies path/env defaults, colors, terminal state, locking, and portal helpers. `vb-lib-network` pins locale and returns nonzero with an empty out-parameter when there is no answer.
 
@@ -69,8 +69,8 @@ Use `printf -v "$out" '%s' "$value"` for computed names. Use `eval` only for des
 ### `bin/vb-*`
 Keybinding/menu/IPC helpers: assume no terminal, keep startup light, and return useful exit codes. `vb-native` resolves libraries relative to its script; other installed scripts rely on the generation's `scripts/` directory being on `PATH`.
 
-### `install/`
-`install/install` exports helpers and runs `NN-description.sh` files in glob order with `helpers::run_phase` → `helpers::run_step` (`bash -e "$script"` with retry/skip/abort). Call `helpers::log::*`; use `helpers::backup_path`/`write_file`/`copy`/`symlink`; return nonzero on failure so the runner can prompt. Keep root-only operations inside the helpers.
+### `data/system/install/`
+`data/system/install/install` exports helpers and runs `NN-description.sh` files in glob order with `helpers::run_phase` → `helpers::run_step` (`bash -e "$script"` with retry/skip/abort). Call `helpers::log::*`; use `helpers::backup_path`/`write_file`/`copy`/`symlink`; return nonzero on failure so the runner can prompt. Keep root-only operations inside the helpers.
 
 ### `migrations/`
 `bin/vb-update-add-migration` is the interactive human helper (opens `$EDITOR`, nvim at line 8 in insert mode, using a `/dev/shm` buffer). Do not run it from an agent. Create the file directly with the same naming and prefill:

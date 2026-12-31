@@ -44,7 +44,7 @@ mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
 chmod 700 "$TMP/run"
 
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
-cp "$VIBRANIUM_DIR/banner.txt" "$REPO/banner.txt"
+cp "$VIBRANIUM_DIR/data/system/banner.txt" "$REPO/banner.txt"
 for script in vb-native vb-lib-cli vb-lib-core vb-update vb-update-migrate vb-cmd-reload vb-shell; do
   cp -a "$VIBRANIUM_DIR/bin/$script" "$REPO/bin/$script"
 done
@@ -234,16 +234,16 @@ t_eq "drop-in points QML_IMPORT_PATH at the resolved generation" "$G1/qml:$G1/qm
 t_contains "commit runs daemon-reload after the switch" \
   'systemctl --user daemon-reload' "$(<"$TMP/systemctl.log")"
 t_not_contains "the shell unit does not embed a checkout path" 'Environment=QS_CONFIG_PATH=' \
-  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+  "$(<"$VIBRANIUM_DIR/data/system/systemd/user/vibranium-shell.service")"
 t_not_contains "the shell unit does not embed a checkout import path" 'Environment=QML_IMPORT_PATH=' \
-  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+  "$(<"$VIBRANIUM_DIR/data/system/systemd/user/vibranium-shell.service")"
 t_contains "the shell unit starts qs directly" 'ExecStart=qs' \
-  "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-shell.service")"
+  "$(<"$VIBRANIUM_DIR/data/system/systemd/user/vibranium-shell.service")"
 t_contains "UWSM adds the generation scripts to PATH" \
   'path_add "$VIBRANIUM_NATIVE_ROOT/current/scripts"' \
-  "$(<"$VIBRANIUM_DIR/default/uwsm/env")"
+  "$(<"$VIBRANIUM_DIR/data/system/uwsm/env")"
 t_not_contains "UWSM no longer points QS_CONFIG_PATH at the checkout" \
-  'QS_CONFIG_PATH="$VIBRANIUM/shell"' "$(<"$VIBRANIUM_DIR/default/uwsm/env")"
+  'QS_CONFIG_PATH="$VIBRANIUM/shell"' "$(<"$VIBRANIUM_DIR/data/system/uwsm/env")"
 
 t_section "a running shell keeps its generation while the checkout and current move"
 TRIGGER_A="$TMP/trigger-a"

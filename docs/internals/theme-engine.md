@@ -28,7 +28,7 @@ The settings daemon owns theme changes. `ThemeDomain`
 by:
 
 1. copying the official theme folder and an optional user overlay;
-2. rendering every template in `default/themed/*.tpl` through the C++ template
+2. rendering every template in `data/templates/*.tpl` through the C++ template
    engine (`src/services/vibranium/src/domains/theme/template.cpp`);
 3. sealing the result read-only under `theme-generations/<revision>-<folder>`;
 4. atomically swapping the `theme` symlink and writing `theme.name`;

@@ -213,14 +213,19 @@ def write_module_templates(module_root: Path, applications_dir: Path,
 
 
 def stage_common_data(share_dir: Path) -> None:
-    copy_tree(ROOT / "default", share_dir / "default")
+    default_dir = share_dir / "default"
+    copy_tree(ROOT / PATHS["DATA_HYPR"], default_dir / "hypr")
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "uwsm", default_dir / "uwsm")
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "hooks", default_dir / "hooks")
+    copy_tree(ROOT / PATHS["DATA_TEMPLATES"], default_dir / "themed")
     shutil.copy2(ROOT / PATHS["DEFAULT_UWSM"] / "env.package",
-                 share_dir / "default/uwsm/env")
-    copy_tree(ROOT / "config", share_dir / "config", ignore=("systemd", "__pycache__"))
-    copy_tree(ROOT / "applications", share_dir / "applications")
+                 default_dir / "uwsm/env")
+    copy_tree(ROOT / PATHS["DATA_SKEL"] / "config", share_dir / "config",
+              ignore=("systemd", "__pycache__"))
+    copy_tree(ROOT / PATHS["DATA_SKEL"] / "applications", share_dir / "applications")
     copy_tree(ROOT / PATHS["SHELL_ASSETS"] / "icons", share_dir / "icons")
     copy_tree(ROOT / "migrations", share_dir / "migrations")
-    copy_tree(ROOT / "install/helpers", share_dir / "install/helpers")
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "install/helpers", share_dir / "install/helpers")
     shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
     shutil.copy2(ROOT / "packaging/compatibility.toml", share_dir / "compatibility.toml")
     (share_dir / "build-id").write_text(build_identity() + "\n", encoding="utf-8")
@@ -246,7 +251,7 @@ def stage_core(prefix: Path) -> None:
               include=tuple(p.name for p in (ROOT / "packaging/alpm").glob("*.hook")))
     udev = usr / "lib/udev/rules.d"
     udev.mkdir(parents=True, exist_ok=True)
-    for rule in sorted((ROOT / "extras/usr/lib/udev/rules.d").glob("*")):
+    for rule in sorted((ROOT / PATHS["DATA_SYSTEM"] / "extras/usr/lib/udev/rules.d").glob("*")):
         if rule.is_file():
             shutil.copy2(rule, udev / rule.name)
     copy_tree(ROOT / "packaging/systemd/user", systemd,
@@ -255,7 +260,7 @@ def stage_core(prefix: Path) -> None:
     copy_tree(ROOT / "packaging/systemd/user-preset", preset,
               include=tuple(p.name for p in (ROOT / "packaging/systemd/user-preset").glob("*")))
     stage_common_data(share)
-    copy_tree(ROOT / "install/first-run", share / "install/first-run")
+    copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "install/first-run", share / "install/first-run")
     lic = usr / "share/licenses/vibranium"
     lic.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", lic / "LICENSE")
@@ -416,7 +421,7 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
     copy_tree(ROOT / PATHS["COMMON_QML"], lib_dir / "qml/Vibranium/Common")
     udev_dir = usr / "lib/udev/rules.d"
     udev_dir.mkdir(parents=True, exist_ok=True)
-    for rule in sorted((ROOT / "extras/usr/lib/udev/rules.d").glob("*")):
+    for rule in sorted((ROOT / PATHS["DATA_SYSTEM"] / "extras/usr/lib/udev/rules.d").glob("*")):
         if rule.is_file():
             shutil.copy2(rule, udev_dir / rule.name)
     version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()

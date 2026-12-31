@@ -36,7 +36,7 @@ are excluded. That matters: working-tree scans include generated copies of
 | Tracked `.desktop` files | 41 | `git ls-files` |
 | Theme directories | 51 | `themes/*/` |
 | `TestHost.qml` / `*UnitHooks.qml` seam files | 1 / 12 | `git ls-files` |
-| Tracked service/activation files | 31 `*.service`/`*.service.in`; 18 under `config/systemd/user/` | `git ls-files` |
+| Tracked service/activation files | 31 `*.service`/`*.service.in`; 18 under `data/system/systemd/user/` | `git ls-files` |
 | `objectName` / `Accessible.*` occurrences | 1,102 / 231 | Tracked source files, tests included |
 | `qsTr(` / `tr(` occurrences | 0 / 0 | `git grep` |
 
@@ -137,5 +137,5 @@ slice:
 - `shell/common`, assets and scripts are intentionally not moved in Phase 0;
   the home decision is recorded in `docs/decisions/0002-shell-common-home.md`.
 - The `at-spi-dbus-bus` user-service mask remains in
-  `install/post-install/20-systemd.sh`; selector tests must not depend on
+  `data/system/install/post-install/20-systemd.sh`; selector tests must not depend on
   AT-SPI. See `docs/decisions/0006-test-seams-accessibility.md`.

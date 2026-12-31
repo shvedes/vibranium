@@ -134,13 +134,24 @@ def _specific_bucket(path: str) -> Owner | None:
         return Owner("bucket", "docs")
     if top == "specs":
         return Owner("bucket", "governance-docs")
-    if top == "install" or top == "extras" or top == "applications":
-        return Owner("bucket", "packaging")
     if top == "packaging":
         return Owner("bucket", "packaging")
-    if top in ("default", "config", "migrations", "data"):
+    data_top = PurePosixPath(PATHS["DATA_HYPR"]).parts[0]
+    if top == data_top:
+        if (path.startswith(PATHS["DATA_SYSTEM"] + "/extras/")
+                or path.startswith(PATHS["DATA_SYSTEM"] + "/install/")
+                or path.startswith(PATHS["DATA_SKEL"] + "/applications/")):
+            return Owner("bucket", "packaging")
+        if path.startswith(PATHS["DATA_SYSTEM"] + "/awk/"):
+            return Owner("bucket", "commands-legacy")
+        if (path.startswith(PATHS["DATA_HYPR"] + "/")
+                or path.startswith(PATHS["DATA_TEMPLATES"] + "/")
+                or path.startswith(PATHS["DATA_SKEL"] + "/")
+                or path.startswith(PATHS["DATA_SYSTEM"] + "/")):
+            return Owner("bucket", "data-defaults")
+    if top == "migrations":
         return Owner("bucket", "data-defaults")
-    if top in (_COMMANDS_LEGACY_TOP, "awk"):
+    if top == _COMMANDS_LEGACY_TOP:
         return Owner("bucket", "commands-legacy")
     if top == _THEMES_TOP:
         return Owner("bucket", "themes")

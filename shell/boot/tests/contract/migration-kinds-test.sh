@@ -83,7 +83,7 @@ def kind_of(path):
     for marker, kind in (
         ('dbus-1/services', 'dbus-1/services'),
         ('/applications', 'applications'),
-        ('applications/', 'applications'),
+        ('data/skel/applications/', 'applications'),
         ('systemd/user', 'systemd/user'),
         ('xdg-desktop-portal', 'xdg-desktop-portal'),
     ):

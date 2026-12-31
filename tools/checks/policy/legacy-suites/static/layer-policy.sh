@@ -40,7 +40,7 @@ t_init "layer-policy" "every layer surface keeps its layer, namespace, focus and
 
 REGISTRY="$SHELL_DIR/common/ui/LayerSpec.js"
 PRIMITIVE="$SHELL_DIR/common/ui/LayerSurface.qml"
-RULES="$VIBRANIUM_DIR/default/hypr/window-rules.lua"
+RULES="$VIBRANIUM_DIR/data/hypr/window-rules.lua"
 
 # The registry's keys, layer pairs, rule flags and mask policies. Parsed from
 # the table rather than restated, so the assertions compare the file to itself
@@ -304,6 +304,6 @@ t_contains "it is named in the compositor's window list" 'title: "Player view"' 
 t_contains "and maps only when opened" "visible: root.opened" "$LYRICS_SRC"
 t_empty "and carries no layer-shell keyboard grab" "$(grep -o 'WlrKeyboardFocus' "$SHELL_DIR/$LYRICS")"
 
-t_note "layer choice is a contract with common/ui/LayerSpec.js: a namespace change edits the registry, the declaration and default/hypr/window-rules.lua, or the surface loses its order, its lock behavior or its animation"
+t_note "layer choice is a contract with common/ui/LayerSpec.js: a namespace change edits the registry, the declaration and data/hypr/window-rules.lua, or the surface loses its order, its lock behavior or its animation"
 
 t_summary

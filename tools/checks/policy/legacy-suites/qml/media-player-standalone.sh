@@ -320,7 +320,7 @@ UPDATE_ORIGIN="$TMP/update-origin.git"
 UPDATE_STATE="$TMP/update-state"
 UPDATE_HOME="$TMP/update-home"
 mkdir -p "$UPDATE_REPO" "$UPDATE_STATE" "$UPDATE_HOME"
-cp "$VIBRANIUM_DIR/banner.txt" "$UPDATE_REPO/banner.txt"
+cp "$VIBRANIUM_DIR/data/system/banner.txt" "$UPDATE_REPO/banner.txt"
 git init -q --bare "$UPDATE_ORIGIN"
 git -C "$UPDATE_REPO" init -q
 git -C "$UPDATE_REPO" config user.email test@example.com

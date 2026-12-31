@@ -49,7 +49,7 @@ An `example.sh` file is provided in the hook directory as a reference implementa
 
 **Directories:**
 
-- `$VIBRANIUM/default/hooks/startup/`
+- `$VIBRANIUM/default/hooks/startup/` (staged from `data/system/hooks/startup/`)
 - `$XDG_CONFIG_HOME/vibranium/hooks/startup/`
 
 Executed once during every desktop session startup.
