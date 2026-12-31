@@ -19,6 +19,7 @@ tests = [
   "shell/features/menu/tests/component/menu-dropdown-scrolloff-test.sh",
   "shell/features/menu/tests/component/menu-dynamic-flow-live-test.sh",
   "shell/features/menu/tests/component/menu-ipc-synthetic-test.sh",
+  "shell/features/menu/tests/component/menu-key-route-test.sh",
   "shell/features/menu/tests/component/menu-lib-live-test.sh",
   "shell/features/menu/tests/component/menu-nested-live-test.sh",
   "shell/features/menu/tests/component/menu-result-fade-test.sh",
@@ -66,6 +67,15 @@ level = "component"
 plane = "behavior"
 adapter = "bash-contract"
 deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "shell-feature/menu/component/menu-key-route"
+file = "shell/features/menu/tests/component/menu-key-route-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
 initial_estimate_s = 6
 
 [[target]]

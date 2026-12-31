@@ -4404,6 +4404,24 @@ adapter = "bash-contract"
 owner = "default"
 
 [[target]]
+id = "shell-feature/menu/component/menu-key-route"
+file = "shell/features/menu/tests/component/menu-key-route-test.sh"
+category = "qml-headless"
+mechanisms = ["bash"]
+capabilities = ["filesystem"]
+services = ["private-home", "private-dbus"]
+artifacts = []
+isolation = "target"
+deadline_s = 180
+estimate_s = 6
+profiles = ["headless", "all"]
+module = "shell-feature/menu"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+owner = "default"
+
+[[target]]
 id = "shell-feature/menu/component/menu-lib-live"
 file = "shell/features/menu/tests/component/menu-lib-live-test.sh"
 category = "qml-headless"
