@@ -8,6 +8,7 @@ MenuLayout 1.0 MenuLayout.js
 MenuLib 1.0 MenuLib.js
 MenuPage 1.0 MenuPage.js
 MenuQuiesce 1.0 MenuQuiesce.js
+MenuRefs 1.0 MenuRefs.js
 MenuRow 1.0 MenuRow.js
 MenuRows 1.0 MenuRows.js
 MenuSpawnProbe 1.0 MenuSpawnProbe.js

@@ -243,7 +243,7 @@ lines = 4046
 
 [[file]]
 path = "shell/features/menu/MenuPanel.qml"
-lines = 4370
+lines = 3431
 
 [[file]]
 path = "shell/features/notifications/NotificationCard.qml"
