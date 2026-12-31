@@ -1401,341 +1401,6 @@ QtObject {
     return writeView.writeOk
   }
 
-  // ---------------------------------------------------------------- view
-
-  function toggleLineNumbers() {
-    root.showLineNumbers = !root.showLineNumbers
-    root._persistPreferences()
-    root._repaintDecorations()
-  }
-
-  // The gutter's width animates, but the document must not re-wrap on every
-  // frame of that slide. Hold the text layout while the panel moves; the
-  // settle edge pays for one reflow instead of one per frame.
-  function _beginGutterSlide() {
-    if (!MotionPolicy.enabled || !root.chromeReady) {
-      gutterSlideClock.stop()
-      root._settleGutterSlide()
-      return
-    }
-    // A pending large-document reflow would otherwise land mid-slide; the
-    // settle edge pays for it once, after the panel has moved.
-    editorLayoutClock.stop()
-    root._gutterSliding = true
-    gutterSlideClock.restart()
-  }
-
-  function _settleGutterSlide() {
-    root._gutterSliding = false
-    if (view.layoutWidth !== view.requestedLayoutWidth) {
-      view.layoutWidth = view.requestedLayoutWidth
-    }
-  }
-
-  function toggleStatusBar() {
-    root.showStatusBar = !root.showStatusBar
-    root._persistPreferences()
-  }
-
-  function toggleWordWrap() {
-    root.wordWrap = !root.wordWrap
-    root._persistPreferences()
-    root._repaintDecorations()
-    Qt.callLater(root._revealCursor)
-  }
-
-  function toggleTabsAsSpaces() {
-    root.tabsAsSpaces = !root.tabsAsSpaces
-    root._persistPreferences()
-  }
-
-  function toggleTabIndicators() {
-    root.tabIndicators = !root.tabIndicators
-    root._persistPreferences()
-    root._rebuildTabDots()
-  }
-
-  function toggleAutoIndent() {
-    root.autoIndent = !root.autoIndent
-    root._persistPreferences()
-  }
-
-  function toggleRuledLines() {
-    root.showRuledLines = !root.showRuledLines
-    root._persistPreferences()
-    root._repaintDecorations()
-    Qt.callLater(root._revealCursor)
-  }
-
-  function toggleMargin() {
-    root.showMargin = !root.showMargin
-    root._persistPreferences()
-    root._repaintDecorations()
-    Qt.callLater(root._revealCursor)
-  }
-
-  function setMarginColumns(value) {
-    const columns = Math.max(60, Math.min(120, Math.round(Number(value) || 80)))
-    if (columns === root.marginColumns) return
-    root.marginColumns = columns
-    root._persistPreferences()
-    root._repaintDecorations()
-    Qt.callLater(root._revealCursor)
-  }
-
-  function setVimScrolloff(value) {
-    const next = Math.max(0, Math.min(50, Math.round(Number(value) || 0)))
-    if (next === root.vimScrolloff) return
-    root.vimScrolloff = next
-    root._persistPreferences()
-    Qt.callLater(root._revealCursor)
-  }
-
-  function setUndoLimit(value) {
-    const next = Math.max(1, Math.min(500, Math.round(Number(value) || 50)))
-    if (next === root.undoLimit) return
-    root.undoLimit = next
-    root._persistPreferences()
-    root._limitPending++
-    TextEditorBackend.setUndoLimit(next, root.activeTabId, result => {
-      root._limitPending--
-      root._applyMeta(result.doc || root.activeTabId, result)
-    })
-  }
-
-  function _undoHistoryLimit() {
-    return Math.max(1, Math.min(500, Number(root.undoLimit) || 50))
-  }
-
-  function setMinimapWidth(value) {
-    const next = Math.max(48, Math.min(160, Math.round(Number(value) || 72)))
-    if (next === root.minimapWidth) return
-    root.minimapWidth = next
-    root._persistPreferences()
-    root._repaintDecorations()
-  }
-
-  function adjustMargin(delta) {
-    root.setMarginColumns(root.marginColumns + (Number(delta) || 0))
-  }
-
-  function toggleCurrentLine() {
-    root.highlightCurrentLine = !root.highlightCurrentLine
-    root._persistPreferences()
-  }
-
-  function toggleMinimap() {
-    root.showMinimap = !root.showMinimap
-    root._persistPreferences()
-    root._repaintDecorations()
-  }
-
-  function setFontFamily(family) {
-    const name = String(family === undefined || family === null ? "" : family)
-    const resolved = Model.resolveFontFamily(name, root.availableFonts)
-    if (resolved !== root.fontFamily) root._captureZoomAnchor()
-    root.fontFamily = resolved
-    root._persistPreferences()
-    root._repaintDecorations()
-    // The shared dropdown returns focus to its field while Settings is open.
-    if (!root.settingsOpen) root._focusEditor()
-  }
-
-  function _validateFont() {
-    // Refresh on every Settings open so a font uninstalled since the window
-    // was created is detected, not only a font missing at startup.
-    root.availableFonts = Qt.fontFamilies()
-    root.fontFamily = Model.resolveFontFamily(root.fontFamily, root.availableFonts)
-  }
-
-  function openSettings() {
-    root._closeChrome()
-    root._validateFont()
-    root.settingsOpen = true
-    // The popup keeps the editor at its full width but gives up the keyboard
-    // and pointer, so input reaches the card controls rather than the document
-    // behind it.
-    settingsPanel.focusCard()
-  }
-
-  function closeSettings() {
-    root.settingsOpen = false
-    settingsPanel.closeFontDropdown()
-    root._focusEditor()
-  }
-
-  function settingChecked(id) {
-    if (id === "lineNumbers") return root.showLineNumbers
-    if (id === "ruledLines") return root.showRuledLines
-    if (id === "margin") return root.showMargin
-    if (id === "currentLine") return root.highlightCurrentLine
-    if (id === "wordWrap") return root.wordWrap
-    if (id === "tabsAsSpaces") return root.tabsAsSpaces
-    if (id === "tabIndicators") return root.tabIndicators
-    if (id === "autoIndent") return root.autoIndent
-    if (id === "statusBar") return root.showStatusBar
-    if (id === "minimap") return root.showMinimap
-    if (id === "vim") return root.vimEnabled
-    if (id === "autoSave") return root.autoSave
-    return false
-  }
-
-  // A numeric settings field commits on Return and hands the keyboard back
-  // to the panel: the value is done being edited, so the field should not
-  // keep the caret.
-  function _releaseSettingField() {
-    settingsPanel.focusCard()
-  }
-
-  function toggleSetting(id) {
-    if (id === "lineNumbers") root.toggleLineNumbers()
-    else if (id === "ruledLines") root.toggleRuledLines()
-    else if (id === "margin") root.toggleMargin()
-    else if (id === "currentLine") root.toggleCurrentLine()
-    else if (id === "wordWrap") root.toggleWordWrap()
-    else if (id === "tabsAsSpaces") root.toggleTabsAsSpaces()
-    else if (id === "tabIndicators") root.toggleTabIndicators()
-    else if (id === "autoIndent") root.toggleAutoIndent()
-    else if (id === "statusBar") root.toggleStatusBar()
-    else if (id === "minimap") root.toggleMinimap()
-    else if (id === "vim") root.toggleVim()
-    else if (id === "autoSave") root.toggleAutoSave()
-  }
-
-  function toggleAutoSave() {
-    root.autoSave = !root.autoSave
-    root._persistPreferences()
-    TextEditorBackend.setAutoSave(root.autoSave)
-    if (root.autoSave) root.notify("Auto Save on")
-  }
-
-  function toggleVim() {
-    if (root.vimEnabled) {
-      root._sendVimSetEnabled(false, editor.cursorPosition)
-      root.vimEnabled = false
-      root._persistPreferences()
-      root._focusEditor()
-      return
-    }
-    // The quit-command confirmation is a one-time gate. Once answered it is
-    // remembered in the state file, so enabling again is immediate.
-    if (root.vimConfirmed) root._enableVim()
-    else root.openVimPrompt()
-  }
-
-  function _enableVim() {
-    root.vimEnabled = true
-    // The prompt closes the Settings dock before asking. Confirmation is
-    // therefore silent unless the window itself confirms the mode is live.
-    root.notify("Vim mode enabled")
-    root._sendVimSetEnabled(true, editor.cursorPosition)
-    root._persistPreferences()
-    root._focusEditor()
-  }
-
-  function openVimPrompt() {
-    root._vimPromptFromSettings = root.settingsOpen
-    root._closeChrome()
-    root.vimPromptValue = ""
-    root.vimPromptError = ""
-    root.vimPromptOpen = true
-    dialogs.focusVimPrompt()
-  }
-
-  function cancelVimPrompt() {
-    const fromSettings = root._vimPromptFromSettings
-    root._vimPromptFromSettings = false
-    root.vimPromptOpen = false
-    root.vimPromptValue = ""
-    root.vimPromptError = ""
-    // Cancel returns to the surface that asked the question. Enabling Vim is
-    // a Settings action, so the dock comes back instead of disappearing.
-    root.settingsOpen = fromSettings
-    root._focusEditor()
-  }
-
-  function confirmVimPrompt() {
-    const value = root.vimPromptValue.trim()
-    const valid = [":q!", ":q", ":qa!", ":qa", ":quit", ":quit!", "ZQ"]
-    if (valid.indexOf(value) === -1) {
-      root.vimPromptError = "That is not the quit-without-changes command."
-      return false
-    }
-    root._vimPromptFromSettings = false
-    root.vimPromptOpen = false
-    root.vimPromptValue = ""
-    root.vimPromptError = ""
-    root.vimConfirmed = true
-    root._enableVim()
-    return true
-  }
-
-  function toggleFocusMode() {
-    root.focusMode = !root.focusMode
-    if (root.focusMode) root._closeChrome()
-    root._focusEditor()
-  }
-
-  function _captureZoomAnchor() {
-    if (editor === null || editor === undefined) return
-    const rect = editor.positionToRectangle(root.displayCursorPosition)
-    root._zoomAnchorY = editor.y + rect.y - view.contentY
-    root._zoomAnchorX = editor.x + rect.x - view.contentX
-    root._zoomAnchorPending = true
-  }
-
-  function _applyZoomAnchor() {
-    if (!root._zoomAnchorPending || editor === null || editor === undefined) return
-    root._zoomAnchorPending = false
-    const rect = editor.positionToRectangle(root.displayCursorPosition)
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    const targetY = Math.max(0, Math.min(maxY, editor.y + rect.y - root._zoomAnchorY))
-    root._scrollTarget = targetY
-    view.contentY = targetY
-    if (!root.wordWrap) {
-      const maxX = Math.max(0, view.contentWidth - view.width)
-      view.contentX = Math.max(0, Math.min(maxX, editor.x + rect.x - root._zoomAnchorX))
-    }
-  }
-
-  function zoomBy(direction) {
-    const next = Model.stepFontSize(root.fontSize, direction)
-    if (next === root.fontSize) return
-    root._captureZoomAnchor()
-    root.fontSize = next
-    root._persistPreferences()
-    root._repaintDecorations()
-  }
-
-  function resetZoom() {
-    if (root.fontSize === 13) return
-    root._captureZoomAnchor()
-    root.fontSize = 13
-    root._persistPreferences()
-    root._repaintDecorations()
-  }
-
-  // The app menu and Settings are both top-level chrome. Opening the menu
-  // from the bar closes the dock first, so the two never stack.
-  function toggleMenu() {
-    const opening = !root.menuOpen
-    if (opening) root.closeSettings()
-    root.menuOpen = opening
-    if (!opening) root._focusEditor()
-  }
-
-  function runMenu(id) {
-    root.menuOpen = false
-    if (id === "new") root.requestNew()
-    else if (id === "open") root.requestOpen()
-    else if (id === "save") root.save()
-    else if (id === "saveAs") root.saveAs()
-    else if (id === "undo") root.undo()
-    else if (id === "redo") root.redo()
-    else if (id === "find") findBar.openFind("find")
-    else if (id === "replace") findBar.openFind("replace")
-  }
-
   function undo() {
     if (root._closing || root.activeTabId === "") return false
     root._enqueueMutation({ kind: "undo", doc: root.activeTabId, count: 1 })
@@ -1746,6 +1411,50 @@ QtObject {
     root._enqueueMutation({ kind: "redo", doc: root.activeTabId, count: 1 })
     return true
   }
+
+  // Settings, view and zoom actions live in TextEditorViewSettings; the
+  // window forwards its public surface so shortcuts, menu and bindings
+  // keep one entry point.
+  function toggleLineNumbers() { return root._viewActions.toggleLineNumbers() }
+  function _beginGutterSlide() { return root._viewActions._beginGutterSlide() }
+  function _settleGutterSlide() { return root._viewActions._settleGutterSlide() }
+  function toggleStatusBar() { return root._viewActions.toggleStatusBar() }
+  function toggleWordWrap() { return root._viewActions.toggleWordWrap() }
+  function toggleTabsAsSpaces() { return root._viewActions.toggleTabsAsSpaces() }
+  function toggleTabIndicators() { return root._viewActions.toggleTabIndicators() }
+  function toggleAutoIndent() { return root._viewActions.toggleAutoIndent() }
+  function toggleRuledLines() { return root._viewActions.toggleRuledLines() }
+  function toggleMargin() { return root._viewActions.toggleMargin() }
+  function setMarginColumns(value) { return root._viewActions.setMarginColumns(value) }
+  function setVimScrolloff(value) { return root._viewActions.setVimScrolloff(value) }
+  function setUndoLimit(value) { return root._viewActions.setUndoLimit(value) }
+  function _undoHistoryLimit() { return root._viewActions._undoHistoryLimit() }
+  function setMinimapWidth(value) { return root._viewActions.setMinimapWidth(value) }
+  function adjustMargin(delta) { return root._viewActions.adjustMargin(delta) }
+  function toggleCurrentLine() { return root._viewActions.toggleCurrentLine() }
+  function toggleMinimap() { return root._viewActions.toggleMinimap() }
+  function setFontFamily(family) { return root._viewActions.setFontFamily(family) }
+  function _validateFont() { return root._viewActions._validateFont() }
+  function openSettings() { return root._viewActions.openSettings() }
+  function closeSettings() { return root._viewActions.closeSettings() }
+  function settingChecked(id) { return root._viewActions.settingChecked(id) }
+  function _releaseSettingField() { return root._viewActions._releaseSettingField() }
+  function toggleSetting(id) { return root._viewActions.toggleSetting(id) }
+  function toggleAutoSave() { return root._viewActions.toggleAutoSave() }
+  function toggleVim() { return root._viewActions.toggleVim() }
+  function _enableVim() { return root._viewActions._enableVim() }
+  function openVimPrompt() { return root._viewActions.openVimPrompt() }
+  function cancelVimPrompt() { return root._viewActions.cancelVimPrompt() }
+  function confirmVimPrompt() { return root._viewActions.confirmVimPrompt() }
+  function toggleFocusMode() { return root._viewActions.toggleFocusMode() }
+  function _captureZoomAnchor() { return root._viewActions._captureZoomAnchor() }
+  function _applyZoomAnchor() { return root._viewActions._applyZoomAnchor() }
+  function zoomBy(direction) { return root._viewActions.zoomBy(direction) }
+  function resetZoom() { return root._viewActions.resetZoom() }
+  function toggleMenu() { return root._viewActions.toggleMenu() }
+  function runMenu(id) { return root._viewActions.runMenu(id) }
+  function _loadPreferences() { return root._viewActions._loadPreferences() }
+  function _persistPreferences() { return root._viewActions._persistPreferences() }
 
   // ---------------------------------------------------------------- editor
 
@@ -2852,280 +2561,6 @@ QtObject {
     root._textEdited([start, removed, inserted], before, editor.cursorPosition, standalone)
     return true
   }
-
-  // ---------------------------------------------------------------- decorations
-
-  function _repaintScrolling() {
-    if (root.showLineNumbers) gutterCanvas.requestPaint()
-    // Change bars use viewport coordinates even when the numbers are hidden.
-    if (root._diffMarks.length || root._largeDiffRuns.length || diffSlideAnimation.running) {
-      diffCanvas.requestPaint()
-    }
-    if (root.showRuledLines || root.marginActive) ruledCanvas.requestPaint()
-    if (root.showMinimap) minimapViewport.requestPaint()
-    if (root.vimSearchQuery !== "") vimSearchOverlay.requestPaint()
-  }
-
-  function _repaintDecorations() {
-    // The minimap's glyph map only depends on the document, so it is repainted
-    // here rather than on every scroll frame.
-    if (root.showMinimap) minimapCanvas.requestPaint()
-    root._scheduleTabDots()
-    root._repaintScrolling()
-  }
-
-  function paintRuledLines(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (!root.showRuledLines && !root.marginActive) return
-
-    if (root.showRuledLines && root._lineStarts.length > 0) {
-      // Every rule is measured from the line it belongs to. A constant row
-      // step accumulates Qt's fractional text metrics at some zoom levels, so
-      // the paper would drift away from the glyphs further down the viewport.
-      // Drawing each line's own bottom edge keeps the rule attached at every
-      // font size and when a line wraps.
-      //
-      // The walk starts at the first line the viewport can show and stops at
-      // the first one below it. Measuring the whole document instead cost
-      // 58 ms per scroll frame on a 20k-line file (measured), and every rule
-      // it produced outside the viewport was discarded by the bounds test.
-      const starts = root._lineStarts
-      ctx.strokeStyle = Ui.tint("foreground_1", 0.11)
-      ctx.lineWidth = 1
-      root._ruledRows = 0
-      let index = root._visibleFrom(starts)
-      let rect = editor.positionToRectangle(Model.lineOffset(starts, index))
-      while (index < starts.length) {
-        // A wrapped logical line occupies several visual rows. The next logical
-        // line's top is the end of that run; step by the measured cell height so
-        // every visual row receives its rule without assuming a viewport-wide
-        // constant baseline.
-        const endRect = index + 1 < starts.length
-          ? editor.positionToRectangle(Model.lineOffset(starts, index + 1))
-          : editor.positionToRectangle(editor.length)
-        if (rect.height > 0) {
-          const startY = editor.y + rect.y - view.contentY
-          if (startY > canvas.height + 1) break
-          const nextY = index + 1 < starts.length
-            ? editor.y + endRect.y - view.contentY
-            : editor.y + endRect.y + endRect.height - view.contentY
-          const rows = Math.max(1, Math.round((nextY - startY) / rect.height))
-          const firstRow = Math.max(1, Math.ceil((-1 - startY) / rect.height))
-          const lastRow = Math.min(rows, Math.floor((canvas.height + 1 - startY) / rect.height))
-          for (let row = firstRow; row <= lastRow; row++) {
-            const y = startY + row * rect.height
-            ctx.beginPath()
-            ctx.moveTo(0, y - 0.5)
-            ctx.lineTo(canvas.width, y - 0.5)
-            ctx.stroke()
-            root._ruledRows++
-          }
-        }
-        rect = endRect
-        index++
-      }
-    }
-
-    if (root.marginActive) {
-      const marginX = editor.x + root.marginWidth - view.contentX
-      if (marginX >= 0 && marginX <= canvas.width) {
-        ctx.strokeStyle = Ui.tint("accent", 0.2)
-        ctx.beginPath()
-        ctx.moveTo(marginX + 0.5, 0)
-        ctx.lineTo(marginX + 0.5, canvas.height)
-        ctx.stroke()
-      }
-    }
-  }
-
-  // A tab is invisible whitespace, so the indicator puts a small dot at the
-  // start of each tab cell. The dots are plain items in content coordinates:
-  // scrolling moves them with the text instead of uploading a viewport-sized
-  // canvas per frame. Only visible rows are read, and the scan stops at the
-  // first tab below them.
-  function _rebuildTabDots() {
-    tabDotClock.stop()
-    if (!root.tabIndicators || editor === null || root._lineStarts.length === 0) {
-      root._tabDots = []
-      root._tabDotFirst = -1
-      return
-    }
-
-    const starts = root._lineStarts
-    const radius = Math.max(1, Math.round(root.fontSize / 8))
-    const inset = Math.max(2, editorMetrics.averageCharacterWidth / 2)
-    const top = view.contentY
-    // Build one screen past the viewport so ordinary scrolling does not need
-    // a rebuild at every line boundary.
-    const bottom = top + 2 * view.height
-    const first = root._visibleFrom(starts)
-    const dots = []
-    for (let index = first; index < starts.length && dots.length < 256; index++) {
-      const start = Model.lineOffset(starts, index)
-      const end = index + 1 < starts.length
-        ? Model.lineOffset(starts, index + 1) - 1 : editor.length
-      if (end > start) {
-        const line = editor.getText(start, end)
-        let at = line.indexOf("\t")
-        while (at !== -1 && dots.length < 256) {
-          const rect = editor.positionToRectangle(start + at)
-          const y = editor.y + rect.y
-          if (y > bottom) {
-            root._tabDotFirst = first
-            root._tabDots = dots
-            return
-          }
-          if (y + rect.height >= top) {
-            const x = editor.x + rect.x
-            // Unwrapped rows continue to the right, so x alone can stop the
-            // scan there. Wrapped rows continue below, where y is the stop.
-            if (!root.wordWrap && x > view.width + view.contentX) break
-            dots.push({ x: x + inset, y: y + rect.height / 2, size: radius * 2 })
-          }
-          at = line.indexOf("\t", at + 1)
-        }
-      }
-    }
-    root._tabDotFirst = first
-    root._tabDots = dots
-  }
-
-  // Dots move with the content, so a scroll only needs a rebuild when the
-  // first visible line changes (or the viewport resized).
-  function _syncTabDots() {
-    if (!root.tabIndicators) return
-    if (root._visibleFrom(root._lineStarts) !== root._tabDotFirst) {
-      root._scheduleTabDots()
-    }
-  }
-
-  // Typing restarts this: one rebuild at the pause beats one per keystroke.
-  function _scheduleTabDots() {
-    if (root.tabIndicators) tabDotClock.restart()
-  }
-
-  function paintVimSearch(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (root.vimSearchQuery === "") return
-    const matches = root.vimSearchMatches
-    ctx.fillStyle = Ui.tint("accent", 0.36)
-    // Matches are in document order and their cells are monotonic, so the
-    // first one that can be on screen is found by bisecting instead of
-    // measuring every hit on every scroll frame.
-    let low = 0
-    let high = matches.length - 1
-    let first = matches.length
-    while (low <= high) {
-      const mid = (low + high) >> 1
-      const rect = editor.positionToRectangle(matches[mid].start)
-      if (editor.y + rect.y - view.contentY + rect.height >= 0) {
-        first = mid
-        high = mid - 1
-      } else low = mid + 1
-    }
-    for (let i = first; i < matches.length; i++) {
-      const match = matches[i]
-      const rect = editor.positionToRectangle(match.start)
-      const y = editor.y + rect.y - view.contentY
-      if (y > canvas.height) break
-      const end = editor.positionToRectangle(match.start + match.length)
-      const x = editor.x + rect.x - view.contentX
-      const width = Math.max(1, end.y === rect.y
-        ? end.x - rect.x : view.width - rect.x)
-      ctx.fillRect(x, y, width, Math.max(1, rect.height))
-    }
-  }
-
-  function paintMinimap(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    const w = canvas.width, h = canvas.height
-    ctx.clearRect(0, 0, w, h)
-    ctx.fillStyle = Ui.solid("background_0")
-    ctx.fillRect(0, 0, w, h)
-
-    const starts = root._lineStarts
-    const count = starts.length
-    const body = Math.max(1, h - 8)
-    const innerW = Math.max(1, w - 8)
-    // Draw the real glyph distribution, one sampled line at a time. This is
-    // deliberately a density map rather than a length bar: indentation, word
-    // groups and punctuation all survive at a scale where letters cannot.
-    // Contiguous glyphs become one rect per run instead of one per pixel, so
-    // a wide map costs a handful of draws per sampled line.
-    if (count > 0) {
-      const stride = Math.max(1, Math.ceil(count / 900))
-      const band = Math.max(1, Math.min(3, Math.round(body / Math.max(1, count / stride))))
-      ctx.fillStyle = Ui.tint("foreground_1", 0.34)
-      for (let i = 0; i < count; i += stride) {
-        const start = Model.lineOffset(starts, i)
-        const end = i + 1 < count ? Model.lineOffset(starts, i + 1) - 1 : editor.length
-        const len = Math.max(0, end - start)
-        if (len === 0) continue
-        const y = 4 + (i / Math.max(1, count - 1)) * (body - 1)
-        const line = editor.getText(start, end)
-        let runStart = -1
-        for (let x = 0; x < innerW; x++) {
-          const at = Math.min(len - 1, Math.floor(x / innerW * len))
-          const ch = line.charAt(at)
-          const blank = ch === " " || ch === "\t" || ch === "\n" || ch === "\r"
-          if (!blank && runStart < 0) runStart = x
-          else if (blank && runStart >= 0) {
-            ctx.fillRect(4 + runStart, y, x - runStart, band)
-            runStart = -1
-          }
-        }
-        if (runStart >= 0) ctx.fillRect(4 + runStart, y, innerW - runStart, band)
-      }
-    }
-  }
-
-  // The viewport box is the only part that moves while scrolling. Keeping it
-  // on its own canvas means a wheel step repaints one small outline instead
-  // of rescanning the whole document.
-  function paintMinimapViewport(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    const w = canvas.width, h = canvas.height
-    ctx.clearRect(0, 0, w, h)
-    const body = Math.max(1, h - 8)
-    const maxY = Math.max(1, view.contentHeight)
-    const vy = 4 + (view.contentY / maxY) * body
-    const vh = Math.min(body, Math.max(6, (view.height / maxY) * body))
-    ctx.fillStyle = Ui.tint("accent", 0.2)
-    ctx.fillRect(2, vy, w - 4, vh)
-    ctx.strokeStyle = Ui.tint("accent", 0.6)
-    ctx.lineWidth = 1
-    ctx.strokeRect(2.5, vy + 0.5, w - 5, vh - 1)
-  }
-
-  // The minimap moves the viewport and nothing else. The caret and any
-  // selection belong to the document, not to the view: dragging the map past
-  // them leaves them on their line. Revealing the caret here would also pull
-  // the viewport straight back to it, undoing the scroll.
-  function scrollMinimap(fraction) {
-    root._followingCursorScroll = false
-    const f = Math.max(0, Math.min(1, Number(fraction) || 0))
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    scrollAnimation.stop()
-    root._scrollTarget = f * maxY
-    view.contentY = f * maxY
-  }
-
-  // Everything a wheel event carries, in the editor's own travel units. A
-  // 120-unit angle detent is authoritative over any pixel axis beside it: a
-  // Wayland mouse can report both, and a device typed as a touchpad may still
-  // send detents. A real pixel stream follows its device instead — a touchpad
-  // keeps its resolution, and a coarse mouse with no angle detent is scaled
-  // up to a detent's worth so one notch is not a single line.
   function wheelDelta(event) {
     const angle = event.angleDelta
     const pixel = event.pixelDelta
@@ -3210,25 +2645,6 @@ QtObject {
   // The ticker passes no argument and reads its own frame clock. Tests may
   // pass a synthetic step: the offscreen harness runs no compositor frame
   // clock, so an observed tween has to advance by hand.
-  function _stepScroll(frameTime) {
-    const dt = frameTime === undefined ? scrollAnimation.frameTime : frameTime
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    const target = Math.max(0, Math.min(maxY, root._scrollTarget))
-    const next = Model.scrollStep(view.contentY, target, dt, 30, 1200)
-    if (Math.abs(target - next) < 0.5) {
-      view.contentY = target
-      root._scrollTarget = target
-      scrollAnimation.stop()
-      return
-    }
-    view.contentY = Math.max(0, Math.min(maxY, next))
-  }
-
-  // Enter copies the indentation of the text before the caret, which becomes
-  // the previous line once the break lands. A caret inside the indent keeps
-  // only the part that stays above. No indent returns false so the editor's
-  // own newline handles the line.
-  // Read only the whitespace run, never the rest of the line: a caret at the
   // end of a very long line must not copy that line just to find its indent.
   function _indentBefore(start, position) {
     let at = start
@@ -3278,195 +2694,31 @@ QtObject {
     editor.cursorPosition = Math.max(start, position - remove)
   }
 
-  // A reveal is a scroll like any other. A distant jump — PageDown, a
-  // go-to-line, a click far below — rides the wheel's tween; a line or two is
-  // ordinary typing and lands immediately so the caret never trails the edit.
-  function _stepCursorScroll() {
-    if (!root._followingCursorScroll || root._writingCursorScroll) return
-    const done = Math.abs(root._cursorDocY - root._cursorScrollEnd) < 0.1
-    const position = done ? root._scrollTarget
-      : root._cursorDocY * root._cursorScrollScale + root._cursorScrollOffset
-    root._writingCursorScroll = true
-    view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, position))
-    root._writingCursorScroll = false
-    if (done) root._followingCursorScroll = false
-  }
-
-  function _revealY(y, cursorY) {
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    const target = Math.max(0, Math.min(maxY, Number(y) || 0))
-    const travel = target - view.contentY
-    const cursorTravel = cursorY - root._cursorDocY
-    // At scrolloff, the caret glide drives the viewport as well. While both
-    // travel one row together the highlighted row stays fixed on screen.
-    if (root.vimCursorBlock && root.vimScrolloff > 0 && MotionPolicy.enabled
-        && root.chromeReady && root._cursorGlide && !root._typing
-        && Math.abs(travel) > 0.1 && Math.abs(travel) <= view.height / 2
-        && Math.abs(cursorTravel) > 0.1 && travel * cursorTravel > 0) {
-      scrollAnimation.stop()
-      root._scrollTarget = target
-      root._cursorScrollEnd = cursorY
-      root._cursorScrollScale = travel / cursorTravel
-      root._cursorScrollOffset = view.contentY - root._cursorDocY * root._cursorScrollScale
-      root._followingCursorScroll = true
-      return
-    }
-    root._followingCursorScroll = false
-    if (!MotionPolicy.enabled
-        || (root._useVirtualEditor && Math.abs(travel) > view.height)
-        || Math.abs(travel) <= root.editorLineHeight * 2) {
-      scrollAnimation.stop()
-      root._scrollTarget = target
-      view.contentY = target
-      return
-    }
-    root._scrollTarget = target
-    if (!scrollAnimation.running) scrollAnimation.start()
-  }
-
-  function _revealCursor() {
-    if (editor === null || editor === undefined || !editor.visible) return
-    const rect = editor.positionToRectangle(root.displayCursorPosition)
-    const top = editor.y + rect.y
-    const bottom = top + Math.max(1, rect.height)
-    // scrolloff is a cursor-motion margin, not a general scroll limit: the
-    // viewport reserves that many text rows around the caret whenever a
-    // motion reveals it. Zero restores the editor's ordinary 20px inset.
-    const margin = root.vimEnabled && root.vimScrolloff > 0
-      ? Math.min(root.vimScrolloff * root.editorLineHeight,
-        Math.max(0, (view.height - rect.height) / 2)) : 20
-    // scrolloff is vertical only. A large value must not turn the horizontal
-    // reveal into a page jump when a long unwrapped line is entered.
-    const horizontalPad = 20
-    if (top < view.contentY + margin) {
-      root._revealY(top - margin, rect.y)
-    } else if (bottom > view.contentY + view.height - margin) {
-      root._revealY(bottom + margin - view.height, rect.y)
-    } else if (root._followingCursorScroll && Math.abs(rect.y - root._cursorScrollEnd) > 0.1) {
-      root._followingCursorScroll = false
-    }
-    if (!root.wordWrap) {
-      const left = editor.x + rect.x
-      const right = left + Math.max(1, rect.width)
-      const maxX = Math.max(0, view.contentWidth - view.width)
-      if (left < view.contentX + horizontalPad) {
-        view.contentX = Math.min(maxX, Math.max(0, left - horizontalPad))
-      } else if (right > view.contentX + view.width - horizontalPad) {
-        view.contentX = Math.min(maxX,
-          Math.max(0, right + horizontalPad - view.width))
-      }
-    }
-  }
-
   function _revealActiveTab() {
     topBar.revealActiveTab()
   }
 
-  // The first logical line that can intersect the viewport. Every line is
-  // found by searching the line starts rather than dividing by the row
-  // height: a rounded row height drifts by a row every few thousand lines,
-  // and past that point the gutter would start painting below the viewport
-  // top instead of at it.
-  function _visibleFrom(starts) {
-    const visibleTop = view.contentY - editor.y
-    let low = 0
-    let high = starts.length - 1
-    while (low < high) {
-      const mid = (low + high + 1) >> 1
-      const y = editor.positionToRectangle(Model.lineOffset(starts, mid)).y
-      if (y <= visibleTop) low = mid
-      else high = mid - 1
-    }
-    return Math.max(0, low - 1)
-  }
-
-  function paintGutter(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (!root.showLineNumbers || root._lineStarts.length === 0) return
-
-    const starts = root._lineStarts
-    const first = root._visibleFrom(starts)
-    ctx.fillStyle = Ui.tint("foreground_1", 0.55)
-    ctx.font = root.fontSize + "px " + JSON.stringify(root.editorFont)
-    ctx.textAlign = "right"
-    ctx.textBaseline = "middle"
-    const right = canvas.width - 8
-    for (let i = first; i < starts.length; i++) {
-      const rect = editor.positionToRectangle(Model.lineOffset(starts, i))
-      const height = Math.max(1, rect.height)
-      const y = editor.y + rect.y - view.contentY
-      if (y > view.height) break
-      if (y + height >= 0) ctx.fillText(String(i + 1), right, y + height / 2)
-    }
-  }
-
-  // One change bar at a row's top edge: a solid bar for a line that exists,
-  // a triangle for the seam where removed lines used to be. Ease the slide
-  // so the bar crosses the clipped edge early and slows into place.
-  function _paintDiffBar(ctx, mark, y, height, progress) {
-    const remaining = 1 - progress
-    const offset = -8 * remaining * remaining * remaining
-    if (mark === "added" || mark === "modified") {
-      ctx.fillStyle = mark === "added" ? Ui.solid("green") : Ui.solid("yellow")
-      ctx.fillRect(1 + offset, y + 1, 3, Math.max(2, height - 2))
-      return
-    }
-    if (mark !== "deleted" && mark !== "deletedEnd") return
-    ctx.fillStyle = Ui.solid("red")
-    ctx.beginPath()
-    if (mark === "deleted") {
-      ctx.moveTo(1 + offset, y)
-      ctx.lineTo(7 + offset, y)
-      ctx.lineTo(1 + offset, y + 6)
-    } else {
-      ctx.moveTo(1 + offset, y + height)
-      ctx.lineTo(7 + offset, y + height)
-      ctx.lineTo(1 + offset, y + height - 6)
-    }
-    ctx.closePath()
-    ctx.fill()
-  }
-
-  function paintDiffBars(canvas) {
-    if (!canvas.available) return
-    const ctx = canvas.getContext("2d")
-    if (ctx === null) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (root._lineStarts.length === 0) return
-
-    const starts = root._lineStarts
-    const first = root._visibleFrom(starts)
-    const marks = root._diffMarks
-    const slides = root._diffSlides
-    const leaving = root._diffLeaving
-    for (let i = first; i < starts.length; i++) {
-      const rect = editor.positionToRectangle(Model.lineOffset(starts, i))
-      const height = Math.max(1, rect.height)
-      const y = editor.y + rect.y - view.contentY
-      if (y > view.height) break
-      if (y + height < 0) continue
-      const transition = root._largeDocument ? root._largeDiffSlides[i] : undefined
-      if (transition && transition.exit > 0) {
-        root._paintDiffBar(ctx, transition.leaving, y, height, transition.exit)
-      }
-      const ghost = leaving[i]
-      if (ghost !== undefined && ghost.slide > 0) {
-        root._paintDiffBar(ctx, ghost.mark, y, height, ghost.slide)
-      }
-      const mark = root._largeDocument
-        ? Model.diffRunMark(root._largeDiffRuns, i)
-        : i < marks.length ? marks[i] : ""
-      const slide = root._largeDocument ? (transition?.enter ?? 1) : (i < slides.length ? slides[i] : 1)
-      if (mark !== "" && slide > 0) {
-        root._paintDiffBar(ctx, mark, y, height, slide)
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- feedback
+  // Canvas decoration painting and viewport scrolling live in
+  // TextEditorCanvasPaint; geometry handlers and callers keep using the
+  // window as the single surface contract.
+  function _repaintScrolling() { return root._paintCtl._repaintScrolling() }
+  function _repaintDecorations() { return root._paintCtl._repaintDecorations() }
+  function paintRuledLines(canvas) { return root._paintCtl.paintRuledLines(canvas) }
+  function _rebuildTabDots() { return root._paintCtl._rebuildTabDots() }
+  function _syncTabDots() { return root._paintCtl._syncTabDots() }
+  function _scheduleTabDots() { return root._paintCtl._scheduleTabDots() }
+  function paintVimSearch(canvas) { return root._paintCtl.paintVimSearch(canvas) }
+  function paintMinimap(canvas) { return root._paintCtl.paintMinimap(canvas) }
+  function paintMinimapViewport(canvas) { return root._paintCtl.paintMinimapViewport(canvas) }
+  function scrollMinimap(fraction) { return root._paintCtl.scrollMinimap(fraction) }
+  function _stepScroll(frameTime) { return root._paintCtl._stepScroll(frameTime) }
+  function _stepCursorScroll() { return root._paintCtl._stepCursorScroll() }
+  function _revealY(y, cursorY) { return root._paintCtl._revealY(y, cursorY) }
+  function _revealCursor() { return root._paintCtl._revealCursor() }
+  function _visibleFrom(starts) { return root._paintCtl._visibleFrom(starts) }
+  function paintGutter(canvas) { return root._paintCtl.paintGutter(canvas) }
+  function _paintDiffBar(ctx, mark, y, height, progress) { return root._paintCtl._paintDiffBar(ctx, mark, y, height, progress) }
+  function paintDiffBars(canvas) { return root._paintCtl.paintDiffBars(canvas) }
 
   function notify(text) {
     root.toast = String(text)
@@ -3479,62 +2731,6 @@ QtObject {
     statusClock.restart()
   }
 
-  function _loadPreferences() {
-    let state = null
-    try { state = ShellState.section("textEditor") } catch (e) { state = null }
-    if (state === null || state === undefined) return
-    if (typeof state.lineNumbers === "boolean") root.showLineNumbers = state.lineNumbers
-    if (typeof state.statusBar === "boolean") root.showStatusBar = state.statusBar
-    if (typeof state.wordWrap === "boolean") root.wordWrap = state.wordWrap
-    if (typeof state.tabsAsSpaces === "boolean") root.tabsAsSpaces = state.tabsAsSpaces
-    if (typeof state.tabIndicators === "boolean") root.tabIndicators = state.tabIndicators
-    if (typeof state.autoIndent === "boolean") root.autoIndent = state.autoIndent
-    if (typeof state.ruledLines === "boolean") root.showRuledLines = state.ruledLines
-    if (typeof state.margin === "boolean") root.showMargin = state.margin
-    root.marginColumns = Math.max(60, Math.min(120,
-      Number(state.marginColumns) || 80))
-    if (typeof state.currentLine === "boolean") root.highlightCurrentLine = state.currentLine
-    if (typeof state.minimap === "boolean") root.showMinimap = state.minimap
-    root.minimapWidth = Math.max(48, Math.min(160,
-      Number(state.minimapWidth) || 72))
-    if (typeof state.vim === "boolean") root.vimEnabled = state.vim
-    if (typeof state.autoSave === "boolean") root.autoSave = state.autoSave
-    root.vimConfirmed = state.vimConfirmed === true
-    root.vimScrolloff = Math.max(0, Math.min(50,
-      Number(state.vimScrolloff) || 3))
-    root.undoLimit = Math.max(1, Math.min(500,
-      Number(state.undoLimit ?? state.vimUndoLimit) || 50))
-    root.fontSize = Model.clampFontSize(state.fontSize)
-    root.fontFamily = Model.resolveFontFamily(state.fontFamily, root.availableFonts)
-  }
-
-  function _persistPreferences() {
-    try {
-      ShellState.updateSection("textEditor", {
-        lineNumbers: root.showLineNumbers,
-        statusBar: root.showStatusBar,
-        wordWrap: root.wordWrap,
-        tabsAsSpaces: root.tabsAsSpaces,
-        tabIndicators: root.tabIndicators,
-        autoIndent: root.autoIndent,
-        ruledLines: root.showRuledLines,
-        margin: root.showMargin,
-        marginColumns: root.marginColumns,
-        currentLine: root.highlightCurrentLine,
-        minimap: root.showMinimap,
-        minimapWidth: root.minimapWidth,
-        vim: root.vimEnabled,
-        autoSave: root.autoSave,
-        vimConfirmed: root.vimConfirmed,
-        vimScrolloff: root.vimScrolloff,
-        undoLimit: root.undoLimit,
-        fontSize: root.fontSize,
-        fontFamily: root.fontFamily
-      })
-    } catch (e) { }
-  }
-
-  // ---------------------------------------------------------------- processes
 
   property VbFileView writer: VbFileView {
     id: writeView
@@ -3554,6 +2750,7 @@ QtObject {
 
   // The change bars advance on the frame clock, so one slide lasts diffSlideMs
   // whatever the display's refresh rate.
+  readonly property alias diffSlideAnimationItem: diffSlideAnimation
   property FrameAnimation diffSlide: FrameAnimation {
     id: diffSlideAnimation
 
@@ -3629,6 +2826,20 @@ QtObject {
     }
   }
 
+  // Geometry handles for the extracted painting/actions controllers. The
+  // visual tree keeps one owner per id; these are read-only views onto it.
+  property TextEditorCanvasPaint _paintCtl: TextEditorCanvasPaint {
+    host: root
+    surface: surfaceContent
+  }
+  property TextEditorViewSettings _viewActions: TextEditorViewSettings {
+    host: root
+    surface: surfaceContent
+    settingsPanel: settingsPanel
+    dialogs: dialogs
+    findBar: findBar
+  }
+
   property Item surfaceContent:
     Item {
       id: content
@@ -3636,6 +2847,20 @@ QtObject {
       parent: root.window?.contentItem ?? null
       anchors.fill: parent
       focus: true
+
+      readonly property Item viewItem: view
+      readonly property FontMetrics editorMetricsItem: editorMetrics
+      readonly property Item gutterCanvasItem: gutterCanvas
+      readonly property Item diffCanvasItem: diffCanvas
+      readonly property Item ruledCanvasItem: ruledCanvas
+      readonly property Item vimSearchOverlayItem: vimSearchOverlay
+      readonly property Item minimapCanvasItem: minimapCanvas
+      readonly property Item minimapViewportItem: minimapViewport
+      readonly property Timer tabDotClockItem: tabDotClock
+      readonly property Timer gutterSlideClockItem: gutterSlideClock
+      readonly property Timer editorLayoutClockItem: editorLayoutClock
+      readonly property FrameAnimation scrollAnimationItem: scrollAnimation
+      readonly property NumberAnimation horizontalScrollAnimationItem: horizontalScrollAnimation
 
       FontMetrics {
         id: editorMetrics
