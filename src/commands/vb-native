@@ -64,12 +64,11 @@ declare -A COMPONENT_SRC_DIR=()
 declare -A COMPONENT_ROOT=()
 declare -A COMPONENT_EXECUTABLES_OF=()
 
-# Single-source path homes from tools/path-constants.conf; defaults keep a
-# standalone copied vb-native working without it.
 declare -A VB_PATHS=([COMMANDS_LEGACY]=src/commands [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [UI_KIT]=src/ui-kit [COMMON_QML]=src/ui-kit/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
 _vb_path_conf="$_NATIVE_SCRIPT_DIR/../../tools/path-constants.conf"
-if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
-readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
+if [[ -f $_vb_path_conf ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
+DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); DAEMON_INSTALL=(shell/common/settings/catalog.jsonc default/themed default/hypr/animations)
+if [[ -d $_NATIVE_SCRIPT_DIR/../../${VB_PATHS[THEMES]} ]]; then DAEMON_ASSETS+=("${VB_PATHS[THEMES]}"); DAEMON_INSTALL+=(themes); fi; readonly -a DAEMON_ASSETS DAEMON_INSTALL
 
 _say() {
 	printf '%s\n' "$*"

@@ -17,7 +17,6 @@ maintainers = ["@shvedes"]
 "bucket/packaging" = "@shvedes"
 "bucket/data-defaults" = "@shvedes"
 "bucket/commands-legacy" = "@shvedes"
-"bucket/themes" = "@shvedes"
 "bucket/top-tests" = "@shvedes"
 "bucket/test-infrastructure" = "@shvedes"
 "bucket/root-files" = "@shvedes"

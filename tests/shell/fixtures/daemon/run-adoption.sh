@@ -22,7 +22,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 PROBE="$SCRIPT_DIR/AdoptionProbe.qml"
-FIXTURE_THEME="$REPO_ROOT/themes/onedark-ember"
+FIXTURE_THEME="$SCRIPT_DIR/themes/onedark-ember"
 HYPR_KEY="hypr.general.gaps_out"
 HYPR_VAL=12
 THEME_NAME="testtheme"

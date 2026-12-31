@@ -57,7 +57,6 @@ class ClassifyCase(unittest.TestCase):
         self.assertOwner("migrations/1798900000.sh", "bucket", "data-defaults")
         self.assertOwner("src/commands/vb-shell", "bucket", "commands-legacy")
         self.assertOwner("data/system/awk/vb-pkg-parse-systemd.awk", "bucket", "commands-legacy")
-        self.assertOwner("themes/nightfox/theme.info", "bucket", "themes")
         self.assertOwner(".github/workflows/test.yml", "bucket", "ci")
         self.assertOwner("ci/Dockerfile", "bucket", "ci")
         self.assertOwner("src/build/component.mk", "bucket", "repo-build")

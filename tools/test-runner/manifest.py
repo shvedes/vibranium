@@ -1370,7 +1370,6 @@ _BUCKET_CODEOWNERS = {
                       f"/{_P['DATA_SKEL']}/config/",
                       *[f"/{_P['DATA_SYSTEM']}/{s}" for s in ("uwsm/", "hooks/", "systemd/", "banner.txt")]],
     "commands-legacy": [f"/{_P['COMMANDS_LEGACY']}/", f"/{_P['DATA_SYSTEM']}/awk/"],
-    "themes": [f"/{_P['THEMES']}/"],
     "top-tests": ["/tests/integration/", "/tests/package/", "/tests/session/"],
     "test-infrastructure": [
         "/tools/", "/tests/shell/", "/tests/benchmarks/",
@@ -1384,7 +1383,7 @@ _BUCKET_CODEOWNERS = {
 # Last matching pattern wins in CODEOWNERS. Emit broader buckets first and
 # the specific test-infrastructure patterns after /tests/shell/.
 _BUCKET_ORDER = ["repo-build", "ci", "docs", "governance-docs", "data-defaults",
-                 "packaging", "commands-legacy", "themes", "top-tests",
+                 "packaging", "commands-legacy", "top-tests",
                  "test-infrastructure", "root-files"]
 
 

@@ -1558,6 +1558,7 @@ log_case "and so does hwb on the hue"        "210,74%,25%" "$(_read_out ghwb)"
 section "golden corpus - byte parity over all shipped templates"
 
 GOLDEN_DIR="$ROOT/tests/shell/fixtures/template-golden"
+PALETTE_DIR="$ROOT/tests/shell/fixtures/template-golden-palettes"
 if [[ ! -f "$GOLDEN_DIR/themes.txt" ]]; then
   log_case "golden corpus ships themes.txt" "1" "0"
 else
@@ -1577,12 +1578,10 @@ else
       value="${value#*[\"\']}"
       value="${value%%[\"\']*}"
       printf '%s\x01%s\n' "$key" "$value" >> "$golden_subs"
-    done < "$ROOT/themes/$theme/colors.list"
+    done < "$PALETTE_DIR/$theme/colors.list"
     light=false
-    if [[ -f "$ROOT/themes/$theme/theme.info" ]]; then
-      while IFS='=' read -r key value; do
-        [[ $key == LIGHT ]] && light="$value"
-      done < "$ROOT/themes/$theme/theme.info"
+    if [[ -f "$PALETTE_DIR/$theme/theme.info" ]]; then
+      while IFS='=' read -r key value; do [[ $key == LIGHT ]] && light="$value"; done < "$PALETTE_DIR/$theme/theme.info"
     fi
     printf 'is_light\x01%s\n' "$light" >> "$golden_subs"
     golden_first="$TMPDIR/golden-first-$theme"
