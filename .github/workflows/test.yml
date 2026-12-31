@@ -496,7 +496,7 @@ jobs:
               echo "cold-build trigger: git diff failed" >&2
               exit 1
             fi
-            if ! grep -Eq '(^|/)Makefile$|(^|/)GNUmakefile$|\.mk$|(^|/)CMakeLists\.txt$|^src/build/|^install/|^install\.sh$|^migrations/' <<< "$changed_files"; then
+            if ! grep -Eq '(^|/)Makefile$|(^|/)GNUmakefile$|\.mk$|(^|/)CMakeLists\.txt$|^src/build/|^data/system/install/|^install\.sh$|^migrations/' <<< "$changed_files"; then
               echo "result=not-required" >> "$GITHUB_OUTPUT"
               exit 0
             fi

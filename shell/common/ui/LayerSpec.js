@@ -25,7 +25,7 @@
 // it holds while closed. A view that may reach `exclusive` MUST gate the
 // grab on its own open state.
 // 6. An edit to this table reaches three files: the declaring view, the rule in
-// `default/hypr/window-rules.lua`, and two suites. A half-done edit fails a
+// `data/hypr/window-rules.lua`, and two suites. A half-done edit fails a
 // suite; that is the point.
 //
 // ## Fields

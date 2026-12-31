@@ -6,7 +6,7 @@ import Vibranium.Host 1.0
 import "../Vibranium/Common/Core/text/StringUtils.js" as SU
 import "../Vibranium/Common/Core/text/FileUri.js" as FileUri
 
-// Resolved XDG/Vibranium paths. Mirrors default/uwsm/env fallbacks so the
+// Resolved XDG/Vibranium paths. Mirrors data/system/uwsm/env fallbacks so the
 // shell works identically under uwsm and bare sessions.
 QtObject {
   id: root

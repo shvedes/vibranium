@@ -89,4 +89,4 @@ echo
 sleep 2
 
 # Run the installer
-exec bash "$INSTALL_DIR/install/install"
+exec bash "$INSTALL_DIR/data/system/install/install"

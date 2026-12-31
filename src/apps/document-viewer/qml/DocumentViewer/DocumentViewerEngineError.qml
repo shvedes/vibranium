@@ -8,7 +8,7 @@ import Vibranium.Common.Ui 1.0
 // what to install instead of leaving them with a dynamic-loader error.
 //
 // The title is a stable marker matched by the Hyprland window rule in
-// default/hypr/window-rules.lua so the notice floats at the size below
+// data/hypr/window-rules.lua so the notice floats at the size below
 // instead of opening as a tiling document window.
 QtObject {
   id: root

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Register TIFF with the shell's media player. Fresh installs get this from
-# install/first-run/11-mimetype.sh; installs predating that entry keep opening
+# data/system/install/first-run/11-mimetype.sh; installs predating that entry keep opening
 # TIFF through whatever default the desktop picked. Idempotent: xdg-mime
 # rewrites the same association on every run.
 

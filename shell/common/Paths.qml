@@ -5,7 +5,7 @@ import Quickshell
 import qs.common
 import Vibranium.Common.Core 1.0
 
-// Resolved XDG/Vibranium paths. Mirrors default/uwsm/env fallbacks so the
+// Resolved XDG/Vibranium paths. Mirrors data/system/uwsm/env fallbacks so the
 // shell works identically under uwsm and bare sessions. The env rules
 // mirror the C++ resolver in src/lib/paths (vb::paths) exactly: values
 // are trailing-slash trimmed, XDG_*_HOME and XDG_RUNTIME_DIR are accepted

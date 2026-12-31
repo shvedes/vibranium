@@ -54,7 +54,7 @@ mkdir -p "$WORK/config/vibranium/themes" "$WORK/config/hypr/hyprland.conf.d" \
   "$WORK/state" "$WORK/run/vibranium/pub" "$WORK/cache" "$WORK/data" "$WORK/home"
 printf '{}\n' > "$WORK/config/vibranium/settings.json"
 for f in look-and-feel.lua input.lua; do
-  cp "$REPO_ROOT/default/hypr/$f" "$WORK/config/hypr/hyprland.conf.d/$f"
+  cp "$REPO_ROOT/data/hypr/$f" "$WORK/config/hypr/hyprland.conf.d/$f"
 done
 cp -a "$FIXTURE_THEME" "$WORK/config/vibranium/themes/$THEME_NAME"
 

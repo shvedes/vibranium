@@ -36,7 +36,7 @@ done
 polkit_rule="$VIBRANIUM/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy"
 helpers::copy "$polkit_rule" "/usr/share/polkit-1/actions/"
 
-# udev and other filesystem-mirrored helpers under extras/usr.
+# udev and other filesystem-mirrored helpers under data/system/extras/usr.
 for tree in share lib; do
 	src_root="$VIBRANIUM/extras/usr/$tree"
 	[[ -d "$src_root" ]] || continue

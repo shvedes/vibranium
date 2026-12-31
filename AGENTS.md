@@ -32,7 +32,7 @@ Native components live under `src/apps/`, `src/services/`, `src/tools/` and
 `src/lib/`; `src/ARCHITECTURE.md` describes the native build and runtime
 contracts. The Quickshell/QML desktop lives in `shell/` and the reusable QML
 modules in `qml/Vibranium/`. Legacy user-facing commands are in `bin/`;
-settings/defaults in `default/` and `config/`; user documentation in `docs/`.
+repository data homes in `data/{hypr,templates,skel,system}`; user documentation in `docs/`.
 
 Each module owns a `module.toml` (identity, root, owner key, API, `uses`,
 source/test globs, build declaration and test targets). `governance.toml`

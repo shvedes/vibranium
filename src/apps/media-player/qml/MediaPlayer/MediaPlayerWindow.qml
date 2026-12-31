@@ -3480,7 +3480,7 @@ QtObject {
     color: Ui.solid("background_0")
 
     // A constant, NOT the opened file's name. The compositor's attention rules
-    // (`default/hypr/window-rules.lua`) match an unanchored, case-insensitive
+    // (`data/hypr/window-rules.lua`) match an unanchored, case-insensitive
     // `error|delete|quit|permission|alert|warning|attention|save` against a
     // window's title and answer `dim_around` - the whole monitor dims. A title
     // built from the path therefore dims the entire screen for a photo called

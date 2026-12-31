@@ -88,7 +88,7 @@ rm -f "$data_dir"/applications/rofi.desktop
 rm -f "$data_dir"/applications/rofi-theme-selector.desktop
 rm -f "$data_dir"/applications/power-*.desktop
 
-# Mirror install/post-install/00-configs.sh so migrated installs end up
+# Mirror data/system/install/post-install/00-configs.sh so migrated installs end up
 # identical to fresh ones.
 
 # Top-level entries install unconditionally.
@@ -128,7 +128,7 @@ if command -v update-desktop-database &> /dev/null; then
 fi
 
 # Point image mimetypes at the shell viewer the way fresh installs do
-# (install/first-run/11-mimetype.sh), instead of sed-editing mimeapps.list.
+# (data/system/install/first-run/11-mimetype.sh), instead of sed-editing mimeapps.list.
 if command -v xdg-mime &> /dev/null; then
 	for mime in image/jpeg image/png image/webp image/gif image/avif \
 		image/heif image/heic image/svg+xml \

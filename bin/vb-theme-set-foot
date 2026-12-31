@@ -2,7 +2,7 @@
 
 # Foot has no config-reload signal: SIGUSR1/SIGUSR2 only switch the
 # colors-dark/colors-light sections. New windows read the rendered state-theme
-# output through config/foot/foot.ini's include; running windows are recolored
+# output through data/skel/config/foot/foot.ini's include; running windows are recolored
 # with OSC sequences.
 
 source vb-lib-cli
@@ -110,7 +110,7 @@ _valid_hex() {
 # ramp <hex> <sign> <fraction> - one color shifted along the HSL lightness
 # axis, which is the math the template engine applies for pop= and dim=. The
 # palette names only background and foreground; every shade a terminal slot
-# needs is one step off the base at the same step default/themed asks for.
+# needs is one step off the base at the same step data/templates asks for.
 # The live path mirrors the template math but does not guarantee
 # byte-identical output.
 #
@@ -194,7 +194,7 @@ _ramp() {
   ' <<< "$hex")
 }
 
-# Slot mapping mirrors default/themed/alacritty.toml.tpl so foot and
+# Slot mapping mirrors data/templates/alacritty.toml.tpl so foot and
 # alacritty agree on every theme.
 fg="${C[foreground]:-}"
 bg="${C[background]:-}"

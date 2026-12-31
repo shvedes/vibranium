@@ -141,7 +141,7 @@ t_contains "the coordinator takes the writer lock" "acquireWriterLock" "$(<"$NAT
 t_contains "the service uses the writer lock file" ".writer.lock" "$(<"$NATIVE/src/service.cpp")"
 t_contains "the adaptor exports SetEq" "SetEq" "$(<"$NATIVE/src/coordinatoradaptor.h")"
 t_contains "the adaptor exports Attach and Detach" "Attach" "$(<"$NATIVE/src/coordinatoradaptor.h")"
-t_not_contains "the coordinator unit has no ExecCondition" "ExecCondition" "$(<"$VIBRANIUM_DIR/config/systemd/user/vibranium-audio.service")"
+t_not_contains "the coordinator unit has no ExecCondition" "ExecCondition" "$(<"$VIBRANIUM_DIR/data/system/systemd/user/vibranium-audio.service")"
 
 t_section "no external audio commands remain in the audio QML"
 for f in "$APP_DIR"/*.qml "$APP_DIR"/*.js "$AUDIO_SVC"/*.qml "$AUDIO_SVC"/*.js "$AUDIO_COMMON"/*.qml "$AUDIO_COMMON"/*.js; do

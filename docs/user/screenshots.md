@@ -12,7 +12,7 @@ Window selection lightly dims the screen and dims every other window harder stil
 
 `vb-shell screenshots capture screen` and `vb-shell screenshots capture region` skip that overlay and capture immediately, with whatever is on screen left standing. Neither takes an exclusive surface claim, so an open menu is in the picture - which is the point when you are documenting a menu or an error. The region selector holds its dimming until the frame lands, so it cannot paint itself into the shot, and its exclusive keyboard focus cannot disturb the menu you are photographing.
 
-To put a direct capture on `super+shift+s` itself, unbind the stock picker bind first (`hl.unbind(mainMod .. " + SHIFT + S")`); otherwise both bindings fire, the picker takes the flow, and the direct capture is refused. `Print` still opens the picker. The commented example in `config/hypr/hyprland.conf.d/binds.lua` shows this.
+To put a direct capture on `super+shift+s` itself, unbind the stock picker bind first (`hl.unbind(mainMod .. " + SHIFT + S")`); otherwise both bindings fire, the picker takes the flow, and the direct capture is refused. `Print` still opens the picker. The commented example in `data/skel/config/hypr/hyprland.conf.d/binds.lua` shows this.
 
 `vb-shell screenshots capture window` skips the three-mode picker and opens the window selector directly; it exits 1 when there is no selectable window. Add `current` (`vb-shell screenshots capture window current`) to skip the selector as well and capture the focused window, including a fullscreen one. The focused-window query is asynchronous, so a missing window produces a notification rather than an immediate exit code.
 

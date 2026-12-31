@@ -10,7 +10,7 @@ SELF="${SELF/.sh/}"
 # TryExec and hides it, but the applications directory should not carry the
 # dead copy either: reconcile each entry, removing it when the backing
 # executable is missing and installing it when present. Fresh installs are
-# gated in install/post-install/00-configs.sh; this covers installs that
+# gated in data/system/install/post-install/00-configs.sh; this covers installs that
 # already copied them, and backfills entries for tools the user installed
 # afterwards. Idempotent: safe to re-run.
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"

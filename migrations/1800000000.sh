@@ -3,8 +3,8 @@
 #
 # Switch document MIME defaults to the native Document Viewer and remove the
 # Zathura packages it replaces. Fresh installs get the same associations from
-# install/first-run/11-mimetype.sh and no longer install Zathura because
-# install/vb-base.pkgs dropped it.
+# data/system/install/first-run/11-mimetype.sh and no longer install Zathura because
+# data/system/install/vb-base.pkgs dropped it.
 #
 # Idempotent: safe to re-run after the migrate runner retries a failed script.
 
@@ -63,7 +63,7 @@ prime_sudo() {
 }
 
 # Document formats declared by org.vibranium.DocumentViewer.desktop. Image
-# formats stay with Media Player, matching install/first-run/11-mimetype.sh;
+# formats stay with Media Player, matching data/system/install/first-run/11-mimetype.sh;
 # Document Viewer remains available for them through its desktop entry.
 document_mimes=(
 	application/pdf

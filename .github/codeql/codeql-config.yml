@@ -3,7 +3,7 @@ name: "Vibranium CodeQL config"
 # Analyze only code this project actually ships or runs. The Go and Rust
 # languages are intentionally absent from the workflow matrix: the only
 # .go/.rs files in the repository are editor templates under
-# config/nvim/lua/templates, which are not part of Vibranium.
+# data/skel/config/nvim/lua/templates, which are not part of Vibranium.
 paths:
   - .github/workflows
   - bin

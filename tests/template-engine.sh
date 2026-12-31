@@ -1552,7 +1552,7 @@ log_case "and the hsl format agrees"          "210,2,75"   "$(_read_out ghsl)"
 log_case "and so does hwb on the hue"        "210,74%,25%" "$(_read_out ghwb)"
 
 # =============================================================================
-# 41. Golden corpus - every default/themed/*.tpl for three shipped themes
+# 41. Golden corpus - every data/templates/*.tpl for three shipped themes
 # =============================================================================
 
 section "golden corpus - byte parity over all shipped templates"
@@ -1588,7 +1588,7 @@ else
     golden_first="$TMPDIR/golden-first-$theme"
     golden_second="$TMPDIR/golden-second-$theme"
     mkdir -p "$golden_first" "$golden_second"
-    for tpl in "$ROOT"/default/themed/*.tpl; do
+    for tpl in "$ROOT"/data/templates/*.tpl; do
       base="${tpl##*/}"
       base="${base%.tpl}"
       printf '%s\x01%s\n' "$tpl" "$golden_first/$base" >> "$golden_outmap"
