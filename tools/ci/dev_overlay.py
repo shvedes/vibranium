@@ -197,11 +197,16 @@ def _checkout_env(checkout: Path, state: Path) -> dict[str, str]:
     }
 
 
-def _dropin_content(component: str, unit: str, checkout: Path, exec_line: str, state: Path) -> str:
+def _dropin_content(component: str, unit: str, checkout: Path, exec_line: str,
+                    state: Path, live_state: Path) -> str:
     runner = checkout / "tools/ci/run"
+    # ExecStopPost inherits the service Environment below, where VIBRANIUM_STATE
+    # points at the copied settings directory. Strikes and recovery state live
+    # with the real overlay state, so the command restores that path explicitly.
+    live_state_q = str(live_state).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     strike_cmd = (
         f'bash -c \'[[ "${{SERVICE_RESULT:-}}" == success && "${{EXIT_STATUS:-0}}" == 0 ]] '
-        f'&& exit 0; exec bash {shlex.quote(str(runner))} overlay strike '
+        f'&& exit 0; export VIBRANIUM_STATE="{live_state_q}"; exec bash {shlex.quote(str(runner))} overlay strike '
         f'{shlex.quote(component)} --unit {shlex.quote(unit)}\''
     )
     lines = [
@@ -316,7 +321,8 @@ def overlay_on(component: str, checkout: Path, live_data: bool, restart: bool = 
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
             tmp.write_text(
-                _dropin_content(component, unit, checkout, exec_line, target_settings),
+                _dropin_content(component, unit, checkout, exec_line,
+                                target_settings, live_state_dir()),
                 encoding="utf-8",
             )
             os.replace(tmp, path)

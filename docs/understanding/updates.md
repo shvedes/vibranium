@@ -43,9 +43,11 @@ locally from the selected source and installs only Vibranium packages:
 `vb-pkg-install` and `vb-pkg-update` stay available for the menu actions and
 use full `pacman -Syu --needed` (or `yay -Syu`) transactions in package mode
 so installing or updating selected packages never performs a partial
-upgrade; **Update system** runs that full-system action through
+upgrade; package-mode installs also tell the user that the whole system is
+being upgraded. **Update system** runs that full-system action through
 `vb-pkg-update` (`vb-update-system` is a compatibility alias), while
-**Update Vibranium** uses only the single transaction above.
+**Update Vibranium** uses only the single transaction above. In checkout
+mode those tools keep their original `pacman -S`/`-Su` and `yay` transactions.
 
 ### Compatibility
 

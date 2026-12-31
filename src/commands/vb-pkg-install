@@ -404,50 +404,30 @@ _install_packages() {
 # items; a signal can interrupt the shared frame-file lifecycle.
 _embed_install() {
 	log Info "Embedded install of ${#FILTERED[@]} package(s)"
-	local total=${#FILTERED[@]}
-	local current=0
-	local pkg
-	local spinner_pid
-	local frame_file
+	local total=${#FILTERED[@]} current=0 pkg spinner_pid frame_file tx="-S"
+	local -a runner=(sudo pacman --noconfirm)
+	if [[ "$AUR_MODE" == true ]]; then
+		runner=(yay --noconfirm)
+	fi
+	if [[ "$FORCE_INST" != true ]]; then
+		runner+=(--needed)
+	fi
+	$PACKAGE_MODE && tx="-Syu"
 	frame_file=$(mktemp)
 	echo 0 > "$frame_file"
 
-	if [[ "$AUR_MODE" == true ]]; then
-		local yay_opts="--needed"
-		if [[ "$FORCE_INST" == true ]]; then
-			yay_opts=""
-		fi
-
-		for pkg in "${FILTERED[@]}"; do
-			((current++))
-
-			_spinner "$pkg" "$current" "$total" "" "$frame_file" &
-			spinner_pid=$!
-
-			yay --noconfirm $yay_opts -Syu "$pkg" &> /dev/null
-
-			kill "$spinner_pid" 2> /dev/null
-			wait "$spinner_pid" 2> /dev/null
-		done
-	else
-		local pacman_opts="--needed"
-		if [[ "$FORCE_INST" == true ]]; then
-			pacman_opts=""
-		fi
-
-		for pkg in "${FILTERED[@]}"; do
-			((current++))
-
-			_spinner "$pkg" "$current" "$total" "" "$frame_file" &
-			spinner_pid=$!
-
-			sudo pacman --noconfirm $pacman_opts -Syu "$pkg" &> /dev/null
-
-			kill "$spinner_pid" 2> /dev/null
-			wait "$spinner_pid" 2> /dev/null
-		done
+	if $PACKAGE_MODE; then
+		vb::print "$Y" "Package mode: installing with a full system upgrade (-Syu); restart if the kernel or system components change."
 	fi
 
+	for pkg in "${FILTERED[@]}"; do
+		((current++))
+		_spinner "$pkg" "$current" "$total" "" "$frame_file" &
+		spinner_pid=$!
+		"${runner[@]}" "$tx" "$pkg" &> /dev/null
+		kill "$spinner_pid" 2> /dev/null
+		wait "$spinner_pid" 2> /dev/null
+	done
 	rm -f "$frame_file"
 
 	if ((total == 1)); then
