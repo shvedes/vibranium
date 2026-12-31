@@ -1,0 +1,41 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/io"
+kind = "qml-module"
+summary = "qml-common/Io module"
+owner = "default"
+api = [
+  "src/ui-kit/Vibranium/Common/Io/qmldir",
+]
+uses = [
+  "lib/host",
+  "qml-common/context",
+  "qml-common/core",
+]
+root = "src/ui-kit/Vibranium/Common/Io"
+source = [
+  "src/ui-kit/Vibranium/Common/Io/AppIcons.qml",
+  "src/ui-kit/Vibranium/Common/Io/Chooser.qml",
+  "src/ui-kit/Vibranium/Common/Io/Compat.qml",
+  "src/ui-kit/Vibranium/Common/Io/FilePickerBackend.qml",
+  "src/ui-kit/Vibranium/Common/Io/FilePickerModel.js",
+  "src/ui-kit/Vibranium/Common/Io/GtkBookmarkStore.qml",
+  "src/ui-kit/Vibranium/Common/Io/NativeBackend.qml",
+  "src/ui-kit/Vibranium/Common/Io/module.toml",
+  "src/ui-kit/Vibranium/Common/Io/qmldir",
+]
+tests = [
+  "src/ui-kit/Vibranium/Common/Io/tests/unit/file-picker-model.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/io/unit/file-picker-model"
+file = "src/ui-kit/Vibranium/Common/Io/tests/unit/file-picker-model.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

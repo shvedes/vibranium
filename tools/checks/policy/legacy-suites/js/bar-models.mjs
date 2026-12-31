@@ -8,7 +8,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 // shell/features/bar/modules/Volume/Model.js stream classification
 // shell/features/bar/modules/Workspaces/Model.js number-strip geometry
 // shell/features/bar/modules/ColorPicker/PreviewPlacement.js floating readout
-// qml/Vibranium/Common/Ui/NowPlaying.js the media helpers
+// src/ui-kit/Vibranium/Common/Ui/NowPlaying.js the media helpers
 //
 // Every one of these sits on a binding that re-evaluates per keystroke or per
 // frame, so each function is checked against the contract in its own header
@@ -44,7 +44,7 @@ const AU = loadLib(path.join(BAR, 'modules', 'SystemUpdates', 'Model.js'))
 const VO = loadLib(path.join(BAR, 'modules', 'Volume', 'Model.js'))
 const WSM = loadLib(path.join(BAR, 'modules', 'Workspaces', 'Model.js'))
 const PP = loadLib(path.join(BAR, 'modules', 'ColorPicker', 'PreviewPlacement.js'))
-const CN = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/NowPlaying.js'))
+const CN = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Ui/NowPlaying.js'))
 const BG = loadLib(path.join(BAR, 'BackendGrace.js'))
 
 // --- a fresh library instance per group ---------------------------------
@@ -83,7 +83,7 @@ function freshLib(file) {
   }
   return out
 }
-const freshNp = () => freshLib(path.join(SHELL, '../qml/Vibranium/Common/Ui/NowPlaying.js'))
+const freshNp = () => freshLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Ui/NowPlaying.js'))
 
 const ZONES = ['left', 'center', 'right']
 // Registry facts Bar.qml injects into normalizeLayout/renderLayout.

@@ -2,7 +2,7 @@
 """Policy check architecture/common-tiers: each Vibranium.Common module compiles alone.
 
 Relational invariants replacing the legacy exact move inventory (FORWARDERS):
-* no symlink forwarder from a shell path into qml/Vibranium/Common remains;
+* no symlink forwarder from a shell path into src/ui-kit/Vibranium/Common remains;
 * no bridge symlink (shell/features/Core, shell/Core, ...) remains;
 * each tier declares its module uri, vb-version 1.0, Compat 1.0/0, and every
   qmldir entry names a real file;
@@ -172,10 +172,10 @@ def _probe_body(module: str, js_names: list[str]) -> str:
 
 def check(root: Path) -> Report:
     rep = Report(CHECK, "each Vibranium.Common module compiles alone in a plain Qt host")
-    common = root / "qml" / "Vibranium" / "Common"
+    common = root / "src" / "ui-kit" / "Vibranium" / "Common"
 
     rep.add("common-tree-exists", [] if common.is_dir()
-            else ["qml/Vibranium/Common\tmissing Common tree"])
+            else ["src/ui-kit/Vibranium/Common\tmissing Common tree"])
     parsed = {}
     for module in MODULES:
         mdir = common / module
@@ -186,7 +186,7 @@ def check(root: Path) -> Report:
             continue
         mod_line, vb_version, entries = parse_qmldir(mdir)
         parsed[module] = entries
-        tag = f"qml/Vibranium/Common/{module}/qmldir"
+        tag = f"src/ui-kit/Vibranium/Common/{module}/qmldir"
         rep.add(f"{module}-module-uri", [] if mod_line == f"Vibranium.Common.{module}"
                 else [f"{tag}\tdeclares {mod_line!r}"])
         rep.add(f"{module}-vb-version", [] if vb_version == "1.0"
@@ -195,7 +195,7 @@ def check(root: Path) -> Report:
         rep.add(f"{module}-compat", [] if compat.is_file()
                 and "property int major: 1" in compat.read_text(encoding="utf-8", errors="replace")
                 and "property int minor: 0" in compat.read_text(encoding="utf-8", errors="replace")
-                else [f"qml/Vibranium/Common/{module}/Compat.qml\tmissing 1.0 compat"])
+                else [f"src/ui-kit/Vibranium/Common/{module}/Compat.qml\tmissing 1.0 compat"])
         rep.add(f"{module}-qmldir-entries-exist", [
             f"{tag}\t{name} -> {rel} is missing"
             for _k, name, _v, rel in entries if not (mdir / rel).is_file()
@@ -274,7 +274,7 @@ def check(root: Path) -> Report:
     try:
         env = dict(os.environ)
         env["QT_QPA_PLATFORM"] = "offscreen"
-        env["QML_IMPORT_PATH"] = str(root / "qml")
+        env["QML_IMPORT_PATH"] = str(root / "src" / "ui-kit")
         for module in MODULES:
             mdir = common / module
             if not mdir.is_dir() or module not in parsed:
@@ -289,16 +289,16 @@ def check(root: Path) -> Report:
             fails = [ln for ln in proc.stdout.splitlines()
                      if ln.startswith("FAIL!") or "Uncaught" in ln]
             rep.add(f"{module}-engine-load", [
-                f"qml/Vibranium/Common/{module}\t{line}" for line in fails
+                f"src/ui-kit/Vibranium/Common/{module}\t{line}" for line in fails
             ] + ([] if "0 failed" in proc.stdout
-                 else [f"qml/Vibranium/Common/{module}\tqmltestrunner did not report 0 failed"]))
+                 else [f"src/ui-kit/Vibranium/Common/{module}\tqmltestrunner did not report 0 failed"]))
             lint_targets = [str(probe_path)] + [str(p) for p in module_files(mdir)]
-            lproc = subprocess.run([lint, "-I", str(root / "qml")] + lint_targets,
+            lproc = subprocess.run([lint, "-I", str(root / "src" / "ui-kit")] + lint_targets,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, errors="replace", env=env, timeout=120)
             errors = [ln for ln in lproc.stdout.splitlines() if "Error:" in ln]
             rep.add(f"{module}-qmllint", [
-                f"qml/Vibranium/Common/{module}\t{line}" for line in errors[:5]
+                f"src/ui-kit/Vibranium/Common/{module}\t{line}" for line in errors[:5]
             ])
             rep.note(f"{module}: {len(js_names)} JS namespaces exercised")
     finally:

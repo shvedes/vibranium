@@ -3891,3 +3891,107 @@ to = ["src/commands/vb-webapp-install"]
 owner = "test-infrastructure"
 reason = "M16 commands relocation; size baseline lineage preserved"
 moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
+to = ["src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"
+to = ["src/ui-kit/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"
+to = ["src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Menu/MenuLib.js"
+to = ["src/ui-kit/Vibranium/Common/Menu/MenuLib.js"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Menu/MenuPage.js"
+to = ["src/ui-kit/Vibranium/Common/Menu/MenuPage.js"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Music/PlaybackBar.qml"
+to = ["src/ui-kit/Vibranium/Common/Music/PlaybackBar.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Music/TrackRow.qml"
+to = ["src/ui-kit/Vibranium/Common/Music/TrackRow.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/ContextMenu.qml"
+to = ["src/ui-kit/Vibranium/Common/Ui/ContextMenu.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/Dropdown.qml"
+to = ["src/ui-kit/Vibranium/Common/Ui/Dropdown.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/InputField.qml"
+to = ["src/ui-kit/Vibranium/Common/Ui/InputField.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/List.qml"
+to = ["src/ui-kit/Vibranium/Common/Ui/List.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/LyricsPane.qml"
+to = ["src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"
+
+[[moved]]
+kind = "file"
+from = "qml/Vibranium/Common/Ui/tests/component/list-test.sh"
+to = ["src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh"]
+owner = "default"
+reason = "M16 ui-kit relocation: shared QML modules moved to src/ui-kit with URIs preserved"
+moved_at = "2026-12-31"

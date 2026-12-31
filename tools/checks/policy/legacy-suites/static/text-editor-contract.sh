@@ -541,7 +541,7 @@ t_file "Go to line icon exists" "$ICONS/player/arrow-right-to-line.svg"
 if [[ -x $QMLLINT_BIN ]]; then
   TE_LINT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vb-te-lint.XXXXXX")"
   trap_add "rm -rf '$TE_LINT_DIR'"
-  ln -s "$VIBRANIUM_DIR/qml/Vibranium" "$TE_LINT_DIR/Vibranium"
+  ln -s "$VIBRANIUM_DIR/src/ui-kit/Vibranium" "$TE_LINT_DIR/Vibranium"
   TE_LINT_OUT="$TE_LINT_DIR/qmllint.txt"
   TE_LINT_RC=0
   "$QMLLINT_BIN" -I "$TE_LINT_DIR" \

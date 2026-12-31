@@ -156,7 +156,7 @@ FM1_MOC_APP := $(OBJ_DIR)/fmapp/filemanagerservice.moc
 APP_DEPS := $(APP_OBJECTS:.o=.d) $(BRIDGE_MOC_OBJ:.o=.d) $(BACKEND_MOC_OBJ:.o=.d)
 
 STAGE_QML := $(BUILD_DIR)/qml
-COMMON_QML := $(NATIVE_ROOT)/../qml/Vibranium/Common
+COMMON_QML := $(NATIVE_ROOT)/../src/ui-kit/Vibranium/Common
 
 .PHONY: stage-qml
 all: $(TARGET) stage-qml

@@ -151,7 +151,7 @@ qt_policy(SET QTP0001 NEW)
 qt_add_qml_module(vb-app-text-editor
     URI TextEditor
     VERSION 1.0
-    IMPORT_PATH "${REPO_ROOT}/qml"
+    IMPORT_PATH "${REPO_ROOT}/src/ui-kit"
     QML_FILES ${TE_QML_FILES})
 
 add_executable(te-unit tests/unit_main.cpp ${TE_UNIT_SOURCES})
@@ -183,7 +183,7 @@ add_custom_target(stage-qml ALL
         "${CMAKE_CURRENT_SOURCE_DIR}/qml/TextEditor"
         "${CMAKE_BINARY_DIR}/qml/TextEditor"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${REPO_ROOT}/qml/Vibranium/Common"
+        "${REPO_ROOT}/src/ui-kit/Vibranium/Common"
         "${CMAKE_BINARY_DIR}/qml/Vibranium/Common"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf
         "${CMAKE_BINARY_DIR}/share/vibranium/icons"

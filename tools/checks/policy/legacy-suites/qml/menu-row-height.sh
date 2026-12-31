@@ -197,11 +197,11 @@ t_section "one rule, in one file, called by both halves"
 
 MENU_DIR="$SHELL_DIR/features/menu"
 GEO_SRC="$(<"$MENU_DIR/RowGeometry.qml")"
-RULE_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/RowRule.js")"
+RULE_SRC="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Menu/RowRule.js")"
 ENTRY_SRC="$(<"$MENU_DIR/Entry.qml")"
 MENU_SRC="$(<"$MENU_DIR/MenuPanel.qml")"
 SERVICE_SRC="$(<"$MENU_DIR/Menu.qml")"
-MENU_LIB_SRC="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/MenuLib.js")"
+MENU_LIB_SRC="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Menu/MenuLib.js")"
 PANEL_WIDTH_SRC="$(<"$MENU_DIR/MenuWidth.qml")"
 
 t_contains "the arithmetic turns a kind into a column height" "function colH(kind, g)" "$RULE_SRC"
@@ -284,11 +284,11 @@ t_not_contains "nor does the panel" "RowGeometry {" "$MENU_SRC"
 # group-row delegate. A sixth would be a copy that drifts; a second definition
 # would be a rule that can disagree with itself.
 t_eq "the row kind is decided in exactly one module file" "1" \
-  "$(grep -l "function restKind" "$VIBRANIUM_DIR/qml/Vibranium/Common/Menu"/*.js | grep -v 'MenuLib.js' | wc -l | tr -d ' ')"
+  "$(grep -l "function restKind" "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Menu"/*.js | grep -v 'MenuLib.js' | wc -l | tr -d ' ')"
 t_contains "and MenuLib publishes it as a one-line delegate" \
   "function restKind(item, providerSub) { return Row.restKind(item, providerSub) }" "$MENU_LIB_SRC"
 t_eq "and the facade plus the three readers name it in five files" "5" \
-  "$(grep -Rl "restKind" "$MENU_DIR" "$VIBRANIUM_DIR/qml/Vibranium/Common/Menu" --include='*.js' --include='*.qml' | wc -l | tr -d ' ')"
+  "$(grep -Rl "restKind" "$MENU_DIR" "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Menu" --include='*.js' --include='*.qml' | wc -l | tr -d ' ')"
 t_contains "the delegate classifies from the copy it renders" \
   "MenuLib.restKind(itm, row.subText)" "$ENTRY_SRC"
 t_contains "and the panel from the projection it installed" \

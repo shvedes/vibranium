@@ -8,7 +8,7 @@ paths:
   - .github/workflows
   - src/commands
   - ci
-  - qml
+  - src/ui-kit
   - shell
   - src
   - tools

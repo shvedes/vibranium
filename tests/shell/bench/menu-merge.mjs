@@ -36,7 +36,7 @@ const ITER = Number(ARGS.find((a) => /^\d+$/.test(a)) || 40)
 const PROFILE = ARGS.includes('--profile')
 
 const SL = loadLib(path.join(ROOT, 'shell/common/settings/SettingsLib.js'))
-const MenuLib = loadLib(path.join(ROOT, 'qml/Vibranium/Common/Menu/MenuLib.js'))
+const MenuLib = loadLib(path.join(ROOT, 'src/ui-kit/Vibranium/Common/Menu/MenuLib.js'))
 
 const catalogText = fs.readFileSync(path.join(ROOT, 'shell/common/settings/catalog.jsonc'), 'utf8')
 const cat = SL.parseUnifiedCatalog(catalogText)

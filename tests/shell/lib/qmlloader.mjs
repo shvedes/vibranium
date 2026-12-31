@@ -70,7 +70,7 @@ export function loadModuleNamespace(spec) {
   if (parts[0] !== 'Vibranium' || parts[1] !== 'Common' || parts.length !== 3) {
     throw new Error(`unsupported module import: ${spec}`)
   }
-  const dir = path.join(REPO_ROOT, 'qml', ...parts)
+  const dir = path.join(REPO_ROOT, 'src', 'ui-kit', ...parts)
   const qmldir = fs.readFileSync(path.join(dir, 'qmldir'), 'utf8')
   const out = {}
   for (const line of qmldir.split(/\r?\n/)) {
@@ -116,7 +116,7 @@ export function loadLib(file) {
       const marker = `${path.sep}qml${path.sep}Vibranium${path.sep}Common${path.sep}`
       const at = resolved.indexOf(marker)
       if (at >= 0) {
-        const alt = path.join(REPO_ROOT, 'qml', 'Vibranium', 'Common',
+        const alt = path.join(REPO_ROOT, 'src', 'ui-kit', 'Vibranium', 'Common',
           resolved.slice(at + marker.length))
         if (fs.existsSync(alt)) resolved = alt
       }

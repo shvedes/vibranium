@@ -24,8 +24,8 @@ OWN_PIDS=()
 trap_add 'for p in "${OWN_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done; rm -rf "$TMP"'
 
 mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
-  "$REPO/src/build" "$REPO/qml/Vibranium/Common/Core" \
-  "$REPO/qml/Vibranium/Host" "$REPO/src/commands" \
+  "$REPO/src/build" "$REPO/src/ui-kit/Vibranium/Common/Core" \
+  "$REPO/src/ui-kit/Vibranium/Host" "$REPO/src/commands" \
   "$REPO/shell" "$FAKE_HOME" "$FAKE_RUNTIME"
 printf 'import QtQuick\nItem {}\n' > "$REPO/shell/shell.qml"
 cp "$VIBRANIUM_DIR/src/build/component.mk" "$REPO/src/build/component.mk"
@@ -89,18 +89,18 @@ printf '[D-BUS Service]\nName=org.vibranium.FakeApp\nExec=%s/.local/bin/vibraniu
 printf '[Unit]\nDescription=Fake old\n[Service]\nType=dbus\nBusName=org.vibranium.FakeApp\nExecStart=%%h/.local/bin/vibranium/vb-fakeapp-app\n' \
   > "$FAKE_HOME/.config/systemd/user/app-org.vibranium.FakeApp.service"
 printf 'user file\n' > "$FAKE_HOME/.local/share/dbus-1/services/org.example.Mine.service"
-cat > "$REPO/qml/Vibranium/Common/Core/qmldir" <<'EOF'
+cat > "$REPO/src/ui-kit/Vibranium/Common/Core/qmldir" <<'EOF'
 module Vibranium.Common.Core
 # vb-version 1.0
 EOF
-cat > "$REPO/qml/Vibranium/Host/qmldir" <<'EOF'
+cat > "$REPO/src/ui-kit/Vibranium/Host/qmldir" <<'EOF'
 module Vibranium.Host
 plugin vb-host-qml
 classname vb::host::VbHostPlugin
 EOF
-printf 'plugin\n' > "$REPO/qml/Vibranium/Host/libvb-host-qml.so"
+printf 'plugin\n' > "$REPO/src/ui-kit/Vibranium/Host/libvb-host-qml.so"
 printf 'pragma Singleton\nimport QtQml\nQtObject { readonly property int major: 1; readonly property int minor: 0 }\n' \
-  > "$REPO/qml/Vibranium/Common/Core/Compat.qml"
+  > "$REPO/src/ui-kit/Vibranium/Common/Core/Compat.qml"
 
 git -C "$REPO" init -q
 git -C "$REPO" config user.email test@example.com

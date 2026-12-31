@@ -16,7 +16,7 @@ the shipped set is stylistically coherent. The recoloring contract lives in
 `shell/common/theme/IconsUnitHooks.qml`.
 
 Every icon is rendered by a shared primitive
-(`qml/Vibranium/Common/Ui/Icon.qml`) instead of per-widget
+(`src/ui-kit/Vibranium/Common/Ui/Icon.qml`) instead of per-widget
 `Image`/`IconImage` literals. Call sites pass `name` + `colorKey`
 and either rely on the bar tokens (when drop-in slot chrome is wanted) or pass
 an explicit `size` (menus, islands, panels).

@@ -5,7 +5,7 @@ import { suite, section, eq, finish, SHELL_DIR } from '../../../../../tests/shel
 
 const Places = loadLib(path.join(SHELL_DIR,
   '../src/tools/file-picker-portal/qml/PickerPlacesLogic.js'))
-const Drives = loadLib(path.join(SHELL_DIR, '../qml/Vibranium/Common/Ui/NetworkDrives.js'))
+const Drives = loadLib(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Ui/NetworkDrives.js'))
 const portable = row => Drives.portableRow(row)
 
 suite('picker-places-logic', 'portal picker places, portable devices and network rows')

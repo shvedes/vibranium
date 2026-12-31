@@ -119,8 +119,9 @@ _qp_ensure_cfg() {
     ln -s "$entry" "$cfg/$(basename "$entry")"
   done
   # Shared modules live outside shell/ now; mirror them too so probes
-  # can read their sources cfg-relatively (read("qml/Vibranium/...")).
-  [[ -e "$cfg/qml" ]] || ln -s "$VIBRANIUM_DIR/qml" "$cfg/qml"
+  # can read their sources cfg-relatively (read("src/ui-kit/Vibranium/...")).
+  mkdir -p "$cfg/src"
+  [[ -e "$cfg/src/ui-kit" ]] || ln -s "$VIBRANIUM_DIR/src/ui-kit" "$cfg/src/ui-kit"
   _QP_CFG="$cfg"
   (( ${BASH_SUBSHELL:-0} == 0 )) && _qp_register_cleanup
   return 0
@@ -393,7 +394,7 @@ QML_EOF
 
   # setsid so the whole process group can be killed: qs spawns a render
   # thread and children that outlive a plain kill of the parent.
-  setsid env QT_QPA_PLATFORM="$platform" QML_IMPORT_PATH="$VIBRANIUM_DIR/qml" \
+  setsid env QT_QPA_PLATFORM="$platform" QML_IMPORT_PATH="$VIBRANIUM_DIR/src/ui-kit" \
     qs --no-color -p "$cfg/__probe.qml" >"$_QP_OUT" 2>&1 &
   local pid=$!
   _QP_PID="$pid"

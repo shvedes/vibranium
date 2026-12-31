@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/Vibranium/Host"
 cp -a "$VB_REPO_ROOT/src/apps/document-viewer/qml/DocumentViewer" "$STAGE/DocumentViewer"
-cp -a "$VB_REPO_ROOT/qml/Vibranium/Common" "$STAGE/Vibranium/Common"
+cp -a "$VB_REPO_ROOT/src/ui-kit/Vibranium/Common" "$STAGE/Vibranium/Common"
 
 cat > "$STAGE/Vibranium/Host/qmldir" <<'EOF'
 module Vibranium.Host

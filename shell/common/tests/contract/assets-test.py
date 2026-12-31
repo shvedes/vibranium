@@ -150,7 +150,7 @@ def main():
     # Icons shims read shell/assets/icons), so their literals count as
     # references too, as do the shared qml/ modules'.
     repo_root = os.path.dirname(os.path.abspath(shell_dir))
-    for extra_root in (os.path.join(repo_root, "qml"), os.path.join(repo_root, "src")):
+    for extra_root in (os.path.join(repo_root, "src"),):
         for root, dirs, names in os.walk(extra_root):
             dirs[:] = [d for d in dirs if d != "build" and not d.startswith(".")]
             for name in names:

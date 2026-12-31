@@ -232,13 +232,13 @@ class Scanner:
         if joined in self.file_module:
             return joined
         # App QML bundles carry Vibranium/Common beside the app QML directory;
-        # the source tree keeps it under qml/.
+        # the source tree keeps it under src/ui-kit/.
         if target.startswith("../Vibranium/Common/"):
-            cand = "qml/" + target[len("../"):]
+            cand = "src/ui-kit/" + target[len("../"):]
             if cand in self.file_module:
                 return cand
         if target.startswith("Vibranium/Common/"):
-            cand = "qml/" + target
+            cand = "src/ui-kit/" + target
             if cand in self.file_module:
                 return cand
         if joined.endswith("/qmldir") and joined in self.file_module:

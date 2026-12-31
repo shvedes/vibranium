@@ -1,0 +1,393 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/ui"
+kind = "qml-module"
+summary = "qml-common/Ui module"
+owner = "default"
+api = [
+  "src/ui-kit/Vibranium/Common/Ui/qmldir",
+]
+uses = [
+  "qml-common/context",
+  "qml-common/core",
+]
+root = "src/ui-kit/Vibranium/Common/Ui"
+source = [
+  "src/ui-kit/Vibranium/Common/Ui/BodyText.qml",
+  "src/ui-kit/Vibranium/Common/Ui/BusySpinner.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Button.qml",
+  "src/ui-kit/Vibranium/Common/Ui/CapsEcho.qml",
+  "src/ui-kit/Vibranium/Common/Ui/CapsJitter.js",
+  "src/ui-kit/Vibranium/Common/Ui/Card.qml",
+  "src/ui-kit/Vibranium/Common/Ui/CheckBox.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Chevron.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Chip.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ColorAnim.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Compat.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ConfirmSlot.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ConfirmStage.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ContextMenu.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ContextMenuPlace.js",
+  "src/ui-kit/Vibranium/Common/Ui/CrossfadeIcon.qml",
+  "src/ui-kit/Vibranium/Common/Ui/DismissNet.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Divider.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Dot.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Dropdown.qml",
+  "src/ui-kit/Vibranium/Common/Ui/DropdownButton.qml",
+  "src/ui-kit/Vibranium/Common/Ui/DropdownField.qml",
+  "src/ui-kit/Vibranium/Common/Ui/DropdownPlace.js",
+  "src/ui-kit/Vibranium/Common/Ui/DropdownSlot.qml",
+  "src/ui-kit/Vibranium/Common/Ui/DynamicPanelReveal.qml",
+  "src/ui-kit/Vibranium/Common/Ui/EmptyState.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FieldLabel.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileArtTile.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileBookmarkColumn.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileDragPreview.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileListLayout.js",
+  "src/ui-kit/Vibranium/Common/Ui/FileListRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FilePreviewVideo.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileRowArtwork.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileSelectionOutline.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileSidebarHeader.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileSidebarReorderColumn.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileSidebarRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FileThumbnail.qml",
+  "src/ui-kit/Vibranium/Common/Ui/FlashReveal.qml",
+  "src/ui-kit/Vibranium/Common/Ui/GlassPill.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Glide.qml",
+  "src/ui-kit/Vibranium/Common/Ui/GridList.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Icon.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IconButton.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IconDebugBounds.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IconIndicatorLayer.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IconSweep.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IconWarmer.qml",
+  "src/ui-kit/Vibranium/Common/Ui/InputField.qml",
+  "src/ui-kit/Vibranium/Common/Ui/IslandNav.qml",
+  "src/ui-kit/Vibranium/Common/Ui/KeyHint.js",
+  "src/ui-kit/Vibranium/Common/Ui/List.qml",
+  "src/ui-kit/Vibranium/Common/Ui/LiveMeter.qml",
+  "src/ui-kit/Vibranium/Common/Ui/LyricsCacheStore.js",
+  "src/ui-kit/Vibranium/Common/Ui/LyricsEdgeEffect.qml",
+  "src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Marquee.js",
+  "src/ui-kit/Vibranium/Common/Ui/MenuOverlayShadow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/MotionPolicy.qml",
+  "src/ui-kit/Vibranium/Common/Ui/NativeIconCatalog.qml",
+  "src/ui-kit/Vibranium/Common/Ui/NavKeys.js",
+  "src/ui-kit/Vibranium/Common/Ui/NetworkDrives.js",
+  "src/ui-kit/Vibranium/Common/Ui/Notice.qml",
+  "src/ui-kit/Vibranium/Common/Ui/NowPlaying.js",
+  "src/ui-kit/Vibranium/Common/Ui/PanelCard.qml",
+  "src/ui-kit/Vibranium/Common/Ui/PanelFocus.qml",
+  "src/ui-kit/Vibranium/Common/Ui/PanelKeys.js",
+  "src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml",
+  "src/ui-kit/Vibranium/Common/Ui/PickerChipKeys.js",
+  "src/ui-kit/Vibranium/Common/Ui/PointerGuard.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ProgressBar.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ReorderHandle.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ReorderableColumn.qml",
+  "src/ui-kit/Vibranium/Common/Ui/RoundingPolicy.qml",
+  "src/ui-kit/Vibranium/Common/Ui/RowHeightProbe.qml",
+  "src/ui-kit/Vibranium/Common/Ui/RowMetrics.js",
+  "src/ui-kit/Vibranium/Common/Ui/ScreenCeiling.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ScrollBar.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ScrollLabel.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ScrollMath.js",
+  "src/ui-kit/Vibranium/Common/Ui/SectionLabel.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsActionRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsCard.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsChoiceRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsFieldRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsNavRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsSection.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SettingsToggleRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SkeletonBar.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SkeletonPulse.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SkeletonWave.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SlideSwap.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Slider.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SliderRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SlotGrowth.js",
+  "src/ui-kit/Vibranium/Common/Ui/SoftShadow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/SortHeader.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Title.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Toggle.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ToolTip.js",
+  "src/ui-kit/Vibranium/Common/Ui/ToolTip.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ToolTipRequest.qml",
+  "src/ui-kit/Vibranium/Common/Ui/TwoPaneMetrics.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Ui.qml",
+  "src/ui-kit/Vibranium/Common/Ui/Vignette.qml",
+  "src/ui-kit/Vibranium/Common/Ui/VolumeSlider.qml",
+  "src/ui-kit/Vibranium/Common/Ui/WheelBoost.qml",
+  "src/ui-kit/Vibranium/Common/Ui/ZebraRow.qml",
+  "src/ui-kit/Vibranium/Common/Ui/module.toml",
+  "src/ui-kit/Vibranium/Common/Ui/qmldir",
+]
+tests = [
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-cascade-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-land-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-sizing-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/focus-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/gridlist-seat-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-sweep-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-warmer-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/list-follow-curve-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/list-hold-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/list-instantiation-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/list-retarget-tween-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-rest-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/component/wheel-boost-test.sh",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/context-menu-placement.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/dropdown-placement.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/file-list-layout.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/marquee.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/nav-keys.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/row-metrics.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/slot-growth.test.mjs",
+  "src/ui-kit/Vibranium/Common/Ui/tests/unit/tooltip-placement.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/ui/component/context-menu"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/context-menu-cascade"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-cascade-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/dropdown-land"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-land-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/dropdown-sizing"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-sizing-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/focus"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/focus-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/gridlist-seat"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/gridlist-seat-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/icon-sweep"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-sweep-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/icon-warmer"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-warmer-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/list"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/list-follow-curve"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-follow-curve-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/list-hold"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-hold-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/list-instantiation"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-instantiation-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/list-retarget-tween"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-retarget-tween-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/component/textinput"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 300
+initial_estimate_s = 15
+
+[[target]]
+id = "qml-common/ui/component/ui"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 180
+initial_estimate_s = 10
+
+[[target]]
+id = "qml-common/ui/component/ui-rest"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 300
+initial_estimate_s = 20
+
+[[target]]
+id = "qml-common/ui/component/wheel-boost"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/wheel-boost-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/ui/unit/context-menu-placement"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/context-menu-placement.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/dropdown-placement"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/dropdown-placement.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/file-list-layout"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/file-list-layout.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/marquee"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/marquee.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/nav-keys"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/nav-keys.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/row-metrics"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/row-metrics.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/slide-swap-direction"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/slot-growth"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/slot-growth.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/ui/unit/tooltip-placement"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/tooltip-placement.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

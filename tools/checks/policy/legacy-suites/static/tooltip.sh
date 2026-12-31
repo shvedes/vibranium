@@ -13,14 +13,14 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "tooltip" "one library owns placement, fade, delay, lifecycle and the surface backend"
 
-TIPTIP="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ToolTip.qml"
+TIPTIP="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ToolTip.qml"
 TIPTIP_SRC="$(<"$TIPTIP")"
-TIPJS="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ToolTip.js"
+TIPJS="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ToolTip.js"
 TIPJS_SRC="$(<"$TIPJS")"
-TIPREQ="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ToolTipRequest.qml"
+TIPREQ="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ToolTipRequest.qml"
 TIPREQ_SRC="$(<"$TIPREQ")"
-QLDIR="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/qmldir")"
-UI="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Ui.qml")"
+QLDIR="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/qmldir")"
+UI="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/Ui.qml")"
 
 t_section "the library is a self-contained, registered feature"
 
@@ -97,7 +97,7 @@ t_contains "the anchor's window travels with it" "window: root.window" "$TIPREQ_
 t_contains "every content change repushes" "onLinesChanged: if (root.active) root._push()" "$TIPREQ_SRC"
 
 t_section "every consumer goes through the library"
-ICON="$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/IconButton.qml")"
+ICON="$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/IconButton.qml")"
 BAR="$(<"$SHELL_DIR/features/bar/ToolTipHost.qml")"
 MODULE="$(<"$SHELL_DIR/features/bar/BarModule.qml")"
 TRAY="$(<"$SHELL_DIR/features/bar/modules/Tray/TrayItem.qml")"

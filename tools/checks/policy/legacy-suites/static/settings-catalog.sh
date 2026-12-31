@@ -44,7 +44,7 @@ SETTINGS_QML="$SHELL_DIR/common/settings/Settings.qml"
 MISC_QML="$SHELL_DIR/common/settings/MiscSettings.qml"
 HYPR_QML="$SHELL_DIR/common/settings/HyprlandSettings.qml"
 PATHS_QML="$SHELL_DIR/common/Paths.qml"
-MENUS_LIB="$VIBRANIUM_DIR/qml/Vibranium/Common/Menu/MenuLib.js"
+MENUS_LIB="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Menu/MenuLib.js"
 ICONS_DIR="$SHELL_DIR/assets/icons"
 LOADER_DIR="$TESTS_SHELL_DIR/lib"
 
@@ -73,8 +73,8 @@ const { loadLib } = await import(pathToFileURL(path.join(LOADER, 'qmlloader.mjs'
 const SHELL = path.join(V, 'shell')
 const CATALOG = path.join(SHELL, 'common/settings/catalog.jsonc')
 const SL = loadLib(path.join(SHELL, 'common/settings/SettingsLib.js'))
-const SU = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/text/StringUtils.js'))
-const ML = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Menu/MenuLib.js'))
+const SU = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Core/text/StringUtils.js'))
+const ML = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Menu/MenuLib.js'))
 
 const out = {}
 const rec = (file, fields) => {

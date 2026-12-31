@@ -66,7 +66,7 @@ declare -A COMPONENT_EXECUTABLES_OF=()
 
 # Single-source path homes from tools/path-constants.conf; defaults keep a
 # standalone copied vb-native working without it.
-declare -A VB_PATHS=([COMMANDS_LEGACY]=src/commands [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [COMMON_QML]=qml/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
+declare -A VB_PATHS=([COMMANDS_LEGACY]=src/commands [DATA_HYPR]=data/hypr [DATA_TEMPLATES]=data/templates [DATA_SKEL]=data/skel [DATA_SYSTEM]=data/system [DATA_SYSTEMD_USER]=data/system/systemd/user [THEMES]=themes [UI_KIT]=src/ui-kit [COMMON_QML]=src/ui-kit/Vibranium/Common [SHELL_COMMON]=shell/common [SHELL_ASSETS]=shell/assets)
 _vb_path_conf="$_NATIVE_SCRIPT_DIR/../../tools/path-constants.conf"
 if [[ -f "$_vb_path_conf" ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
 readonly -a DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[THEMES]}" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); readonly -a DAEMON_INSTALL=(shell/common/settings/catalog.jsonc themes default/themed default/hypr/animations)
@@ -547,7 +547,7 @@ _host_plugin_fingerprint() {
 
 # Build the Vibranium.Host plugin from the target source once and reuse it
 # while its fingerprint is unchanged. Synthetic fixtures without the host
-# library provide a pre-staged qml/Vibranium/Host copy instead.
+# library provide a pre-staged ${VB_PATHS[UI_KIT]}/Vibranium/Host copy instead.
 _prepare_host_plugin() {
 	local source_root=$1 build="$CACHE/build/lib__host" logfile fp
 	local needs_host=0 id
@@ -565,8 +565,8 @@ _prepare_host_plugin() {
 	((needs_host)) || return 0
 
 	if [[ ! -f "$source_root/src/lib/host/Makefile" ]]; then
-		if [[ -d "$source_root/qml/Vibranium/Host" ]]; then
-			HOST_PLUGIN_DIR="$source_root/qml/Vibranium/Host"
+		if [[ -d "$source_root/${VB_PATHS[UI_KIT]}/Vibranium/Host" ]]; then
+			HOST_PLUGIN_DIR="$source_root/${VB_PATHS[UI_KIT]}/Vibranium/Host"
 			HOST_PLUGIN_FP=$(_tree_hash "$HOST_PLUGIN_DIR") || return 1
 		fi
 		return 0
@@ -834,7 +834,7 @@ _strip_generation() {
 #   qml/<AppModule>/...          COMPONENT_BUNDLE_QML entries, merged; each
 #                                program owns distinct top-level names and a
 #                                collision fails the stage
-#   qml/Vibranium/Common/...     once per generation
+#   src/ui-kit/Vibranium/Common/...     once per generation
 #   qml-host/Vibranium/Host/...  the QML host plugin, once per generation,
 #                                outside qml/ because apps register the Host
 #                                types statically and must not load the plugin

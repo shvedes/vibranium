@@ -17,7 +17,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/Vibranium/Host"
-cp -a "$VB_REPO_ROOT/qml/Vibranium/Common" "$STAGE/Vibranium/Common"
+cp -a "$VB_REPO_ROOT/src/ui-kit/Vibranium/Common" "$STAGE/Vibranium/Common"
 cp "$VB_REPO_ROOT/src/apps/file-manager/qml/FileManager/FileManagerPromptCard.qml" "$STAGE/PromptCard.qml"
 cp "$_HERE/file-manager-prompt-probe.qml" "$STAGE/probe.qml"
 

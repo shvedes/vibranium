@@ -4,8 +4,8 @@
 #   make BUILD_DIR=...  build somewhere else
 #   make clean        remove this build directory
 #   make stage-qml-plugin
-#                     build and stage the plugin into the shell tree at
-#                     ../../../qml/Vibranium/Host/ (generated, gitignored;
+#                     build and stage the plugin into the ui-kit tree at
+#                     ../../../src/ui-kit/Vibranium/Host/ (generated, gitignored;
 #                     the shell cannot boot its chooser without it)
 #
 # The plugin lands at build/obj/Vibranium/Host/libvb-host-qml.so
@@ -44,13 +44,13 @@ CPPFLAGS += $(QT_CFLAGS) $(HOST_CFLAGS) -fPIC -MMD -MP
 include build.mk
 $(eval $(call vb_shared_output,$(VB_HOST_PLUGIN)))
 
-QML_STAGE_DIR := $(abspath $(COMPONENT_DIR)/../../../qml/Vibranium/Host)
+QML_STAGE_DIR := $(abspath $(COMPONENT_DIR)/../../../src/ui-kit/Vibranium/Host)
 
 .PHONY: all clean stage-qml-plugin
 all: $(VB_HOST_LIBRARY) $(VB_HOST_PLUGIN) $(VB_HOST_PLUGIN_DIR)/qmldir
 
 # Stage the plugin where the shell tree imports it from
-# (QML_IMPORT_PATH=<repo>/qml, module Vibranium.Host). Both files are
+# (QML_IMPORT_PATH=<repo>/src/ui-kit, module Vibranium.Host). Both files are
 # generated artifacts and are gitignored; a fresh checkout runs this
 # target before the shell boots. The staged qmldir rewrite keeps the
 # plugin class's qualified name - qmlmodule/qmldir's short classname

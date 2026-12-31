@@ -552,7 +552,7 @@ if command -v node >/dev/null 2>&1; then
     const ok = (label, cond) => out.push((cond ? 'PASS' : 'FAIL') + '\t' + label)
 
     // A .pragma library exposes its top-level declarations, with no exports.
-    const su = loadLib('$VIBRANIUM_DIR/qml/Vibranium/Common/Core/text/StringUtils.js')
+    const su = loadLib('$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Core/text/StringUtils.js')
     ok('a top-level function becomes a namespace member', typeof su.shellQuote === 'function')
     ok('a .pragma library has no CommonJS exports', su.exports === undefined)
 
@@ -566,7 +566,7 @@ if command -v node >/dev/null 2>&1; then
     ok('its .import alias is not re-exported', shot.SU === undefined)
 
     // CalendarLib publishes a CommonJS export list; that is honoured.
-    const cal = loadLib('$VIBRANIUM_DIR/qml/Vibranium/Common/Graph/CalendarLib.js')
+    const cal = loadLib('$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Graph/CalendarLib.js')
     ok('a CommonJS export list is honoured', typeof cal.dateKey === 'function')
 
     // A plugin is evaluated the way PluginInstance.qml evaluates it.

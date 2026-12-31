@@ -40,7 +40,7 @@ for file in YtMusicApp YtMusicBackend YtMusicController YtMusicWindow HomePage \
 done
 # The shared music components live in Vibranium.Common.Music now.
 for file in PlaybackBar QueuePanel LyricsPanel TrackRow MediaCard LoadMoreCard DetailsHeader SectionHeading ArtistLine StickyPageTitle; do
-  t_file "kit $file.qml exists" "$VIBRANIUM_DIR/qml/Vibranium/Common/Music/$file.qml"
+  t_file "kit $file.qml exists" "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Music/$file.qml"
   t_not_contains "the ytMusic qmldir no longer declares $file" "$file" \
     "$(grep -E "^$file |^internal $file " "$QMLDIR" || true)"
 done

@@ -57,7 +57,7 @@ non_vacuity = "tools/checks/selftests/test_size_ratchet.py"
 [[check]]
 id = "architecture/dependencies"
 owner = "test-governance"
-scope = ["**/module.toml", "src/**", "qml/**", "shell/**", "tests/retirement.toml"]
+scope = ["**/module.toml", "src/**", "shell/**", "tests/retirement.toml"]
 entrypoint = "tools/checks/policy/check_dependencies.py"
 args = ["--root", ".", "--ledger", "tools/checks/dependency-exemptions.toml"]
 description = "module imports/includes/sources stay within declared uses and published api"
@@ -66,7 +66,7 @@ non_vacuity = "tools/checks/selftests/test_dependencies.py"
 [[check]]
 id = "architecture/imports"
 owner = "test-infrastructure"
-scope = ["shell/**", "qml/Vibranium/Common/Ui/**"]
+scope = ["shell/**", "src/ui-kit/Vibranium/Common/Ui/**"]
 entrypoint = "tools/checks/policy/check_imports.py"
 args = ["--root", "."]
 description = "every import, module entry and alias in shell/ resolves; QtQuick.Controls stays aliased"
@@ -84,7 +84,7 @@ non_vacuity = "tools/checks/selftests/test_policy_checks.py"
 [[check]]
 id = "architecture/qmldir"
 owner = "test-infrastructure"
-scope = ["shell/**", "qml/Vibranium/Common/Ui/**"]
+scope = ["shell/**", "src/ui-kit/Vibranium/Common/Ui/**"]
 entrypoint = "tools/checks/policy/check_qmldir.py"
 args = ["--root", "."]
 description = "qmldir declarations, singleton symmetry and every qualified member read"
@@ -93,7 +93,7 @@ non_vacuity = "tools/checks/selftests/test_policy_checks.py"
 [[check]]
 id = "architecture/common-tiers"
 owner = "test-infrastructure"
-scope = ["qml/Vibranium/Common/**", "shell/**"]
+scope = ["src/ui-kit/Vibranium/Common/**", "shell/**"]
 entrypoint = "tools/checks/policy/check_common_tiers.py"
 args = ["--root", "."]
 description = "each Vibranium.Common tier compiles alone in a plain Qt host and respects tier boundaries"

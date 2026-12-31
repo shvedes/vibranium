@@ -29,7 +29,7 @@ are excluded. That matters: working-tree scans include generated copies of
 | `vb-lib-*` files | 3 | `bin/vb-lib-{cli,core,network}` |
 | `source ... vb-lib-*` occurrences | 120 in 82 files | Tracked files, comment lines excluded, non-test files (method below) |
 | `shell/common/` tracked files | 141 (101 excluding `tests/`) | `git ls-files` |
-| `qml/Vibranium/Common/Ui/` top-level `.qml`/`.js` product files | 110 | `git ls-files` |
+| `src/ui-kit/Vibranium/Common/Ui/` top-level `.qml`/`.js` product files | 110 | `git ls-files` |
 | Tracked `*.unit.json` declarations | 100 | 48 under `shell/` (production) + 52 under `tests/shell/fixtures/unit-generation/` |
 | Production unit generator state | 48 declarations, digest `62aeb02b` | `node shell/scripts/gen-units.mjs --check` |
 | Tracked `qmldir` files | 69 | `git ls-files` |

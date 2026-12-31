@@ -420,9 +420,9 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
                 else [f"shell/boot/Boot.qml\tmodule aliases {boot_aliases} exceed the single-alias contract"])
 
     # The named trap: colliding wrappers exist and Controls is always aliased.
-    ui_qmldir = root / "qml" / "Vibranium" / "Common" / "Ui" / "qmldir"
+    ui_qmldir = root / "src" / "ui-kit" / "Vibranium" / "Common" / "Ui" / "qmldir"
     rep.add("ui-qmldir-exists", [] if ui_qmldir.is_file()
-            else ["qml/Vibranium/Common/Ui/qmldir\tmissing"])
+            else ["src/ui-kit/Vibranium/Common/Ui/qmldir\tmissing"])
     ui_entries: dict[str, int] = {}
     if ui_qmldir.is_file():
         for ln in ui_qmldir.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -431,11 +431,11 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
                 name = fields[-3] if fields[0] == "singleton" else fields[0]
                 ui_entries[name] = ui_entries.get(name, 0) + 1
         rep.add("ui-wrapper-exports", [
-            f"qml/Vibranium/Common/Ui/qmldir\t{wrapper} declared {ui_entries.get(wrapper, 0)} times"
+            f"src/ui-kit/Vibranium/Common/Ui/qmldir\t{wrapper} declared {ui_entries.get(wrapper, 0)} times"
             for wrapper in WRAPPERS if ui_entries.get(wrapper, 0) != 1
         ])
         rep.add("ui-wrapper-files", [
-            f"qml/Vibranium/Common/Ui/{wrapper}.qml\tmissing wrapper file"
+            f"src/ui-kit/Vibranium/Common/Ui/{wrapper}.qml\tmissing wrapper file"
             for wrapper in WRAPPERS
             if not (ui_qmldir.parent / f"{wrapper}.qml").is_file()
         ])

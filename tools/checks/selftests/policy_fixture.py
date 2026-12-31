@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-SUBTREES = ("shell", "qml/Vibranium/Common", "tests/shell/lib",
+SUBTREES = ("shell", "src/ui-kit/Vibranium/Common", "tests/shell/lib",
             "tools/checks/selftests/harness_kit_suite.sh")
 
 

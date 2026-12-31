@@ -116,7 +116,7 @@ container isolation boundary (§2.2).
 
 ### Injected context
 
-The host loads `qml/VbTestHostBootstrap.qml` before product QML and exposes
+The host loads `tools/test-runner/qml-host/qml/VbTestHostBootstrap.qml` before product QML and exposes
 these inert context properties (all replaceable via `VB_QML_CONTEXT_JSON`
 as a JSON object of name → value):
 
@@ -131,7 +131,7 @@ as a JSON object of name → value):
 
 ## Production test seams
 
-`qml/Vibranium/Common/Context/`:
+`src/ui-kit/Vibranium/Common/Context/`:
 
 - `VbContext.qml` declares `property QtObject testHost` and
   `property QtObject surfaceContext`, both `null` when `vbTestHost` /

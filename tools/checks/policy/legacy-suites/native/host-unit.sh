@@ -108,7 +108,7 @@ run_driver_chooser() {
   shift 2
   [[ "$1" == "--" ]] && shift
   QT_QPA_PLATFORMTHEME= \
-    QML_IMPORT_PATH="$PLUGIN_IMPORT_PATH:$VIBRANIUM_DIR/qml" \
+    QML_IMPORT_PATH="$PLUGIN_IMPORT_PATH:$VIBRANIUM_DIR/src/ui-kit" \
     HOST_DRIVER_NO_STATIC_REGISTER=1 \
     timeout "$limit" "$DRIVER" "$@" >"$out" 2>&1
 }

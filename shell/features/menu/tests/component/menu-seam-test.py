@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 SHELL = ROOT / "shell"
-QML = ROOT / "qml"
+QML = ROOT / "src/ui-kit"
 TESTS = Path(__file__).resolve().parent
 
 KV_RE = re.compile(r"(?:^| [A-Z]+ qml: )##KV## ([^=\s]+)=(.*)$")

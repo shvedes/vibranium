@@ -322,7 +322,7 @@ plugin.
 
 For the shell tree itself, `make -C src/lib/host stage-qml-plugin`
 builds and stages `libvb-host-qml.so` plus its `qmldir` into
-`qml/Vibranium/Host/`, where the shell's import path
+`src/ui-kit/Vibranium/Host/`, where the shell's import path
 (`QML_IMPORT_PATH=<repo>/qml`) resolves `Vibranium.Host 1.0`. Both
 staged files are generated artifacts and gitignored, so a fresh
 checkout must run that target before the shell boots (its
