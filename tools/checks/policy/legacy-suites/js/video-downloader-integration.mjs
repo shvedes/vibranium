@@ -19,8 +19,8 @@ import { suite, section, group, eq, is, noThrow, finish } from '../../../../../t
 
 const SHELL = path.resolve(__VB_LEGACY_DIR__, '..', '..', '..', '..', 'shell')
 const DL = loadLib(path.join(SHELL, 'features/bar/modules/Downloader/DownloadsLib.js'))
-const TS = loadLib(path.join(SHELL, '../qml/Vibranium/Common/Core/collections/TableSort.js'))
-const SPINNER = fs.readFileSync(path.join(SHELL, '../qml/Vibranium/Common/Ui/BusySpinner.qml'), 'utf8')
+const TS = loadLib(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Core/collections/TableSort.js'))
+const SPINNER = fs.readFileSync(path.join(SHELL, '../src/ui-kit/Vibranium/Common/Ui/BusySpinner.qml'), 'utf8')
 
 // The rotation used to be hand-rolled in each island; it now lives in the one
 // shared BusySpinner. Read a caller's `running` expression from the instance

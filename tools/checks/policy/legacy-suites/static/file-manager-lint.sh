@@ -8,7 +8,7 @@ if [[ -x $QMLLINT_BIN ]]; then
   trap_add "rm -rf '$FM_LINT_DIR'"
   cp -a "$FM" "$FM_LINT_DIR/FileManager"
   mkdir -p "$FM_LINT_DIR/Vibranium"
-  ln -s "$VIBRANIUM_DIR/qml/Vibranium/Common" "$FM_LINT_DIR/Vibranium/Common"
+  ln -s "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common" "$FM_LINT_DIR/Vibranium/Common"
   FM_SPLIT_FILES=(
     FileManagerBookmarkEditor.qml
     FileManagerDiagnosticsDialog.qml

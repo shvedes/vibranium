@@ -108,7 +108,7 @@ BACKEND_MOC_OBJ := $(OBJ_DIR)/asapp/moc_audiobackendbridge.o
 APP_DEPS := $(APP_OBJECTS:.o=.d) $(BRIDGE_MOC_OBJ:.o=.d) $(BACKEND_MOC_OBJ:.o=.d)
 
 STAGE_QML := $(BUILD_DIR)/qml
-COMMON_QML := $(NATIVE_ROOT)/../qml/Vibranium/Common
+COMMON_QML := $(NATIVE_ROOT)/../src/ui-kit/Vibranium/Common
 
 all: $(TARGET) $(COORDINATOR) stage-qml
 

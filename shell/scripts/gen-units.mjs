@@ -167,7 +167,7 @@ function buildModuleIndex(root, declarations) {
   }
   // Shared-module types (Vibranium.Common.*) are ref roots too: the
   // ui unit's ref names the Ui singleton that now lives there.
-  const sharedDir = path.join(root, 'qml', 'Vibranium')
+  const sharedDir = path.join(root, 'src', 'ui-kit', 'Vibranium')
   if (fs.existsSync(sharedDir)) walk(sharedDir, (name) => name === 'qmldir', qmldirs)
   qmldirs.sort(byPath)
 

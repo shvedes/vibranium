@@ -5,7 +5,7 @@ const __VB_IMPL_DIR__ = import.meta.dirname
 //
 // shell/features/notifications/NotificationsView.qml input mask box
 // shell/common/ui/IslandHost.qml notification clearance
-// qml/Vibranium/Common/Ui/LyricsPane.qml deferred cue follow
+// src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml deferred cue follow
 //
 // These QML surfaces cannot be constructed under QT_QPA_PLATFORM=offscreen, so
 // the suite reads the shipped sources and pins the mechanism of each fix: a
@@ -21,7 +21,7 @@ import {
 const read = (...parts) => fs.readFileSync(path.join(SHELL_DIR, ...parts), 'utf8')
 const NOTIFS = read('features', 'notifications', 'NotificationsView.qml')
 const ISLAND = read('common', 'ui', 'IslandHost.qml')
-const LYRICS = read('../qml/Vibranium/Common/Ui/LyricsPane.qml')
+const LYRICS = read('../src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml')
 
 const mask = (NOTIFS.match(/  mask: Region \{([\s\S]*?)\n  \}/) || [])[1] || ''
 const publish = (ISLAND.match(/DesktopLayoutState\.publishIsland\(islandName, root\.open,[^\n]+/) || [])[0] || ''

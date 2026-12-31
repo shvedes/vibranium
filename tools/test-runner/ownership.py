@@ -94,8 +94,8 @@ def _module_owner(path: str) -> Owner | None:
         prefix = "/".join(parts[:2])
         if prefix in MODULE_ROOT_SEGMENTS and parts[2]:
             return Owner("module", f"{MODULE_ROOT_SEGMENTS[prefix]}/{parts[2].lower()}")
-    if len(parts) >= 1 and parts[0] == "qml":
-        # qml/Vibranium/Common/<tier>/... ; only the tier is a module.
+    if len(parts) >= 2 and parts[:2] == ("src", "ui-kit"):
+        # src/ui-kit/Vibranium/Common/<tier>/... ; only the tier is a module.
         n = len(_COMMON_QML_PARTS)
         if len(parts) >= n + 1 and parts[:n] == _COMMON_QML_PARTS and parts[n]:
             if len(parts) == n + 1:

@@ -36,8 +36,8 @@ cleanup() {
 trap_add cleanup
 
 mkdir -p "$REPO/src/apps/fakeapp/src" "$REPO/src/apps/fakeapp/qml" \
-  "$REPO/src/build" "$REPO/qml/Vibranium/Common/Core" \
-  "$REPO/qml/Vibranium/Host" "$REPO/src/commands" \
+  "$REPO/src/build" "$REPO/src/ui-kit/Vibranium/Common/Core" \
+  "$REPO/src/ui-kit/Vibranium/Host" "$REPO/src/commands" \
   "$REPO/shell" "$REPO/migrations" "$FAKE_HOME/.config" "$FAKE_HOME/.local/share" \
   "$FAKE_HOME/.local/state" "$FAKE_HOME/.cache" "$FAKE_RUNTIME" \
   "$FAKE_BIN" "$TMP/run"
@@ -75,10 +75,10 @@ cat > "$REPO/src/apps/fakeapp/src/main.cpp" <<'EOF'
 int main() { std::puts(R"({"event":"ready","protocol":0})"); return 0; }
 EOF
 printf 'import QtQuick\nItem {}\n' > "$REPO/src/apps/fakeapp/qml/Main.qml"
-printf 'module Vibranium.Common.Core\n# vb-version 1.0\n' > "$REPO/qml/Vibranium/Common/Core/qmldir"
+printf 'module Vibranium.Common.Core\n# vb-version 1.0\n' > "$REPO/src/ui-kit/Vibranium/Common/Core/qmldir"
 printf 'module Vibranium.Host\nplugin vb-host-qml\nclassname vb::host::VbHostPlugin\n' \
-  > "$REPO/qml/Vibranium/Host/qmldir"
-printf 'plugin\n' > "$REPO/qml/Vibranium/Host/libvb-host-qml.so"
+  > "$REPO/src/ui-kit/Vibranium/Host/qmldir"
+printf 'plugin\n' > "$REPO/src/ui-kit/Vibranium/Host/libvb-host-qml.so"
 
 cat > "$REPO/shell/shell.qml" <<'EOF'
 import QtQuick

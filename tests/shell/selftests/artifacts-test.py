@@ -362,13 +362,13 @@ class CmakeFingerprintCase(unittest.TestCase):
         self.repo = os.path.join(self.tmp, "repo")
         self.component = os.path.join(self.repo, "src", "apps", "fake")
         for base in (self.component, os.path.join(self.repo, "src", "lib"),
-                     os.path.join(self.repo, "qml", "Vibranium", "Common"),
+                     os.path.join(self.repo, "src", "ui-kit", "Vibranium", "Common"),
                      os.path.join(self.repo, "shell", "assets", "icons")):
             os.makedirs(base, exist_ok=True)
         self.write("src/apps/fake/CMakeLists.txt", "project(fake)\n")
         self.write("src/apps/fake/main.cpp", "int main() { return 0; }\n")
         self.write("src/lib/shared.cpp", "int shared() { return 1; }\n")
-        self.write("qml/Vibranium/Common/Core/x.js", "// qml v1\n")
+        self.write("src/ui-kit/Vibranium/Common/Core/x.js", "// qml v1\n")
         self.write("shell/assets/icons/a.svg", "<svg/>\n")
 
     def tearDown(self):
@@ -385,7 +385,7 @@ class CmakeFingerprintCase(unittest.TestCase):
 
     def test_shared_qml_icon_and_lib_changes_invalidate(self):
         base = self.digest()
-        for rel, text in (("qml/Vibranium/Common/Core/x.js", "// qml v2\n"),
+        for rel, text in (("src/ui-kit/Vibranium/Common/Core/x.js", "// qml v2\n"),
                           ("shell/assets/icons/a.svg", "<svg id='v2'/>\n"),
                           ("src/lib/shared.cpp", "int shared() { return 2; }\n")):
             self.write(rel, text)

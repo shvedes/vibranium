@@ -76,7 +76,7 @@ t_contains "the style panel gates actions through actionEnabled" "function actio
 t_contains "the style panel routes color entry through the shared picker" \
   "ColorPicker {" "$(<"$CANVAS/CanvasStylePanel.qml")"
 t_contains "the shared picker owns the one code entry point" "function _applyCode(text)" \
-  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the crop dialog clamps crop fractions" "function _clampCrop()" \
   "$(<"$CANVAS/CanvasCropDialog.qml")"
 
@@ -165,10 +165,10 @@ t_contains "through one reveal wrapper" "component RevealSection: Item" "$(<"$ST
 t_contains "the canvas picker uses the shared color editor" 'objectNamePrefix: "canvas"' "$(<"$STYLE")"
 t_contains "the hue anchor follows global rounding" \
   'objectName: root.objectNamePrefix + "HueAnchor"' \
-  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the color preview follows global rounding" \
   'objectName: root.objectNamePrefix + "ColorPreview"' \
-  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the opacity strip uses the foreground ink" 'objectName: "canvasOpacityBarFill"' "$(<"$STYLE")"
 t_contains "the crop handles follow global rounding" "radius: RoundingPolicy.radius" "$(<"$CROP")"
 t_eq "the crop card has no close affordance" "0" \

@@ -102,7 +102,7 @@ t_contains "settings persist through ShellState" "ShellState.section(\"mpdPlayer
 t_contains "lyrics render through the shared kit LyricsPanel" "LyricsPanel {" \
   "$(<"$APP/MpdPlayerWindow.qml")"
 t_contains "the kit lyrics panel hosts the shared LyricsPane" "LyricsPane {" \
-  "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Music/LyricsPanel.qml")"
+  "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Music/LyricsPanel.qml")"
 t_contains "the right panel hosts the shared kit QueuePanel" "QueuePanel {" \
   "$(<"$APP/MpdPlayerWindow.qml")"
 t_contains "the transport is the shared kit PlaybackBar" "PlaybackBar {" \
@@ -132,7 +132,7 @@ t_eq "the window has no speaker button" "0" \
 t_eq "the window has no topbar view title" "0" \
   "$(grep -c 'viewTitle' "$APP/MpdPlayerWindow.qml")"
 t_eq "both transport lanes opt out of the SliderRow focus ring" "2" \
-  "$(grep -c 'showFocusRing: false' "$VIBRANIUM_DIR/qml/Vibranium/Common/Music/PlaybackBar.qml")"
+  "$(grep -c 'showFocusRing: false' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Music/PlaybackBar.qml")"
 t_contains "the controller browses folders through lsinfo" '"lsinfo"' \
   "$(<"$APP/MpdPlayerController.qml")"
 t_eq "the rail has no playlists column" "0" \
@@ -158,11 +158,11 @@ for view in home search library collection folders playlists; do
     "$(<"$APP/MpdPlayerWindow.qml")"
 done
 t_contains "lyrics pane runs under external acquisition" \
-  "externalLyrics: true" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Music/LyricsPanel.qml")"
+  "externalLyrics: true" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Music/LyricsPanel.qml")"
 t_contains "MPD lyrics view embeds the shared panel" \
   "embedded: true" "$(<"$APP/MpdPlayerWindow.qml")"
 t_contains "shared pane supports external acquisition mode" \
-  "property bool externalLyrics: false" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml")"
+  "property bool externalLyrics: false" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml")"
 t_contains "controller publishes lyrics acquisition state" \
   'property string lyricsState: "idle"' "$(<"$APP/MpdPlayerController.qml")"
 # Backend protocol truths the refactor depends on.

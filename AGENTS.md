@@ -133,13 +133,13 @@ python3 tools/test-runner/manifest.py --root . --catalog tests/shell/catalog.tom
 | `lib/paths` | lib | @shvedes | `src/lib/paths` | 0 | — | `src/lib/paths/include/vb/paths/paths.h` | lib/paths module |
 | `lib/portalclient` | lib | @shvedes | `src/lib/portalclient` | 2 | — | `src/lib/portalclient/include/vb/portalclient/vbchooser.h` | lib/portalclient module |
 | `lib/session` | lib | @shvedes | `src/lib/session` | 0 | — | `src/lib/session/include/vb/session/appcontrol.h`, `src/lib/session/include/vb/session/applicationadaptor.h`, `src/lib/session/include/vb/session/launchintent.h`, `src/lib/session/include/vb/session/scope.h`, `src/lib/session/include/vb/session/sessionservice.h` | lib/session module |
-| `qml-common/context` | qml-module | @shvedes | `qml/Vibranium/Common/Context` | 0 | — | `qml/Vibranium/Common/Context/qmldir` | qml-common/Context module |
-| `qml-common/core` | qml-module | @shvedes | `qml/Vibranium/Common/Core` | 8 | — | `qml/Vibranium/Common/Core/qmldir`, `qml/Vibranium/Common/Core/collections/BoundedCache.js`, `qml/Vibranium/Common/Core/math/Color.js`, `qml/Vibranium/Common/Core/math/Range.js`, `qml/Vibranium/Common/Core/text/Duration.js`, `qml/Vibranium/Common/Core/text/EditUtils.js`, `qml/Vibranium/Common/Core/text/FileUri.js`, `qml/Vibranium/Common/Core/text/Format.js`, `qml/Vibranium/Common/Core/text/StringUtils.js` | qml-common/Core module |
-| `qml-common/graph` | qml-module | @shvedes | `qml/Vibranium/Common/Graph` | 3 | — | — | qml-common/Graph module |
-| `qml-common/io` | qml-module | @shvedes | `qml/Vibranium/Common/Io` | 1 | `lib/host`, `qml-common/context`, `qml-common/core` | `qml/Vibranium/Common/Io/qmldir` | qml-common/Io module |
-| `qml-common/menu` | qml-module | @shvedes | `qml/Vibranium/Common/Menu` | 4 | — | — | qml-common/Menu module |
-| `qml-common/music` | qml-module | @shvedes | `qml/Vibranium/Common/Music` | 0 | — | — | qml-common/Music module |
-| `qml-common/ui` | qml-module | @shvedes | `qml/Vibranium/Common/Ui` | 26 | `qml-common/context`, `qml-common/core` | `qml/Vibranium/Common/Ui/qmldir` | qml-common/Ui module |
+| `qml-common/context` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Context` | 0 | — | `src/ui-kit/Vibranium/Common/Context/qmldir` | qml-common/Context module |
+| `qml-common/core` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Core` | 8 | — | `src/ui-kit/Vibranium/Common/Core/qmldir`, `src/ui-kit/Vibranium/Common/Core/collections/BoundedCache.js`, `src/ui-kit/Vibranium/Common/Core/math/Color.js`, `src/ui-kit/Vibranium/Common/Core/math/Range.js`, `src/ui-kit/Vibranium/Common/Core/text/Duration.js`, `src/ui-kit/Vibranium/Common/Core/text/EditUtils.js`, `src/ui-kit/Vibranium/Common/Core/text/FileUri.js`, `src/ui-kit/Vibranium/Common/Core/text/Format.js`, `src/ui-kit/Vibranium/Common/Core/text/StringUtils.js` | qml-common/Core module |
+| `qml-common/graph` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Graph` | 3 | — | — | qml-common/Graph module |
+| `qml-common/io` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Io` | 1 | `lib/host`, `qml-common/context`, `qml-common/core` | `src/ui-kit/Vibranium/Common/Io/qmldir` | qml-common/Io module |
+| `qml-common/menu` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Menu` | 4 | — | — | qml-common/Menu module |
+| `qml-common/music` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Music` | 0 | — | — | qml-common/Music module |
+| `qml-common/ui` | qml-module | @shvedes | `src/ui-kit/Vibranium/Common/Ui` | 26 | `qml-common/context`, `qml-common/core` | `src/ui-kit/Vibranium/Common/Ui/qmldir` | qml-common/Ui module |
 | `service/clipboard` | service | @shvedes | `src/services/clipboard` | 2 | — | — | service/clipboard module |
 | `service/vibranium` | service | @shvedes | `src/services/vibranium` | 8 | — | — | service/vibranium module |
 | `shell-common` | qml-module | @shvedes | `shell/common` | 40 | — | — | shell-common module |

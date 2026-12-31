@@ -19,7 +19,7 @@ t_init "media-player-motion" "overlay chrome, hover reveal, solid bars, file-swi
 
 WINDOW="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerWindow.qml"
 FACADE="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerController.qml"
-ICON="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/Icon.qml"
+ICON="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/Icon.qml"
 PANEL="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerEditPanel.qml"
 INFO_PANEL="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfoPanel.qml"
 INFO="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerInfo.js"
@@ -27,9 +27,9 @@ ANNOTATIONS="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerAnn
 META="$VIBRANIUM_DIR/src/apps/media-player/qml/MediaPlayer/MediaPlayerMeta.js"
 CATALOG="$SHELL_DIR/common/image/AnnotationCatalog.js"
 PAINT="$SHELL_DIR/common/image/AnnotationPaint.js"
-SLIDER="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/SliderRow.qml"
-TOOLTIP="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ToolTip.qml"
-COMMON_QLDIR="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/qmldir"
+SLIDER="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/SliderRow.qml"
+TOOLTIP="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ToolTip.qml"
+COMMON_QLDIR="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/qmldir"
 ICONS="$SHELL_DIR/assets/icons"
 DESKTOP="$VIBRANIUM_DIR/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
 LAUNCHER="$VIBRANIUM_DIR/src/commands/vb-app-imageviewer"
@@ -1319,12 +1319,12 @@ t_contains "the panel receives the saved custom slot" \
   "panel.customColor = Qt.binding(() => root.editCustomInk)" "$SRC"
 t_contains "the panel reports custom picks on their own signal" \
   "signal customInkSelected(string color)" "$PANEL_SRC"
-t_contains "the picker works in HSV" "property real _hue: 0" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+t_contains "the picker works in HSV" "property real _hue: 0" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the saturation/value field is painted from the hue" \
-  "Qt.hsva(root._hue, 1, 1, 1)" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
-t_contains "the picker carries a hue strip" "id: hueField" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "Qt.hsva(root._hue, 1, 1, 1)" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
+t_contains "the picker carries a hue strip" "id: hueField" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "a drag reports the picked ink" \
-  "root.picked(hex)" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "root.picked(hex)" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the picker sits outside the clipped scroller" \
   "id: colorPicker" "$PANEL_SRC"
 t_contains "the picker anchors to its tile reactively" \
@@ -1332,7 +1332,7 @@ t_contains "the picker anchors to its tile reactively" \
 t_not_contains "the picker no longer maps once" \
   "pickerTile.mapToItem(root, 0, 0)" "$PANEL_SRC"
 t_contains "the marker stays visible on light and dark ends" \
-  'border.color: "#ffffff"' "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  'border.color: "#ffffff"' "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "a press elsewhere dismisses the picker" \
   "onClicked: root._closePicker()" "$PANEL_SRC"
 t_contains "the pipette tile wears the stable custom color" \
@@ -1342,9 +1342,9 @@ t_contains "the pipette flips to the readable black or white" \
 t_not_contains "the ink-color title is gone" "INK COLOR" "$PANEL_SRC"
 t_contains "the picker body is the shared color editor" "ColorPicker {" "$PANEL_SRC"
 t_contains "the code accepts every shared color format" \
-  'Color.parse(String(text ?? ""))' "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  'Color.parse(String(text ?? ""))' "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "an external ink change keeps the field canonical" \
-  "root._code = hex.toUpperCase()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "root._code = hex.toUpperCase()" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "the picker hangs below its button" \
   "Math.min(tilePoint.y + pickerTile.height + 8," "$PANEL_SRC"
 t_contains "the sidebar dims behind the picker" \
@@ -1366,9 +1366,9 @@ t_contains "the picker returns the keyboard" "signal keyboardReleased()" "$PANEL
 t_contains "the picker exposes its code-field focus" \
   "readonly property bool codeFocused: inkPicker.codeFocused" "$PANEL_SRC"
 t_contains "the code field always releases focus" \
-  "code.releaseFocus()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "code.releaseFocus()" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "picking a color leaves a focused code field" \
-  "if (code.focused) root.settle()" "$(<"$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/ColorPicker.qml")"
+  "if (code.focused) root.settle()" "$(<"$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/ColorPicker.qml")"
 t_contains "R is a window-wide verb" 'sequence: "R"' "$SHORTCUTS_SRC"
 t_contains "a focused picker keeps the letter" \
   "editPanel.pickerOpen && editPanel.codeFocused" "$SRC"

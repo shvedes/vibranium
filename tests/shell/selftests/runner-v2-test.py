@@ -582,9 +582,9 @@ class RootContractCase(unittest.TestCase):
             self.assertEqual(cli_mod.repo_root(), "/tmp/vb-explicit-root")
             env = isolation_mod.build_env({}, "/tmp/vb-private-root",
                                           repo_root="/tmp/vb-explicit-root")
-            self.assertEqual(env["QML_IMPORT_PATH"], "/tmp/vb-explicit-root/qml")
+            self.assertEqual(env["QML_IMPORT_PATH"], "/tmp/vb-explicit-root/src/ui-kit")
             self.assertEqual(isolation_mod.repo_qml_import_path("/tmp/vb-explicit-root"),
-                             "/tmp/vb-explicit-root/qml")
+                             "/tmp/vb-explicit-root/src/ui-kit")
         finally:
             os.environ.clear()
             os.environ.update(old)
@@ -617,7 +617,7 @@ class RootContractCase(unittest.TestCase):
              "try { loadModuleNamespace('Vibranium.Common.Nope') } catch (e) { console.log(e.message) }"],
             cwd=REPO, capture_output=True, text=True,
             env=dict(os.environ, VB_REPO_ROOT=fake), check=True)
-        self.assertIn(f"{fake}/qml/Vibranium/Common/Nope/qmldir", res.stdout)
+        self.assertIn(f"{fake}/src/ui-kit/Vibranium/Common/Nope/qmldir", res.stdout)
 
     def test_scheduler_injects_roots_and_provenance_in_record(self):
         root = tempfile.mkdtemp(prefix="vb-roots-")
@@ -642,7 +642,7 @@ class RootContractCase(unittest.TestCase):
             env = json.load(fh)["env"]
         self.assertEqual(env["VB_REPO_ROOT"], root)
         self.assertEqual(env["VB_TEST_LIB"], os.path.join(root, "tests/shell/lib"))
-        self.assertEqual(env["QML_IMPORT_PATH"], os.path.join(root, "qml"))
+        self.assertEqual(env["QML_IMPORT_PATH"], os.path.join(root, "src", "ui-kit"))
 
     def test_catalog_optional_provenance_fields(self):
         root = tempfile.mkdtemp(prefix="vb-cat-prov-")

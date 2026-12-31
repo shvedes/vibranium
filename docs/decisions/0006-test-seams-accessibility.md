@@ -4,7 +4,7 @@
 
 ## Context
 
-`qml/Vibranium/Common/Context/TestHost.qml` is a singleton component-test
+`src/ui-kit/Vibranium/Common/Context/TestHost.qml` is a singleton component-test
 injection surface read only through `VbContext.testHost`; every field defaults
 to empty/null. Twelve `*UnitHooks.qml` files exist across `shell/common`,
 `shell/boot`, `shell/features` and `shell/services`; they are loaded by the

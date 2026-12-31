@@ -229,12 +229,12 @@ jobs:
             bash --noprofile --norc -c '
               set -eu
               make -s -C /src/src/lib/host -j "$(nproc)" BUILD_DIR=/scratch/host-build all
-              mkdir -p /scratch/repo/qml/Vibranium/Host
+              mkdir -p /scratch/repo/src/ui-kit/Vibranium/Host
               cp /scratch/host-build/obj/Vibranium/Host/libvb-host-qml.so \
                  /scratch/host-build/obj/Vibranium/Host/qmldir \
-                 /scratch/repo/qml/Vibranium/Host/
+                 /scratch/repo/src/ui-kit/Vibranium/Host/
               sed -i "s/^classname .*/classname vb::host::VbHostPlugin/" \
-                /scratch/repo/qml/Vibranium/Host/qmldir
+                /scratch/repo/src/ui-kit/Vibranium/Host/qmldir
             '
 
       # Policy checks execute inside the pinned, offline, unprivileged
@@ -507,10 +507,10 @@ jobs:
           qmldir="$(find "$CI_SCRATCH/bundle/artifacts" -path '*/obj/Vibranium/Host/qmldir' -print -quit)"
           [ -n "$qmldir" ] || { echo "missing built Vibranium.Host plugin in test bundle" >&2; exit 1; }
           srcdir="$(dirname "$qmldir")"
-          mkdir -p "$CI_SCRATCH/repo/qml/Vibranium/Host"
-          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/qml/Vibranium/Host/"
+          mkdir -p "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host"
+          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host/"
           sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
-            "$CI_SCRATCH/repo/qml/Vibranium/Host/qmldir"
+            "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host/qmldir"
           stop_token="$(tr -d '\n' < /proc/sys/kernel/random/uuid)"
           printf '::add-mask::%s\n' "$stop_token"
           printf '::stop-commands::%s\n' "$stop_token"
@@ -722,10 +722,10 @@ jobs:
           qmldir="$(find "$CI_SCRATCH/bundle/artifacts" -path '*/obj/Vibranium/Host/qmldir' -print -quit)"
           [ -n "$qmldir" ] || { echo "missing built Vibranium.Host plugin in test bundle" >&2; exit 1; }
           srcdir="$(dirname "$qmldir")"
-          mkdir -p "$CI_SCRATCH/repo/qml/Vibranium/Host"
-          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/qml/Vibranium/Host/"
+          mkdir -p "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host"
+          cp "$srcdir/libvb-host-qml.so" "$srcdir/qmldir" "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host/"
           sed -i 's/^classname .*/classname vb::host::VbHostPlugin/' \
-            "$CI_SCRATCH/repo/qml/Vibranium/Host/qmldir"
+            "$CI_SCRATCH/repo/src/ui-kit/Vibranium/Host/qmldir"
 
       - name: Materialize passwd/group for the runner identity
         run: |

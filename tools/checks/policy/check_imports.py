@@ -99,7 +99,7 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
     alias_re = re.compile(
         r"^[ \t]*import[ \t]+QtQuick\.Controls[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*)")
     scan_files = list(snap.qml_files + snap.js_files)
-    ui_root = root / "qml" / "Vibranium" / "Common" / "Ui"
+    ui_root = root / "src" / "ui-kit" / "Vibranium" / "Common" / "Ui"
     if ui_root.is_dir():
         for base, _dirs, names in os.walk(ui_root):
             for name in sorted(names):
@@ -130,7 +130,7 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
         f"{snap.rel(f)}\tControls import outside Vibranium.Common.Ui wrappers"
         for f in ctl_files
         if not (snap.rel(f).startswith("shell/common/")
-                or "/qml/Vibranium/Common/Ui/" in f.replace(os.sep, "/"))
+                or "/src/ui-kit/Vibranium/Common/Ui/" in f.replace(os.sep, "/"))
     ])
     unused = []
     for f in ctl_files:
@@ -152,7 +152,7 @@ def check(root: Path, shell_dir: str | None = None) -> Report:
             if len(fields) >= 3 and fields[0] != "module":
                 ents.add(fields[-3] if fields[0] == "singleton" else fields[0])
         rep.add("ui-wrapper-exports", [
-            f"qml/Vibranium/Common/Ui/qmldir\tmissing colliding wrapper {w}"
+            f"src/ui-kit/Vibranium/Common/Ui/qmldir\tmissing colliding wrapper {w}"
             for w in ("ScrollBar", "Button", "CheckBox", "Toggle", "ProgressBar")
             if w not in ents
         ])

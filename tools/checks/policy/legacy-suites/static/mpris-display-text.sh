@@ -16,11 +16,11 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "mpris-display-text" "metadata is one line on every surface"
 
-LIB="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/NowPlaying.js"
+LIB="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/NowPlaying.js"
 BAR="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlaying.qml"
 ISLAND="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
 LOCK="$SHELL_DIR/features/lock/LockNowPlaying.qml"
-PANE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml"
+PANE="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml"
 WINDOW="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 t_file "the shared library exists" "$LIB"
 LIB_SRC="$(<"$LIB")"

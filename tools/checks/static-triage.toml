@@ -52,7 +52,7 @@ disposition = "behavior-data"
 
 [[suite]]
 id = "qml-common/ui/contract/card-ceiling"
-file = "qml/Vibranium/Common/Ui/tests/contract/card-ceiling-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/contract/card-ceiling-test.sh"
 source_coupling = 0
 kind = "source-text"
 disposition = "policy-converted"
@@ -60,7 +60,7 @@ replacement = "static/card-ceiling"
 
 [[suite]]
 id = "qml-common/ui/contract/context-menu"
-file = "qml/Vibranium/Common/Ui/tests/contract/context-menu-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/contract/context-menu-test.sh"
 source_coupling = 0
 kind = "source-text"
 disposition = "policy-converted"
@@ -321,7 +321,7 @@ replacement = "static/qmllint"
 
 [[suite]]
 id = "qml-common/ui/contract/row-metrics"
-file = "qml/Vibranium/Common/Ui/tests/contract/row-metrics-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/contract/row-metrics-test.sh"
 source_coupling = 0
 kind = "source-text"
 disposition = "policy-converted"
@@ -378,7 +378,7 @@ disposition = "behavior-data"
 
 [[suite]]
 id = "qml-common/ui/contract/tooltip"
-file = "qml/Vibranium/Common/Ui/tests/contract/tooltip-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/contract/tooltip-test.sh"
 source_coupling = 0
 kind = "source-text"
 disposition = "policy-converted"

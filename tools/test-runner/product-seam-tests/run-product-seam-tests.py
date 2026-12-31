@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path('/home/shved/.local/share/vibranium')
 SHELL = ROOT / 'shell'
-QML = ROOT / 'qml'
+QML = ROOT / 'src/ui-kit'
 TESTS = ROOT / 'tools/test-runner/product-seam-tests'
 
 STUB_TYPES = {

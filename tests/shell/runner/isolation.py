@@ -46,18 +46,18 @@ DROP = {
 }
 
 # The shared-library modules (Vibranium.Common.*) live under the
-# checkout's qml/ tree, mirroring the shell service's QML_IMPORT_PATH.
+# checkout's src/ui-kit/ tree, mirroring the shell service's QML_IMPORT_PATH.
 # Tests construct it here instead of inheriting the invoking session's,
 # so a stray host value can never shadow the checkout copy.
 _DEFAULT_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
-REPO_QML_IMPORT_PATH = os.path.join(_DEFAULT_REPO_ROOT, "qml")
+REPO_QML_IMPORT_PATH = os.path.join(_DEFAULT_REPO_ROOT, "src", "ui-kit")
 
 
 def repo_qml_import_path(repo_root=None):
     """QML import root for one checkout; explicit root wins over legacy derivation."""
     root = repo_root or os.environ.get("VB_REPO_ROOT") or _DEFAULT_REPO_ROOT
-    return os.path.join(root, "qml")
+    return os.path.join(root, "src", "ui-kit")
 
 PRIVATE_DIRS = ("home", "config", "cache", "state", "data", "run", "run/vibranium", "tmp", "work")
 

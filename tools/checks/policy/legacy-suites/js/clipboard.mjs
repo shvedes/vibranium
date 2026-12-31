@@ -158,7 +158,7 @@ const ids = (r) => r.map((x) => x.id)
 // is read from the text - which is the sanctioned way to pin a contract the
 // namespace does not export.
 const SRC = libSource(path.join(SHELL_DIR, 'features/clipboard/ClipboardLib.js'))
-const CLOCK_SRC = libSource(path.join(SHELL_DIR, '../qml/Vibranium/Common/Core/text/Clock.js'))
+const CLOCK_SRC = libSource(path.join(SHELL_DIR, '../src/ui-kit/Vibranium/Common/Core/text/Clock.js'))
 function tableKeys(name) {
   const m = SRC.match(new RegExp('const ' + name + ' = (?:Object\\.assign\\(Object\\.create\\(null\\), )?\\{([^}]*)\\}'))
   if (!m) return null

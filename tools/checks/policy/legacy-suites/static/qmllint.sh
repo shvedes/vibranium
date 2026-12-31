@@ -387,7 +387,7 @@ LINT_STATUS2=0
 BAD_STATUS=0
 
 qmllint_baseline "$LINT_OUT" & _PID_BASE=$!
-"$QMLLINT_BIN" -I "$WORK" -I "$VIBRANIUM_DIR/qml" "${QML_FILES[@]}" >"$LINT_OUT2" 2>&1 & _PID_SECOND=$!
+"$QMLLINT_BIN" -I "$WORK" -I "$VIBRANIUM_DIR/src/ui-kit" "${QML_FILES[@]}" >"$LINT_OUT2" 2>&1 & _PID_SECOND=$!
 "$QMLLINT_BIN" -I "$BAD_IMPORT" "${QML_FILES[@]}" >"$BAD_OUT" 2>&1 & _PID_BROKEN=$!
 wait "$_PID_BASE" || LINT_STATUS=$?
 

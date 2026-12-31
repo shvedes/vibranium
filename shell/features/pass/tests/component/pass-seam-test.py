@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 SHELL = ROOT / "shell"
-QML = ROOT / "qml"
+QML = ROOT / "src/ui-kit"
 TESTS = Path(__file__).resolve().parent
 
 INERT_VIEW = "import QtQuick\nItem { width: 1; height: 1 }\n"

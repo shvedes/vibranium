@@ -617,11 +617,11 @@ fi
 t_eq "an animated:false box never starts its jitter Timer" "0" "$(qp_get capsPose.still.tick1)"
 t_eq "and still has not ticked on the next turn" "0" "$(qp_get capsPose.still.tick2)"
 t_note "With animations off the caps Timer does not run, so the CapsEcho tick stays at 0 and the echo does not move. PasswordBox forwards animated to CapsEcho, whose timer runs on MotionPolicy.enabled && animated && capsActive && text.length > 0 && visible; InputField keeps its static masked echo (no CapsEcho row)."
-if grep -q '220' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
-    "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/CapsEcho.qml"; then
+if grep -q '220' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml" \
+    "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/CapsEcho.qml"; then
   t_no "no literal 220 remains in either widget or CapsEcho" \
-    "$(grep -n '220' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
-      "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/CapsEcho.qml")"
+    "$(grep -n '220' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml" \
+      "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/InputField.qml" "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/CapsEcho.qml")"
 else
   t_ok "no literal 220 remains in either widget or CapsEcho"
 fi
@@ -668,25 +668,25 @@ qp_assert "restoring animated opens the gate again" \
 # Values alone cannot prove which template or which switches a Behavior was
 # written with, so the structural half of the finding is read from the source.
 token_lines="$(grep -c 'property int feedbackMs: Ui.fastMs' \
-  "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml")"
+  "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml")"
 t_eq "the clock is declared once from Ui.fastMs" "1" "$token_lines"
-if grep -q 'ColorAnim {' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml" \
-  && ! grep -q 'ColorAnimation {' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
+if grep -q 'ColorAnim {' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml" \
+  && ! grep -q 'ColorAnimation {' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_ok "the border tween is written with the ColorAnim template"
 else
   t_no "the border tween is written with the ColorAnim template" \
     "expected one ColorAnim and no raw ColorAnimation"
 fi
 if grep -q 'enabled: root.animated && MotionPolicy.enabled' \
-  "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
+  "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_ok "the border Behavior carries both gates"
 else
   t_no "the border Behavior carries both gates" \
     "expected enabled: root.animated && MotionPolicy.enabled"
 fi
-if grep -q 'duration: 150' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml"; then
+if grep -q 'duration: 150' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml"; then
   t_no "no copied 150 duration remains in the feedback family" \
-    "$(grep -n 'duration: 150' "$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/PasswordBox.qml")"
+    "$(grep -n 'duration: 150' "$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/PasswordBox.qml")"
 else
   t_ok "no copied 150 duration remains in the feedback family"
 fi

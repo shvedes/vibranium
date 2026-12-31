@@ -1,0 +1,119 @@
+# Phase 0 bootstrap module manifest; targets migrate here in Phase 4.
+schema = 1
+id = "qml-common/core"
+kind = "qml-module"
+summary = "qml-common/Core module"
+owner = "default"
+api = [
+  "src/ui-kit/Vibranium/Common/Core/qmldir",
+  "src/ui-kit/Vibranium/Common/Core/collections/BoundedCache.js",
+  "src/ui-kit/Vibranium/Common/Core/math/Color.js",
+  "src/ui-kit/Vibranium/Common/Core/math/Range.js",
+  "src/ui-kit/Vibranium/Common/Core/text/Duration.js",
+  "src/ui-kit/Vibranium/Common/Core/text/EditUtils.js",
+  "src/ui-kit/Vibranium/Common/Core/text/FileUri.js",
+  "src/ui-kit/Vibranium/Common/Core/text/Format.js",
+  "src/ui-kit/Vibranium/Common/Core/text/StringUtils.js",
+]
+uses = []
+root = "src/ui-kit/Vibranium/Common/Core"
+source = [
+  "src/ui-kit/Vibranium/Common/Core/Compat.qml",
+  "src/ui-kit/Vibranium/Common/Core/VbCompat.qml",
+  "src/ui-kit/Vibranium/Common/Core/collections/**",
+  "src/ui-kit/Vibranium/Common/Core/log/**",
+  "src/ui-kit/Vibranium/Common/Core/math/**",
+  "src/ui-kit/Vibranium/Common/Core/module.toml",
+  "src/ui-kit/Vibranium/Common/Core/path/**",
+  "src/ui-kit/Vibranium/Common/Core/process/**",
+  "src/ui-kit/Vibranium/Common/Core/qmldir",
+  "src/ui-kit/Vibranium/Common/Core/request/**",
+  "src/ui-kit/Vibranium/Common/Core/text/**",
+  "src/ui-kit/Vibranium/Common/Core/theme/**",
+  "src/ui-kit/Vibranium/Common/Core/window/**",
+]
+tests = [
+  "src/ui-kit/Vibranium/Common/Core/tests/component/stream-guard-test.sh",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/appearance.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/drop-payload.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/text.test.mjs",
+  "src/ui-kit/Vibranium/Common/Core/tests/unit/window-match.test.mjs",
+]
+fixtures = []
+# BEGIN MIGRATED TARGETS
+
+[[target]]
+id = "qml-common/core/component/stream-guard"
+file = "src/ui-kit/Vibranium/Common/Core/tests/component/stream-guard-test.sh"
+level = "component"
+plane = "behavior"
+adapter = "bash-contract"
+deadline_s = 240
+initial_estimate_s = 6
+
+[[target]]
+id = "qml-common/core/unit/appearance"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/appearance.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/collections"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/drop-payload"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/drop-payload.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/math-calc-color"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/path-process-runtime"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/text"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/text.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+
+[[target]]
+id = "qml-common/core/unit/window-match"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/window-match.test.mjs"
+level = "unit"
+plane = "behavior"
+adapter = "node-vm"
+deadline_s = 90
+initial_estimate_s = 2
+# END MIGRATED TARGETS

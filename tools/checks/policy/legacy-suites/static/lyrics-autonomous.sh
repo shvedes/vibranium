@@ -16,7 +16,7 @@ source "$VB_REPO_ROOT/tests/shell/lib/harness.sh"
 
 t_init "lyrics-autonomous" "one gate disables every lyrics input handler"
 
-PANE="$VIBRANIUM_DIR/qml/Vibranium/Common/Ui/LyricsPane.qml"
+PANE="$VIBRANIUM_DIR/src/ui-kit/Vibranium/Common/Ui/LyricsPane.qml"
 OVERLAY="$SHELL_DIR/features/bar/modules/NowPlaying/LyricsFullscreenOverlay.qml"
 ISLAND="$SHELL_DIR/features/bar/modules/NowPlaying/NowPlayingIsland.qml"
 LOCK="$SHELL_DIR/features/lock/LockNowPlaying.qml"

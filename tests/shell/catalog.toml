@@ -1376,7 +1376,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/component/stream-guard"
-file = "qml/Vibranium/Common/Core/tests/component/stream-guard-test.sh"
+file = "src/ui-kit/Vibranium/Common/Core/tests/component/stream-guard-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1394,7 +1394,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/appearance"
-file = "qml/Vibranium/Common/Core/tests/unit/appearance.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/appearance.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1412,7 +1412,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/collections"
-file = "qml/Vibranium/Common/Core/tests/unit/collections.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/collections.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1430,7 +1430,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/drop-payload"
-file = "qml/Vibranium/Common/Core/tests/unit/drop-payload.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/drop-payload.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1448,7 +1448,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/math-calc-color"
-file = "qml/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/math-calc-color.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1466,7 +1466,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/path-process-runtime"
-file = "qml/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/path-process-runtime.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1484,7 +1484,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/text"
-file = "qml/Vibranium/Common/Core/tests/unit/text.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/text.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1502,7 +1502,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/core/unit/window-match"
-file = "qml/Vibranium/Common/Core/tests/unit/window-match.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Core/tests/unit/window-match.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1520,7 +1520,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/graph/component/calendar-graph"
-file = "qml/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"
+file = "src/ui-kit/Vibranium/Common/Graph/tests/component/calendar-graph-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1538,7 +1538,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/graph/unit/moon-phase"
-file = "qml/Vibranium/Common/Graph/tests/unit/moon-phase.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Graph/tests/unit/moon-phase.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1556,7 +1556,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/graph/unit/sun-times"
-file = "qml/Vibranium/Common/Graph/tests/unit/sun-times.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Graph/tests/unit/sun-times.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1574,7 +1574,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/io/unit/file-picker-model"
-file = "qml/Vibranium/Common/Io/tests/unit/file-picker-model.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Io/tests/unit/file-picker-model.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1592,7 +1592,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu"
-file = "qml/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1610,7 +1610,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu-action"
-file = "qml/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-action.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1628,7 +1628,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu-ipc"
-file = "qml/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-ipc.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1646,7 +1646,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/menu/unit/menu-refs"
-file = "qml/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Menu/tests/unit/menu-refs.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1664,7 +1664,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/context-menu"
-file = "qml/Vibranium/Common/Ui/tests/component/context-menu-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1682,7 +1682,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/context-menu-cascade"
-file = "qml/Vibranium/Common/Ui/tests/component/context-menu-cascade-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/context-menu-cascade-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1700,7 +1700,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/dropdown-land"
-file = "qml/Vibranium/Common/Ui/tests/component/dropdown-land-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-land-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1718,7 +1718,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/dropdown-sizing"
-file = "qml/Vibranium/Common/Ui/tests/component/dropdown-sizing-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/dropdown-sizing-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1736,7 +1736,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/focus"
-file = "qml/Vibranium/Common/Ui/tests/component/focus-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/focus-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1754,7 +1754,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/gridlist-seat"
-file = "qml/Vibranium/Common/Ui/tests/component/gridlist-seat-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/gridlist-seat-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1772,7 +1772,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/icon-sweep"
-file = "qml/Vibranium/Common/Ui/tests/component/icon-sweep-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-sweep-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1790,7 +1790,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/icon-warmer"
-file = "qml/Vibranium/Common/Ui/tests/component/icon-warmer-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/icon-warmer-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1808,7 +1808,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list"
-file = "qml/Vibranium/Common/Ui/tests/component/list-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1826,7 +1826,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-follow-curve"
-file = "qml/Vibranium/Common/Ui/tests/component/list-follow-curve-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-follow-curve-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1844,7 +1844,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-hold"
-file = "qml/Vibranium/Common/Ui/tests/component/list-hold-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-hold-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1862,7 +1862,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-instantiation"
-file = "qml/Vibranium/Common/Ui/tests/component/list-instantiation-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-instantiation-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1880,7 +1880,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/list-retarget-tween"
-file = "qml/Vibranium/Common/Ui/tests/component/list-retarget-tween-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/list-retarget-tween-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1898,7 +1898,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/textinput"
-file = "qml/Vibranium/Common/Ui/tests/component/textinput-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/textinput-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1916,7 +1916,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/ui"
-file = "qml/Vibranium/Common/Ui/tests/component/ui-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1934,7 +1934,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/ui-rest"
-file = "qml/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/ui-rest-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1952,7 +1952,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/component/wheel-boost"
-file = "qml/Vibranium/Common/Ui/tests/component/wheel-boost-test.sh"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/component/wheel-boost-test.sh"
 category = "qml-headless"
 mechanisms = ["bash"]
 capabilities = ["filesystem"]
@@ -1970,7 +1970,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/context-menu-placement"
-file = "qml/Vibranium/Common/Ui/tests/unit/context-menu-placement.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/context-menu-placement.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -1988,7 +1988,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/dropdown-placement"
-file = "qml/Vibranium/Common/Ui/tests/unit/dropdown-placement.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/dropdown-placement.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2006,7 +2006,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/file-list-layout"
-file = "qml/Vibranium/Common/Ui/tests/unit/file-list-layout.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/file-list-layout.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2024,7 +2024,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/marquee"
-file = "qml/Vibranium/Common/Ui/tests/unit/marquee.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/marquee.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2042,7 +2042,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/nav-keys"
-file = "qml/Vibranium/Common/Ui/tests/unit/nav-keys.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/nav-keys.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2060,7 +2060,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/row-metrics"
-file = "qml/Vibranium/Common/Ui/tests/unit/row-metrics.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/row-metrics.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2078,7 +2078,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/slide-swap-direction"
-file = "qml/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/slide-swap-direction.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2096,7 +2096,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/slot-growth"
-file = "qml/Vibranium/Common/Ui/tests/unit/slot-growth.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/slot-growth.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
@@ -2114,7 +2114,7 @@ owner = "default"
 
 [[target]]
 id = "qml-common/ui/unit/tooltip-placement"
-file = "qml/Vibranium/Common/Ui/tests/unit/tooltip-placement.test.mjs"
+file = "src/ui-kit/Vibranium/Common/Ui/tests/unit/tooltip-placement.test.mjs"
 category = "js-unit"
 mechanisms = ["node"]
 capabilities = ["filesystem", "node"]
