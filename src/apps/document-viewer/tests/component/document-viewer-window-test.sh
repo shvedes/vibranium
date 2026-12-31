@@ -71,6 +71,7 @@ QtObject {
   signal loadFailed(string error)
   function reload() { loaded() }
   function text() { return "{}" }
+  function setText(value) {}
   function write(value) {}
 }
 EOF

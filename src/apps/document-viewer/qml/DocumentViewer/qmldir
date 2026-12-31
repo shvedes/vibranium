@@ -20,3 +20,8 @@ DocumentViewerWindowChrome 1.0 DocumentViewerWindowChrome.qml
 DocumentViewerShortcuts 1.0 DocumentViewerShortcuts.qml
 DocumentViewerMenus 1.0 DocumentViewerMenus.qml
 DocumentViewerSignatures 1.0 DocumentViewerSignatures.qml
+DocumentViewerHitTesting 1.0 DocumentViewerHitTesting.qml
+DocumentViewerPointerActions 1.0 DocumentViewerPointerActions.qml
+DocumentViewerSelection 1.0 DocumentViewerSelection.qml
+DocumentViewerDocumentActions 1.0 DocumentViewerDocumentActions.qml
+DocumentViewerPreferences 1.0 DocumentViewerPreferences.qml
