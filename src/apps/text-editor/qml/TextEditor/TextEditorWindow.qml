@@ -119,13 +119,6 @@ QtObject {
     return Math.max(1, Math.round(measured > 0 ? measured : editorMetrics.height))
   }
 
-  // Find and replace
-  property bool findOpen: false
-  property string findMode: "find"
-  property string findQuery: ""
-  property string replaceQuery: ""
-  property string gotoQuery: ""
-
   // Vim state is a projection of the service's per-document engine state,
   // replaced wholesale on every reply. The service owns the grammar; this
   // object only carries what the chrome renders.
@@ -158,10 +151,10 @@ QtObject {
     && chromeHover.point.position.y <= root.chromeHoverBand
   readonly property bool hoverNearBottom: root.focusMode && chromeHover.hovered
     && chromeHover.point.position.y >= content.height - root.chromeHoverBand
-  readonly property bool topBarHovered: topBarHover.hovered
-  readonly property bool statusBarHovered: statusBarHover.hovered
+  readonly property bool topBarHovered: topBar.barHovered
+  readonly property bool statusBarHovered: statusBar.barHovered
   readonly property bool topBarShown: !root.focusMode || root.hoverNearTop
-    || root.topBarHovered || root.menuOpen || root.findOpen
+    || root.topBarHovered || root.menuOpen || findBar.findOpen
   readonly property bool statusBarShown: (root.showStatusBar || root.vimCommandMode)
     && (!root.focusMode || root.hoverNearBottom || root.statusBarHovered
       || root.vimCommandMode)
@@ -393,11 +386,11 @@ QtObject {
   // The status bar's match readout is not Vim-only: the find card supplies
   // the query when it is the surface in use. It is a projection of the
   // current search, never an input of its own.
-  readonly property bool searchStatusFind: root.findOpen && root.findQuery !== ""
+  readonly property bool searchStatusFind: findBar.findOpen && findBar.findQuery !== ""
   readonly property bool searchStatusVim: !root.searchStatusFind
     && root.vimSearchQuery !== ""
   readonly property string searchStatusQuery: root.searchStatusFind
-    ? root.findQuery : (root.searchStatusVim ? root.vimSearchQuery : "")
+    ? findBar.findQuery : (root.searchStatusVim ? root.vimSearchQuery : "")
   readonly property var searchStatusMatches:
     root.searchStatusVim ? root.vimSearchMatches
     : (root.searchStatusQuery === "" ? []
@@ -485,7 +478,6 @@ QtObject {
     vimSearchOverlay.requestPaint()
     root._refreshLargeSearch()
   }
-  onFindQueryChanged: root._refreshLargeSearch()
   // Canvas paints are imperative: a palette swap reaches them only through
   // an explicit repaint, unlike every colour binding in the tree.
   readonly property var themePalette: VbContext.theme.colors
@@ -763,10 +755,10 @@ QtObject {
   // one is open at a time. Every entry point retires the others through this
   // one action instead of closing a hand-picked subset.
   function _closeChrome() {
-    root.findOpen = false
+    findBar.findOpen = false
     root.menuOpen = false
     root.settingsOpen = false
-    if (fontDropdown) fontDropdown.close()
+    settingsPanel.closeFontDropdown()
   }
 
   // The accepted close path: the controller owns the process in the
@@ -1409,116 +1401,6 @@ QtObject {
     return writeView.writeOk
   }
 
-  // ---------------------------------------------------------------- find
-
-  function openFind(mode) {
-    root.findMode = mode === "goto" ? "goto" : mode === "replace" ? "replace" : "find"
-    root._closeChrome()
-    root.findOpen = true
-    if (root.findMode === "goto") root.gotoQuery = String(root.cursorLine)
-    Qt.callLater(function() {
-      findField.input.forceActiveFocus()
-      findField.input.selectAll()
-    })
-  }
-
-  function closeFind() {
-    root.findOpen = false
-    root._focusEditor()
-  }
-
-  function findNext() {
-    if (root.findQuery === "") {
-      root.openFind("find")
-      return false
-    }
-    const from = editor.selectedText.length > 0 ? editor.selectionEnd : editor.cursorPosition
-    const cached = root._largeMatch(from, false)
-    if (cached === undefined) {
-      root._refreshLargeSearch()
-      return false
-    }
-    return root._selectMatch(cached)
-  }
-
-  function findPrevious() {
-    if (root.findQuery === "") {
-      root.openFind("find")
-      return false
-    }
-    const from = editor.selectedText.length > 0 ? editor.selectionStart : editor.cursorPosition
-    const cached = root._largeMatch(from, true)
-    if (cached === undefined) {
-      root._refreshLargeSearch()
-      return false
-    }
-    return root._selectMatch(cached)
-  }
-
-  function _selectMatch(match) {
-    if (match === null) {
-      root.notify("No matches for \"" + root.findQuery + "\"")
-      return false
-    }
-    editor.select(match.start, match.start + match.length)
-    Qt.callLater(root._revealCursor)
-    return true
-  }
-
-  function _selectionMatches() {
-    if (editor.selectedText === "" || root.findQuery === "") return false
-    // Read the service's match list instead of rescanning the selection on the
-    // UI thread. A miss falls through to findNext, which refreshes the cache.
-    const start = editor.selectionStart
-    const length = editor.selectedText.length
-    const list = root._searchMatches(root.findQuery, false)
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].start === start && list[i].length === length) return true
-    }
-    return false
-  }
-
-  function replaceOne() {
-    if (root.findQuery === "") return false
-    if (!root._selectionMatches()) return root.findNext()
-    const start = editor.selectionStart
-    const length = editor.selectedText.length
-    root._replaceRange(start, start + length, root.replaceQuery, start + root.replaceQuery.length, true)
-    root.findNext()
-    return true
-  }
-
-  // Replace-all is one backend transaction. The scan and the apply share
-  // the service's revision discipline: if the document changed since the
-  // snapshot, the reply comes back stale and nothing is replaced.
-  function replaceAll() {
-    if (root.findQuery === "" || root._replacePending) return false
-    const replacement = root.replaceQuery.replace(/\r\n?/g, "\n")
-    root._replacePending = true
-    root._replaceCount = 0
-    root._enqueueMutation({
-      kind: "replaceAll", doc: root.activeTabId,
-      query: root.findQuery, replacement: replacement,
-      cursor: editor.cursorPosition
-    })
-    return true
-  }
-
-  function goToLine() {
-    const line = parseInt(String(root.gotoQuery), 10)
-    if (!isFinite(line) || line < 1) {
-      root.notify("Enter a line number")
-      return false
-    }
-    const target = Math.min(root.lineCount, line)
-    editor.cursorPosition = Model.offsetForLineStarts(root._lineStarts, target)
-    editor.deselect()
-    root.findOpen = false
-    root._focusEditor()
-    Qt.callLater(root._revealCursor)
-    return true
-  }
-
   // ---------------------------------------------------------------- view
 
   function toggleLineNumbers() {
@@ -1673,12 +1555,12 @@ QtObject {
     // The popup keeps the editor at its full width but gives up the keyboard
     // and pointer, so input reaches the card controls rather than the document
     // behind it.
-    settingsCard.forceActiveFocus()
+    settingsPanel.focusCard()
   }
 
   function closeSettings() {
     root.settingsOpen = false
-    if (fontDropdown) fontDropdown.close()
+    settingsPanel.closeFontDropdown()
     root._focusEditor()
   }
 
@@ -1702,7 +1584,7 @@ QtObject {
   // to the panel: the value is done being edited, so the field should not
   // keep the caret.
   function _releaseSettingField() {
-    settingsCard.forceActiveFocus()
+    settingsPanel.focusCard()
   }
 
   function toggleSetting(id) {
@@ -1850,8 +1732,8 @@ QtObject {
     else if (id === "saveAs") root.saveAs()
     else if (id === "undo") root.undo()
     else if (id === "redo") root.redo()
-    else if (id === "find") root.openFind("find")
-    else if (id === "replace") root.openFind("replace")
+    else if (id === "find") findBar.openFind("find")
+    else if (id === "replace") findBar.openFind("replace")
   }
 
   function undo() {
@@ -2102,7 +1984,7 @@ QtObject {
   // A cached large-document match for the find card, or undefined while the
   // cache does not describe the current query yet.
   function _largeMatch(from, backwards) {
-    if (root._largeSearchKey !== "0|" + root.findQuery) return undefined
+    if (root._largeSearchKey !== "0|" + findBar.findQuery) return undefined
     const list = root._largeSearchMatches
     if (list.length === 0) return null
     if (backwards) {
@@ -2346,8 +2228,8 @@ QtObject {
       if (root.conflictOpen) {
         root._conflictAction("keep")
         event.accepted = true
-      } else if (root.findOpen) {
-        root.closeFind()
+      } else if (findBar.findOpen) {
+        findBar.closeFind()
         event.accepted = true
       } else if (root.settingsOpen) {
         root.closeSettings()
@@ -2382,7 +2264,7 @@ QtObject {
   }
 
   function _vimHandleEvent(event) {
-    if (root.findOpen) return false
+    if (findBar.findOpen) return false
     const state = root.vimState
     const ctrl = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
     const shift = (event.modifiers & Qt.ShiftModifier) !== 0
@@ -3477,23 +3359,7 @@ QtObject {
   }
 
   function _revealActiveTab() {
-    try {
-      if (tabsScroll === null || tabsScroll === undefined) return
-      const kids = tabsRow.children
-      for (let i = 0; i < kids.length; i++) {
-        const chip = kids[i]
-        if (chip === null || chip === undefined || chip.current !== true) continue
-        const left = chip.x
-        const right = left + chip.width
-        if (left < tabsScroll.contentX) tabsScroll.contentX = left
-        else if (right + 26 > tabsScroll.contentX + tabsScroll.width) {
-          tabsScroll.contentX = Math.max(0, Math.min(
-            tabsScroll.contentWidth - tabsScroll.width,
-            right + 26 - tabsScroll.width))
-        }
-        return
-      }
-    } catch (e) { }
+    topBar.revealActiveTab()
   }
 
   // The first logical line that can intersect the viewport. Every line is
@@ -3730,10 +3596,10 @@ QtObject {
         root._followingCursorScroll = false
         root._openQueue = []
         root._readingPath = ""
-        root.findOpen = false
+        findBar.findOpen = false
         root.menuOpen = false
         root.settingsOpen = false
-        if (fontDropdown) fontDropdown.close()
+        settingsPanel.closeFontDropdown()
         root.focusMode = false
         root.closePromptOpen = false
         root.vimPromptOpen = false
@@ -3892,27 +3758,27 @@ QtObject {
       Shortcut {
         sequence: "Ctrl+F"
         enabled: root.shortcutsEnabled && !root.vimActive
-        onActivated: root.openFind("find")
+        onActivated: findBar.openFind("find")
       }
       Shortcut {
         sequence: "Ctrl+H"
         enabled: root.shortcutsEnabled
-        onActivated: root.openFind("replace")
+        onActivated: findBar.openFind("replace")
       }
       Shortcut {
         sequence: "F3"
         enabled: root.shortcutsEnabled
-        onActivated: root.findNext()
+        onActivated: findBar.findNext()
       }
       Shortcut {
         sequence: "Shift+F3"
         enabled: root.shortcutsEnabled
-        onActivated: root.findPrevious()
+        onActivated: findBar.findPrevious()
       }
       Shortcut {
         sequence: "Ctrl+G"
         enabled: root.shortcutsEnabled
-        onActivated: root.openFind("goto")
+        onActivated: findBar.openFind("goto")
       }
       // Vim owns Ctrl+W as a window-command prefix. The close-tab binding is
       // for the default editor grammar only.
@@ -3970,7 +3836,8 @@ QtObject {
         objectName: "textEditorSettingsEscape"
         sequence: "Escape"
         enabled: root.settingsOpen
-        onActivated: fontDropdown.open ? fontDropdown.close() : root.closeSettings()
+        onActivated: settingsPanel.fontMenuOpen
+          ? settingsPanel.closeFontDropdown() : root.closeSettings()
       }
       Shortcut {
         sequence: "F11"
@@ -3995,359 +3862,12 @@ QtObject {
         onActivated: root.confirmSave()
       }
 
-      // ---- top bar ----
-      Rectangle {
+      TextEditorTopBar {
         id: topBar
-        objectName: "textEditorTopBar"
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        y: root.topBarShown ? 0 : -height
-        height: 46
-        z: 40
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.mix("background_1", "foreground_1", 0.08)
-
-        HoverHandler {
-          id: topBarHover
-          objectName: "textEditorTopBarHover"
-        }
-
-        Behavior on y {
-          enabled: MotionPolicy.enabled && root.chromeReady
-          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-        }
-
-        // Open documents own the left edge of the bar. The window title stays
-        // in the native titlebar; repeating the app name here only steals room
-        // from the documents.
-        Item {
-          id: tabsBar
-          objectName: "textEditorTabs"
-
-          // The first tab starts flush at the window's left edge, so the
-          // tabs read as built into the bar; the label keeps its own padding.
-          anchors.left: parent.left
-          anchors.right: controls.left
-          anchors.rightMargin: 10
-          // The tabs span the whole bar, from its top edge to its bottom
-          // edge, instead of floating as inset chips in the middle of it.
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-
-          Flickable {
-            id: tabsScroll
-            objectName: "textEditorTabsScroll"
-
-            anchors.fill: parent
-            contentWidth: Math.max(width, tabsRow.width)
-            contentHeight: height
-            clip: true
-            flickableDirection: Flickable.HorizontalFlick
-            boundsBehavior: Flickable.StopAtBounds
-            onWidthChanged: Qt.callLater(root._revealActiveTab)
-            onContentWidthChanged: Qt.callLater(root._revealActiveTab)
-
-            Row {
-              id: tabsRow
-              objectName: "textEditorTabsRow"
-
-              width: implicitWidth
-              height: tabsScroll.height
-              // Tabs touch, so the only lines in the strip are the separators
-              // each tab draws on its right edge.
-              spacing: 0
-              onWidthChanged: Qt.callLater(root._revealActiveTab)
-
-              Repeater {
-                // An integer model keeps the delegates alive when the tab
-                // records array is replaced; a JS-array model rebuilds every
-                // chip on each dirty/name snapshot.
-                model: root._closing ? 0 : root.tabs.length
-
-                delegate: Rectangle {
-                  id: tabChip
-                  objectName: "textEditorTab"
-
-                  required property int index
-                  readonly property var tabData: root.tabs[index] || ({
-                    id: "", path: "", dirty: false
-                  })
-                  readonly property bool current: root.activeTabId === tabChip.tabData.id
-
-                  // Horizontal padding inside a tab, from the spacing scale:
-                  // the title sits Ui.l from the tab's left edge, and the
-                  // close button's slot sits Ui.s from the separator on its
-                  // right, with Ui.s between the title and the close slot.
-                  readonly property int padTitle: Ui.l
-                  readonly property int padEdge: Ui.s
-                  readonly property int closeSlot: 18
-                  width: Math.min(182, Math.max(96, tabLabel.implicitWidth + padTitle + padEdge + closeSlot + padEdge))
-                  height: tabsRow.height
-                  radius: 0
-                  // No chip fill or outline: a tab is part of the bar's own
-                  // surface. Only a faint wash on hover marks the pointer.
-                  color: !tabChip.current && tabMouse.containsMouse
-                    ? Ui.tint("foreground_1", 0.04) : "transparent"
-
-                  Behavior on color { ColorAnim {} }
-
-                  // Separator after every tab, inset from the edges, so the strip
-                  // is divided by lines rather than by tile edges.
-                  Rectangle {
-                    objectName: "textEditorTabSeparator"
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    // Inset from the bar's top and bottom edges (about 9px
-                    // each), so it reads as a soft divider, not a cut.
-                    height: Math.max(1, parent.height - 18)
-                    width: 1
-                    color: Ui.tint("foreground_1", 0.14)
-                  }
-
-                  Text {
-                    id: tabLabel
-                    objectName: "textEditorTabLabel"
-
-                    anchors.left: parent.left
-                    anchors.leftMargin: tabChip.padTitle
-                    anchors.right: parent.right
-                    anchors.rightMargin: tabChip.padEdge + tabChip.closeSlot + tabChip.padEdge
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Model.titleForPath(tabChip.tabData.path)
-                    // With no box around it, the active tab is told apart by
-                    // its label: bright and bold, where the others are dimmed.
-                    color: tabChip.tabData.dirty ? Ui.solid("accent")
-                      : tabChip.current ? Ui.solid("foreground_0")
-                      : tabMouse.containsMouse ? Ui.tint("foreground_1", 0.9)
-                      : Ui.tint("foreground_1", 0.6)
-                    font.family: Ui.fontFamily
-                    font.pixelSize: Ui.fontM
-                    font.bold: tabChip.current
-                    elide: Text.ElideMiddle
-
-                    Behavior on color { ColorAnim {} }
-                  }
-
-                  MouseArea {
-                    id: tabMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    cursorShape: Qt.ArrowCursor
-                    onClicked: function(mouse) {
-                      if (mouse.button === Qt.MiddleButton) root.closeTabAt(tabChip.tabData.id)
-                      else {
-                        root._activateTab(root.tabs.findIndex(function(tab) {
-                          return tab.id === tabChip.tabData.id
-                        }))
-                      }
-                    }
-                  }
-
-                  IconButton {
-                    objectName: "textEditorTabClose"
-
-                    anchors.right: parent.right
-                    anchors.rightMargin: tabChip.padEdge
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "xmark"
-                    hoverColorKey: "red"
-                    animationsEnabled: MotionPolicy.enabled
-                    slotSize: 18
-                    iconSize: 11
-                    flat: true
-                    takesFocus: false
-                    visible: tabChip.current || tabMouse.containsMouse
-                    onClicked: root.closeTabAt(tabChip.tabData.id)
-                  }
-                }
-              }
-
-              // The row is now as tall as the bar; the wrapper keeps the
-              // small "+" button centred in it instead of stuck to the top.
-              Item {
-                // Breathing room on both sides of the "+", so it neither
-                // crowds the last tab's separator nor ends abruptly.
-                width: textEditorNewTab.slotSize + 2 * Ui.s
-                height: tabsRow.height
-
-                IconButton {
-                  id: textEditorNewTab
-                  objectName: "textEditorNewTab"
-                  anchors.centerIn: parent
-                  glyph: "+"
-                  slotSize: 26
-                  iconSize: 18
-                  flat: true
-                  takesFocus: false
-                  tipText: "New tab"
-                  tipSide: "bottom"
-                  onClicked: root.newDocument()
-                }
-              }
-            }
-          }
-        }
-
-        Row {
-          id: controls
-
-          anchors.right: parent.right
-          anchors.rightMargin: 10
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 3
-
-          IconButton {
-            objectName: "textEditorSaveButton"
-            name: "save"
-            tipText: "Save"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            enabled: root.canSave
-            onClicked: root.save()
-          }
-          IconButton {
-            objectName: "textEditorSaveAsButton"
-            name: "save-all"
-            tipText: "Save as"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            onClicked: root.saveAs()
-          }
-          IconButton {
-            objectName: "textEditorUndoButton"
-            name: "undo-2"
-            tipText: "Undo"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            enabled: root.canUndo
-            onClicked: root.undo()
-          }
-          IconButton {
-            objectName: "textEditorRedoButton"
-            name: "redo-2"
-            tipText: "Redo"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            enabled: root.canRedo
-            onClicked: root.redo()
-          }
-
-          Rectangle {
-            width: 1
-            height: 18
-            anchors.verticalCenter: parent.verticalCenter
-            color: Ui.tint("foreground_1", 0.14)
-          }
-
-          IconButton {
-            objectName: "textEditorFindButton"
-            name: "text-search"
-            tipText: "Find text"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.findOpen && root.findMode === "find"
-            onClicked: root.findOpen && root.findMode === "find"
-              ? root.closeFind() : root.openFind("find")
-          }
-          IconButton {
-            objectName: "textEditorReplaceActionButton"
-            name: "replace"
-            tipText: "Replace text"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.findOpen && root.findMode === "replace"
-            onClicked: root.findOpen && root.findMode === "replace"
-              ? root.closeFind() : root.openFind("replace")
-          }
-          IconButton {
-            objectName: "textEditorGoToLineButton"
-            name: "arrow-right-to-line"
-            tipText: "Go to line"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.findOpen && root.findMode === "goto"
-            onClicked: root.findOpen && root.findMode === "goto"
-              ? root.closeFind() : root.openFind("goto")
-          }
-
-          Rectangle {
-            width: 1
-            height: 18
-            anchors.verticalCenter: parent.verticalCenter
-            color: Ui.tint("foreground_1", 0.14)
-          }
-
-          IconButton {
-            objectName: "textEditorFocusButton"
-            name: root.focusMode ? "eye-closed" : "eye"
-            tipText: root.focusMode ? "Show chrome" : "Focus mode"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.focusMode
-            onClicked: root.toggleFocusMode()
-          }
-          IconButton {
-            objectName: "textEditorSettingsButton"
-            name: "settings-general"
-            tipText: "Settings"
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.settingsOpen
-            onClicked: root.settingsOpen ? root.closeSettings() : root.openSettings()
-          }
-
-          Rectangle {
-            width: 1
-            height: 18
-            anchors.verticalCenter: parent.verticalCenter
-            color: Ui.tint("foreground_1", 0.14)
-          }
-
-          IconButton {
-            id: menuButton
-            objectName: "textEditorMenuButton"
-            name: "list"
-            tipText: "Menu"
-            tipSuppressed: root.menuOpen
-            tipSide: "bottom"
-            slotSize: 30
-            iconSize: 16
-            flat: true
-            takesFocus: false
-            bright: root.menuOpen
-            onClicked: root.toggleMenu()
-          }
-        }
+        host: root
+        findBar: findBar
+        barShown: root.topBarShown
+        barChromeReady: root.chromeReady
       }
 
       // ---- editor ----
@@ -4992,441 +4512,18 @@ QtObject {
         }
       }
 
-      // ---- status bar ----
-      Rectangle {
+      TextEditorStatusBar {
         id: statusBar
-        objectName: "textEditorStatusBar"
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        visible: root.showStatusBar || root.vimCommandMode
-        z: 40
-        height: 26
-        color: Ui.solid("background_1")
-        border.width: 1
-        border.color: Ui.mix("background_1", "foreground_1", 0.08)
-
-        // The bar slides over the editor; the editor area reserves this
-        // height with a margin rather than following the live edge, so the
-        // slide never re-lays out the document. The bottom edge itself is
-        // anchored to the parent, so a resize keeps the bar pinned on
-        // every intermediate frame; only the show/hide margin animates.
-        property real _bottomMargin: root.statusBarShown ? 0 : -height
-        anchors.bottomMargin: _bottomMargin
-        Behavior on _bottomMargin {
-          enabled: MotionPolicy.enabled && root.chromeReady
-          NumberAnimation { duration: Ui.normalMs; easing.type: Easing.OutCubic }
-        }
-
-        HoverHandler {
-          id: statusBarHover
-          objectName: "textEditorStatusBarHover"
-        }
-
-        Row {
-          objectName: "textEditorVimCommandRow"
-          visible: root.vimCommandMode
-          anchors.left: parent.left
-          anchors.leftMargin: 12
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 10
-          z: 2
-
-          Text {
-            text: root.vimModeLabel
-            color: root.vimModeColor
-            font.family: root.editorFont
-            font.pixelSize: Ui.fontS
-            font.bold: true
-
-            Behavior on color { ColorAnim {} }
-          }
-
-          Row {
-            spacing: 0
-            anchors.verticalCenter: parent.verticalCenter
-
-            Text {
-              text: root.vimState.commandPrefix
-              color: Ui.tint("accent", 0.85)
-              font.family: root.editorFont
-              font.pixelSize: Ui.fontS
-            }
-
-            Item {
-              id: vimCommandBox
-
-              width: vimCommandText.implicitWidth
-              height: 16
-              anchors.verticalCenter: parent.verticalCenter
-
-              TextMetrics {
-                id: vimBeforeMetrics
-                font.family: root.editorFont
-                font.pixelSize: Ui.fontS
-                text: root.vimState.command.slice(0, root.vimState.commandCursor)
-              }
-
-              Text {
-                id: vimCommandText
-                text: root.vimState.command
-                color: Ui.solid("foreground_0")
-                font.family: root.editorFont
-                font.pixelSize: Ui.fontS
-              }
-
-              // A text caret, not the normal-mode block: the query starts
-              // literally after the `/` or `:` and the beam marks the edit
-              // position inside it.
-              Rectangle {
-                width: 1
-                height: 15
-                y: 0
-                x: Math.max(0, Math.min(vimCommandBox.width, vimBeforeMetrics.width))
-                color: Ui.solid("foreground_0")
-              }
-            }
-          }
-        }
-
-        Row {
-          id: statusLeft
-          visible: !root.vimCommandMode
-          anchors.left: parent.left
-          anchors.leftMargin: 12
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 7
-
-          Text {
-            visible: root.vimEnabled
-            text: root.vimModeLabel
-            color: root.vimModeColor
-            font.family: root.editorFont
-            font.pixelSize: Ui.fontS
-            font.bold: true
-
-            Behavior on color { ColorAnim {} }
-          }
-
-          Text {
-            objectName: "textEditorVimPending"
-            visible: root.vimEnabled && root.vimPendingKeys !== ""
-            text: root.vimPendingKeys
-            color: Ui.solid("yellow")
-            font.family: root.editorFont
-            font.pixelSize: Ui.fontS
-            font.bold: true
-          }
-        }
-
-        // The document path gets every pixel the two groups leave, so the
-        // full relative (or absolute outside home) path stays readable and
-        // only elides when the window itself is too narrow.
-        Item {
-          id: statusPath
-          anchors.left: statusLeft.right
-          anchors.leftMargin: 10
-          anchors.right: statusRight.left
-          anchors.rightMargin: 10
-          anchors.verticalCenter: parent.verticalCenter
-          height: 16
-          visible: !root.vimCommandMode
-
-          Text {
-            objectName: "textEditorPath"
-            anchors.fill: parent
-            text: root.currentPath === "" ? "Untitled" : root.displayPath
-            elide: Text.ElideMiddle
-            verticalAlignment: Text.AlignVCenter
-            color: Ui.tint("foreground_1", 0.8)
-            opacity: root.statusMessage === "" ? 1 : 0
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-          }
-
-          // Command errors replace the filename for three seconds. The
-          // crossfade follows MotionPolicy, so both lines settle instantly
-          // when animations are off.
-          Text {
-            anchors.fill: parent
-            text: root.statusMessage
-            elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
-            color: Ui.solid("yellow")
-            opacity: root.statusMessage !== "" ? 1 : 0
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-
-            Behavior on opacity {
-              enabled: MotionPolicy.enabled
-              NumberAnimation { duration: Ui.fastMs; easing.type: Easing.OutCubic }
-            }
-          }
-        }
-
-        Row {
-          id: statusRight
-          visible: !root.vimCommandMode
-          anchors.right: parent.right
-          anchors.rightMargin: 12
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 10
-
-          // A match module, not a query adornment: it appears only while the
-          // active search has at least one hit and reads the same match list
-          // the highlight canvas paints. Only the current index is accented.
-          Row {
-            objectName: "textEditorSearchMatches"
-            visible: root.searchStatusMatches.length > 0
-            spacing: 0
-
-            Text {
-              objectName: "textEditorSearchMatchCurrent"
-              text: root.searchStatusIndex
-              color: Ui.tint("accent", 0.9)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-            }
-            Text {
-              objectName: "textEditorSearchMatchLabel"
-              text: "/" + root.searchStatusMatches.length
-                + (root.searchStatusMatches.length >= 600 ? "+" : "")
-              color: Ui.tint("foreground_1", 0.75)
-              font.family: Ui.fontFamily
-              font.pixelSize: Ui.fontS
-            }
-          }
-
-          Text {
-            text: "Ln " + root.cursorLine + ", Col " + root.cursorColumn
-            color: Ui.tint("foreground_1", 0.75)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            visible: root.selectedChars > 0
-            text: root.selectedChars + " selected"
-            color: Ui.tint("accent", 0.9)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            text: root.lineCount + (root.lineCount === 1 ? " line" : " lines")
-            color: Ui.tint("foreground_1", 0.75)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            text: root.wordCount + (root.wordCount === 1 ? " word" : " words")
-            color: Ui.tint("foreground_1", 0.75)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            objectName: "textEditorFileSize"
-            text: Model.formatBytes(root.documentBytes)
-            color: Ui.tint("foreground_1", 0.75)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            text: "UTF-8"
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            text: "LF"
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-          Text {
-            text: root.wordWrap ? "Wrap" : "No wrap"
-            color: Ui.tint("foreground_1", 0.55)
-            font.family: Ui.fontFamily
-            font.pixelSize: Ui.fontS
-          }
-        }
+        host: root
+        barShown: root.statusBarShown
+        barChromeReady: root.chromeReady
       }
 
-      // Find, Replace and Go-to are in-place tools: they must not dim the
-      // document they operate on, and they stay open while the editor is
-      // used. Escape or the card's close button dismisses them.
-      // ---- find / replace and go-to-line card ----
-      Card {
-        id: findCard
-        objectName: "textEditorFindBar"
-
-        visible: root.findOpen
-        z: 300
-        width: root.findMode === "goto" ? 250
-          : root.findMode === "replace" ? 390 : 330
-        height: findColumn.implicitHeight + 2 * Ui.outerPad
-        x: Math.max(8, content.width - width - 12)
-        y: topBar.height + 10
-
-        WheelHandler {
-          blocking: true
-          onWheel: function(wheel) { wheel.accepted = true }
-        }
-
-        Column {
-          id: findColumn
-
-          anchors.fill: parent.contentArea
-          spacing: 8
-
-          Item {
-            width: parent.width
-            height: findField.height
-
-            InputField {
-              id: findField
-              objectName: "textEditorFindField"
-
-              anchors.left: parent.left
-              anchors.right: findTools.left
-              anchors.rightMargin: 6
-              height: Ui.inputHeight
-              fontSize: Ui.fontS
-              inputRole: root.findMode === "goto" ? "none" : "search"
-              placeholder: root.findMode === "goto" ? "Line number" : "Find text"
-              value: root.findMode === "goto" ? root.gotoQuery : root.findQuery
-              onEdited: function(value) {
-                if (root.findMode === "goto") root.gotoQuery = value
-                else root.findQuery = value
-              }
-              onAccepted: function(value) {
-                if (root.findMode === "goto") {
-                  root.gotoQuery = value
-                  root.goToLine()
-                } else {
-                  root.findQuery = value
-                  root.findNext()
-                }
-              }
-              onEscaped: root.closeFind()
-            }
-
-            Row {
-              id: findTools
-
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: 2
-
-              // Vertical match order: up is previous, down is next. Each slot
-              // takes the field's full height, like the replace buttons.
-              Item {
-                objectName: "textEditorFindPrevious"
-                visible: root.findMode !== "goto"
-                width: findField.height
-                height: findField.height
-
-                Chevron {
-                  anchors.centerIn: parent
-                  width: 18
-                  height: 18
-                  thickness: 2
-                  direction: "up"
-                  color: previousMouse.containsMouse
-                    ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.65)
-                }
-
-                MouseArea {
-                  id: previousMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.ArrowCursor
-                  onClicked: root.findPrevious()
-                }
-              }
-
-              Item {
-                objectName: "textEditorFindNext"
-                visible: root.findMode !== "goto"
-                width: findField.height
-                height: findField.height
-
-                Chevron {
-                  anchors.centerIn: parent
-                  width: 18
-                  height: 18
-                  thickness: 2
-                  direction: "down"
-                  color: nextMouse.containsMouse
-                    ? Ui.solid("foreground_0") : Ui.tint("foreground_1", 0.65)
-                }
-
-                MouseArea {
-                  id: nextMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.ArrowCursor
-                  onClicked: root.findNext()
-                }
-              }
-
-              IconButton {
-                name: "xmark"
-                tipText: "Close"
-                tipSide: "bottom"
-                slotSize: findField.height
-                iconSize: 13
-                flat: true
-                takesFocus: false
-                onClicked: root.closeFind()
-              }
-            }
-          }
-
-          Row {
-            width: parent.width
-            visible: root.findMode === "replace"
-            spacing: 6
-
-            InputField {
-              id: replaceField
-              objectName: "textEditorReplaceField"
-
-              anchors.verticalCenter: parent.verticalCenter
-              height: Ui.inputHeight
-              width: parent.width - replaceButton.width - replaceAllButton.width
-                - 2 * parent.spacing
-              fontSize: Ui.fontS
-              placeholder: "Replace with"
-              value: root.replaceQuery
-              onEdited: function(value) { root.replaceQuery = value }
-              onAccepted: root.replaceOne()
-              onEscaped: root.closeFind()
-            }
-
-            Button {
-              id: replaceButton
-              objectName: "textEditorReplaceButton"
-              label: "Replace"
-              height: replaceField.height
-              tabStop: false
-              onClicked: root.replaceOne()
-            }
-
-            Button {
-              id: replaceAllButton
-              label: "All"
-              height: replaceField.height
-              variant: "primary"
-              tabStop: false
-              onClicked: root.replaceAll()
-            }
-          }
-        }
+      TextEditorFindBar {
+        id: findBar
+        host: root
+        surface: content
+        topBarHeight: topBar.height
       }
 
       DropArea {
@@ -5444,298 +4541,11 @@ QtObject {
         }
       }
 
-      // A settings row is declared once and instantiated explicitly below.
-      // Each row wraps the shared SettingsToggleRow so the card matches the
-      // File Manager and YT Music settings popups.
-      component SettingsRow: SettingsToggleRow {
-        id: settingBlock
-
-        property string settingId: ""
-        property string settingLabel: ""
-
-        readonly property string settingSubtext: {
-          if (settingId === "lineNumbers") return "Show line numbers in the gutter"
-          if (settingId === "ruledLines") return "Draw ruled paper lines behind the text"
-          if (settingId === "margin") return "Show the column guide line"
-          if (settingId === "currentLine") return "Tint the line holding the caret"
-          if (settingId === "wordWrap") return "Wrap long lines at the window edge"
-          if (settingId === "statusBar") return "Show cursor, count and path at the bottom"
-          if (settingId === "minimap") return "Show the document map on the right"
-          if (settingId === "autoIndent") return "Copy leading spaces on Enter"
-          if (settingId === "tabsAsSpaces") return "Insert spaces when Tab is pressed"
-          if (settingId === "tabIndicators") return "Mark tab characters with dots"
-          if (settingId === "autoSave") return "Save edited files automatically"
-          if (settingId === "vim") return "Use Vim bindings in the editor"
-          return ""
-        }
-
-        objectName: "textEditorSetting_" + settingBlock.settingId
-        title: settingBlock.settingLabel
-        subtext: settingBlock.settingSubtext
-        checkedValue: root.settingChecked(settingBlock.settingId)
-        toggleObjectName: "textEditorToggle_" + settingBlock.settingId
-        animationsEnabled: MotionPolicy.enabled && root.chromeReady
-        onToggled: root.toggleSetting(settingBlock.settingId)
-      }
-
-      // Settings is the shared centered popup used by File Manager and
-      // YT Music: a dimming scrim over the window, a centered card with a
-      // scrolling body, and a footer action.
-      SettingsCard {
-        id: settingsCard
-        objectName: "textEditorSettings"
-
+      TextEditorSettingsPanel {
+        id: settingsPanel
+        host: root
         anchors.fill: parent
         z: 490
-        opened: root.settingsOpen
-        titleText: "Settings"
-        maxCardWidth: 600
-        scrimObjectName: "textEditorSettingsScrim"
-        cardObjectName: "textEditorSettingsCard"
-        scrollObjectName: "textEditorSettingsScroll"
-        onCloseRequested: root.closeSettings()
-        footerComponent: Component {
-          Button {
-            objectName: "textEditorSettingsDone"
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: 28
-            variant: "primary"
-            animationsEnabled: MotionPolicy.enabled && settingsCard.reveal >= 0.999
-            label: "Done"
-            onClicked: root.closeSettings()
-          }
-        }
-
-        SettingsSection { text: "VIEW" }
-
-            SettingsRow {
-              settingId: "lineNumbers"
-              settingLabel: "Line numbers"
-            }
-
-            SettingsRow {
-              settingId: "ruledLines"
-              settingLabel: "Ruled lines"
-            }
-
-            SettingsRow {
-              settingId: "margin"
-              settingLabel: "Show margin"
-            }
-
-            // The character count belongs to Show margin, not to a detached
-            // row at the bottom of the card. It stays adjustable whether or
-            // not the guide is on, so the width can be chosen before enabling
-            // it.
-            SettingsFieldRow {
-              id: marginFieldRow
-              objectName: "textEditorMarginRow"
-              title: "Margin column"
-              subtext: "Guide width in columns (60-120)"
-              value: String(root.marginColumns)
-              fieldObjectName: "textEditorMarginInput"
-              longestValue: "120"
-              fieldHeight: 26
-              fontSize: Ui.fontS
-              clearable: false
-              wheelAdjustable: true
-              input.maximumLength: 3
-              input.horizontalAlignment: TextInput.AlignHCenter
-              onCommitted: function(text) {
-                root.setMarginColumns(parseInt(text, 10))
-              }
-              onStepped: function(direction) {
-                root.adjustMargin(direction > 0 ? 2 : -2)
-              }
-              Connections {
-                target: marginFieldRow.field
-                function onAccepted(text) {
-                  root._releaseSettingField()
-                }
-              }
-            }
-
-            SettingsRow {
-              settingId: "currentLine"
-              settingLabel: "Highlight current line"
-            }
-
-            SettingsRow {
-              settingId: "wordWrap"
-              settingLabel: "Word wrap"
-            }
-
-            SettingsRow {
-              settingId: "statusBar"
-              settingLabel: "Status bar"
-            }
-
-            SettingsRow {
-              settingId: "minimap"
-              settingLabel: "Minimap"
-            }
-
-            SettingsSection { text: "EDITING" }
-
-            SettingsRow {
-              settingId: "autoIndent"
-              settingLabel: "Auto indent"
-            }
-
-            SettingsRow {
-              settingId: "tabsAsSpaces"
-              settingLabel: "Replace tabs with spaces"
-            }
-
-            SettingsRow {
-              settingId: "tabIndicators"
-              settingLabel: "Indicate tabs"
-            }
-
-            SettingsRow {
-              settingId: "autoSave"
-              settingLabel: "Auto Save"
-            }
-
-            SettingsFieldRow {
-              id: undoFieldRow
-              objectName: "textEditorUndoRow"
-              title: "Undo steps"
-              subtext: "History depth for every document"
-              value: String(root.undoLimit)
-              fieldObjectName: "textEditorUndoInput"
-              longestValue: "500"
-              fieldHeight: 26
-              fontSize: Ui.fontS
-              clearable: false
-              wheelAdjustable: true
-              input.maximumLength: 3
-              input.horizontalAlignment: TextInput.AlignHCenter
-              onCommitted: function(text) {
-                root.setUndoLimit(parseInt(text, 10))
-              }
-              onStepped: function(direction) {
-                root.setUndoLimit(
-                  root.undoLimit + (direction > 0 ? 10 : -10))
-              }
-              Connections {
-                target: undoFieldRow.field
-                function onAccepted(text) {
-                  root._releaseSettingField()
-                }
-              }
-            }
-
-            SettingsSection { text: "VIM" }
-
-            SettingsRow {
-              settingId: "vim"
-              settingLabel: "Vim mode"
-            }
-
-            // Scrolloff belongs to Vim, so it sits directly under it. The
-            // value stays adjustable while the mode is off, so it can be
-            // chosen before enabling Vim.
-            SettingsFieldRow {
-              id: scrolloffFieldRow
-              objectName: "textEditorScrolloffRow"
-              title: "Scrolloff"
-              subtext: "Lines kept visible around the cursor"
-              value: String(root.vimScrolloff)
-              fieldObjectName: "textEditorScrolloffInput"
-              longestValue: "50"
-              fieldHeight: 26
-              fontSize: Ui.fontS
-              clearable: false
-              wheelAdjustable: true
-              input.maximumLength: 2
-              input.horizontalAlignment: TextInput.AlignHCenter
-              onCommitted: function(text) {
-                root.setVimScrolloff(parseInt(text, 10))
-              }
-              onStepped: function(direction) {
-                root.setVimScrolloff(
-                  root.vimScrolloff + (direction > 0 ? 1 : -1))
-              }
-              Connections {
-                target: scrolloffFieldRow.field
-                function onAccepted(text) {
-                  root._releaseSettingField()
-                }
-              }
-            }
-
-            SettingsSection { text: "EDITOR" }
-
-            // The shared dropdown field names the current family; the shared
-            // list (fontDropdown) overlays the card and owns selection.
-            Item {
-              id: fontSettingRow
-              objectName: "textEditorFontRow"
-
-              width: parent.width
-              height: 34
-
-              Column {
-                anchors.left: parent.left
-                anchors.leftMargin: Ui.s
-                anchors.right: fontField.left
-                anchors.rightMargin: Ui.s
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
-
-                Text {
-                  width: parent.width
-                  text: "Editor font"
-                  color: Ui.solid("foreground_0")
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontM
-                  elide: Text.ElideRight
-                }
-
-                Text {
-                  width: parent.width
-                  text: "Monospace face for the editor"
-                  color: Ui.tint("foreground_1", 0.55)
-                  font.family: Ui.fontFamily
-                  font.pixelSize: Ui.fontXs
-                  elide: Text.ElideRight
-                }
-              }
-
-              DropdownField {
-                id: fontField
-                objectName: "textEditorFontField"
-
-                anchors.right: parent.right
-                anchors.rightMargin: Ui.s
-                anchors.verticalCenter: parent.verticalCenter
-                width: 220
-                compact: true
-                value: root.fontLabel
-                dropdown: fontDropdown
-              }
-            }
-      }
-
-      // Shared choice list for Editor font. It sits above the settings card
-      // and anchors to the dropdown field that opened it.
-      Dropdown {
-        id: fontDropdown
-        objectName: "textEditorFontMenu"
-
-        anchors.fill: parent
-        z: 540
-        minWidth: 220
-        maxWidth: 480
-        maxHeight: 320
-        listObjectName: "textEditorFontList"
-        title: "Editor font"
-        entries: root.fontMenuEntries
-        currentId: root.fontFamily
-        onActivated: entry => root.setFontFamily(
-          String(entry?.id ?? Model.DEFAULT_FONT_FAMILY))
       }
 
       // ---- app menu ----

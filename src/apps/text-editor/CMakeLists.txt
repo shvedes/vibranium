@@ -115,8 +115,12 @@ set(TE_QML_FILES
     qml/TextEditor/ShellState.qml
     qml/TextEditor/TextEditorBackend.qml
     qml/TextEditor/TextEditorController.qml
+    qml/TextEditor/TextEditorFindBar.qml
     qml/TextEditor/TextEditorPipeline.qml
+    qml/TextEditor/TextEditorSettingsPanel.qml
+    qml/TextEditor/TextEditorStatusBar.qml
     qml/TextEditor/TextEditorSurface.qml
+    qml/TextEditor/TextEditorTopBar.qml
     qml/TextEditor/TextEditorWindow.qml
     qml/TextEditor/VirtualTextEdit.qml
     qml/TextEditor/TextEditorBuffer.mjs
