@@ -1,0 +1,77 @@
+#!/bin/bash
+# Materialize the pinned external vibranium-themes checkout for checkout
+# installs/updates. One authoritative pin: packaging/themes.commit.
+# Themes are installed into $VIBRANIUM/themes (the official root read by
+# vb-theme-set), never into ~/.config/vibranium/themes (user themes).
+declare -gr _VB_LIB_THEMES_LOADED=1
+
+vb::themes_pin() {
+  local root="${1:-${VIBRANIUM:-}}"
+  local pin_file="$root/packaging/themes.commit"
+  [[ -f $pin_file ]] || return 1
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do
+    line="${line//[[:space:]]/}"
+    [[ -n $line && $line != \#* ]] && { printf '%s\n' "$line"; return 0; }
+  done < "$pin_file"
+  return 1
+}
+
+# Fetch only the pinned commit into the cache (no full history), so repeated
+# updates do not download or keep every old theme version.
+vb::themes_fetch() {
+  local _tf_root="${1:-${VIBRANIUM:-}}" _tf_sha _tf_dest _tf_cache _tf_repo
+  _tf_sha=$(vb::themes_pin "$_tf_root") || return 1
+  _tf_repo="${VB_THEMES_REPO:-https://github.com/shvedes/vibranium-themes.git}"
+  _tf_cache="${VIBRANIUM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vibranium}/themes-src"
+  _tf_dest="$_tf_root/themes"
+  if [[ -f $_tf_dest/THEME_FORMAT && -f $_tf_dest/.vibranium-themes-commit ]] &&
+     [[ $(<"$_tf_dest/.vibranium-themes-commit") == "$_tf_sha" ]]; then
+    return 0
+  fi
+  # A git clone is a working checkout (possibly with uncommitted edits):
+  # keep it as-is and warn instead of enforcing the pin or replacing it.
+  if [[ -d $_tf_dest/.git ]]; then
+    printf 'vb-lib-themes: warning: using existing themes git checkout at %s; pinned commit %s is not enforced\n' \
+      "$_tf_dest" "${_tf_sha:0:12}" >&2
+    return 0
+  fi
+  if [[ -e $_tf_dest ]]; then
+    if [[ ! -d $_tf_dest ]]; then
+      printf 'vb-lib-themes: themes destination is not a themes checkout: %s\n' "$_tf_dest" >&2
+      return 1
+    fi
+    if [[ ! -f $_tf_dest/THEME_FORMAT ]] &&
+       [[ -n "$(find "$_tf_dest" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]]; then
+      printf 'vb-lib-themes: themes destination is not a themes checkout: %s\n' "$_tf_dest" >&2
+      return 1
+    fi
+  fi
+  mkdir -p "${_tf_cache%/*}" || return 1
+  if [[ ! -d $_tf_cache/.git ]]; then
+    git init --quiet "$_tf_cache" || return 1
+  fi
+  git -C "$_tf_cache" fetch --quiet --depth 1 --no-tags "$_tf_repo" "$_tf_sha" || return 1
+  git -C "$_tf_cache" update-ref refs/themes/pinned "$_tf_sha" || return 1
+  local _tf_tmp
+  _tf_tmp="$(mktemp -d "${TMPDIR:-/tmp}/vb-themes.XXXXXX")" || return 1
+  if ! git -C "$_tf_cache" archive "$_tf_sha" | tar -x -C "$_tf_tmp" ||
+     [[ ! -f $_tf_tmp/THEME_FORMAT ]]; then
+    rm -rf "$_tf_tmp"
+    return 1
+  fi
+  printf '%s\n' "$_tf_sha" > "$_tf_tmp/.vibranium-themes-commit"
+  # Replace the destination atomically so a failed fetch never removes themes.
+  local _tf_old="${_tf_dest}.old.$$"
+  rm -rf "$_tf_old"
+  if [[ -d $_tf_dest ]]; then mv "$_tf_dest" "$_tf_old" || { rm -rf "$_tf_tmp"; return 1; }; fi
+  if ! mv "$_tf_tmp" "$_tf_dest"; then
+    mv "$_tf_old" "$_tf_dest" 2>/dev/null || true
+    rm -rf "$_tf_tmp"
+    return 1
+  fi
+  rm -rf "$_tf_old"
+  # Drop prior fetched commits from the cache once the new checkout is in place.
+  git -C "$_tf_cache" gc --quiet --prune=now >/dev/null 2>&1 || true
+  return 0
+}

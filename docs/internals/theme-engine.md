@@ -12,7 +12,10 @@ A theme is a directory containing at least:
 - `theme.info` — metadata such as `FAMILY`, `VARIANT` and `LIGHT`;
 - `backgrounds/` — the theme's wallpapers.
 
-Shipped themes live under `themes/<folder>/`; user themes live under
+Shipped themes are maintained in the separate
+[`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes)
+repository (format version 1) and installed at `$VIBRANIUM/themes/<folder>/`
+(`/usr/share/vibranium/themes/<folder>/` in packages); user themes live under
 `~/.config/vibranium/themes/<folder>/`. A user theme folder may also carry
 hand-authored application overrides beside the palette and template output
 (for example, its own `hyprland.lua`).

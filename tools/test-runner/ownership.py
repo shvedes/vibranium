@@ -50,7 +50,6 @@ _COMMON_QML_PARTS = tuple(PurePosixPath(PATHS["COMMON_QML"]).parts)
 _SHELL_SERVICES_QMLDIR = tuple(PurePosixPath(PATHS["SHELL_SERVICES"]).parts) + ("qmldir",)
 _SHELL_BOOT_PARTS = tuple(PurePosixPath(PATHS["SHELL_BOOT"]).parts)
 _COMMANDS_LEGACY_PREFIX = PATHS["COMMANDS_LEGACY"] + "/"
-_THEMES_TOP = PurePosixPath(PATHS["THEMES"]).parts[0]
 
 DOC_PATHS = {
     "AGENTS.md",
@@ -153,8 +152,8 @@ def _specific_bucket(path: str) -> Owner | None:
         return Owner("bucket", "data-defaults")
     if path.startswith(_COMMANDS_LEGACY_PREFIX):
         return Owner("bucket", "commands-legacy")
-    if top == _THEMES_TOP:
-        return Owner("bucket", "themes")
+    # /themes/ is an optional, ignored external vibranium-themes checkout,
+    # never a tracked path in this repository.
     if top in ("ci",) or top == ".github":
         return Owner("bucket", "ci")
     if top == "src" and len(parts) >= 2 and parts[1] == "build":

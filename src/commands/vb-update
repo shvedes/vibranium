@@ -263,9 +263,19 @@ _require_fast_forward() {
 	fi
 }
 
+_sync_themes() {
+	# Themes live in shvedes/vibranium-themes; keep $VIBRANIUM/themes at the
+	# pinned commit from packaging/themes.commit on every checkout update.
+	source "$VIBRANIUM/src/commands/vb-lib-themes"
+	if ! vb::themes_fetch "$VIBRANIUM"; then
+		_fail "Could not fetch pinned vibranium-themes. Check your network or VB_THEMES_REPO."
+	fi
+}
+
 _finish_update() {
 	local target=$1
 	_pending_write migrating "$target"
+	_sync_themes
 	if ! "$VIBRANIUM/src/commands/vb-update-migrate"; then
 		_fail "Update to ${target:0:12} succeeded but migration failed. The next vb-update run retries it."
 	fi
@@ -294,6 +304,7 @@ _recover_up_to_date() {
 	current_before=$(_native_current_target)
 
 	_pending_write verifying "$target"
+	_sync_themes
 	if ! _native_run reconcile "$target"; then
 		_fail "Native components could not be repaired for ${target:0:12}."
 	fi
@@ -420,6 +431,9 @@ _nuke() {
 	vb::print "$Y" "Clearing all stashes..."
 	git -C "$VIBRANIUM" stash clear
 	rm -f "$VIBRANIUM_STATE/update.available" || true
+	# clean -fdx removed the ignored themes/ checkout; materialize the pinned
+	# themes again before the theme reload below runs.
+	_sync_themes
 	vb::print "$G" "Repository reset to clean state"
 	if ! _native_run verify --required "$target_commit"; then
 		_fail "Repository was reset, but native verification failed."

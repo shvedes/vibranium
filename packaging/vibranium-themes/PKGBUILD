@@ -1,11 +1,13 @@
 pkgname=vibranium-themes
-pkgdesc="Vibranium desktop themes and wallpapers"
+pkgdesc="Vibranium desktop themes and wallpapers (theme format 1)"
 arch=('any')
 depends=()
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
-url="https://github.com/shvedes/vibranium"
+url="https://github.com/shvedes/vibranium-themes"
+# Provisional placeholder; publication is on hold until the 44-theme
+# provenance/licence gap is resolved (decisions 0008 §4, 0012 §1).
 license=('GPL-3.0-or-later')
 options=('!strip' '!debug')
 makedepends=('python')
@@ -18,6 +20,11 @@ package() {
   local -a args=(--prefix "$pkgdir" --package "$pkgname")
   if [[ -n ${VB_PACKAGE_ARTIFACTS:-} ]]; then
     args+=(--artifact-root "$VB_PACKAGE_ARTIFACTS")
+  fi
+  if [[ -n ${VB_THEMES_DIR:-} ]]; then
+    args+=(--themes-dir "$VB_THEMES_DIR")
+  else
+    args+=(--fetch-themes-pin)
   fi
   python3 "$repo/tools/package/stage.py" "${args[@]}"
 }

@@ -410,6 +410,17 @@ jobs:
             echo "TEST_GID=$(id -g)"
           } >> "$GITHUB_ENV"
 
+      # Materialize the pinned external themes checkout on the host before
+      # the container mount. /themes/ is ignored and untracked in the main
+      # repo, so actions/checkout does not trip on it and the build job's
+      # /repo mount sees the themes source at its default location.
+      - name: Materialize pinned vibranium-themes checkout
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/tools/package/themes_pin.py" \
+            --dest "$GITHUB_WORKSPACE/themes"
+          grep -q '^theme_format=1$' "$GITHUB_WORKSPACE/themes/THEME_FORMAT"
+
       # actions/download-artifact v7.0.0 — same-run OCI archive only.
       - name: Download dependency image OCI archive
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131

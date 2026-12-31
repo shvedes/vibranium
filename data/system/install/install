@@ -40,6 +40,7 @@ export _LOG_FILE="$HOME/vibranium-install.log"
 # ========================================== #
 
 source vb-lib-core &> /dev/null
+source "$VIBRANIUM/src/commands/vb-lib-themes"
 
 export -f term::tty_available
 export -f term::tty_print
@@ -189,6 +190,14 @@ if ! command -v yay &> /dev/null; then
 fi
 
 # ========================================== #
+
+# Themes are external (shvedes/vibranium-themes, format version 1). Materialize
+# the pinned commit into $VIBRANIUM/themes before any phase runs so first-run
+# `vb-theme-set Vibranium` finds the official palettes and wallpapers.
+if ! vb::themes_fetch "$VIBRANIUM"; then
+  helpers::log::error "Could not fetch pinned vibranium-themes; aborting installation"
+  exit 1
+fi
 
 # Hardware detection must run before packaging: it appends detected
 # packages (btrfs, nvme, ntfs, sata) to /tmp/vibranium.packages

@@ -68,7 +68,7 @@ failure (exit 2).
 | Pure JS libraries | 98 | every `.pragma library` file, every exported function, plus the seven drop-in launcher plugins |
 | QML components, live | 99 | 28 `common/ui` components driven across event-loop turns, plus `UnitGate`, `Registry`, `Bus`, `Paths`, `FilePresence`, the split File Manager probe groups |
 | Architecture | 4 | the four-layer import contract, every import edge, module declarations, and the assertion kit itself |
-| Static data | 42 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the themes, the File Manager native backend |
+| Static data | 42 | the 52-unit boot catalog, the nine IPP templates, lint baseline, shipped assets, the settings catalog, the captured theme fixture (external `vibranium-themes`), the File Manager native backend |
 | CLI | 11 | the node CLI over the Hyprland config editor, as a subprocess |
 
 The pure-JS libraries are the bulk of the shell's logic — about 13,400 lines
@@ -89,7 +89,7 @@ grepping the suites for a filename, which a single comment can fake.
 | `.qml` statically analysed | **272/272 (100%)** | imports, module declarations, lint, construction |
 | Launcher plugins | **7/7** | through the real `PluginInstance.qml` host contract |
 | Settings catalog | 32 config entries | `suites/static/settings-catalog-test.sh` |
-| Themes | 44 | `suites/static/themes-test.py` |
+| Themes (golden fixture) | 44 | `suites/static/themes-test.py` (fixture-backed; external `vibranium-themes` source) |
 | JS engine load | 64/64 libraries | every `.pragma library` file imported by a live Quickshell, `suites/static/js-engine-test.sh` |
 
 **The honest headline is the QML line.** Every `.qml` file is checked for import

@@ -3,6 +3,19 @@
 Vibranium includes a theme system that controls the appearance of the entire desktop.
 Themes can be switched from the theme picker with ++ctrl+alt+t++. The currently active theme is highlighted.
 
+The 50 shipped themes live in the separate
+[`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes)
+repository (theme format version 1) and are installed with the
+`vibranium-themes` package at `$VIBRANIUM/themes` (normally
+`/usr/share/vibranium/themes`). The main Vibranium repository no longer tracks
+`themes/`; the exact external commit is pinned in `packaging/themes.commit`.
+Checkout installs (`install.sh`), checkout updates (`vb-update`), package
+updates (`vb-update-packages`), CI and package builds all fetch that pin
+automatically. Local developers can override it with `VB_THEMES_DIR` /
+`--themes-dir` (or `VB_THEMES_REPO` for an alternate remote). A `themes/`
+directory that is a git clone (for example for theme development) is never
+replaced by these fetches; point `VB_THEMES_DIR` at it or move it aside.
+
 Additional themes can be installed through **Vibranium Menu** -> **Install** -> **Theme**.  
 Community themes are distributed through repositories following the `vibranium-theme-*` naming scheme.
 

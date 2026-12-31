@@ -153,7 +153,7 @@ counted once at its source home.
 | `/usr/share/vibranium/config`, `/usr/share/vibranium/applications`, `/usr/share/vibranium/install/{helpers,first-run}` | `data/skel`, `data/system/install` | Current `stage_common_data` copy destinations consumed by `src/commands/vb-setup`; `vb-setup` resolves `SHARE` from `$SCRIPT_PREFIX/share/vibranium` or `/usr/share/vibranium` and expects `$SHARE/config`, `$SHARE/applications`, `$SHARE/default/uwsm/env` and `$SHARE/install/first-run`. |
 | `$VIBRANIUM_STATE/setup/pristine` (`vb-setup` pristine store) | `data/skel` and `/usr/share/vibranium/default/uwsm/env` | Runtime state, never tracked. `src/commands/vb-setup` stores the installed pristine copy keyed by destination under `$VIBRANIUM_STATE/setup/pristine`, tracks hashes in `$VIBRANIUM_STATE/setup/installed.tsv`, and builds `<file>.vbnew` from the stored pristine copy, never from a post-upgrade `/usr` template ([0010] §4, `docs/design/package-session-paths.md`). |
 | `/usr/lib/systemd/user/`, `/usr/lib/systemd/user-preset/`, `/usr/lib/udev/rules.d/`, `/usr/libexec/vibranium/` | `packaging/systemd/user/**` (replacing `config/systemd/user/**`), `extras/usr/lib/**`, `packaging/scripts/**` | [0009] §1 native libraries and QML modules under `/usr/lib/vibranium`, commands under `/usr/bin`; [0010] §1–2 default user-unit enablement under `/usr/lib/systemd/user-preset/`, admin policy in `/etc`, `vb-setup` owns only user-home files. `extras/usr/local/bin/su-bridge` and foreign-package `extras/etc/pacman.d/hooks/*` remain checkout-only until the open removals in #35 are settled (`docs/design/package-session-paths.md`). |
-| `/usr/share/licenses/vibranium/LICENSE`, theme notices, third-party notices | `LICENSE` (already at root), `themes/*/CREDITS.md`, `src/apps/yt-music/assets/decipher_solver.js`, `shell/assets/search-engines/`, `src/apps/canvas/qml/Canvas/assets/OFL.txt` | [0008] §1–4: project code is GPL-3.0-or-later, install root `LICENSE` as `/usr/share/licenses/vibranium/LICENSE`; inbound assets keep their own notices alongside the assets. Themes ship in `vibranium-themes` with a license/notice index; the Canvas font stays in apps, not themes. No inventoried file in this page carries a third-party license obligation, but the move of `applications/` and `extras/` must not separate notices from their assets. |
+| `/usr/share/licenses/vibranium/LICENSE`, theme notices, third-party notices | `LICENSE` (already at root), `vibranium-themes/*/CREDITS.md` (external), `src/apps/yt-music/assets/decipher_solver.js`, `shell/assets/search-engines/`, `src/apps/canvas/qml/Canvas/assets/OFL.txt` | [0008] §1–4: project code is GPL-3.0-or-later, install root `LICENSE` as `/usr/share/licenses/vibranium/LICENSE`; inbound assets keep their own notices alongside the assets. Themes ship in `vibranium-themes` with a license/notice index; the Canvas font stays in apps, not themes. No inventoried file in this page carries a third-party license obligation, but the move of `applications/` and `extras/` must not separate notices from their assets. |
 
 ### Out-of-scope homes (explicitly preserved)
 
@@ -164,9 +164,13 @@ counted once at its source home.
   through `/usr/bin` or the generation scripts directory and `vb-native`'s
   `BASH_SOURCE` fallback. `awk/` belongs to the `commands-legacy` bucket and
   is inventoried above as a companion to `src/commands/vb-pkg-remove`.
-- `migrations/`, `packaging/`, `themes/`, `docs/`: tracked separately; `docs/`
+- `migrations/`, `packaging/`, `docs/`: tracked separately; `docs/`
   publication/archive policy is in [0001](../decisions/0001-docs-publication.md)
-  and [`docs/archive/README.md`](../archive/README.md).
+  and [`docs/archive/README.md`](../archive/README.md). `themes/` has been
+  extracted to [`shvedes/vibranium-themes`](https://github.com/shvedes/vibranium-themes)
+  and is no longer tracked here; `packaging/themes.commit` pins the exact
+  external commit used by CI, package builds, `vb-update-packages` and the
+  checkout installer/updater (`VB_THEMES_DIR` overrides the source locally).
 - Published tree (`docs/index.md`, `docs/user/**`, `docs/understanding/**`,
   `docs/internals/**`) stays user-facing; `docs/design/**`,
   `docs/decisions/**` and `docs/archive/**` are repository-only records

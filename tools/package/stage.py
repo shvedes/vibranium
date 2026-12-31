@@ -7,6 +7,9 @@ Modes:
   --artifact-root DIR          prepared component artifacts named by module id
                                with "/" replaced by "--" (app--text-editor, ...)
   --text-editor-artifact DIR   compatibility alias for a prepared Text Editor artifact
+  --themes-dir DIR             external vibranium-themes checkout (or VB_THEMES_DIR;
+                               default: themes/) for --package vibranium-themes and
+                               --with-themes
 """
 from __future__ import annotations
 
@@ -24,6 +27,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 import path_constants  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import themes_pin  # noqa: E402
 
 PATHS = path_constants.load(ROOT)
 
@@ -361,10 +367,55 @@ def stage_apps(prefix: Path, artifact_root: Path | None) -> None:
     (cache_dir / "qml-cache-key.apps").write_text(key + "\n", encoding="utf-8")
 
 
-def stage_themes(prefix: Path) -> None:
+THEME_FORMAT_VERSION = "1"
+
+
+def themes_source(explicit: str | None, *, auto_pin: bool = False) -> Path:
+    """Resolve the external vibranium-themes source directory."""
+    if explicit:
+        path = Path(explicit)
+    elif os.environ.get("VB_THEMES_DIR", "").strip():
+        path = Path(os.environ["VB_THEMES_DIR"].strip())
+    else:
+        path = ROOT / "themes"
+    path = path.resolve()
+    if auto_pin and not path.is_dir():
+        path = themes_pin.materialize(path)
+    return path
+
+
+def require_themes_source(source: Path) -> None:
+    if not source.is_dir():
+        raise SystemExit(
+            f"themes source not found: {source}. The 50 shipped themes now live "
+            "in https://github.com/shvedes/vibranium-themes; clone it into "
+            "themes/ (used as a local checkout with a warning), set VB_THEMES_DIR, "
+            "or run tools/package/themes_pin.py --dest themes for --package "
+            "vibranium-themes or --with-themes"
+        )
+
+
+def stage_themes(prefix: Path, source: Path) -> None:
     share = prefix / "usr/share/vibranium"
     share.mkdir(parents=True, exist_ok=True)
-    copy_tree(ROOT / PATHS["THEMES"], share / "themes")
+    dest = share / "themes"
+    dest.mkdir(parents=True, exist_ok=True)
+    theme_dirs = sorted(
+        (p for p in source.iterdir()
+         if p.is_dir() and not p.is_symlink()
+         and not p.name.startswith(".")
+         and (p / "theme.info").is_file()),
+        key=lambda p: p.name,
+    )
+    if not theme_dirs:
+        raise SystemExit(f"no theme directories (with theme.info) found in {source}")
+    for theme in theme_dirs:
+        shutil.copytree(
+            theme, dest / theme.name, dirs_exist_ok=True, symlinks=True,
+            ignore=shutil.ignore_patterns(".git", ".github"),
+        )
+    (dest / "THEME_FORMAT").write_text(
+        f"theme_format={THEME_FORMAT_VERSION}\n", encoding="utf-8")
 
 
 def stage_meta(prefix: Path) -> None:
@@ -373,7 +424,8 @@ def stage_meta(prefix: Path) -> None:
     marker.write_text("vibranium meta package\n", encoding="utf-8")
 
 
-def stage_package(prefix: Path, package: str, artifact_root: Path | None) -> None:
+def stage_package(prefix: Path, package: str, artifact_root: Path | None,
+                  themes: Path) -> None:
     prefix.mkdir(parents=True, exist_ok=True)
     if package == "vibranium-core":
         stage_core(prefix)
@@ -384,14 +436,16 @@ def stage_package(prefix: Path, package: str, artifact_root: Path | None) -> Non
     elif package == "vibranium-apps":
         stage_apps(prefix, artifact_root)
     elif package == "vibranium-themes":
-        stage_themes(prefix)
+        require_themes_source(themes)
+        stage_themes(prefix, themes)
     elif package == "vibranium":
         stage_meta(prefix)
     else:
         raise SystemExit(f"unknown package {package!r}")
 
 
-def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> None:
+def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False,
+          themes: Path | None = None) -> None:
     usr = prefix / "usr"
     if usr.exists():
         if prefix.resolve() == Path("/"):
@@ -437,7 +491,8 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False) -> 
     ).hexdigest()[:32]
     (share_dir / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
     if with_themes:
-        copy_tree(ROOT / PATHS["THEMES"], share_dir / "themes")
+        require_themes_source(themes or ROOT / PATHS["THEMES"])
+        stage_themes(prefix, themes or ROOT / PATHS["THEMES"])
     if artifact is not None:
         # Existing callers pass one artifact; map it to the standard key.
         if artifact.name.startswith("text-editor-") or artifact.name == "text-editor":
@@ -474,6 +529,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="compatibility alias for one prepared Text Editor artifact")
     ap.add_argument("--with-themes", action="store_true",
                     help="include themes in full-layout mode")
+    ap.add_argument("--themes-dir", default=None,
+                    help="external vibranium-themes checkout (or VB_THEMES_DIR; default: themes/)")
+    ap.add_argument("--fetch-themes-pin", action="store_true",
+                    help="materialize the pinned themes commit when no source exists")
     args = ap.parse_args(argv)
     prefix = Path(args.prefix).resolve()
     prefix.mkdir(parents=True, exist_ok=True)
@@ -483,11 +542,13 @@ def main(argv: list[str] | None = None) -> int:
         artifact = Path(args.text_editor_artifact).resolve()
         if artifact_root is None:
             artifact_root = artifact.parent
+    wants_themes = args.with_themes or args.package == "vibranium-themes"
+    themes = themes_source(args.themes_dir, auto_pin=args.fetch_themes_pin and wants_themes)
     if args.package:
-        stage_package(prefix, args.package, artifact_root)
+        stage_package(prefix, args.package, artifact_root, themes)
         print(f"staged {args.package} under {prefix}")
     else:
-        stage(prefix, artifact, with_themes=args.with_themes)
+        stage(prefix, artifact, with_themes=args.with_themes, themes=themes)
     return 0
 
 
