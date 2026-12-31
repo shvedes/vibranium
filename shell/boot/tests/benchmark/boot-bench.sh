@@ -27,13 +27,13 @@ pilot=0
 
 usage() {
   cat <<EOF
-Usage: bash tests/shell/bench/boot-bench.sh [options]
+Usage: bash shell/boot/tests/benchmark/boot-bench.sh [options]
 
   --runs=N             paired blocks (minimum 20 for a p95 claim; default 20)
   --mode=cold|warm     cold = fresh cache per launch; warm = prior identical launch seeds it
   --compare=<file.json> compare this run with a pinned result summary
   --pilot              run the explicitly labelled headless/common-observable pilot
-  --out=<file.json>    result destination (default: tests/shell/fixtures/boot-bench/result-<mode>-pilot.json)
+  --out=<file.json>    result destination (engine default when omitted)
   --help               this text
 
 Protocol (full): predeclared external IPC readiness endpoint, identical probe

@@ -16,7 +16,7 @@ bash tests/shell/run-all.sh --baseline         # expected-failure and quarantine
 bash tests/shell/run-all.sh --cache-mode cold  # rebuild native artifacts fresh
 bash tests/shell/run-all.sh --profile clean-build --cache-mode cold  # verify clean native compilation (6 targets)
 bash tests/shell/run-all.sh --results-dir ./test-results
-bash tests/shell/fixtures/js/menu.test.mjs       # one suite, directly
+bash src/ui-kit/Vibranium/Common/Menu/tests/unit/menu.test.mjs       # one suite, directly
 ```
 
 The runner is the Python package in `runner/` behind that launcher;

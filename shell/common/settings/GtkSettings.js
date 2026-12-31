@@ -5,7 +5,7 @@
 // fallback contract. The shell's own cursor-theme.json state stays the
 // first source; this file is the shared INI fallback, never the
 // primary. Pure JS, pragma library, no Qt imports - unit-tested in
-// tests/shell/fixtures/js/gtk-settings.test.mjs.
+// shell/common/tests/unit/gtk-settings.test.mjs.
 .pragma library
 
 // One gtk-3.0/settings.ini -> flat key map. Matches the historical
