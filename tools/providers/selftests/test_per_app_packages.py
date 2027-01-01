@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Per-app package staging, dependency and cache-key contract tests."""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/package"))
+
+import build as pkg_build  # noqa: E402
+import stage as pkg_stage  # noqa: E402
+
+APPS = (
+    "audio-settings", "canvas", "document-viewer", "file-manager",
+    "media-player", "mpd-player", "paint", "text-editor", "yt-music",
+)
+APP_PACKAGES = tuple(f"vibranium-{app}" for app in APPS)
+ALL_PACKAGES = (
+    "vibranium-core", "vibranium-daemon", "vibranium-shell", "vibranium-tools",
+    *APP_PACKAGES, "vibranium-themes", "vibranium",
+)
+
+
+def load_launcher():
+    path = ROOT / "src/commands/vb-session-launch"
+    spec = importlib.util.spec_from_loader(
+        "vb_session_launch", importlib.machinery.SourceFileLoader("vb_session_launch", str(path)))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PackageLayoutCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="vb-per-app-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.themes = self.base / "themes"
+        (self.themes / "sample").mkdir(parents=True)
+        (self.themes / "sample/theme.info").write_text("name=sample\n", encoding="utf-8")
+        self.artifacts = self.base / "artifacts"
+        self.artifacts.mkdir()
+        for module in pkg_build.MODULES:
+            art = self.artifacts / module.replace("/", "--")
+            (art / "bin").mkdir(parents=True)
+            for exe in pkg_stage.FALLBACK_EXECUTABLES.get(module, ()):
+                (art / "bin" / exe).write_text("binary", encoding="utf-8")
+                (art / "bin" / exe).chmod(0o755)
+            qml = art / "qml"
+            qml.mkdir()
+            name = module.split("/")[1]
+            if module.startswith("app/"):
+                (qml / name).mkdir()
+                (qml / name / f"{name}-Artifact.qml").write_text("// artifact\n", encoding="utf-8")
+        (self.artifacts / "app--document-viewer/libexec").mkdir()
+        (self.artifacts / "app--document-viewer/libexec/libvb-document-viewer-engine.so").write_text(
+            "plugin", encoding="utf-8")
+
+    def stage(self, package: str) -> set[str]:
+        prefix = self.base / package
+        pkg_stage.stage_package(prefix, package, self.artifacts, self.themes)
+        return {str(path.relative_to(prefix)) for path in prefix.rglob("*") if path.is_file()}
+
+    def test_package_lists_match(self):
+        self.assertEqual(tuple(pkg_stage.PACKAGES), ALL_PACKAGES)
+        self.assertEqual(tuple(pkg_build.PACKAGES), ALL_PACKAGES)
+        self.assertNotIn("vibranium-apps", ALL_PACKAGES)
+        self.assertEqual(set(pkg_stage.APP_PACKAGES.values()), set(APP_PACKAGES))
+
+    def test_meta_depends_on_every_package(self):
+        text = (ROOT / "packaging/vibranium/PKGBUILD").read_text(encoding="utf-8")
+        deps = text.split("depends=(", 1)[1].split(")", 1)[0]
+        names = [line.strip().strip('"').split("=", 1)[0]
+                 for line in deps.splitlines() if line.strip()]
+        self.assertEqual(set(names), set(ALL_PACKAGES) - {"vibranium"})
+        self.assertTrue(all("=${pkgver}-${pkgrel}" in line for line in deps.splitlines() if line.strip()))
+
+    def test_each_package_owns_distinct_files(self):
+        seen: dict[str, str] = {}
+        for package in ALL_PACKAGES:
+            for rel in self.stage(package):
+                self.assertNotIn(rel, seen, f"{rel} owned by both {seen.get(rel)} and {package}")
+                seen[rel] = package
+        self.assertIn("usr/share/vibranium/meta-package", seen)
+
+    def test_app_staging_is_scoped_to_its_module(self):
+        for app, package in pkg_stage.APP_PACKAGES.items():
+            files = self.stage(package)
+            self.assertIn(f"usr/bin/vb-app-{app}", files)
+            self.assertIn(f"usr/lib/vibranium/qml/{app}/{app}-Artifact.qml", files)
+            self.assertIn(f"usr/share/vibranium/qml-cache-key.{package}", files)
+            self.assertIn("usr/share/applications/org.vibranium."
+                          f"{''.join(w.capitalize() for w in app.split('-'))}.desktop", files)
+            for other in APPS:
+                if other != app:
+                    self.assertFalse(any(f"/qml/{other}/" in f for f in files))
+                    self.assertFalse(any(f"org.vibranium.{''.join(w.capitalize() for w in other.split('-'))}.desktop"
+                                         in f for f in files))
+            for unit in pkg_stage.APP_SYSTEMD[app]:
+                self.assertIn(f"usr/lib/systemd/user/{unit}", files)
+            for other_app, units in pkg_stage.APP_SYSTEMD.items():
+                if other_app != app:
+                    for unit in units:
+                        self.assertNotIn(f"usr/lib/systemd/user/{unit}", files)
+            self.assertIn(f"usr/share/dbus-1/services/org.vibranium."
+                          f"{''.join(w.capitalize() for w in app.split('-'))}.service", files)
+
+    def test_document_viewer_plugin_is_only_in_its_package(self):
+        self.assertIn("usr/libexec/document-viewer/libvb-document-viewer-engine.so",
+                      self.stage("vibranium-document-viewer"))
+        for package in APP_PACKAGES:
+            if package != "vibranium-document-viewer":
+                self.assertFalse(any("libvb-document-viewer-engine.so" in f
+                                     for f in self.stage(package)))
+
+    def test_audio_units_belong_to_audio_settings(self):
+        files = self.stage("vibranium-audio-settings")
+        for unit in ("vibranium-audio.service", "vibranium-audio.path", "vibranium-equalizer.service"):
+            self.assertIn(f"usr/lib/systemd/user/{unit}", files)
+            self.assertNotIn(f"usr/lib/systemd/user/{unit}", self.stage("vibranium-canvas"))
+
+    def test_tools_package_stages_portal_and_screenshot(self):
+        files = self.stage("vibranium-tools")
+        for name in ("vb-core-file-picker-portal", "vb-portal-choose", "vb-core-screenshot"):
+            self.assertIn(f"usr/bin/{name}", files)
+        self.assertIn("usr/lib/vibranium/qml/PickerHost.qml", files)
+        self.assertIn("usr/lib/vibranium/qml/PickerService.qml", files)
+        self.assertIn("usr/share/dbus-1/services/"
+                      "org.freedesktop.impl.portal.desktop.vibranium.service", files)
+        self.assertIn("usr/share/xdg-desktop-portal/portals/vibranium.portal", files)
+        self.assertIn("usr/share/applications/org.vibranium.Screenshot.desktop", files)
+        self.assertIn("usr/share/vibranium/qml-cache-key.vibranium-tools", files)
+
+    def test_cache_keys_cover_all_qml_packages_and_invalidate(self):
+        launcher = load_launcher()
+        root = self.base / "full"
+        pkg_stage.stage(root, self.artifacts / "app--text-editor",
+                        with_themes=True, themes=self.themes)
+        keys = sorted((root / "usr/share/vibranium").glob("qml-cache-key*"))
+        self.assertEqual([p.name for p in keys],
+                         sorted(["qml-cache-key"] + [f"qml-cache-key.{p}" for p in ALL_PACKAGES
+                                                     if p not in ("vibranium-core", "vibranium-daemon",
+                                                                  "vibranium-shell", "vibranium-themes",
+                                                                  "vibranium")]))
+        key_before = launcher.cache_key(root)
+        art_qml = (self.artifacts / "app--text-editor/qml/text-editor/text-editor-Artifact.qml")
+        art_qml.write_text(art_qml.read_text(encoding="utf-8") + "\n// changed\n", encoding="utf-8")
+        root2 = self.base / "full-updated"
+        pkg_stage.stage(root2, self.artifacts / "app--text-editor",
+                        with_themes=True, themes=self.themes)
+        self.assertNotEqual(key_before, launcher.cache_key(root2))
+
+    def test_build_needs_artifacts_for_all_code_packages(self):
+        for package in ("vibranium-daemon", "vibranium-shell", "vibranium-tools", *APP_PACKAGES):
+            self.assertNotIn(package, pkg_build.NO_ARTIFACTS)
+        for package in ("vibranium-core", "vibranium-themes", "vibranium"):
+            self.assertIn(package, pkg_build.NO_ARTIFACTS)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,7 +14,7 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 | `/usr/lib/vibranium/qml/<Module>` | App and `Vibranium.Common` QML modules |
 | `/usr/lib/vibranium/qml-host/Vibranium/Host` | `Vibranium.Host` plugin (staged with the shell package) |
 | `/usr/libexec/vibranium/` | Root-side helpers `vb-sys`, `vibranium-refresh-databases` and the snapshot script `vb-pkg-snapshot` |
-| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and QML cache key; themes and `THEME_FORMAT` (`theme_format=1`) come from the external `vibranium-themes` package |
+| `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and per-package `qml-cache-key*` files; themes and `THEME_FORMAT` (`theme_format=1`) come from the external `vibranium-themes` package |
 | `/usr/share/vibranium/default/uwsm/env` | Pristine package uwsm environment template |
 | `/usr/lib/systemd/user/` | Package-mode user units |
 | `/usr/lib/systemd/user-preset/00-vibranium.preset` | Default user-unit enablement |
@@ -90,8 +90,10 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 
 ## Limitations / follow-ups
 
-* Six PKGBUILDs exist under `packaging/` and `tools/package/build.py` builds
-  them from the same runner artifact cache; the package provider runs
+* Fifteen PKGBUILDs exist under `packaging/` (core, daemon, shell, themes,
+  meta, `vibranium-tools`, and one `vibranium-<app>` per application) and
+  `tools/package/build.py` builds them from the same runner artifact cache;
+  the package provider runs
   fresh/upgrade/remove/migrate/first-login/rollback scenarios in a disposable
   container.
 * The themes tree is large (~519 MB) and is packaged as its own

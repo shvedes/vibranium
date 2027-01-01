@@ -4,7 +4,16 @@ Operation = Upgrade
 Target = vibranium-core
 Target = vibranium-daemon
 Target = vibranium-shell
-Target = vibranium-apps
+Target = vibranium-tools
+Target = vibranium-audio-settings
+Target = vibranium-canvas
+Target = vibranium-document-viewer
+Target = vibranium-file-manager
+Target = vibranium-media-player
+Target = vibranium-mpd-player
+Target = vibranium-paint
+Target = vibranium-text-editor
+Target = vibranium-yt-music
 Target = vibranium-themes
 
 [Action]

@@ -1,7 +1,7 @@
-pkgname=vibranium-apps
-pkgdesc="Vibranium desktop applications, file picker portal and screenshot tool"
+pkgname=vibranium-audio-settings
+pkgdesc="Vibranium audio settings application and coordinator"
 arch=('x86_64')
-depends=('vibranium-core' 'vibranium-shell' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'glib2' 'libpulse' 'systemd-libs' 'ffmpeg' 'libarchive' 'libzip' 'libvips' 'libmediainfo' 'cups' 'gvfs' 'libpipewire' 'gpu-screen-recorder' 'libgit2')
+depends=('vibranium-core' 'vibranium-shell' 'qt6-base' 'qt6-declarative' 'glib2' 'systemd-libs' 'libpulse' 'libpipewire')
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
