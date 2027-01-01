@@ -466,13 +466,44 @@ done
 
 t_section "the base packages match the native File Manager backends"
 BASE_PACKAGES="$(grep -v '^[[:space:]]*#' "$VIBRANIUM_DIR/data/system/install/vb-base.pkgs")"
-for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz; do
+for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz libgit2; do
   t_contains "the base list includes $package" "$package" "$BASE_PACKAGES"
 done
 for package in lrzip unrar unzip lhasa lzip lzop 7zip arj zip; do
   t_eq "the base list no longer installs $package" "" \
     "$(printf '%s\n' "$BASE_PACKAGES" | grep -x -- "$package")"
 done
+
+t_section "a fresh install leaves the clipboard unit to the native build"
+UNIT_BIN="$TMP/unit-bin"
+mkdir -p "$UNIT_BIN"
+cat > "$UNIT_BIN/systemctl" <<EOF
+#!/bin/bash
+printf 'systemctl %s\n' "\$*" >> "$TMP/unit-calls"
+exit 0
+EOF
+cat > "$UNIT_BIN/sudo" <<'EOF'
+#!/bin/bash
+"$@"
+EOF
+chmod +x "$UNIT_BIN/systemctl" "$UNIT_BIN/sudo"
+: > "$TMP/unit-calls"
+UNIT_STATUS=0
+env CHASSIS_TYPE=vm PATH="$UNIT_BIN:$PATH" bash -c '
+  helpers::log::info() { :; }
+  export -f helpers::log::info
+  bash "$1"
+' _ "$VIBRANIUM_DIR/data/system/install/post-install/20-systemd.sh" \
+  > "$TMP/unit.out" 2>&1 || UNIT_STATUS=$?
+t_eq "20-systemd succeeds before the native generation exists" "0" "$UNIT_STATUS"
+t_contains "20-systemd enables the shell unit" \
+  "systemctl --user enable vibranium-shell" "$(<"$TMP/unit-calls")"
+t_contains "20-systemd enables the update timer" \
+  "systemctl --user enable vibranium-update.timer" "$(<"$TMP/unit-calls")"
+t_contains "20-systemd masks the accessibility bus" \
+  "systemctl --user mask at-spi-dbus-bus" "$(<"$TMP/unit-calls")"
+t_not_contains "20-systemd leaves clipboard enablement to the native migration" \
+  "vibranium-clipboard" "$(<"$TMP/unit-calls")"
 
 t_section "the native migration removes the retired file managers"
 mkdir -p "$TMP/pkg-home/.config/bash/conf.d" "$TMP/pkg-home/.local/share/applications"
