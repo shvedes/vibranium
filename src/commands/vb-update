@@ -423,6 +423,7 @@ _nuke() {
 
 	local target_commit
 	target_commit=$(git -C "$VIBRANIUM" rev-parse "$target") || _fail "Failed to resolve $target."
+	_require_layout_transition "$target_commit"
 	_prepare_target "$target_commit"
 	_commit_target "$target_commit"
 
