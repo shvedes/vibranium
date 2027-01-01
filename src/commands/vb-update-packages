@@ -219,15 +219,22 @@ if [[ -d "$cache_dir/qml" ]]; then
   keep=""
   if [[ -x /usr/bin/vb-session-launch ]]; then
     keep="$(/usr/bin/vb-session-launch --print-cache-key 2>/dev/null || true)"
-  elif compgen -G '/usr/share/vibranium/qml-cache-key*' >/dev/null; then
-    # Match vb-session-launch's combined digest over per-package key files.
-    parts=()
-    for key_file in /usr/share/vibranium/qml-cache-key*; do
-      [[ -f "$key_file" ]] || continue
-      parts+=("${key_file##*/}=$(tr -d '[:space:]' < "$key_file")")
-    done
-    joined="$(printf '%s\n' "${parts[@]}")"
-    keep="$(printf '%s' "$joined" | sha256sum | cut -c1-32)"
+  else
+    # Match vb-session-launch's combined digest over per-package key files:
+    # sorted "name=value" entries joined by newlines with no trailing newline.
+    key_files=()
+    while IFS= read -r key_file; do
+      [[ -f "$key_file" ]] && key_files+=("$key_file")
+    done < <(LC_ALL=C compgen -G '/usr/share/vibranium/qml-cache-key*' | LC_ALL=C sort)
+    if (( ${#key_files[@]} > 0 )); then
+      joined=""
+      for key_file in "${key_files[@]}"; do
+        part="${key_file##*/}=$(tr -d '[:space:]' < "$key_file")"
+        [[ -n "$joined" ]] && joined+=$'\n'
+        joined+="$part"
+      done
+      keep="$(printf '%s' "$joined" | sha256sum | cut -c1-32)"
+    fi
   fi
   [[ -n "$keep" ]] && find "$cache_dir/qml" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -rf {} + 2>/dev/null || true
 fi
