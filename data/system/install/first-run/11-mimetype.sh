@@ -17,11 +17,7 @@ declare -A mime_apps=(
 
   [inode/directory]=org.vibranium.FileManager.desktop
 
-  [audio/mpeg]=mpv.desktop
-  [audio/flac]=mpv.desktop
-  [audio/wav]=mpv.desktop
-  [audio/ogg]=mpv.desktop
-  [audio/opus]=mpv.desktop
+  [application/x-vibranium-canvas]=org.vibranium.Canvas.desktop
 
   [text/plain]=org.vibranium.TextEditor.desktop
   [text/markdown]=nvim.desktop
@@ -35,9 +31,8 @@ declare -A mime_apps=(
 )
 
 # The desktop entry owns the formats handled by the media player. A format
-# that already names an explicit default above keeps that default: audio is
-# listed by the player so it can be chosen in a file manager, but installing
-# the shell must not silently replace the configured music player.
+# that already names an explicit default above keeps that default; otherwise
+# the native Media Player becomes the fresh-install handler.
 media_desktop=""
 for candidate in \
   "$VIBRANIUM/../applications/org.vibranium.MediaPlayer.desktop" \
@@ -51,10 +46,6 @@ if [[ -n "$media_desktop" ]]; then
   IFS=';' read -r -a media_types < <(sed -n 's/^MimeType=//p' "$media_desktop")
 fi
 for mime in "${media_types[@]}"; do
-  # Audio is offered by the player's desktop entry but never made the default
-  # here: a user who already chose a music player keeps it, and an explicit
-  # mpv row above still wins on a fresh install.
-  [[ "$mime" == audio/* ]] && continue
   [[ -n "${mime_apps[$mime]}" ]] && continue
   mime_apps["$mime"]=org.vibranium.MediaPlayer.desktop
 done

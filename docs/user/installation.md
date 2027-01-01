@@ -46,7 +46,7 @@ Some features are unavailable because they require physical hardware, including:
 - [Brightness control](brightness.md)
 - [Setup wizard](setup.md)
 
-Applications that depend on advanced GPU features may also have reduced functionality, depending on the virtual graphics adapter. For example, `mpv` hardware acceleration may not be available.
+Applications that depend on advanced GPU features may also have reduced functionality, depending on the virtual graphics adapter. For example, hardware video decoding may not be available.
 
 The rest of Vibranium functions normally, including themes, menus, screenshots, and general desktop functionality.
 
