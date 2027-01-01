@@ -35,7 +35,11 @@ make_pkg() {
   bsdtar -c --zstd -f "$T/pkgs/${name}-0.2.0-1-any.pkg.tar.zst" -C "$dir" .PKGINFO
   rm -rf "$dir"
 }
-for name in vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes vibranium; do
+for name in vibranium-core vibranium-daemon vibranium-shell vibranium-tools \
+  vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+  vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+  vibranium-paint vibranium-text-editor vibranium-yt-music \
+  vibranium-themes vibranium; do
   make_pkg "$name"
 done
 
@@ -162,9 +166,28 @@ t_eq "the package update succeeds" "0" "$?"
 t_eq "one sudo password request is made" "1" "$(grep -c '^sudo -v$' "$T/log")"
 t_eq "one pacman -U transaction is made" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 t_contains "the transaction contains the packages" "vibranium-core-0.2.0-1-any.pkg.tar.zst" "$(<"$T/log")"
+for name in vibranium-core vibranium-daemon vibranium-shell vibranium-tools \
+  vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+  vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+  vibranium-paint vibranium-text-editor vibranium-yt-music \
+  vibranium-themes vibranium; do
+  t_contains "the transaction contains $name" "${name}-0.2.0-1-any.pkg.tar.zst" "$(<"$T/log")"
+done
 t_not_contains "no repo refresh is performed" "-Sy" "$(<"$T/log")"
 t_not_contains "no partial install is performed" "pacman -S " "$(<"$T/log")"
 t_no_file "the update marker is cleared" "$T/state/update.available"
+
+t_section "a missing app package refuses the transaction"
+mv "$T/pkgs/vibranium-text-editor-0.2.0-1-any.pkg.tar.zst" "$T/pkgs/vibranium-text-editor.hidden"
+: > "$T/log"
+set +e
+base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" > "$T/missing.out" 2>&1
+rc=$?
+set -e
+t_eq "an incomplete package set fails" "1" "$rc"
+t_contains "the refusal names the missing app" "vibranium-text-editor" "$(<"$T/missing.out")"
+t_not_contains "no sudo prompt is requested" "sudo -v" "$(<"$T/log")"
+mv "$T/pkgs/vibranium-text-editor.hidden" "$T/pkgs/vibranium-text-editor-0.2.0-1-any.pkg.tar.zst"
 
 t_section "non-Vibranium transaction is refused before sudo"
 : > "$T/log"

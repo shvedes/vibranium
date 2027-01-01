@@ -43,19 +43,47 @@ verify_installed() {
   test ! -e /usr/share/libalpm/hooks/80-discord.hook
   test ! -e /usr/bin/vb-libalpm-patch-spotify
   test ! -e /usr/bin/vb-libalpm-patch-discord
-  if pacman -Q vibranium-apps >/dev/null 2>&1; then
-    test -x /usr/bin/vb-app-text-editor
-    test -f /usr/lib/vibranium/qml/TextEditor/TextEditorController.qml
-    test -f /usr/share/applications/org.vibranium.TextEditor.desktop
-    grep -q '^Exec=/usr/bin/vb-session-launch --exec vb-app-text-editor' \
-      /usr/share/applications/org.vibranium.TextEditor.desktop
-    test -x /usr/bin/vb-app-document-viewer
-    test -f /usr/libexec/document-viewer/libvb-document-viewer-engine.so
-    test -f /usr/lib/vibranium/qml/DocumentViewer/DocumentViewerController.qml
-    test -x /usr/bin/vb-app-file-manager
-    test -x /usr/bin/vb-core-file-picker-portal
-    test -x /usr/bin/vb-core-screenshot
-  fi
+  # Each app owns only its own binaries, QML, activation files and units.
+  pacman -Q vibranium-text-editor >/dev/null 2>&1
+  test -x /usr/bin/vb-app-text-editor
+  test -f /usr/lib/vibranium/qml/TextEditor/TextEditorController.qml
+  test -f /usr/share/applications/org.vibranium.TextEditor.desktop
+  grep -q '^Exec=/usr/bin/vb-session-launch --exec vb-app-text-editor' \
+    /usr/share/applications/org.vibranium.TextEditor.desktop
+  test -f /usr/lib/systemd/user/app-org.vibranium.TextEditor.service
+  test -f /usr/share/vibranium/qml-cache-key.vibranium-text-editor
+
+  pacman -Q vibranium-document-viewer >/dev/null 2>&1
+  test -x /usr/bin/vb-app-document-viewer
+  test -f /usr/libexec/document-viewer/libvb-document-viewer-engine.so
+  test -f /usr/lib/vibranium/qml/DocumentViewer/DocumentViewerController.qml
+  test -f /usr/lib/systemd/user/app-org.vibranium.DocumentViewer.service
+
+  pacman -Q vibranium-file-manager >/dev/null 2>&1
+  test -x /usr/bin/vb-app-file-manager
+  test -f /usr/lib/systemd/user/app-org.vibranium.FileManager.service
+
+  pacman -Q vibranium-audio-settings >/dev/null 2>&1
+  test -x /usr/bin/vb-app-audio-settings
+  test -x /usr/bin/vb-audio-coordinator
+  test -f /usr/lib/systemd/user/vibranium-audio.service
+  test -f /usr/lib/systemd/user/vibranium-audio.path
+  test -f /usr/lib/systemd/user/vibranium-equalizer.service
+
+  for app in canvas media-player mpd-player paint yt-music; do
+    pacman -Q "vibranium-$app" >/dev/null 2>&1
+    test -x "/usr/bin/vb-app-$app"
+    test -f "/usr/share/vibranium/qml-cache-key.vibranium-$app"
+  done
+
+  pacman -Q vibranium-tools >/dev/null 2>&1
+  test -x /usr/bin/vb-core-file-picker-portal
+  test -x /usr/bin/vb-portal-choose
+  test -x /usr/bin/vb-core-screenshot
+  test -f /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service
+  test -f /usr/share/xdg-desktop-portal/portals/vibranium.portal
+  test -f /usr/share/applications/org.vibranium.Screenshot.desktop
+  test -f /usr/share/vibranium/qml-cache-key.vibranium-tools
   test -x /usr/bin/vb-update-packages
   test -x /usr/bin/vb-session-ready
   test -x /usr/bin/vb-pkg-confirm

@@ -19,17 +19,12 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stage  # noqa: E402
 import themes_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGES = (
-    "vibranium-core",
-    "vibranium-daemon",
-    "vibranium-shell",
-    "vibranium-apps",
-    "vibranium-themes",
-    "vibranium",
-)
+PACKAGES = stage.PACKAGES
+NO_ARTIFACTS = frozenset(("vibranium-core", "vibranium-themes", "vibranium"))
 MODULES = (
     "service/vibranium",
     "service/clipboard",
@@ -168,8 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     version = args.version or (root / "packaging/VERSION").read_text(
         encoding="utf-8").strip()
     names = args.package or list(PACKAGES)
-    needs_artifacts = any(n in ("vibranium-daemon", "vibranium-shell", "vibranium-apps")
-                          for n in names)
+    needs_artifacts = any(n not in NO_ARTIFACTS for n in names)
     with tempfile.TemporaryDirectory(prefix="vb-pkg-artifacts-") as td:
         cache = Path(args.artifacts_cache).resolve() if args.artifacts_cache else Path(td) / "cache"
         if needs_artifacts:

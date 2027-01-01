@@ -155,7 +155,11 @@ for pkg in "${built[@]}"; do
   esac
 done
 required=$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | tr '\n' ' ')
-for configured in vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes vibranium; do
+for configured in vibranium-core vibranium-daemon vibranium-shell vibranium-tools \
+  vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+  vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+  vibranium-paint vibranium-text-editor vibranium-yt-music \
+  vibranium-themes vibranium; do
   found=false
   for name in "${names[@]}"; do
     [[ "$name" == "$configured" ]] && found=true
@@ -215,10 +219,17 @@ if [[ -d "$cache_dir/qml" ]]; then
   keep=""
   if [[ -x /usr/bin/vb-session-launch ]]; then
     keep="$(/usr/bin/vb-session-launch --print-cache-key 2>/dev/null || true)"
-  elif [[ -f /usr/share/vibranium/qml-cache-key ]]; then
-    keep="$(tr -d '[:space:]' < /usr/share/vibranium/qml-cache-key)"
+  elif compgen -G '/usr/share/vibranium/qml-cache-key*' >/dev/null; then
+    # Match vb-session-launch's combined digest over per-package key files.
+    parts=()
+    for key_file in /usr/share/vibranium/qml-cache-key*; do
+      [[ -f "$key_file" ]] || continue
+      parts+=("${key_file##*/}=$(tr -d '[:space:]' < "$key_file")")
+    done
+    joined="$(printf '%s\n' "${parts[@]}")"
+    keep="$(printf '%s' "$joined" | sha256sum | cut -c1-32)"
   fi
-  find "$cache_dir/qml" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -rf {} + 2>/dev/null || true
+  [[ -n "$keep" ]] && find "$cache_dir/qml" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -exec rm -rf {} + 2>/dev/null || true
 fi
 rm -f "$state_dir/update.available" 2>/dev/null || true
 if command -v vb-cmd-reload >/dev/null 2>&1; then
