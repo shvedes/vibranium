@@ -3,8 +3,9 @@
 Vibranium supports two installation modes:
 
 * **package mode** — Vibranium is installed as pacman packages
-  (`vibranium-core`, `vibranium-daemon`, `vibranium-shell`,
-  `vibranium-apps`, `vibranium-themes`, and the `vibranium` meta package).
+  (`vibranium-core`, `vibranium-daemon`, `vibranium-shell`, one
+  `vibranium-<app>` package for each of the nine applications,
+  `vibranium-themes`, and the `vibranium` meta package).
   Pacman owns `/usr`; `vb-setup` owns user-home files.
 * **checkout mode** — the developer/legacy install in
   `~/.local/share/vibranium`, updated from its Git checkout.
@@ -28,7 +29,7 @@ locally from the selected source and installs only Vibranium packages:
    `packaging/compatibility.toml`. If the system is too old, nothing changes;
    run **Update system** first.
 2. Fetch the selected source channel (`release`, `upstream`, or a named
-   branch) into the user cache and build the six packages as the user with
+   branch) into the user cache and build the packages as the user with
    `makepkg` (`tools/package/build.py`).
 3. Verify that the transaction contains only `vibranium*` packages. A
    dependency-driven replacement of another package is refused before sudo.

@@ -20,9 +20,10 @@ from pathlib import Path
 
 BASE = Path(os.environ.get("VB_SNAPSHOT_ROOT", "/var/lib/vibranium"))
 PACMAN_LOCAL = Path(os.environ.get("VB_PACMAN_LOCAL_DB", "/var/lib/pacman/local"))
-PACKAGE_PREFIXES = ("vibranium-core", "vibranium-daemon", "vibranium-shell",
-                    "vibranium-apps", "vibranium-themes", "vibranium")
-PACKAGE_NAMES = frozenset(PACKAGE_PREFIXES)
+# Every Vibranium package (core, daemon, shell, themes, tools, each app and
+# the meta package) contributes files to the kept runtime snapshot.
+def is_vibranium_package(name: str) -> bool:
+    return name == "vibranium" or name.startswith("vibranium-")
 VERSION_FILE = Path(os.environ.get("VB_VERSION_FILE", "/usr/share/vibranium/version"))
 BUILD_ID_FILE = Path(os.environ.get("VB_BUILD_ID_FILE", "/usr/share/vibranium/build-id"))
 SOURCE_ROOT = Path(os.environ.get("VB_SNAPSHOT_SOURCE_ROOT", "/"))
@@ -54,7 +55,7 @@ def package_files() -> tuple[list[str], dict[str, str]]:
             continue
         desc = read_db_entry(entry / "desc")
         names = desc.get("NAME") or []
-        if not names or names[0] not in PACKAGE_NAMES:
+        if not names or not is_vibranium_package(names[0]):
             continue
         name = names[0]
         ver = (desc.get("VERSION") or [""])[0]

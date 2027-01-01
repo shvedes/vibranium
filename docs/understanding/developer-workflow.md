@@ -108,7 +108,7 @@ and passes them as `--only`.
 
 ### `vb-dev install [--checkout DIR]`
 
-Builds and installs the same six PKGBUILDs as a release update through
+Builds and installs the same PKGBUILDs as a release update through
 `vb-update-packages` with `VB_PACKAGE_SOURCE=<checkout>` and
 `VB_DEV_LOCAL_BUILD=1` (compatibility preflight and one Vibranium-only
 `sudo pacman -U` transaction). It still needs sudo for `pacman -U` and does

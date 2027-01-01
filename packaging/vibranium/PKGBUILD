@@ -3,7 +3,21 @@ pkgdesc="Vibranium meta package"
 arch=('any')
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
-depends=("vibranium-core=${pkgver}-${pkgrel}" "vibranium-daemon=${pkgver}-${pkgrel}" "vibranium-shell=${pkgver}-${pkgrel}" "vibranium-apps=${pkgver}-${pkgrel}" "vibranium-themes=${pkgver}-${pkgrel}")
+depends=(
+  "vibranium-core=${pkgver}-${pkgrel}"
+  "vibranium-daemon=${pkgver}-${pkgrel}"
+  "vibranium-shell=${pkgver}-${pkgrel}"
+  "vibranium-audio-settings=${pkgver}-${pkgrel}"
+  "vibranium-canvas=${pkgver}-${pkgrel}"
+  "vibranium-document-viewer=${pkgver}-${pkgrel}"
+  "vibranium-file-manager=${pkgver}-${pkgrel}"
+  "vibranium-media-player=${pkgver}-${pkgrel}"
+  "vibranium-mpd-player=${pkgver}-${pkgrel}"
+  "vibranium-paint=${pkgver}-${pkgrel}"
+  "vibranium-text-editor=${pkgver}-${pkgrel}"
+  "vibranium-yt-music=${pkgver}-${pkgrel}"
+  "vibranium-themes=${pkgver}-${pkgrel}"
+)
 url="https://github.com/shvedes/vibranium"
 license=('GPL-3.0-or-later')
 options=('!strip' '!debug')

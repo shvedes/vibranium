@@ -214,7 +214,11 @@ cat > "$T/fakebin/vb-cmd-reload" <<'EOF'
 #!/bin/bash
 printf 'vb-cmd-reload %s\n' "$*" >> "$FAKE_LOG"
 EOF
-for name in vibranium-core vibranium-daemon vibranium-shell vibranium-apps vibranium-themes vibranium; do
+for name in vibranium-core vibranium-daemon vibranium-shell \
+  vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+  vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+  vibranium-paint vibranium-text-editor vibranium-yt-music \
+  vibranium-themes vibranium; do
   printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name" > "$T/PKGBINFO/.PKGINFO"
   bsdtar -c --zstd -f "$T/pkgs/${name}-0.2.0-1-any.pkg.tar.zst" -C "$T/PKGBINFO" .PKGINFO
 done
