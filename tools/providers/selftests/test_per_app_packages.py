@@ -161,6 +161,45 @@ class PackageLayoutCase(unittest.TestCase):
         for package in ("vibranium-core", "vibranium-themes", "vibranium"):
             self.assertIn(package, pkg_build.NO_ARTIFACTS)
 
+    def test_runtime_depends_cover_linked_libraries(self):
+        # Derived from ELF DT_NEEDED of the produced binaries/plugins:
+        # libQt6* -> qt6-base/qt6-svg, libgio/libglib/libgobject -> glib2,
+        # libsystemd -> systemd-libs, libpulse -> libpulse,
+        # libdbus-1 -> dbus, libfontconfig -> fontconfig,
+        # libsqlite3 -> sqlite, libwayland-client -> wayland,
+        # libmediainfo/libzen -> libmediainfo, libgit2 -> libgit2,
+        # libpipewire-0.3 -> libpipewire, libmupdf -> mupdf,
+        # libssl/libcrypto -> openssl, libav* -> ffmpeg, libvips -> libvips,
+        # libarchive/liblzma/libzip/cups/libffmpegthumbnailer -> own packages.
+        expected = {
+            "vibranium-daemon": ("dbus", "fontconfig", "glib2", "libgit2",
+                                 "libmediainfo", "sqlite", "wayland"),
+            "vibranium-shell": ("qt6-base", "qt6-declarative", "glib2",
+                                "systemd-libs", "libpulse"),
+            "vibranium-tools": ("qt6-base", "qt6-declarative", "glib2",
+                                "systemd-libs", "libpulse", "wayland"),
+            "vibranium-audio-settings": ("libpipewire", "libpulse", "glib2",
+                                         "systemd-libs"),
+            "vibranium-document-viewer": ("mupdf", "openssl"),
+            "vibranium-file-manager": ("libarchive", "xz", "libzip", "cups",
+                                       "libgit2", "libmediainfo", "libvips",
+                                       "ffmpeg", "ffmpegthumbnailer"),
+            "vibranium-media-player": ("libmediainfo", "libvips", "ffmpeg",
+                                       "qt6-multimedia"),
+            "vibranium-mpd-player": ("libmediainfo", "libvips"),
+            "vibranium-yt-music": ("qt6-svg", "ffmpeg", "sqlite", "libvips",
+                                   "libpipewire"),
+        }
+        for package, needed in expected.items():
+            text = (ROOT / "packaging" / package / "PKGBUILD").read_text(encoding="utf-8")
+            deps = set(text.split("depends=(", 1)[1].split(")", 1)[0].split())
+            for dep in needed:
+                self.assertIn(f"'{dep}'", deps, f"{package} is missing runtime dep {dep}")
+        # wayland-protocols supplies build-time XML only; it is makedepends,
+        # not a runtime dependency of any package.
+        tools = (ROOT / "packaging/vibranium-tools/PKGBUILD").read_text(encoding="utf-8")
+        self.assertNotIn("wayland-protocols", tools.split("depends=(", 1)[1].split(")", 1)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
