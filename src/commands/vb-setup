@@ -417,12 +417,17 @@ apply_default_gsettings() {
 }
 
 cmd_install() {
-  local existing_install=false
+  local existing_install=false package_install=false
+  [[ -d "$SHARE/default" ]] && package_install=true
   if [[ -d "$STATE_ROOT" ]] && [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
     existing_install=true
   fi
-  if [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" \
-        || -d "$XDG_CONFIG_HOME/vibranium" ]]; then
+  if $package_install; then
+    # The clean installer keeps the source checkout at ~/.local/share/vibranium;
+    # that directory is the update source, not an existing package-mode runtime.
+    [[ -d "$XDG_CONFIG_HOME/vibranium" ]] && existing_install=true
+  elif [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" \
+          || -d "$XDG_CONFIG_HOME/vibranium" ]]; then
     existing_install=true
   fi
   load_manifest

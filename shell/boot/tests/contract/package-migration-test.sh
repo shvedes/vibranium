@@ -147,6 +147,7 @@ run_setup() {
     XDG_STATE_HOME="$T/setup-home/.local/state" \
     VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 "$SETUP" "$@"
 }
+mkdir -p "$T/setup-home/.local/share/vibranium"
 run_setup install >/dev/null 2>&1
 t_eq "vb-setup install succeeds" "0" "$?"
 t_file "vb-setup installs dotfiles" "$T/setup-home/.config/vibranium/environment"

@@ -1,4 +1,4 @@
-if not Vibranium.Colors.red.normal then
+if not (Vibranium.Colors.red and Vibranium.Colors.red.normal) then
   BorderAttention = "rgb(ff0000)"
 else
   BorderAttention = Vibranium.Colors.red.normal
