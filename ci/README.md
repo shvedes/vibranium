@@ -65,8 +65,10 @@ or mismatched inputs.
 
 * `tools/providers/package/` — `container.sh` executes `fresh`, `upgrade`,
   `remove`, `migrate`, `first-login` and `rollback` against same-run packages
-  in a disposable offline container (podman/docker). Missing runtime or
-  package inputs report `BLOCK` (gate debt), never `SKIP` or pass.
+  in a disposable offline container (podman/docker). `build_bundle.py` also
+  builds the previous `0.0.0` package set under `packages/previous` so
+  `upgrade` crosses a real version boundary. Missing runtime or package inputs
+  report `BLOCK` (gate debt), never `SKIP` or pass.
 * `tools/providers/session/` — QEMU Arch qcow2 provider: pinned image
   sha256, `-snapshot` ephemeral overlay, `virtio-vga-gl` + `egl-headless`,
   SSH port-forward and real hook execution over SSH (`boot`,

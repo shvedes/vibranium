@@ -23,6 +23,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The upgrade scenario installs this older build first when the workflow
+# stages packages/previous, so the package transaction crosses a real version
+# boundary instead of reinstalling the current version over itself.
+PREVIOUS_VERSION = "0.0.0"
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -208,6 +213,21 @@ def main(argv: list[str] | None = None) -> int:
     if package_build.returncode != 0:
         print("package build failed", file=sys.stderr)
         return 2
+    previous = packages / "previous"
+    if previous.exists():
+        shutil.rmtree(previous)
+    previous_build = subprocess.run(
+        [sys.executable, str(root / "tools/package/build.py"),
+         "--root", str(root), "--out", str(previous),
+         "--artifacts-cache", str(artifact_cache),
+         "--version", PREVIOUS_VERSION],
+        cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, check=False,
+    )
+    print(previous_build.stdout[-4000:])
+    if previous_build.returncode != 0:
+        print("previous-version package build failed", file=sys.stderr)
+        return 2
     found_pkgs = sorted(p.name for p in packages.glob("*.pkg.tar.zst")
                         if p.is_file() and not p.is_symlink())
     manifest = packages / "manifest.json"
@@ -215,7 +235,10 @@ def main(argv: list[str] | None = None) -> int:
         manifest.write_text(
             json.dumps({"schema": 1, "packages": found_pkgs},
                        indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(f"bundle: {len(staged)} file(s); packages: {len(found_pkgs)}")
+    previous_pkgs = sorted(p.name for p in previous.glob("*.pkg.tar.zst")
+                           if p.is_file() and not p.is_symlink())
+    print(f"bundle: {len(staged)} file(s); packages: {len(found_pkgs)}; "
+          f"previous packages: {len(previous_pkgs)}")
     return 0
 
 
