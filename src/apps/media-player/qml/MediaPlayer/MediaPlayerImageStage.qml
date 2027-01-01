@@ -17,6 +17,8 @@ Item {
 
   required property var holder
   required property var viewport
+  required property bool dropActive
+  required property bool dropSupported
 
   readonly property alias stageBackdrop: canvasBackdrop
   readonly property alias stageVectorProbe: vectorProbe
@@ -81,6 +83,44 @@ Item {
       if (root.holder._switchingFile
       && (canvasBackdrop.status === Image.Ready || canvasBackdrop.status === Image.Error))
         root.holder._noteSwitchLanded()
+    }
+  }
+
+  // drag-over highlight. It sits above the blurred backdrop and below the
+  // photo stage (z: 1) so an open photo still shows the border around it;
+  // the warning state is live while the pointer is over the window, so an
+  // unsupported video or text file never reaches the decoder.
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: 10
+    visible: root.dropActive
+    color: Ui.tint(root.dropSupported ? "accent" : "red", 0.10)
+    border.color: Ui.solid(root.dropSupported ? "accent" : "red")
+    border.width: 1
+  }
+  Column {
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 90
+    visible: root.dropActive
+    spacing: 5
+
+    Text {
+      anchors.horizontalCenter: parent.horizontalCenter
+      text: root.dropSupported ? "Drop to open" : "Unsupported file"
+      color: root.dropSupported ? Ui.solid("foreground_0")
+                                : Ui.solid("red")
+      font.pixelSize: Ui.fontL
+      font.family: Ui.fontFamily
+      font.weight: Font.DemiBold
+    }
+    Text {
+      anchors.horizontalCenter: parent.horizontalCenter
+      visible: !root.dropSupported
+      text: "Choose an image, video or audio file"
+      color: Ui.tint("foreground_0", 0.58)
+      font.pixelSize: Ui.fontM
+      font.family: Ui.fontFamily
     }
   }
 
