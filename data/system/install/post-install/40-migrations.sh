@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ "${VB_INSTALL_MODE:-checkout}" == package ]]; then
+  exit 0
+fi
+
+
 VIBRANIUM="$HOME/.local/share/vibranium"
 STATE_DIR="$HOME/.local/state/vibranium/migrations"
 MIGRATIONS_DIR="$VIBRANIUM/migrations"

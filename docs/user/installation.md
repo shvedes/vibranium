@@ -17,7 +17,7 @@ Minimal Arch-based distributions may also work, provided they are close to upstr
 
 ## Installation
 
-The checkout installer is still the entry point for new installs:
+The installer is the entry point for new installs:
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/shvedes/vibranium/master/install.sh | bash
@@ -29,7 +29,13 @@ The installer will:
 - install all required packages
 - detect your hardware
 - install the appropriate drivers and hardware-specific components
-- configure the system automatically
+- build the local Vibranium packages from the cloned checkout with `makepkg`
+- install those packages with one `pacman -U` transaction
+- configure the session automatically from the installed package files
+
+The source checkout remains at `~/.local/share/vibranium` for local package
+builds and updates; the installed runtime and user-facing commands live under
+`/usr` and are owned by pacman (`pacman -Q | grep vibranium`).
 
 ## After installation
 
@@ -55,8 +61,7 @@ The rest of Vibranium functions normally, including themes, menus, screenshots, 
 Checkouts created before the folder-home relocation (`bin/`,
 `qml/Vibranium/Common`, top-level `default/`/`config/`) are not updated in
 place; `vb-update` refuses that layout with a reinstall message. To move to the
-current layout, reinstall with the checkout installer (there is no separate
-package-install switch-over command):
+current layout, reinstall with the installer:
 
 1. Move the existing checkout out of the way. `install.sh` refuses to run while
    `~/.local/share/vibranium` exists:
@@ -72,7 +77,7 @@ package-install switch-over command):
    changes inside that directory are not reused automatically.
 
 3. If the old checkout installed system-wide Spotify/Discord hooks, remove
-   them (the current checkout installer removes matching old copies itself):
+   them (the current installer removes matching old copies itself):
 
    ```bash
    sudo rm -f /etc/pacman.d/hooks/{70-spotify,80-spotify,80-discord}.hook

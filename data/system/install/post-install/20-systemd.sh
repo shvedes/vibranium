@@ -35,14 +35,18 @@ for service in "${system_services[@]}"; do
 	sudo systemctl enable "$service"
 done
 
-for service in "${user_services[@]}"; do
-	systemctl --user enable "$service"
-done
+# Package mode enables the preset user units through vb-setup (the units ship
+# in /usr/lib/systemd/user); checkout mode enables its user copies here.
+if [[ "${VB_INSTALL_MODE:-checkout}" != package ]]; then
+	for service in "${user_services[@]}"; do
+		systemctl --user enable "$service"
+	done
 
-for timer in "${user_timers[@]}"; do
-	systemctl --user enable "${timer}.timer"
-done
+	for timer in "${user_timers[@]}"; do
+		systemctl --user enable "${timer}.timer"
+	done
 
-for service in "${masked_user_services[@]}"; do
-	systemctl --user mask "$service"
-done
+	for service in "${masked_user_services[@]}"; do
+		systemctl --user mask "$service"
+	done
+fi

@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ "${VB_INSTALL_MODE:-checkout}" == package ]]; then
+  exit 0
+fi
+
+
 helpers::log::info "Building native components"
 
 if ! "$VIBRANIUM/src/commands/vb-native" reconcile HEAD; then

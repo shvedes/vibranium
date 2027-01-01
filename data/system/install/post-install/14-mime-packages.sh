@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ "${VB_INSTALL_MODE:-checkout}" == package ]]; then
+  exit 0
+fi
+
+
 helpers::log::info "Installing file type packages"
 
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"

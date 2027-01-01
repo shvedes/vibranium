@@ -2,9 +2,9 @@
 
 This record documents the package-mode layout staged by
 `tools/package/stage.py` and installed by package files + `src/commands/vb-setup`,
-following decisions `0009` and `0010`. Checkout/generation mode remains the
-default developer path; package mode uses static `/usr` roots and does not read
-a Git checkout or `$HOME/.local/share/vibranium`.
+following decisions `0009` and `0010`. Clean installs and package mode use
+static `/usr` roots and do not read a Git checkout or `$HOME/.local/share/vibranium`;
+checkout/generation mode remains available to developers.
 
 ## Staged layout
 
