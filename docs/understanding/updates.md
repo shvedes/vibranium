@@ -3,9 +3,9 @@
 Vibranium supports two installation modes:
 
 * **package mode** — Vibranium is installed as pacman packages
-  (`vibranium-core`, `vibranium-daemon`, `vibranium-shell`,
-  `vibranium-tools`, one `vibranium-<app>` package for each of the nine
-  applications, `vibranium-themes`, and the `vibranium` meta package).
+  (`vibranium-core`, `vibranium-daemon`, `vibranium-shell`, one
+  `vibranium-<app>` package for each of the nine applications,
+  `vibranium-themes`, and the `vibranium` meta package).
   Pacman owns `/usr`; `vb-setup` owns user-home files.
 * **checkout mode** — the developer/legacy install in
   `~/.local/share/vibranium`, updated from its Git checkout.

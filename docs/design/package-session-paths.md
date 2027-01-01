@@ -11,7 +11,7 @@ a Git checkout or `$HOME/.local/share/vibranium`.
 | Package path | Owner/content |
 | --- | --- |
 | `/usr/bin/vb-*` | Commands/helpers from `bin/` (plus built app binaries and services) |
-| `/usr/lib/vibranium/qml/<Module>` | App and `Vibranium.Common` QML modules |
+| `/usr/lib/vibranium/qml/<Module>` | App, file-picker portal and `Vibranium.Common` QML modules |
 | `/usr/lib/vibranium/qml-host/Vibranium/Host` | `Vibranium.Host` plugin (staged with the shell package) |
 | `/usr/libexec/vibranium/` | Root-side helpers `vb-sys`, `vibranium-refresh-databases` and the snapshot script `vb-pkg-snapshot` |
 | `/usr/share/vibranium/` | Defaults, config templates, shell QML, applications/hidden shadows, version and per-package `qml-cache-key*` files; themes and `THEME_FORMAT` (`theme_format=1`) come from the external `vibranium-themes` package |
@@ -90,8 +90,8 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
 
 ## Limitations / follow-ups
 
-* Fifteen PKGBUILDs exist under `packaging/` (core, daemon, shell, themes,
-  meta, `vibranium-tools`, and one `vibranium-<app>` per application) and
+* Fourteen PKGBUILDs exist under `packaging/` (core, daemon, shell, themes,
+  meta, and one `vibranium-<app>` per application) and
   `tools/package/build.py` builds them from the same runner artifact cache;
   the package provider runs
   fresh/upgrade/remove/migrate/first-login/rollback scenarios in a disposable
@@ -100,8 +100,13 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   `src/lib/*` archives have no separate runtime package, while `lib/host`'s
   `Vibranium.Host` QML plugin ships with `vibranium-shell` and the
   document-viewer engine plugin ships with `vibranium-document-viewer`.
-  `src/lib/layershell` has no component consumer or staging rule (standalone
-  proof/unit-test target), so it is not packaged.
+  Essential desktop integration is packaged with its owner rather than as a
+  standalone tool package: the native FileChooser portal and
+  `vb-portal-choose` ship in `vibranium-daemon` (which depends on the
+  `vibranium-file-manager` helper backend), and the screenshot tool ships in
+  `vibranium-shell` for its screenshots service. `src/lib/layershell` has no
+  component consumer or staging rule (standalone proof/unit-test target), so
+  it is not packaged.
 * The themes tree is large (~519 MB) and is packaged as its own
   `vibranium-themes` package pulled by the meta package and updated by
   `Update Vibranium`.

@@ -72,14 +72,18 @@ verify_installed() {
     test -f "/usr/share/vibranium/qml-cache-key.vibranium-$app"
   done
 
-  pacman -Q vibranium-tools >/dev/null 2>&1
+  pacman -Q vibranium-daemon >/dev/null 2>&1
   test -x /usr/bin/vb-core-file-picker-portal
   test -x /usr/bin/vb-portal-choose
-  test -x /usr/bin/vb-core-screenshot
+  test -f /usr/lib/vibranium/qml/PickerHost.qml
+  test -f /usr/lib/vibranium/qml/PickerService.qml
   test -f /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service
   test -f /usr/share/xdg-desktop-portal/portals/vibranium.portal
+  test -f /usr/share/vibranium/qml-cache-key.vibranium-daemon
+
+  pacman -Q vibranium-shell >/dev/null 2>&1
+  test -x /usr/bin/vb-core-screenshot
   test -f /usr/share/applications/org.vibranium.Screenshot.desktop
-  test -f /usr/share/vibranium/qml-cache-key.vibranium-tools
   test -x /usr/bin/vb-update-packages
   test -x /usr/bin/vb-switch-to-packages
   test -x /usr/bin/vb-session-ready

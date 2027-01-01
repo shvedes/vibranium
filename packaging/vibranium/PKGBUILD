@@ -7,7 +7,6 @@ depends=(
   "vibranium-core=${pkgver}-${pkgrel}"
   "vibranium-daemon=${pkgver}-${pkgrel}"
   "vibranium-shell=${pkgver}-${pkgrel}"
-  "vibranium-tools=${pkgver}-${pkgrel}"
   "vibranium-audio-settings=${pkgver}-${pkgrel}"
   "vibranium-canvas=${pkgver}-${pkgrel}"
   "vibranium-document-viewer=${pkgver}-${pkgrel}"

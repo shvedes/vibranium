@@ -214,7 +214,7 @@ cat > "$T/fakebin/vb-cmd-reload" <<'EOF'
 #!/bin/bash
 printf 'vb-cmd-reload %s\n' "$*" >> "$FAKE_LOG"
 EOF
-for name in vibranium-core vibranium-daemon vibranium-shell vibranium-tools \
+for name in vibranium-core vibranium-daemon vibranium-shell \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
   vibranium-file-manager vibranium-media-player vibranium-mpd-player \
   vibranium-paint vibranium-text-editor vibranium-yt-music \
