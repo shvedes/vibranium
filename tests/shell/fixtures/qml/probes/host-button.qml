@@ -707,6 +707,8 @@ ShellRoot {
     repeat: true
     running: true
     onTriggered: {
+      // The rejected-size steps leave the card mid-glide; let it land on 140.
+      if (root.phase === 54 && root.h1.card.height !== 140) return
       root.phase++
       root.step(root.phase)
     }
@@ -1369,10 +1371,8 @@ ShellRoot {
       // The live card tracks the content, so while it is open it looks right...
       kv("ih.shared.cardWidth", h.card.width)
       kv("ih.shared.cardHeight", h.card.height)
-      // The switch is a discrete content change on an open host, so the height
-      // glides from 140 to the new 90 rather than snapping; the sampled turn
-      // may land anywhere inside that span. The last Glide frame can land a
-      // fraction below its target, so the lower bound carries a pixel of slack.
+      // A discrete content change on an open host glides from 140 to the new 90
+      // rather than snapping. The bounds carry a pixel of slack for rounding.
       kv("ih.shared.cardHeightDropping", h.card.height >= 89 && h.card.height <= 141)
       //...and the twin's slot is frozen too: show saves the live size when
       // the component is unchanged, which is the case neither the content
