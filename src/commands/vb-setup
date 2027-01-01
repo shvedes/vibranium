@@ -381,6 +381,20 @@ enable_units() {
   systemctl --user mask at-spi-dbus-bus.service > /dev/null 2>&1 || true
 }
 
+apply_default_gsettings() {
+  local key=$1 value=$2
+  if [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    gsettings set org.gnome.desktop.interface "$key" "$value" >/dev/null 2>&1 ||
+      warn "could not set gsettings $key"
+  elif command -v dbus-run-session >/dev/null 2>&1; then
+    GIO_USE_VFS=local dbus-run-session -- gsettings set org.gnome.desktop.interface "$key" "$value" \
+      >/dev/null 2>&1 || warn "could not set gsettings $key"
+  else
+    gsettings set org.gnome.desktop.interface "$key" "$value" >/dev/null 2>&1 ||
+      warn "could not set gsettings $key"
+  fi
+}
+
 cmd_install() {
   local existing_install=false
   if [[ -d "$STATE_ROOT" ]] && [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
@@ -397,6 +411,10 @@ cmd_install() {
   install_uwsm_env
   install_dotfiles
   install_desktop
+  if ! $existing_install; then
+    apply_default_gsettings icon-theme "Papirus-Dark"
+    apply_default_gsettings font-name "JetBrains Mono 10"
+  fi
   install_mime_defaults
   seed_migrations "$existing_install"
   save_manifest

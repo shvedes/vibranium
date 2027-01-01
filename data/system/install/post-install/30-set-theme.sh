@@ -9,8 +9,24 @@ mkdir -p "$HOME/.config/btop/themes"
 helpers::symlink "$HOME/.local/state/vibranium/theme/btop.theme" \
 	"$HOME/.config/btop/themes/vibranium.theme"
 
-gsettings set org.gnome.desktop.interface icon-theme "Papirus-Dark"
-gsettings set org.gnome.desktop.interface font-name "JetBrains Mono"
+_apply_gsettings() {
+	local key=$1 value=$2
+	if [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+		gsettings set org.gnome.desktop.interface "$key" "$value"
+	elif command -v dbus-run-session > /dev/null 2>&1; then
+		# In a TTY install there is no session bus: plain gsettings silently
+		# writes to the memory backend and loses the value. Run it against a
+		# temporary bus so dconf stores it for the graphical session.
+		GIO_USE_VFS=local dbus-run-session -- gsettings set org.gnome.desktop.interface "$key" "$value" \
+			> /dev/null 2>&1 || helpers::log::warn "Could not apply gsettings $key"
+	else
+		gsettings set org.gnome.desktop.interface "$key" "$value" ||
+			helpers::log::warn "Could not apply gsettings $key"
+	fi
+}
+
+_apply_gsettings icon-theme "Papirus-Dark"
+_apply_gsettings font-name "JetBrains Mono 10"
 
 mkdir -p ~/.config/gtk-3.0
 printf '* {\n\tborder-radius: 0;\n}\n\n@import "colors.css";' |
