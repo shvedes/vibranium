@@ -17,7 +17,3 @@ fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$data_dir/applications"
 fi
-
-if command -v xdg-mime >/dev/null 2>&1; then
-  xdg-mime default canvas.desktop application/x-vibranium-canvas
-fi

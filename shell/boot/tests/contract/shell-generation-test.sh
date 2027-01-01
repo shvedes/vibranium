@@ -678,7 +678,7 @@ t_eq "backup_restore recovers the most recent edited config" \
   "edited after first install" "$(<"$FAKE_HOME/.config/nvim/init.lua")"
 
 
-t_section "post-install TUI and MPV setup is rerunnable"
+t_section "post-install TUI setup is rerunnable"
 TUI_HOME="$TMP/tui-home"
 TUI_GIT_LOG="$TMP/tui-git.log"
 mkdir -p "$TUI_HOME/.local/share/applications" "$TUI_HOME/.config/mpv" "$TMP/tui-bin"
@@ -708,17 +708,6 @@ t_file "the TUI post-install installed Video Downloader" \
   "$TUI_HOME/.local/share/applications/TUI - Video Downloader.desktop"
 t_file "the TUI post-install installed Man Page Viewer" \
   "$TUI_HOME/.local/share/applications/TUI - Man Page Viewer.desktop"
-MPV_STATUS=0
-env HOME="$TUI_HOME" XDG_CONFIG_HOME="$TUI_HOME/.config" \
-  PATH="$TMP/tui-bin:$PATH" bash -c '
-    source "$1"; export -f helpers::log::info
-    bash "$2"
-  ' _ "$VIBRANIUM_DIR/data/system/install/helpers/00-logs.sh" \
-  "$VIBRANIUM_DIR/data/system/install/post-install/25-mpv.sh" \
-  > /dev/null 2>&1 || MPV_STATUS=$?
-t_eq "the MPV post-install skips an existing config" "0" "$MPV_STATUS"
-t_no_file "the MPV post-install does not clone over existing config" "$TUI_GIT_LOG"
-
 t_section "the installer persists default gsettings without a session bus"
 GS_HOME="$TMP/gs-home"
 mkdir -p "$GS_HOME/.config/hypr/hyprland.conf.d" "$GS_HOME/.config/qt5ct" \

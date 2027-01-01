@@ -126,8 +126,8 @@ The migration runner (`vb-update-migrate`):
 * leaves a non-blocking notification with **Retry** and **Show log**
   actions and a machine-readable failure record; it never prompts;
 * pre-seeds markers on a fresh install (`--seed`), so fresh installs do not
-  replay old migrations, while explicit post-install data migrations still
-  run once.
+  replay old migrations; fresh-install defaults live in the post-install and
+  first-run setup scripts instead.
 
 `--list` reports `applied`, `pending`, or `changed` (content hash differs from
 the sidecar). Migration logs and failure records live under

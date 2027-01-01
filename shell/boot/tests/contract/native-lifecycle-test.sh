@@ -469,7 +469,7 @@ BASE_PACKAGES="$(grep -v '^[[:space:]]*#' "$VIBRANIUM_DIR/data/system/install/vb
 for package in gvfs gvfs-smb gvfs-mtp gvfs-gphoto2 gvfs-afc gvfs-nfs gvfs-dnssd libarchive libzip xz libgit2; do
   t_contains "the base list includes $package" "$package" "$BASE_PACKAGES"
 done
-for package in lrzip unrar unzip lhasa lzip lzop 7zip arj zip; do
+for package in lrzip unrar unzip lhasa lzip lzop 7zip arj zip mpv; do
   t_eq "the base list no longer installs $package" "" \
     "$(printf '%s\n' "$BASE_PACKAGES" | grep -x -- "$package")"
 done
@@ -502,7 +502,7 @@ t_contains "20-systemd enables the update timer" \
   "systemctl --user enable vibranium-update.timer" "$(<"$TMP/unit-calls")"
 t_contains "20-systemd masks the accessibility bus" \
   "systemctl --user mask at-spi-dbus-bus" "$(<"$TMP/unit-calls")"
-t_not_contains "20-systemd leaves clipboard enablement to the native migration" \
+t_not_contains "20-systemd leaves clipboard enablement to the native build" \
   "vibranium-clipboard" "$(<"$TMP/unit-calls")"
 
 t_section "the native migration removes the retired file managers"

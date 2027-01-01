@@ -241,6 +241,11 @@ t_contains "vb-setup masks at-spi for the pilot" "--user mask at-spi-dbus-bus.se
   "$(<"$SETUP/systemctl.log")"
 t_contains "first-run MIME defaults include the packaged editor id" \
   "default org.vibranium.TextEditor.desktop text/plain" "$(<"$SETUP/xdg-mime.log")"
+t_contains "fresh-install MIME defaults assign audio to the Media Player" \
+  "default org.vibranium.MediaPlayer.desktop audio/mpeg" "$(<"$SETUP/xdg-mime.log")"
+t_contains "vb-setup configures the FileChooser portal backend" \
+  "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" \
+  "$(cat "$SETUP/home/.config/xdg-desktop-portal/portals.conf" 2>/dev/null || true)"
 t_contains "a type with no explicit association is still defaulted despite xdg-mime fallback" \
   "default org.vibranium.DocumentViewer.desktop application/pdf" "$(<"$SETUP/xdg-mime.log")"
 t_eq "an explicit user mimeapps association is preserved" "0" \

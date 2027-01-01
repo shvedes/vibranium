@@ -153,6 +153,9 @@ t_file "vb-setup installs dotfiles" "$T/setup-home/.config/vibranium/environment
 t_file "vb-setup seeds migrations on first install" "$T/setup-home/.local/state/vibranium/migrations/100-seed.sh"
 t_file "vb-setup creates the first-run marker only for a fresh setup" \
   "$T/setup-home/.local/state/vibranium/first-run"
+t_contains "vb-setup configures the FileChooser portal on a fresh install" \
+  "org.freedesktop.impl.portal.FileChooser=vibranium;gtk" \
+  "$(cat "$T/setup-home/.config/xdg-desktop-portal/portals.conf" 2>/dev/null || true)"
 printf 'user edit\n' >> "$T/setup-home/.config/vibranium/environment"
 printf '# environment v2\n' > "$FIX/config/vibranium/environment"
 mkdir -p "$T/setup-home/.local/state/vibranium/theme"

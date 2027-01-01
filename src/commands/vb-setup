@@ -253,11 +253,6 @@ mime_defaults() {
     [application/oxps]=org.vibranium.DocumentViewer.desktop
     [application/x-fictionbook+xml]=org.vibranium.DocumentViewer.desktop
     [inode/directory]=org.vibranium.FileManager.desktop
-    [audio/mpeg]=mpv.desktop
-    [audio/flac]=mpv.desktop
-    [audio/wav]=mpv.desktop
-    [audio/ogg]=mpv.desktop
-    [audio/opus]=mpv.desktop
     [text/plain]=org.vibranium.TextEditor.desktop
     [text/markdown]=nvim.desktop
     [inode/x-empty]=org.vibranium.TextEditor.desktop
@@ -274,7 +269,7 @@ mime_defaults() {
     local -a types=()
     IFS=';' read -r -a types <<< "$line"
     for mime in "${types[@]}"; do
-      [[ -n $mime && $mime != audio/* ]] || continue
+      [[ -n $mime ]] || continue
       [[ -n ${defaults[$mime]:-} ]] || defaults["$mime"]=org.vibranium.MediaPlayer.desktop
     done
   fi
@@ -381,6 +376,26 @@ enable_units() {
   systemctl --user mask at-spi-dbus-bus.service > /dev/null 2>&1 || true
 }
 
+enable_portal_backend() {
+  local lib
+  for lib in \
+    "$SCRIPT_PREFIX/src/commands/vb-lib-core" \
+    "$SCRIPT_PREFIX/bin/vb-lib-core"; do
+    [[ -r "$lib" ]] || continue
+    if (
+      set +u
+      : "${VIBRANIUM_RUNTIME:=${XDG_RUNTIME_DIR:-/tmp}/vibranium}"
+      : "${VIBRANIUM_STATE:=${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
+      : "${USER:=${LOGNAME:-vibranium}}"
+      source "$lib" && vb::portal_backend_enable
+    ); then
+      return 0
+    fi
+    return 1
+  done
+  return 0
+}
+
 apply_default_gsettings() {
   local key=$1 value=$2
   if [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
@@ -414,6 +429,7 @@ cmd_install() {
   if ! $existing_install; then
     apply_default_gsettings icon-theme "Papirus-Dark"
     apply_default_gsettings font-name "JetBrains Mono 10"
+    enable_portal_backend || warn "could not configure the FileChooser portal backend"
   fi
   install_mime_defaults
   seed_migrations "$existing_install"

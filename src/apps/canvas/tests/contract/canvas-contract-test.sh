@@ -129,8 +129,6 @@ t_contains "the post-install copies every application XML" \
   'for pkg in "$VIBRANIUM"/data/skel/applications/*.xml; do' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the MIME database" 'update-mime-database' "$(<"$MIME_INSTALL")"
 t_contains "refreshes the desktop database" 'update-desktop-database' "$(<"$MIME_INSTALL")"
-t_contains "and makes Canvas the default handler" \
-  'xdg-mime default canvas.desktop application/x-vibranium-canvas' "$(<"$MIME_INSTALL")"
 
 t_section "the upgrade migration registers the MIME type; the entry ships with the generation"
 t_file "the Canvas migration exists" "$CANVAS_MIGRATION"

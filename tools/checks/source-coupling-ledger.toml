@@ -1668,15 +1668,6 @@ reason = "M16 per-module test relocation: migrated static contract suites still 
 expires = "2027-12-31"
 
 [[exemption]]
-target = "app/canvas/contract/canvas-contract"
-file = "src/apps/canvas/tests/contract/canvas-contract-test.sh"
-kind = "shell-source-read"
-site = "shell-source-read:ff31b90bada80257"
-owner = "test-infrastructure"
-reason = "M16 per-module test relocation: migrated static contract suites still read product source; convert to behavior tests to retire"
-expires = "2027-12-31"
-
-[[exemption]]
 target = "app/file-manager/component/file-manager-standalone"
 file = "src/apps/file-manager/tests/component/file-manager-standalone-test.sh"
 kind = "shell-source-read"
