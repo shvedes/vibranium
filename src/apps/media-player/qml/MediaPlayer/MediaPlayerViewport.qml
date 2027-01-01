@@ -101,48 +101,13 @@ Item {
       font.pixelSize: Ui.fontM
     }
 
-    // drag-over highlight. The warning state is live while the pointer
-    // is still over the window, so an unsupported video or text file never
-    // reaches the decoder and never produces a load-error line afterwards.
-    Rectangle {
-      anchors.fill: parent
-      anchors.margins: 10
-      visible: dropZone.containsDrag
-      color: Ui.tint(dropZone.supported ? "accent" : "red", 0.10)
-      border.color: Ui.solid(dropZone.supported ? "accent" : "red")
-      border.width: 1
-    }
-    Column {
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 90
-      visible: dropZone.containsDrag
-      spacing: 5
-
-      Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        text: dropZone.supported ? "Drop to open" : "Unsupported file"
-        color: dropZone.supported ? Ui.solid("foreground_0")
-                                  : Ui.solid("red")
-        font.pixelSize: Ui.fontL
-        font.family: Ui.fontFamily
-        font.weight: Font.DemiBold
-      }
-      Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        visible: !dropZone.supported
-        text: "Choose an image, video or audio file"
-        color: Ui.tint("foreground_0", 0.58)
-        font.pixelSize: Ui.fontM
-        font.family: Ui.fontFamily
-      }
-    }
-
     MediaPlayerImageStage {
       id: imageStageHost
       anchors.fill: parent
       holder: root.holder
       viewport: stageViewport
+      dropActive: dropZone.containsDrag
+      dropSupported: dropZone.supported
     }
 
     // Welcome, with the recent shelf. MediaPlayerWelcome owns the

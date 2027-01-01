@@ -315,7 +315,14 @@ t_contains "the context menu maps the pointer into content space" \
 t_contains "an edited picture owns no context menu" \
   "if (!root.hasFile || root.hasEdits()) return" "$SRC"
 t_contains "unsupported drops warn before release" \
-  'text: dropZone.supported ? "Drop to open" : "Unsupported file"' "$VIEWPORT_SRC"
+  'text: root.dropSupported ? "Drop to open" : "Unsupported file"' "$STAGE_SRC"
+BACKDROP_LINE="$(grep -n 'id: canvasBackdrop' "$STAGE" | head -1 | cut -d: -f1)"
+DROP_LINE="$(grep -n 'visible: root.dropActive' "$STAGE" | head -1 | cut -d: -f1)"
+PHOTO_LINE="$(grep -n 'id: imageStage' "$STAGE" | head -1 | cut -d: -f1)"
+t_eq "the drop highlight sits between the backdrop and the photo" "true" \
+  "$([ -n "$BACKDROP_LINE" ] && [ -n "$DROP_LINE" ] && [ -n "$PHOTO_LINE" ] \
+    && [ "$BACKDROP_LINE" -lt "$DROP_LINE" ] && [ "$DROP_LINE" -lt "$PHOTO_LINE" ] \
+    && echo true || echo false)"
 t_contains "the pan reset is a motion-policy animation" \
   "property ParallelAnimation panResetAnim" "$SRC"
 ZOOM_BLOCK="$(awk '/function _zoomStep\(/ { inside = 1 } inside { print } inside && /^  }/ { exit }' "$WINDOW")"
@@ -816,7 +823,7 @@ t_contains "the drag threshold matches the volume lane" \
 
 t_section "fit is removed and rotation owns its own toolbar group"
 t_contains "the zoom group still exists" 'tip: "Zoom out (-)"' "$CHROME_SRC"
-t_contains "toolbar buttons have room between them" "spacing: 5" "$VIEWPORT_SRC"
+t_contains "toolbar buttons have room between them" "spacing: 5" "$STAGE_SRC"
 t_contains "the toolbar waits for a decoded image" \
   'readonly property bool imageLoaded: root.hasFile' "$SRC"
 t_contains "zoom out waits for that image" \
