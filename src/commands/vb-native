@@ -68,7 +68,7 @@ declare -A VB_PATHS=([COMMANDS_LEGACY]=src/commands [DATA_HYPR]=data/hypr [DATA_
 _vb_path_conf="$_NATIVE_SCRIPT_DIR/../../tools/path-constants.conf"
 if [[ -f $_vb_path_conf ]]; then while IFS='=' read -r _vb_key _vb_value; do [[ -n "$_vb_key" && "$_vb_key" != \#* ]] || continue; [[ -n "${VB_PATHS[$_vb_key]+x}" ]] && VB_PATHS[$_vb_key]=$_vb_value; done < "$_vb_path_conf"; fi
 DAEMON_ASSETS=("${VB_PATHS[SHELL_COMMON]}/settings/catalog.jsonc" "${VB_PATHS[DATA_TEMPLATES]}" "${VB_PATHS[DATA_HYPR]}/animations"); DAEMON_INSTALL=(shell/common/settings/catalog.jsonc default/themed default/hypr/animations)
-if [[ -d $_NATIVE_SCRIPT_DIR/../../${VB_PATHS[THEMES]} ]]; then DAEMON_ASSETS+=("${VB_PATHS[THEMES]}"); DAEMON_INSTALL+=(themes); fi; readonly -a DAEMON_ASSETS DAEMON_INSTALL
+_assets_root="${VIBRANIUM:-$(cd "$_NATIVE_SCRIPT_DIR/../.." && pwd)}"; THEMES_SOURCE=""; if [[ -d $_assets_root/${VB_PATHS[THEMES]} ]]; then THEMES_SOURCE="$(readlink -f "$_assets_root/${VB_PATHS[THEMES]}")"; DAEMON_ASSETS+=("${VB_PATHS[THEMES]}"); DAEMON_INSTALL+=(themes); fi; readonly -a DAEMON_ASSETS DAEMON_INSTALL; readonly THEMES_SOURCE
 
 _say() {
 	printf '%s\n' "$*"
@@ -727,7 +727,7 @@ _tree_hash() {
 }
 
 _generation_id() {
-	local target=$1 source_root=$2 id digest
+	local target=$1 source_root=$2 id digest _i _asset _root
 
 	digest=$(
 		{
@@ -746,7 +746,7 @@ _generation_id() {
 			if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 				(
 					cd "$source_root" || exit 1
-					find "${DAEMON_ASSETS[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --
+					for _i in "${!DAEMON_ASSETS[@]}"; do _asset=${DAEMON_ASSETS[$_i]}; _root=$source_root; [[ $_asset == "${VB_PATHS[THEMES]}" && -n ${THEMES_SOURCE:-} ]] && _root=${THEMES_SOURCE%/*} && _asset=${THEMES_SOURCE##*/}; ( cd "$_root" && find "$_asset" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum -- ) || exit 1; done
 				) || exit 1
 			fi
 			if [[ -d "$source_root/shell" ]]; then
@@ -986,7 +986,7 @@ _stage_shell() {
 }
 
 _stage_generation() {
-	local target=$1 gid=$2 source_root=$3 stage id _i _d
+	local target=$1 gid=$2 source_root=$3 stage id _i _d _asset _asset_source
 
 	stage="$ROOT/.staging/$gid"
 	_PARTIAL_STAGE=$stage
@@ -1003,7 +1003,7 @@ _stage_generation() {
 	fi
 	if [[ -n "${COMPONENT_BUILD[services/vibranium]:-}" ]]; then
 		mkdir -p "$stage/share/vibranium"
-		for _i in "${!DAEMON_ASSETS[@]}"; do _d="$stage/share/vibranium/${DAEMON_INSTALL[$_i]}"; mkdir -p "${_d%/*}"; cp -a --reflink=auto -- "$source_root/${DAEMON_ASSETS[$_i]}" "$_d" || _die "cannot stage daemon assets for $gid"; done
+		for _i in "${!DAEMON_ASSETS[@]}"; do _d="$stage/share/vibranium/${DAEMON_INSTALL[$_i]}"; _asset=${DAEMON_ASSETS[$_i]}; _asset_source="$source_root/$_asset"; [[ $_asset == "${VB_PATHS[THEMES]}" && -n ${THEMES_SOURCE:-} ]] && _asset_source=$THEMES_SOURCE; mkdir -p "${_d%/*}"; cp -a --reflink=auto -- "$_asset_source" "$_d" || _die "cannot stage daemon assets for $gid"; done
 	fi
 
 	for id in "${COMPONENT_ORDER[@]}"; do

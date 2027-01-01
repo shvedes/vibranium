@@ -751,6 +751,32 @@ git -C "$REPO" checkout -- src/apps/fake/src/main.cpp
 t_status "reconcile returns to a commit-targeted generation" 0 run_native reconcile HEAD
 t_status "the committed runtime verifies" 0 run_native verify --required HEAD
 
+t_section "a prepared generation stages the materialized themes"
+mkdir -p "$REPO/src/services/vibranium/src" "$REPO/shell/common/settings" \
+  "$REPO/data/templates" "$REPO/data/hypr/animations" "$REPO/themes/alpha"
+printf 'theme_format=1\n' > "$REPO/themes/THEME_FORMAT"
+printf 'name = Alpha\n' > "$REPO/themes/alpha/theme.info"
+printf '%s\n' \
+  'COMPONENT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))' \
+  'COMPONENT_ID := services/vibranium' 'COMPONENT_PROTOCOL := 0' \
+  'COMPONENT_PROBE := 0' 'COMPONENT_EXECUTABLES := vibranium' \
+  'COMPONENT_SOURCE_PATHS := .' 'include ../../build/component.mk' '' \
+  'all: $(BIN_DIR)/vibranium' \
+  '$(BIN_DIR)/vibranium: src/main.cpp Makefile' '	@mkdir -p $(@D)' \
+  '	$(CXX) -O2 -o $@ $<' > "$REPO/src/services/vibranium/Makefile"
+printf 'int main() { return 0; }\n' > "$REPO/src/services/vibranium/src/main.cpp"
+printf '{}\n' > "$REPO/shell/common/settings/catalog.jsonc"
+printf 'template\n' > "$REPO/data/templates/example.tpl"
+printf 'animation\n' > "$REPO/data/hypr/animations/example.lua"
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm theme-service
+t_status "prepare builds a generation with daemon assets and themes" 0 run_native prepare HEAD
+t_status "commit installs the theme-bearing generation" 0 run_native commit HEAD
+t_file "the generation carries the materialized themes" "$TMP/native/current/share/vibranium/themes/THEME_FORMAT"
+t_eq "the staged theme keeps its metadata" "0" \
+  "$(cmp -s "$REPO/themes/alpha/theme.info" "$TMP/native/current/share/vibranium/themes/alpha/theme.info"; echo $?)"
+t_file "the generation carries the tracked daemon assets" "$TMP/native/current/share/vibranium/default/themed/example.tpl"
+
 t_section "the removal spinner is visible with a color preference"
 if command -v script > /dev/null; then
   mkdir -p "$TMP/native/generations/old-spinner"
