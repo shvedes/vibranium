@@ -719,4 +719,34 @@ env HOME="$TUI_HOME" XDG_CONFIG_HOME="$TUI_HOME/.config" \
 t_eq "the MPV post-install skips an existing config" "0" "$MPV_STATUS"
 t_no_file "the MPV post-install does not clone over existing config" "$TUI_GIT_LOG"
 
+t_section "the installer persists default gsettings without a session bus"
+GS_HOME="$TMP/gs-home"
+mkdir -p "$GS_HOME/.config/hypr/hyprland.conf.d" "$GS_HOME/.config/qt5ct" \
+  "$GS_HOME/.config/qt6ct" "$GS_HOME/.local/share" "$GS_HOME/.local/state" \
+  "$GS_HOME/.cache" "$GS_HOME/run" "$TMP/gs-bin"
+chmod 700 "$GS_HOME/run"
+printf '#!/bin/bash\nexit 0\n' > "$TMP/gs-bin/sudo"
+chmod +x "$TMP/gs-bin/sudo"
+: > "$GS_HOME/.config/qt5ct/qt5ct.conf"
+: > "$GS_HOME/.config/qt6ct/qt6ct.conf"
+GS_STATUS=0
+env -i PATH="$TMP/gs-bin:/usr/bin:/bin" HOME="$GS_HOME" \
+  XDG_CONFIG_HOME="$GS_HOME/.config" XDG_DATA_HOME="$GS_HOME/.local/share" \
+  XDG_STATE_HOME="$GS_HOME/.local/state" XDG_CACHE_HOME="$GS_HOME/.cache" \
+  XDG_RUNTIME_DIR="$GS_HOME/run" USER=vibranium VIBRANIUM="$VIBRANIUM_DIR" \
+  bash -c '
+    source "$1/data/system/install/helpers/00-logs.sh"
+    source "$1/data/system/install/helpers/05-backup.sh"
+    export -f helpers::log::info helpers::log::warn helpers::log::error \
+      helpers::backup_path helpers::_resolve_backup_path helpers::_sudo_for \
+      helpers::_needs_sudo helpers::write_file helpers::copy helpers::symlink helpers::sed
+    bash -e "$1/data/system/install/post-install/30-set-theme.sh"
+  ' _ "$VIBRANIUM_DIR" > "$TMP/gs-theme.log" 2>&1 || GS_STATUS=$?
+t_eq "30-set-theme completes without a session bus" "0" "$GS_STATUS"
+t_file "the theme step persists a dconf database" "$GS_HOME/.config/dconf/user"
+GS_FONT="$(env -i PATH=/usr/bin:/bin HOME="$GS_HOME" XDG_CONFIG_HOME="$GS_HOME/.config" \
+  XDG_RUNTIME_DIR="$GS_HOME/run" XDG_CACHE_HOME="$GS_HOME/.cache" GIO_USE_VFS=local \
+  dbus-run-session -- gsettings get org.gnome.desktop.interface font-name 2>/dev/null)"
+t_eq "the default font survives for the graphical session" "'JetBrains Mono 10'" "$GS_FONT"
+
 t_summary

@@ -221,6 +221,10 @@ EOF
 run_setup install > "$SETUP/install.log" 2>&1
 t_eq "vb-setup install succeeds" "0" "$?"
 t_true "a symlinked destination is skipped, not overwritten" test -L "$SETUP/home/.config/starship.toml"
+t_contains "vb-setup installs the JetBrains Mono GTK default" \
+  "gtk-font-name=JetBrains Mono 10" "$(<"$SETUP/home/.config/gtk-3.0/settings.ini")"
+t_file "vb-setup persists the default gsettings through dconf" \
+  "$SETUP/home/.config/dconf/user"
 t_eq "the symlinked destination still points at its target" \
   "/nonexistent/vibranium-test-target" "$(readlink "$SETUP/home/.config/starship.toml")"
 t_file "vb-setup installs the uwsm env from the package share" "$SETUP/home/.config/uwsm/env"
