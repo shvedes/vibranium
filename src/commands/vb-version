@@ -52,7 +52,7 @@ if $vb_pkg_mode; then
   fi
   printf 'Vibranium %s package\n' "$version"
   if command -v pacman >/dev/null 2>&1; then
-    for pkg in vibranium-daemon vibranium-shell vibranium-tools \
+    for pkg in vibranium-daemon vibranium-shell \
       vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
       vibranium-file-manager vibranium-media-player vibranium-mpd-player \
       vibranium-paint vibranium-text-editor vibranium-yt-music \

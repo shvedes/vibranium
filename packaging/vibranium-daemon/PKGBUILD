@@ -1,7 +1,7 @@
 pkgname=vibranium-daemon
-pkgdesc="Vibranium settings and clipboard daemons"
+pkgdesc="Vibranium user-session daemons and file picker portal"
 arch=('x86_64')
-depends=('vibranium-core' 'vibranium-shell' 'dbus' 'fontconfig' 'glib2' 'libgit2' 'libmediainfo' 'sqlite' 'wayland')
+depends=('vibranium-core' 'vibranium-shell' 'vibranium-file-manager' 'dbus' 'fontconfig' 'glib2' 'libgit2' 'libmediainfo' 'libpulse' 'sqlite' 'systemd-libs' 'qt6-base' 'qt6-declarative' 'wayland')
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
