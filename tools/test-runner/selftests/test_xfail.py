@@ -2,6 +2,7 @@
 """Tests for hardened expected-failure registry and exact-one collector semantics."""
 from __future__ import annotations
 
+import datetime
 import os
 import sys
 import tempfile
@@ -25,15 +26,18 @@ def _write(body: str) -> str:
     return path
 
 
-GOOD = '''[[xfail]]
+TODAY = datetime.date.today()
+CREATED = (TODAY - datetime.timedelta(days=1)).isoformat()
+EXPIRES = (TODAY + datetime.timedelta(days=30)).isoformat()
+GOOD = f'''[[xfail]]
 target = "qml/ui"
 assertion = "a"
 signature = "expect: 1"
 reason = "r"
 owner = "@maintainer"
 issue = "https://example.invalid/issue/1"
-created = 2026-12-01
-expires = 2026-12-31
+created = {CREATED}
+expires = {EXPIRES}
 environment = "image:abc/platform:linux"
 '''
 
@@ -73,8 +77,8 @@ class RegistryCase(unittest.TestCase):
         self.assertTrue(any("unknown field 'extra'" in e for e in errs), errs)
 
     def test_expiry_bound(self):
-        path = _write(GOOD.replace("created = 2026-12-01", "created = 2026-12-01")
-                           .replace("expires = 2026-12-31", "expires = 2027-06-01"))
+        too_far = (TODAY + datetime.timedelta(days=200)).isoformat()
+        path = _write(GOOD.replace(f"expires = {EXPIRES}", f"expires = {too_far}"))
         self.addCleanup(os.unlink, path)
         _, errs = catalog_mod.load_expected_failures(path, CATALOG)
         self.assertTrue(any("90-day maximum" in e for e in errs), errs)
