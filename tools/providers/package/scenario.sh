@@ -83,7 +83,13 @@ case "${VB_SCENARIO:?}" in
     verify_installed
     ;;
   upgrade)
+    expected_previous=""
     if [[ -d /packages/previous ]]; then
+      previous_core=($(compgen -G '/packages/previous/vibranium-core-*.pkg.tar.zst'))
+      test -f "${previous_core[0]}"
+      expected_previous=$(bsdtar -xOf "${previous_core[0]}" .PKGINFO |
+        sed -n 's/^pkgver = //p' | head -n1)
+      test -n "$expected_previous"
       pacman -U --noconfirm --needed /packages/previous/*.pkg.tar.zst
     else
       install_all
@@ -93,13 +99,17 @@ case "${VB_SCENARIO:?}" in
     test -d /var/lib/vibranium/previous
     test -f /var/lib/vibranium/previous/snapshot.json
     test -f /var/lib/vibranium/previous/usr/bin/vb-setup
-    python3 - <<'PY'
-import json
+    python3 - "$expected_previous" <<'PY'
+import json, sys
+expected = sys.argv[1]
 data = json.load(open('/var/lib/vibranium/previous/snapshot.json', encoding='utf-8'))
-assert data.get('schema') == 1, data
-assert data.get('version'), data
-assert 'vibranium-core' in data.get('packages', {}), data
-assert any(p.startswith('usr/bin/vb-setup') for p in data.get('files', [])), data
+summary = {k: data.get(k) for k in ('schema', 'version', 'packages')}
+assert data.get('schema') == 1, summary
+assert data.get('version'), summary
+if expected:
+    assert data.get('packages', {}).get('vibranium-core') == expected, summary
+assert 'vibranium-core' in data.get('packages', {}), summary
+assert any(p.startswith('usr/bin/vb-setup') for p in data.get('files', [])), summary
 PY
     ;;
   remove)
@@ -113,7 +123,10 @@ PY
     chown -R tester:tester /home/tester
     pacman -R --noconfirm "${names[@]}"
     for n in "${names[@]}"; do
-      ! pacman -Q "$n" >/dev/null 2>&1
+      if pacman -Q "$n" >/dev/null 2>&1; then
+        echo "package remained installed: $n" >&2
+        exit 1
+      fi
     done
     test ! -e /usr/bin/vb-setup
     test ! -e /usr/lib/systemd/user/vibranium-shell.service

@@ -96,5 +96,8 @@ def run_scenario(name: str, packages_dir: Path, *, command_prefix: list[str] | N
                            f"{proc.stdout[-500:]}")
     reason = f"package scenario {name} passed in private container"
     if name == "upgrade":
-        reason += " (reinstall when /packages/previous is not staged)"
+        if (packages_dir / "previous").is_dir():
+            reason += " (upgraded from staged previous version)"
+        else:
+            reason += " (reinstall when /packages/previous is not staged)"
     return make_record(tid, "OK", reason)
