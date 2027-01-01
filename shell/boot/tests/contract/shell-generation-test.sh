@@ -141,12 +141,19 @@ cat > "$FAKE_BIN/busctl" <<'EOF'
 #!/bin/sh
 case "$*" in
   *"NameHasOwner"*) printf '{"type":"b","data":[false]}\n'; exit 0 ;;
-  *org.vibranium.FileManager*) echo 'Name "org.vibranium.FileManager" does not exist' >&2; exit 1 ;;
-  *org.vibranium.TextEditor*) echo 'Name "org.vibranium.TextEditor" does not exist' >&2; exit 1 ;;
-  *org.vibranium.MediaPlayer*) echo 'Name "org.vibranium.MediaPlayer" does not exist' >&2; exit 1 ;;
   *"ReloadConfig"*) exit 0 ;;
-  *) printf '{"type":"b","data":[false]}\n'; exit 0 ;;
 esac
+bus=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "call" ]; then bus="$arg"; break; fi
+  prev="$arg"
+done
+if [ -n "$bus" ]; then
+  printf 'Name "%s" does not exist\n' "$bus" >&2
+  exit 1
+fi
+exit 1
 EOF
 chmod +x "$FAKE_BIN/pkg-config" "$FAKE_BIN/systemctl" "$FAKE_BIN/hyprctl" "$FAKE_BIN/busctl"
 
@@ -223,6 +230,62 @@ launch_shell() {
     t_note "shell $name did not become ready: $(tail -n 10 "$log" | tr '\n' '|')"
   fi
   printf '%s' "$pid"
+}
+
+run_update_pty() {
+  local mode=$1 log=$2; shift 2
+  env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
+    XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
+    XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
+    VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
+    VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_NATIVE_CACHE="$TMP/cache" \
+    VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state" \
+    VB_LOCK_TIMEOUT=10 PKG_CONFIG="$FAKE_BIN/pkg-config" VB_NATIVE_JOBS=1 TERM=xterm \
+    PATH="$FAKE_BIN:$VIBRANIUM_DIR/src/commands:$PATH" \
+    python3 - "$mode" "$log" "$VIBRANIUM_DIR/src/commands/vb-update" "$@" <<'PY_PTY'
+import errno, os, pty, select, sys, time
+mode, log_path, cmd = sys.argv[1:4]
+args = sys.argv[4:]
+steps = [["Proceed with update?", b"y\n"], ["Press any key", b"x"]]
+if mode == "nuke":
+    steps = [["Are you sure?", b"y\n"], ["Really? This cannot be undone.", b"y\n"],
+             ["Press any key", b"x"]]
+log = open(log_path, "wb")
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(cmd, [os.path.basename(cmd)] + args)
+buf = b""
+def read_some(timeout):
+    global buf
+    r, _, _ = select.select([fd], [], [], timeout)
+    if not r:
+        return True
+    try:
+        data = os.read(fd, 4096)
+    except OSError as error:
+        if error.errno == errno.EIO:
+            return False
+        raise
+    if not data:
+        return False
+    buf += data
+    log.write(data)
+    log.flush()
+    return True
+for needle, reply in steps:
+    deadline = time.time() + 60
+    while needle.encode() not in buf:
+        if time.time() > deadline or not read_some(0.5):
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+            sys.stderr.write("missing %r; recent output: %r\n" % (needle, buf[-2000:]))
+            sys.exit(2)
+    os.write(fd, reply)
+while read_some(1.0):
+    pass
+_, status = os.waitpid(pid, 0)
+sys.exit(os.waitstatus_to_exitcode(status))
+PY_PTY
 }
 
 t_section "commit stages the shell, scripts and unit drop-in"
@@ -501,6 +564,39 @@ t_contains "vb-update points to the checkout installer" \
 t_not_contains "vb-update does not offer a package-install switch-over" \
   "package installation" "$UPDATE_OUT"
 rm -rf "$REPO/bin" "$REPO/qml/Vibranium" "$REPO/default"
+
+t_section "vb-update refuses a target checkout that needs the relocated layout"
+write_lazy four
+git -C "$REPO" add -A
+git -C "$REPO" commit -qm g4
+G4_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" push -q origin master
+git -C "$REPO" reset --hard "$G3_COMMIT" -q
+mv "$REPO/src/commands" "$TMP/commands-held"
+LAYOUT_UPDATE_STATUS=0
+run_update_pty update "$TMP/layout-update.log" || LAYOUT_UPDATE_STATUS=$?
+t_eq "vb-update stops before updating a checkout that lacks the relocated layout" \
+  "1" "$LAYOUT_UPDATE_STATUS"
+t_contains "the layout check explains the reinstall requirement" \
+  "pre-relocation layout" "$(<"$TMP/layout-update.log")"
+t_contains "the layout check points to the checkout installer" \
+  "reinstall with the checkout installer" "$(<"$TMP/layout-update.log")"
+t_not_contains "the layout check stops before resetting the checkout" \
+  "Resetting to" "$(<"$TMP/layout-update.log")"
+t_eq "the checkout did not advance past the layout check" "$G3_COMMIT" \
+  "$(git -C "$REPO" rev-parse HEAD)"
+t_no_file "the layout check does not prepare native components" "$TMP/state/pending.json"
+LAYOUT_NUKE_STATUS=0
+run_update_pty nuke "$TMP/layout-nuke.log" --nuke || LAYOUT_NUKE_STATUS=$?
+t_eq "--nuke stops on the same target layout transition" "1" "$LAYOUT_NUKE_STATUS"
+t_contains "--nuke keeps the layout reinstall message" \
+  "pre-relocation layout" "$(<"$TMP/layout-nuke.log")"
+t_not_contains "--nuke does not reset the checkout after the layout refusal" \
+  "Resetting to" "$(<"$TMP/layout-nuke.log")"
+t_no_file "--nuke does not prepare native components after the layout refusal" \
+  "$TMP/state/pending.json"
+mv "$TMP/commands-held" "$REPO/src/commands"
+git -C "$REPO" reset --hard "$G3_COMMIT" -q
 
 t_section "installer backups are scoped per install run"
 INSTALL_ROOT="$TMP/install-root"
