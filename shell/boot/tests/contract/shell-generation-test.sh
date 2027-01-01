@@ -234,18 +234,19 @@ launch_shell() {
 
 run_update_pty() {
   local mode=$1 log=$2; shift 2
-  env HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config" \
-    XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state" \
-    XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run" \
-    VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME" \
-    VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_NATIVE_CACHE="$TMP/cache" \
-    VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state" \
-    VB_LOCK_TIMEOUT=10 PKG_CONFIG="$FAKE_BIN/pkg-config" VB_NATIVE_JOBS=1 TERM=xterm \
-    PATH="$FAKE_BIN:$VIBRANIUM_DIR/src/commands:$PATH" \
-    python3 - "$mode" "$log" "$VIBRANIUM_DIR/src/commands/vb-update" "$@" <<'PY_PTY'
+  (
+    export HOME="$FAKE_HOME" XDG_CONFIG_HOME="$FAKE_HOME/.config"
+    export XDG_DATA_HOME="$FAKE_HOME/.local/share" XDG_STATE_HOME="$FAKE_HOME/.local/state"
+    export XDG_CACHE_HOME="$FAKE_HOME/.cache" XDG_RUNTIME_DIR="$TMP/run"
+    export VIBRANIUM="$REPO" VIBRANIUM_RUNTIME="$FAKE_RUNTIME"
+    export VIBRANIUM_NATIVE_ROOT="$TMP/native" VIBRANIUM_NATIVE_CACHE="$TMP/cache"
+    export VIBRANIUM_NATIVE_STATE="$TMP/state/native" VIBRANIUM_STATE="$TMP/state"
+    export VB_LOCK_TIMEOUT=10 PKG_CONFIG="$FAKE_BIN/pkg-config" VB_NATIVE_JOBS=1 TERM=xterm
+    export PATH="$FAKE_BIN:$VIBRANIUM_DIR/src/commands:$PATH"
+    python3 - "$mode" "$log" "$@" <<'PY_PTY'
 import errno, os, pty, select, sys, time
-mode, log_path, cmd = sys.argv[1:4]
-args = sys.argv[4:]
+mode, log_path = sys.argv[1:3]
+args = sys.argv[3:]
 steps = [["Proceed with update?", b"y\n"], ["Press any key", b"x"]]
 if mode == "nuke":
     steps = [["Are you sure?", b"y\n"], ["Really? This cannot be undone.", b"y\n"],
@@ -253,7 +254,7 @@ if mode == "nuke":
 log = open(log_path, "wb")
 pid, fd = pty.fork()
 if pid == 0:
-    os.execv(cmd, [os.path.basename(cmd)] + args)
+    os.execvp("vb-update", ["vb-update"] + args)
 buf = b""
 def read_some(timeout):
     global buf
@@ -286,6 +287,7 @@ while read_some(1.0):
 _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
 PY_PTY
+  )
 }
 
 t_section "commit stages the shell, scripts and unit drop-in"
