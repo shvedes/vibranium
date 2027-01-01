@@ -95,7 +95,13 @@ mapping; `src/lib/host` builds after the `bundleQmlDir()` change.
   `tools/package/build.py` builds them from the same runner artifact cache;
   the package provider runs
   fresh/upgrade/remove/migrate/first-login/rollback scenarios in a disposable
-  container.
+  container. `depends` lists direct runtime libraries from each component's
+  `PKG_DEPS`/`PKG_DEPS_OPTIONAL` and the produced ELF `DT_NEEDED`; static
+  `src/lib/*` archives have no separate runtime package, while `lib/host`'s
+  `Vibranium.Host` QML plugin ships with `vibranium-shell` and the
+  document-viewer engine plugin ships with `vibranium-document-viewer`.
+  `src/lib/layershell` has no component consumer or staging rule (standalone
+  proof/unit-test target), so it is not packaged.
 * The themes tree is large (~519 MB) and is packaged as its own
   `vibranium-themes` package pulled by the meta package and updated by
   `Update Vibranium`.
