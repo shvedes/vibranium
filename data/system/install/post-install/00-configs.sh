@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ "${VB_INSTALL_MODE:-checkout}" == package ]]; then
+  exit 0
+fi
+
+
 helpers::log::info "Copying configs"
 
 # Earlier installs symlinked the generated theme spec here. The nvim config now

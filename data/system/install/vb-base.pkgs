@@ -75,14 +75,38 @@ qt6ct
 # nvim -> MarkdownPreview plugin
 npm
 
-##### Native components
+##### Native components and local packages
+# The clean installer builds the local Vibranium packages with makepkg.
+base-devel
+cmake
+fakeroot
 # Compiler (clang; its gcc dependency provides the libstdc++ headers)
 # and pkg-config are build-time requirements for src/apps/*.
 clang
 make
 pkgconf
 qt6-base
+qt6-declarative
 qt6-svg
+qt6-wayland
+qt6-imageformats
+qt6-networkauth
+wayland
+wayland-protocols
+xdg-desktop-portal
+dbus
+fontconfig
+glib2
+libpulse
+libwireplumber
+lua
+openssl
+python-dbus
+sqlite
+systemd-libs
+udisks2
+tar
+file
 # MuPDF headers and runtime for the native Document Viewer.
 mupdf
 # CUPS headers let the native File Manager build its print lane. The client

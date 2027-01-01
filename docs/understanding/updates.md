@@ -12,7 +12,7 @@ Vibranium supports two installation modes:
 
   Checkouts created before the folder-home relocation (`bin/`, `qml/Vibranium/Common`,
   top-level `default/`/`config/`) are not migrated in place: they must be
-  reinstalled with the checkout installer (see
+  reinstalled with the installer (see
   [Reinstalling](../user/installation.md#reinstalling-from-a-pre-relocation-checkout)).
   `vb-update` refuses that layout with a reinstall message.
 

@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [[ "${VB_INSTALL_MODE:-checkout}" == package ]]; then
+  exit 0
+fi
+
+
 helpers::log::info "Selecting the FileChooser portal backend"
 
 if [[ -f "$VIBRANIUM/src/commands/vb-lib-core" ]]; then

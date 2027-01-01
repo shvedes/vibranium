@@ -229,6 +229,12 @@ install_desktop() {
     install_file "$file" "$XDG_DATA_HOME/mime/packages/$base"
   done
   shopt -u nullglob
+  if [[ -d "$XDG_DATA_HOME/mime" ]] && command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database "$XDG_DATA_HOME/mime" >/dev/null 2>&1 || true
+  fi
+  if [[ -d "$XDG_DATA_HOME/applications" ]] && command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$XDG_DATA_HOME/applications" >/dev/null 2>&1 || true
+  fi
 }
 
 mime_defaults() {

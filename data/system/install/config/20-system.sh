@@ -33,13 +33,15 @@ remove_retired_hook /etc/pacman.d/hooks/80-discord.hook \
   9ac4336b0c4cff2f3d576ac5c6d3cf8a25722a69a958e1c4f15c8432137e4693 \
   0f545faafdfb1b5dcb32fda636f837b14106fcb921308b39ab0ad5a97442434b
 
-for entry in "$VIBRANIUM"/data/system/extras/etc/*; do
-	if ! [[ -e "$entry" ]]; then
-		continue
-	fi
+if [[ "${VB_INSTALL_MODE:-checkout}" != package ]]; then
+	for entry in "$VIBRANIUM"/data/system/extras/etc/*; do
+		if ! [[ -e "$entry" ]]; then
+			continue
+		fi
 
-	helpers::copy "$entry" "/etc/${entry##*/}"
-done
+		helpers::copy "$entry" "/etc/${entry##*/}"
+	done
+fi
 
 helpers::write_file /etc/polkit-1/rules.d/50-vb-udisks2.rules << EOF2
 // vim:ft=javascript
@@ -56,23 +58,25 @@ polkit.addRule(function(action, subject) {
 });
 EOF2
 
-for entry in "$VIBRANIUM"/data/system/extras/usr/local/bin/*; do
-	if ! [[ -e "$entry" ]]; then
-		continue
-	fi
-	dest="/usr/local/bin/${entry##*/}"
-	helpers::copy "$entry" "$dest"
-done
+if [[ "${VB_INSTALL_MODE:-checkout}" != package ]]; then
+	for entry in "$VIBRANIUM"/data/system/extras/usr/local/bin/*; do
+		if ! [[ -e "$entry" ]]; then
+			continue
+		fi
+		dest="/usr/local/bin/${entry##*/}"
+		helpers::copy "$entry" "$dest"
+	done
 
-polkit_rule="$VIBRANIUM/data/system/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy"
-helpers::copy "$polkit_rule" "/usr/share/polkit-1/actions/"
+	polkit_rule="$VIBRANIUM/data/system/extras/usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy"
+	helpers::copy "$polkit_rule" "/usr/share/polkit-1/actions/"
 
-# udev and other filesystem-mirrored helpers under data/system/extras/usr.
-for tree in share lib; do
-	src_root="$VIBRANIUM/data/system/extras/usr/$tree"
-	[[ -d "$src_root" ]] || continue
-	while IFS= read -r -d '' entry; do
-		rel="${entry#"$src_root"/}"
-		helpers::copy "$entry" "/usr/$tree/$rel"
-	done < <(find "$src_root" -type f -print0 | LC_ALL=C sort -z)
-done
+	# udev and other filesystem-mirrored helpers under data/system/extras/usr.
+	for tree in share lib; do
+		src_root="$VIBRANIUM/data/system/extras/usr/$tree"
+		[[ -d "$src_root" ]] || continue
+		while IFS= read -r -d '' entry; do
+			rel="${entry#"$src_root"/}"
+			helpers::copy "$entry" "/usr/$tree/$rel"
+		done < <(find "$src_root" -type f -print0 | LC_ALL=C sort -z)
+	done
+fi

@@ -35,7 +35,10 @@ printf '* {\n\tborder-radius: 0;\n}\n\n@import "colors.css";' |
 helpers::sed "$HOME/.config/qt5ct/qt5ct.conf" "s/user/$USER/"
 helpers::sed "$HOME/.config/qt6ct/qt6ct.conf" "s/user/$USER/"
 
-helpers::symlink "$VIBRANIUM/data/hypr/animations/fast.lua" \
+hypr_animation="$VIBRANIUM/data/hypr/animations/fast.lua"
+[[ -f "$hypr_animation" ]] || \
+	hypr_animation="/usr/share/vibranium/default/hypr/animations/fast.lua"
+helpers::symlink "$hypr_animation" \
 	"$HOME/.config/hypr/hyprland.conf.d/animations.lua"
 
 CHROME_FOLDER="/etc/chromium/policies/managed"

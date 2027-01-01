@@ -1005,10 +1005,10 @@ Manager starts a fresh backend.
 ## Build
 
 The backend is deliberately a separate executable rather than a QML plugin, so
-it keeps the shell's pinned Qt 6.12.1 / Quickshell 0.3.2 ABI untouched. Updates
-build it automatically and install an immutable generation under
-`~/.local/lib/vibranium/`; `current/bin/vb-file-manager` inside that root is the
-running path. Build output goes to `$XDG_CACHE_HOME/vibranium/build/`.
+it keeps the shell's pinned Qt 6.12.1 / Quickshell 0.3.2 ABI untouched. Package
+installs ship `vb-app-file-manager` from `vibranium-file-manager` under `/usr`;
+checkout installs keep the immutable generation under `~/.local/lib/vibranium/`.
+Build output goes to `$XDG_CACHE_HOME/vibranium/build/`.
 
 While developing a component, build the live checkout with:
 
