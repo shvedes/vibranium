@@ -678,4 +678,45 @@ t_eq "backup_restore recovers the most recent edited config" \
   "edited after first install" "$(<"$FAKE_HOME/.config/nvim/init.lua")"
 
 
+t_section "post-install TUI and MPV setup is rerunnable"
+TUI_HOME="$TMP/tui-home"
+TUI_GIT_LOG="$TMP/tui-git.log"
+mkdir -p "$TUI_HOME/.local/share/applications" "$TUI_HOME/.config/mpv" "$TMP/tui-bin"
+printf 'Keep\n' > "$TUI_HOME/.config/mpv/existing.conf"
+cat > "$TMP/tui-bin/git" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TUI_GIT_LOG"
+exit 1
+EOF
+chmod +x "$TMP/tui-bin/git"
+for tui_run in 1 2; do
+  TUI_STATUS=0
+  env HOME="$TUI_HOME" XDG_DATA_HOME="$TUI_HOME/.local/share" \
+    XDG_CONFIG_HOME="$TUI_HOME/.config" XDG_CACHE_HOME="$TUI_HOME/.cache" \
+    XDG_STATE_HOME="$TUI_HOME/.local/state" VIBRANIUM="$VIBRANIUM_DIR" \
+    PATH="$VIBRANIUM_BIN:$PATH" bash -c '
+      source "$1"; export -f helpers::log::info
+      bash "$2"
+    ' _ "$VIBRANIUM_DIR/data/system/install/helpers/00-logs.sh" \
+    "$VIBRANIUM_DIR/data/system/install/post-install/24-tuis.sh" \
+    > /dev/null 2>&1 || TUI_STATUS=$?
+  t_eq "the TUI post-install succeeds on run $tui_run" "0" "$TUI_STATUS"
+done
+t_file "the TUI post-install installed System Monitor" \
+  "$TUI_HOME/.local/share/applications/TUI - System Monitor.desktop"
+t_file "the TUI post-install installed Video Downloader" \
+  "$TUI_HOME/.local/share/applications/TUI - Video Downloader.desktop"
+t_file "the TUI post-install installed Man Page Viewer" \
+  "$TUI_HOME/.local/share/applications/TUI - Man Page Viewer.desktop"
+MPV_STATUS=0
+env HOME="$TUI_HOME" XDG_CONFIG_HOME="$TUI_HOME/.config" \
+  PATH="$TMP/tui-bin:$PATH" bash -c '
+    source "$1"; export -f helpers::log::info
+    bash "$2"
+  ' _ "$VIBRANIUM_DIR/data/system/install/helpers/00-logs.sh" \
+  "$VIBRANIUM_DIR/data/system/install/post-install/25-mpv.sh" \
+  > /dev/null 2>&1 || MPV_STATUS=$?
+t_eq "the MPV post-install skips an existing config" "0" "$MPV_STATUS"
+t_no_file "the MPV post-install does not clone over existing config" "$TUI_GIT_LOG"
+
 t_summary
