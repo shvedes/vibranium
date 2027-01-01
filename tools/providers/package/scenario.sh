@@ -24,14 +24,25 @@ verify_installed() {
   test -f /usr/share/vibranium/qml-cache-key
   test -x /usr/libexec/vibranium/vb-pkg-snapshot
   test -x /usr/libexec/vibranium/vb-sys
+  test -x /usr/libexec/vibranium/vb-libalpm-hook
   test -x /usr/libexec/vibranium/vibranium-refresh-databases
   test -f /usr/lib/udev/rules.d/99-backlight.rules
   test -f /usr/lib/systemd/user/vibranium-shell.service
   test -f /usr/lib/systemd/user-preset/00-vibranium.preset
   test -f /usr/share/libalpm/hooks/vibranium-desktop.hook
   test -f /usr/share/libalpm/hooks/vibranium-rollback.hook
+  for hook in 81-vscode-oss 82-vscode 83-vscode-insiders 84-vscodium 85-cursor; do
+    test -f "/usr/share/libalpm/hooks/$hook.hook"
+  done
   grep -q '^ExecStart=/usr/bin/vb-session-launch$' /usr/lib/systemd/user/vibranium-shell.service
   grep -q '^ExecStart=/usr/bin/vb-session-launch --exec vibranium --daemon$' /usr/lib/systemd/user/vibranium.service
+  test ! -e /usr/local/bin/su-bridge
+  test ! -e /usr/share/polkit-1/actions/io.github.shvedes.vibranium.su-bridge.policy
+  test ! -e /usr/share/libalpm/hooks/70-spotify.hook
+  test ! -e /usr/share/libalpm/hooks/80-spotify.hook
+  test ! -e /usr/share/libalpm/hooks/80-discord.hook
+  test ! -e /usr/bin/vb-libalpm-patch-spotify
+  test ! -e /usr/bin/vb-libalpm-patch-discord
   if pacman -Q vibranium-apps >/dev/null 2>&1; then
     test -x /usr/bin/vb-app-text-editor
     test -f /usr/lib/vibranium/qml/TextEditor/TextEditorController.qml
@@ -46,7 +57,6 @@ verify_installed() {
     test -x /usr/bin/vb-core-screenshot
   fi
   test -x /usr/bin/vb-update-packages
-  test -x /usr/bin/vb-switch-to-packages
   test -x /usr/bin/vb-session-ready
   test -x /usr/bin/vb-pkg-confirm
 }
@@ -71,19 +81,14 @@ case "${VB_SCENARIO:?}" in
     install_all
     verify_installed
     ;;
-  from-generation)
-    mkdir -p /home/tester/.local/bin /home/tester/.local/lib/vibranium/current/bin \
-      /home/tester/.local/share/applications /home/tester/.config/systemd/user
-    ln -sfn /nonexistent /home/tester/.local/bin/vibranium
-    ln -sfn /nonexistent /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
-    printf 'Exec=/old/checkout/vb-app-text-editor %%F\n' \
-      > /home/tester/.local/share/applications/org.vibranium.TextEditor.desktop
-    chown -R tester:tester /home/tester
-    install_all
-    verify_installed
-    ;;
   upgrade)
+    expected_previous=""
     if [[ -d /packages/previous ]]; then
+      previous_core=($(compgen -G '/packages/previous/vibranium-core-*.pkg.tar.zst'))
+      test -f "${previous_core[0]}"
+      expected_previous=$(bsdtar -xOf "${previous_core[0]}" .PKGINFO |
+        sed -n 's/^pkgver = //p' | head -n1)
+      test -n "$expected_previous"
       pacman -U --noconfirm --needed /packages/previous/*.pkg.tar.zst
     else
       install_all
@@ -93,13 +98,17 @@ case "${VB_SCENARIO:?}" in
     test -d /var/lib/vibranium/previous
     test -f /var/lib/vibranium/previous/snapshot.json
     test -f /var/lib/vibranium/previous/usr/bin/vb-setup
-    python3 - <<'PY'
-import json
+    python3 - "$expected_previous" <<'PY'
+import json, sys
+expected = sys.argv[1]
 data = json.load(open('/var/lib/vibranium/previous/snapshot.json', encoding='utf-8'))
-assert data.get('schema') == 1, data
-assert data.get('version'), data
-assert 'vibranium-core' in data.get('packages', {}), data
-assert any(p.startswith('usr/bin/vb-setup') for p in data.get('files', [])), data
+summary = {k: data.get(k) for k in ('schema', 'version', 'packages')}
+assert data.get('schema') == 1, summary
+assert data.get('version'), summary
+if expected:
+    assert data.get('packages', {}).get('vibranium-core') == expected, summary
+assert 'vibranium-core' in data.get('packages', {}), summary
+assert any(p.startswith('usr/bin/vb-setup') for p in data.get('files', [])), summary
 PY
     ;;
   remove)
@@ -113,7 +122,10 @@ PY
     chown -R tester:tester /home/tester
     pacman -R --noconfirm "${names[@]}"
     for n in "${names[@]}"; do
-      ! pacman -Q "$n" >/dev/null 2>&1
+      if pacman -Q "$n" >/dev/null 2>&1; then
+        echo "package remained installed: $n" >&2
+        exit 1
+      fi
     done
     test ! -e /usr/bin/vb-setup
     test ! -e /usr/lib/systemd/user/vibranium-shell.service

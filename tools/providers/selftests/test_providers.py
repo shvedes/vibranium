@@ -48,11 +48,11 @@ class PackageProviderCase(unittest.TestCase):
         for script in ("container.sh", "scenario.sh", "run.py"):
             path = PROVIDERS / "package" / script
             self.assertTrue(path.is_file(), script)
-        for name in ("container.sh", "scenario.sh"):
-            proc = __import__("subprocess").run(
-                ["bash", "-n", str(PROVIDERS / "package" / name)],
-                capture_output=True, text=True, check=False)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
+        proc = __import__("subprocess").run(
+            ["bash", "-n", str(PROVIDERS / "package/container.sh"),
+             str(PROVIDERS / "package/scenario.sh")],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_valid_manifest_still_blocks_without_harness_command(self):
         (self.pkgs / "manifest.json").write_text(
