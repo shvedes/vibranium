@@ -41,6 +41,9 @@ PROBE="$TESTS_SHELL_DIR/suites/qml/probes/paths-presence.qml"
 # two-observer case to have a verdict change to follow.
 FP_TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-shell-fp.XXXXXX")"
 export VB_FP_TMP="$FP_TMP"
+# Launch 2 unsets these; launch 3 restores the session values.
+_SAVED_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
+_SAVED_XDG_CACHE_HOME="${XDG_CACHE_HOME:-}"
 FP_FIXTURES=(present.txt empty.txt peers.txt refcount.txt)
 printf 'present content\n' >"$FP_TMP/present.txt"
 : >"$FP_TMP/empty.txt"
@@ -186,6 +189,9 @@ assert_derivation() {
   qp_assert "settingsSchemaDir is vibraniumHome + /shell/common/settings" "derive.settingsSchemaDir.suffix" "true"
   qp_assert "settingsBundlePath is the unified catalog under vibraniumHome" "derive.settingsBundlePath.suffix" "true"
   qp_assert "settingsCatalogPath equals settingsBundlePath" "derive.settingsCatalogPath.equalsBundle" "true"
+  qp_assert "no generation root under the probe mirror" "derive.generationRoot.emptyInMirror" "true"
+  qp_assert "no share root under the probe mirror" "derive.shareRoot.emptyInMirror" "true"
+  qp_assert "catalog resolves from the checkout without a generation" "derive.settingsCatalogPath.underShareOrCheckout" "true"
   qp_assert "runtimeEnvFile is vibraniumRuntime + /settings.env" "derive.runtimeEnvFile.suffix" "true"
   qp_assert "themeNameFile is vibraniumState + /theme.name" "derive.themeNameFile.suffix" "true"
   qp_assert "themeBackgroundsDir is themeStateDir + /backgrounds" "derive.themeBackgroundsDir.suffix" "true"
@@ -632,16 +638,19 @@ assert_paths_files_fingerprint "session"
 assert_paths_files_untouched "session"
 
 # ---------------------------------------------------------------------------
-# Launch 2: the same probe with both XDG home variables empty, which is the only
-# way the StandardPaths fallback in Paths.qml:22-23 ever runs. The fallback's
+# Launch 2: the same probe with both XDG home variables unset, which is the only
+# way the StandardPaths fallback in Paths.qml ever runs. The fallback's
 # blast radius is configHome and cacheHome and everything derived from them, so
 # this launch re-checks the derivations, the separator hygiene and the catalog
 # rather than the filesystem half, which would only re-observe the same temp dir.
+# Unset (not empty) is deliberate: Quickshell.env() returns null for an unset
+# variable and null !== "", so the fallbacks must treat null as empty.
+# QS_CONFIG_PATH is unset for the same reason: generationRoot must stay
+# empty instead of throwing on a null method call.
 # ---------------------------------------------------------------------------
-export XDG_CONFIG_HOME=""
-export XDG_CACHE_HOME=""
+unset XDG_CONFIG_HOME XDG_CACHE_HOME QS_CONFIG_PATH
 
-t_section "the probe runs again with the XDG homes empty"
+t_section "the probe runs again with the XDG homes unset"
 if ! qp_run "$PROBE" 40; then
   t_no "the fallback probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
   t_summary
@@ -711,5 +720,41 @@ t_ne "a source file inside __pycache__ still moves the digest" \
   "$digest_with_new" "$(tree_digest_root "$DIGEST_TMP")"
 rm -rf "$DIGEST_TMP"
 DIGEST_TMP=""
+
+# ---------------------------------------------------------------------------
+# Launch 3: a staged generation. QS_CONFIG_PATH points at <gen>/shell and
+# the share catalog exists, so Paths must resolve the catalog from the
+# share root — exactly once. The observer count is the regression pin for
+# the track()-inside-a-binding loop: it must stay 1 for the whole run,
+# however many other paths get tracked and released meanwhile.
+# ---------------------------------------------------------------------------
+t_section "staged generation: the share catalog resolves exactly once"
+GEN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/vb-gen-paths.XXXXXX")"
+trap_add 'rm -rf "${GEN_TMP:-}"'
+mkdir -p "$GEN_TMP/shell" "$GEN_TMP/share/vibranium/shell/common/settings"
+for gen_entry in "$SHELL_DIR"/*; do
+  [[ -e $gen_entry ]] || continue
+  ln -s "$gen_entry" "$GEN_TMP/shell/$(basename "$gen_entry")"
+done
+cp "$SHELL_DIR/common/settings/catalog.jsonc" \
+  "$GEN_TMP/share/vibranium/shell/common/settings/catalog.jsonc"
+if [[ -n $_SAVED_XDG_CONFIG_HOME ]]; then
+  export XDG_CONFIG_HOME="$_SAVED_XDG_CONFIG_HOME"
+fi
+if [[ -n $_SAVED_XDG_CACHE_HOME ]]; then
+  export XDG_CACHE_HOME="$_SAVED_XDG_CACHE_HOME"
+fi
+export QS_CONFIG_PATH="$GEN_TMP/shell"
+_QP_CFG="$GEN_TMP/shell"
+if ! qp_run "$PROBE" 40; then
+  t_no "the generation probe reached ##DONE##" "$(printf 'the probe did not finish.\n%s' "$(qp_out)")"
+  t_summary
+  exit $?
+fi
+qp_assert "generation root derives from QS_CONFIG_PATH" "derive.generationRoot.staged" "true"
+qp_assert "catalog resolves under the share root" "derive.settingsCatalogPath.underShareOrCheckout" "true"
+t_eq "exactly one FilePresence observer for the share catalog" "1" \
+  "$(qp_get derive.shareCatalog.observers)"
+_QP_CFG=""
 
 t_summary

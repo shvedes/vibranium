@@ -124,6 +124,29 @@ int main()
     }();
     check(!expectedRoot.empty(), "test executable resolves its root");
     checkEq(vb::paths::generationRoot(), expectedRoot, "generationRoot is build dir");
+    checkEq(vb::paths::binRoot(), expectedRoot + "/bin", "binRoot joins bin");
+    checkEq(vb::paths::libRoot(), expectedRoot + "/lib", "libRoot joins lib");
+    checkEq(vb::paths::shareRoot(), expectedRoot + "/share/vibranium",
+            "shareRoot joins share/vibranium");
+    checkEq(vb::paths::binRootForGeneration("/gen/"), "/gen/bin",
+            "binRootForGeneration joins explicit root");
+    checkEq(vb::paths::libRootForGeneration("/gen"), "/gen/lib",
+            "libRootForGeneration joins explicit root");
+    checkEq(vb::paths::shareRootForGeneration("/gen/"), "/gen/share/vibranium",
+            "shareRootForGeneration joins explicit root");
+    checkEq(vb::paths::binRootForGeneration(""), "", "empty root has no bin root");
+    checkEq(vb::paths::libRootForGeneration(""), "", "empty root has no lib root");
+    checkEq(vb::paths::shareRootForGeneration(""), "", "empty root has no share root");
+    checkEq(vb::paths::assetForGeneration("", "icons"), "",
+            "empty root has no asset path");
+    checkEq(vb::paths::assetForGeneration("", ""), "",
+            "empty root has no asset root");
+    checkEq(vb::paths::binRootForGeneration("/"), "/bin", "root joins bin once");
+    checkEq(vb::paths::libRootForGeneration("/"), "/lib", "root joins lib once");
+    checkEq(vb::paths::shareRootForGeneration("/"), "/share/vibranium",
+            "root joins share once");
+    checkEq(vb::paths::assetForGeneration("/", "icons"), "/share/vibranium/icons",
+            "root asset joins once");
     checkEq(vb::paths::asset("icons"), expectedRoot + "/share/vibranium/icons",
             "asset joins share/vibranium");
     checkEq(vb::paths::asset("/icons/../icons"), expectedRoot + "/share/vibranium/icons/../icons",

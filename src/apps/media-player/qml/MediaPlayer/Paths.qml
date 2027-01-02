@@ -35,7 +35,7 @@ QtObject {
   // Schema-driven settings catalog: single source of truth for every
   // managed option and its generated menu pages. One file next to the
   // shell that reads it: settings `pages` plus menu `menus`.
-  readonly property string settingsSchemaDir: VbPaths.asset("common/settings")
+  readonly property string settingsSchemaDir: VbPaths.asset("shell/common/settings")
   // The path that means "the settings bundle" to the menu. The menu renders
   // the live bundle the store builds, not this file's text, so the file is a
   // handle rather than a source: the pickers open it to route into the

@@ -4,8 +4,12 @@ id = "lib/daemonclient"
 kind = "lib"
 summary = "lib/daemonclient module"
 owner = "default"
-api = []
-uses = []
+api = [
+  "src/lib/daemonclient/include/vb/daemonclient/vbdaemonclient.h",
+]
+uses = [
+  "lib/paths",
+]
 root = "src/lib/daemonclient"
 source = ["src/lib/daemonclient/**"]
 tests = []

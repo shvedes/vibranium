@@ -86,7 +86,7 @@ expiring allowlist substrings are supplied via `VB_QML_WARN_ALLOW` or
 Non-component portal-registration noise is forwarded but excluded from the
 gate. Current in-tree allowlist entry for construction probes:
 `overrides a member of the base object` (from
-`Vibranium.Common.Ui/SlideSwap.qml`; owned by `qml-common/Ui`, to be fixed
+`Vibranium.Common.Ui/SlideSwap.qml`; owned by `qml-common/ui`, to be fixed
 or explicitly exempted with an expiry under §4.1).
 
 ### Runtime bundle and mediation

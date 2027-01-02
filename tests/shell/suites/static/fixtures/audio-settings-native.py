@@ -7,7 +7,7 @@ exercised against a temporary config tree. This pins the protocol contract
 the QML client depends on: handshake, eqGet/eqUpdate round-trip, preset
 save/list/load/export/import/delete, malformed input, unknown commands and
 a clean shutdown. Graph behaviour against a real daemon is covered by the
-isolated manual verification recorded in the app HANDOFF, not here.
+isolated manual verification recorded in module documentation, not here.
 """
 
 import fcntl

@@ -16,11 +16,23 @@ link it directly.
 | `vibraniumCache()` | `cacheHome()/vibranium` | `VIBRANIUM_CACHE` (names the Vibranium cache directory itself) |
 | `appState(appId)` | `vibraniumState()/apps/<appId>` | — |
 | `generationRoot()` | parent of the canonical executable's `bin/` | — |
-| `asset(relative)` | `generationRoot()/share/vibranium/<relative>` | — |
+| `binRoot()` | `generationRoot()/bin` | — |
+| `libRoot()` | `generationRoot()/lib` | — |
+| `shareRoot()` | `generationRoot()/share/vibranium` | — |
+| `asset(relative)` | `shareRoot()/<relative>` | — |
 
-`generationRootForExecutable(executable)` and
+`generationRootForExecutable(executable)`, `binRootForGeneration(root)`,
+`libRootForGeneration(root)`, `shareRootForGeneration(root)` and
 `assetForGeneration(root, relative)` expose the same derivation for tests
-and synthetic inputs.
+and synthetic inputs. The generation three-root layout is `<root>/bin`,
+`<root>/lib` and `<root>/share/vibranium`. A package installation does
+not share one prefix across the three roots (decision 0009 lays out
+`/usr/bin`, `/usr/lib/vibranium` and `/usr/share/vibranium`), so for a
+packaged executable `binRoot()`/`libRoot()`/`shareRoot()` are
+generation-layout derivations, not package locations; packaged
+consumers must use the explicit-root variants with the package prefix
+parts, or the session drop-in roots. `assetForGeneration("", ...)`
+returns empty, never a cwd-relative path.
 
 No function reads the checkout, the cwd or `~/.local/share/vibranium`.
 A process keeps its generation assets when `current` moves. The `VbPaths`

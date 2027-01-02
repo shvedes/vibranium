@@ -4,7 +4,9 @@ id = "lib/paths"
 kind = "lib"
 summary = "lib/paths module"
 owner = "default"
-api = []
+api = [
+  "src/lib/paths/include/vb/paths/paths.h",
+]
 uses = []
 root = "src/lib/paths"
 source = [

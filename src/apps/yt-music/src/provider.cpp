@@ -1029,7 +1029,7 @@ bool acceptableBrowseId(const QString &kind, const QString &id, const QString &p
     return !id.isEmpty();
 }
 
-// Library sub-surface (BrowseRequest.id) to its browse id (HANDOFF.md
+// Library sub-surface (BrowseRequest.id) to its browse id (docs/design/yt-music.md
 // table). History maps to its single page id.
 QString libraryBrowseId(const QString &kind, const QString &sub)
 {
@@ -1850,7 +1850,7 @@ void InnerTubeProvider::cancelResolution(quint64 token)
     }
 }
 
-// Anonymous-session reset (HANDOFF.md). Field evidence: after a
+// Anonymous-session reset (docs/design/yt-music.md). Field evidence: after a
 // while a session can start receiving HTTP 403 on every media URL until
 // the app restarts. The state a restart drops is the visitor pass and
 // the cookies YouTube set; this drops exactly that, so the next

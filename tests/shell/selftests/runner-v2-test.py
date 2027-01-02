@@ -314,6 +314,9 @@ class SyntheticPlanRepo:
         _mods, _gov, self.plan, errors = mf.validate_repo(self.root)
         if errors:
             raise AssertionError(f"synthetic manifest errors: {errors}")
+        self.plan = dict(self.plan)
+        self.plan["provenance"] = dict(agg_mod.DEFAULT_PROVENANCE)
+        self.plan["digest"] = agg_mod.canonical_plan_digest(self.plan)
         self.catalog_toml = mf.plan_to_catalog_toml(self.plan)
         self.write("tests/shell/catalog.toml", self.catalog_toml)
         self.write("plan.json", json.dumps(self.plan))
@@ -356,8 +359,16 @@ class AffectedAndProvenanceCase(unittest.TestCase):
         self.all_ids = {t["id"] for t in self.repo.plan["targets"]}
 
     def _provenance_args(self):
-        return ["--gate-kind", "pr", "--base-sha", "aaaa", "--head-sha", "bbbb",
-                "--image-digest", "sha256:image", "--bundle-digest", "sha256:bundle"]
+        p = agg_mod.DEFAULT_PROVENANCE
+        return [
+            "--gate-kind", p["gate_kind"], "--base-sha", p["base_sha"],
+            "--head-sha", p["head_sha"], "--merge-sha", p["merge_group_sha"],
+            "--source-sha", p["source_sha"], "--image-digest", p["image_digest"],
+            "--bundle-digest", p["bundle_digest"],
+            "--packages-digest", p["packages_digest"],
+            "--manifest-digest", p["manifest_digest"],
+            "--dependency-digest", p["dependency_digest"],
+        ]
 
     def test_affected_reverse_uses_closure_and_provenance(self):
         head = self.repo.commit("src/lib/y/src/main.cpp", "int main() { return 1; }\n")
@@ -379,10 +390,11 @@ class AffectedAndProvenanceCase(unittest.TestCase):
             self.assertEqual(rec["adapter"], "bash-contract")
             self.assertEqual(rec["plan_digest"], self.repo.plan["digest"])
             self.assertEqual(rec["gate_kind"], "pr")
-            self.assertEqual(rec["base_sha"], "aaaa")
-            self.assertEqual(rec["head_sha"], "bbbb")
-            self.assertEqual(rec["image_digest"], "sha256:image")
-            self.assertEqual(rec["bundle_digest"], "sha256:bundle")
+            p = agg_mod.DEFAULT_PROVENANCE
+            self.assertEqual(rec["base_sha"], p["base_sha"])
+            self.assertEqual(rec["head_sha"], p["head_sha"])
+            self.assertEqual(rec["image_digest"], p["image_digest"])
+            self.assertEqual(rec["bundle_digest"], p["bundle_digest"])
             self.assertEqual(rec["selection_kind"], "affected")
             self.assertTrue(rec["affected_non_gate"])
             self.assertIn("module reverse-dependency", rec["selection_reason"])
@@ -500,8 +512,8 @@ class AffectedAndProvenanceCase(unittest.TestCase):
         self.assertEqual(agg["targets_recorded"], len(self.all_ids))
         self.assertEqual(agg["plan_digest"], self.repo.plan["digest"])
         self.assertEqual(agg["gate_kind"], "pr")
-        self.assertEqual(agg["base_sha"], "aaaa")
-        self.assertEqual(agg["image_digest"], "sha256:image")
+        self.assertEqual(agg["base_sha"], agg_mod.DEFAULT_PROVENANCE["base_sha"])
+        self.assertEqual(agg["image_digest"], agg_mod.DEFAULT_PROVENANCE["image_digest"])
 
     def test_shard_validation(self):
         plan = self.repo.plan

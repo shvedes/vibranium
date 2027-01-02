@@ -19,6 +19,7 @@ import argparse
 import json
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 try:
@@ -33,6 +34,36 @@ GLOBAL_BUCKETS = {
 }
 COARSE_ALL_QML = True
 COARSE_ALL_JS = True
+COARSE_ALL_NATIVE_HEADERS = True
+
+
+@dataclass(frozen=True)
+class PlanModule:
+    id: str
+    paths: tuple[str, ...]
+    uses: tuple[str, ...]
+
+
+def modules_from_plan(plan: dict) -> list[PlanModule]:
+    """Reconstruct base module metadata from a frozen plan for PR selection."""
+    out: list[PlanModule] = []
+    for item in plan.get("module_targets", []):
+        if not isinstance(item, dict):
+            continue
+        mid = item.get("id")
+        if not isinstance(mid, str) or not mid:
+            continue
+        paths = item.get("paths")
+        if not isinstance(paths, list) or not paths:
+            root = item.get("root")
+            paths = [root] if isinstance(root, str) and root else []
+        uses = item.get("uses")
+        out.append(PlanModule(
+            mid,
+            tuple(str(p) for p in paths if isinstance(p, str) and p),
+            tuple(str(u) for u in (uses if isinstance(uses, list) else [])),
+        ))
+    return out
 
 
 def _under(path: str, prefix: str) -> bool:
@@ -110,13 +141,15 @@ def affected_targets(plan: dict, modules, changed_paths: list[str], *,
     if not changed_paths:
         return [], {"reason": "no changed files", "all_required": False}
     affected_mods, all_req, docs_only = classify_changes(modules, changed_paths)
+    if base_plan is not None and base_modules is None:
+        base_modules = modules_from_plan(base_plan)
     base_affected = set()
-    if base_modules is not None:
+    if base_modules:
         bm, b_all, b_docs = classify_changes(base_modules, changed_paths)
         base_affected = bm
         all_req = all_req or b_all
         docs_only = docs_only and b_docs
-    if base_plan is not None and base_modules is None:
+    elif base_plan is not None:
         # Cannot verify base edges -> conservative full selection.
         all_req = True
     if docs_only and not all_req:
@@ -128,6 +161,9 @@ def affected_targets(plan: dict, modules, changed_paths: list[str], *,
     affected_mods = set(affected_mods) | set(base_affected)
     changed_qml = any(p.endswith(".qml") for p in changed_paths)
     changed_js = any(p.endswith((".js", ".mjs")) for p in changed_paths)
+    changed_native_header = any(
+        p.endswith((".h", ".hh", ".hpp", ".hxx")) for p in changed_paths
+    )
     selected = set()
     for t in list(plan.get("targets", [])) + list((base_plan or {}).get("targets", [])):
         tid = t["id"]
@@ -141,6 +177,10 @@ def affected_targets(plan: dict, modules, changed_paths: list[str], *,
         elif changed_qml and t.get("adapter") in ("qml-component", "qmltestrunner") and COARSE_ALL_QML:
             selected.add(tid)
         elif changed_js and t.get("adapter") == "node-vm" and COARSE_ALL_JS:
+            selected.add(tid)
+        elif (changed_native_header
+              and t.get("adapter") in ("native-unit", "native-contract", "native-integration")
+              and COARSE_ALL_NATIVE_HEADERS):
             selected.add(tid)
     return sorted(selected), {
         "reason": "module reverse-dependency closure + coarse language buckets",
@@ -184,19 +224,21 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"plan cannot be loaded: {exc}", file=sys.stderr)
         return 2
-    # Load head manifests; for base metadata use a temporary checkout is out
-    # of scope here, so base_plan presence forces conservative full selection.
+    # Load head manifests; base module metadata comes from the frozen base
+    # plan's module_targets when supplied.
     modules, gov, computed, errors = mf.validate_repo(root)
     if errors:
         for e in errors:
             print(e, file=sys.stderr)
         return 2
+    base_modules = modules_from_plan(base_plan) if base_plan else None
     try:
         changed = git_changed_files(root, args.range)
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         print(f"cannot diff range: {exc}", file=sys.stderr)
         return 2
-    selected, info = affected_targets(plan, modules, changed, base_plan=base_plan)
+    selected, info = affected_targets(plan, modules, changed, base_plan=base_plan,
+                                      base_modules=base_modules)
     out = {"selected": selected, "info": info, "changed": changed}
     if args.json:
         print(json.dumps(out, indent=2, sort_keys=True))

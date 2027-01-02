@@ -1,0 +1,300 @@
+# Dependency-rule exemptions (Rule 1, proposal-v5 section 2; decision 0003).
+# Legacy module entries mark modules whose uses/api are not populated yet; each
+# entry must be removed when that module starts declaring uses or api. Add an
+# [[exemption]] entry (module, kind, scope, owner, reason, retires_when) for a
+# deliberate dynamic or indirect case; stale entries fail the check.
+schema = 1
+
+[[legacy_module]]
+module = "app/audio-settings"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/canvas"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/document-viewer"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/file-manager"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/media-player"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/mpd-player"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/paint"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "app/yt-music"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "lib/cli"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "lib/image"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "lib/layershell"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "lib/lyrics"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "lib/mediainfo"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "qml-common/graph"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "qml-common/menu"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "qml-common/music"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "service/clipboard"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "service/vibranium"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-common"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-composition"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/annotations"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/bar"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/clipboard"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/colorpicker"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/launcher"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/lock"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/lyrics"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/menu"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/notifications"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/osd"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/pass"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/pickers"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/polkit"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/powermenu"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/privacy"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/wallpaper"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-feature/wallpaperpicker"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/audio"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/media"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/power"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/privacy"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/screenshots"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/session"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/system"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/tools"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "shell-service/weather"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "test-infrastructure"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "tool/file-picker-portal"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"
+
+[[legacy_module]]
+module = "tool/screenshot"
+owner = "test-governance"
+reason = "uses/api not yet populated; Phase 1 populates the Text Editor pilot subgraph"
+retires_when = "the module declares its uses/api in a later phase"

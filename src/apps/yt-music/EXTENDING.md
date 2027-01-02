@@ -4,7 +4,7 @@ This guide describes how to extend the backend while preserving its existing arc
 Read this before changing `src/`. Related documents:
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design and every IPC contract.
 - [MAINTENANCE.md](MAINTENANCE.md): repairs when YouTube changes something.
-- [HANDOFF.md](HANDOFF.md): status and open work.
+- [Implementation notes](../../../docs/design/yt-music.md): status and open work.
 - [PROVIDER-RESEARCH.md](PROVIDER-RESEARCH.md): evidence, and the
   access boundary.
 

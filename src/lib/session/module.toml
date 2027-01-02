@@ -4,7 +4,13 @@ id = "lib/session"
 kind = "lib"
 summary = "lib/session module"
 owner = "default"
-api = []
+api = [
+  "src/lib/session/include/vb/session/appcontrol.h",
+  "src/lib/session/include/vb/session/applicationadaptor.h",
+  "src/lib/session/include/vb/session/launchintent.h",
+  "src/lib/session/include/vb/session/scope.h",
+  "src/lib/session/include/vb/session/sessionservice.h",
+]
 uses = []
 root = "src/lib/session"
 source = ["src/lib/session/**"]

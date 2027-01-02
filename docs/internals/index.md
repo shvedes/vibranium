@@ -1,21 +1,23 @@
 # Internals
 
-This section is currently empty — the documentation is being reworked.
-
-Deep-dive material on Vibranium's internals (architecture, the cfgr engine, theme engine, installer, script conventions, contributing) will be published here in the future.
+Deep-dive material on Vibranium's internals. Start with
+[Theme engine](theme-engine.md) and
+[Hyprland Lua configuration](hyprland-lua.md) for the two subsystems most
+likely to be touched when changing appearance or session behavior.
 
 ## Icons
 
 Every themed icon in the shell — bar, menus, the launcher, clipboard,
 lockscreen, islands and power menu — is a recolored SVG from the shipped set
-(`shell/lib/Icons.qml` + `shell/assets/icons/`) — deliberately **not** font
-glyphs, since user-selectable fonts make glyph coverage unreliable and the
-shipped set is stylistically coherent. The recoloring contract, per-icon
-provenance and the on-demand recolor pipeline are documented in
-`shell/assets/icons/README.md`.
+(`shell/common/theme/Icons.qml` + `shell/assets/icons/`) — deliberately **not**
+font glyphs, since user-selectable fonts make glyph coverage unreliable and
+the shipped set is stylistically coherent. The recoloring contract lives in
+`shell/common/theme/Icons.qml`; its unit hooks are in
+`shell/common/theme/IconsUnitHooks.qml`.
 
-Every icon is rendered by a shared primitive (`shell/lib/Icon.qml`) instead
-of per-widget `Image`/`IconImage` literals. Call sites pass `name` + `colorKey`
+Every icon is rendered by a shared primitive
+(`qml/Vibranium/Common/Ui/Icon.qml`) instead of per-widget
+`Image`/`IconImage` literals. Call sites pass `name` + `colorKey`
 and either rely on the bar tokens (when drop-in slot chrome is wanted) or pass
 an explicit `size` (menus, islands, panels).
 
@@ -67,5 +69,6 @@ in order:
 
 1. Prefer an existing glyph from the configured font before adding assets.
 2. If a custom mark is truly required, generate a minimal private-use font
-   from the SVG rather than growing per-case hacks, and record provenance in
-   `shell/assets/icons/README.md` the same way every shipped icon already is.
+   from the SVG rather than growing per-case hacks, and record its source and
+   license beside the shipped SVG the same way every existing icon asset is
+   documented in the repository.

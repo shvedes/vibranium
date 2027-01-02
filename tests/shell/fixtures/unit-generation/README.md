@@ -41,6 +41,7 @@ Baseline layout:
   functions, a nested `ready`, a duplicate member and an unsupported value.
 
 The fixture golden is synthetic (`unitsDigest: 7599bc3a`), never the production
-one. Production compatibility is asserted in the suites: 52 declaration ids,
-the pinned `286ed08d` digest and all five providers must match the structural
-golden. The production golden itself is never edited from here.
+one. Production compatibility is asserted in the suites: the generator's
+current declaration count and digest (48 declarations, digest `62aeb02b` at
+this baseline) and all five providers must match the structural golden. The
+production golden itself is never edited from here.

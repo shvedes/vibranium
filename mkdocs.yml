@@ -57,6 +57,11 @@ markdown_extensions:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
+# Repository-only engineering records are not published to the user docs site.
+exclude_docs: |
+  design/
+  decisions/
+
 plugins:
   - search
 
@@ -108,4 +113,6 @@ nav:
       - Performance: understanding/performance.md
   - Internals:
       - Internals: internals/index.md
+      - Theme engine: internals/theme-engine.md
+      - Hyprland Lua configuration: internals/hyprland-lua.md
       - Dropdowns: internals/dropdown.md
