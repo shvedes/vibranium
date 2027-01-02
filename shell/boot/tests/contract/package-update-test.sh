@@ -186,6 +186,7 @@ base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" > "$T/update.out" 2>&1
 t_eq "the package update succeeds" "0" "$?"
 t_eq "one sudo password request is made" "1" "$(grep -c '^sudo -v$' "$T/log")"
 t_eq "one pacman -U transaction is made" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
+t_contains "the package transaction auto-answers conflict replacement" "--ask=4" "$(<"$T/log")"
 t_contains "the transaction contains the packages" "vibranium-core-0.2.0-1-any.pkg.tar.zst" "$(<"$T/log")"
 for name in vibranium-core \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \

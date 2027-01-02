@@ -203,7 +203,11 @@ fi
 
 info "installing Vibranium packages (one sudo prompt)"
 sudo -v || die "sudo authentication failed; system was not changed"
-sudo -n pacman -U --noconfirm "${built[@]}" || die "pacman transaction failed"
+# --noconfirm answers the default N to conflict-removal prompts; --ask=4
+# selects the package-conflict question so replacements such as
+# vibranium-core replacing vibranium-daemon/vibranium-shell proceed in the
+# same transaction.
+sudo -n pacman -U --noconfirm --ask=4 "${built[@]}" || die "pacman transaction failed"
 # A developer local build uses the same PKGBUILDs but never persists its
 # checkout/branch as a package channel.
 if [[ "${VB_DEV_LOCAL_BUILD:-0}" != 1 ]]; then
