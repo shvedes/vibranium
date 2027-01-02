@@ -240,9 +240,14 @@ and show the update indicator.
 2. Run the compatibility check and reject a transaction touching non-
    Vibranium packages.
 3. Download only packages whose installed version differs from the
-   manifest, plus the meta package, and verify hashes.
-4. Ask for sudo once, run one `pacman -U` transaction.
-5. Run migrations, reload the user systemd manager/D-Bus, prune old QML
+   manifest, plus the meta package, and verify hashes for the packages in
+   that transaction.
+4. For every manifest package not being installed, verify that the installed
+   package already has the manifest's exact version. Client verification is
+   scoped to the transaction set; it must not use the CI-only
+   `--allow-missing-reused` option.
+5. Ask for sudo once, run one `pacman -U` transaction.
+6. Run migrations, reload the user systemd manager/D-Bus, prune old QML
    caches, and clear the update marker.
 
 Local `VB_PACKAGE_SOURCE` builds and `vb-dev install --checkout` remain the
@@ -297,8 +302,10 @@ The selftests are also part of the pinned-container policy-checks step in
    (never overwrite a newer manifest with an older run), and client retry on
    transient manifest 404 during asset replacement.
 4. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
-   signed manifest/asset flow, downloading only changed packages plus meta;
-   retire the source cache from the normal user path.
+   signed manifest/asset flow, downloading only changed packages plus meta
+   and verifying the transaction against the manifest plus the already
+   installed versions of unchanged packages; retire the source cache from
+   the normal user path.
 5. Add upstream retention that keeps the union of assets referenced by the
    last three manifests, and verify unchanged app/theme asset reuse across
    releases.
