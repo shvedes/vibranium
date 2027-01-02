@@ -1,39 +1,31 @@
 #!/bin/bash
-# Named readiness probe for package mode: the shell unit is active (when a
-# user systemd manager exists) and the public IPC answers a query.
-set -euo pipefail
 
 TIMEOUT="${1:-30}"
 DEADLINE=$((SECONDS + TIMEOUT))
 UNIT_REQUIRED="${VB_READY_REQUIRE_UNIT:-auto}"
 
 SHELL_BIN="${VIBRANIUM_PATH:-/usr/bin}/vb-shell"
-if [[ ! -x "$SHELL_BIN" ]]; then
-  if command -v vb-shell > /dev/null 2>&1; then
-    SHELL_BIN=vb-shell
-  else
-    SHELL_BIN=/usr/bin/vb-shell
-  fi
-fi
 
-HAS_SYSTEMCTL=0
-if command -v systemctl > /dev/null 2>&1; then
-  HAS_SYSTEMCTL=1
+if [[ ! -x "$SHELL_BIN" ]]; then
+	if command -v vb-shell > /dev/null 2>&1; then
+		SHELL_BIN=vb-shell
+	else
+		SHELL_BIN=/usr/bin/vb-shell
+	fi
 fi
 
 while ((SECONDS < DEADLINE)); do
-  UNIT_OK=1
-  if [[ "$UNIT_REQUIRED" != 0 ]] && ((HAS_SYSTEMCTL)) &&
-    systemctl --user show-environment > /dev/null 2>&1; then
-    if ! systemctl --user is-active --quiet vibranium-shell.service; then
-      UNIT_OK=0
-    fi
-  fi
-  if ((UNIT_OK)) && timeout 2 "$SHELL_BIN" --json --list > /dev/null 2>&1; then
-    echo "shell-ready"
-    exit 0
-  fi
-  sleep 0.5
+	UNIT_OK=1
+	if [[ "$UNIT_REQUIRED" != 0 ]] && systemctl --user show-environment > /dev/null 2>&1; then
+		if ! systemctl --user is-active --quiet vibranium-shell.service; then
+			UNIT_OK=0
+		fi
+	fi
+	if ((UNIT_OK)) && timeout 2 "$SHELL_BIN" --json --list > /dev/null 2>&1; then
+		echo "shell-ready"
+		exit 0
+	fi
+	sleep 0.5
 done
 
 echo "shell-not-ready after ${TIMEOUT}s" >&2
