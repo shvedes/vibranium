@@ -135,6 +135,7 @@ mkdir -p "$FIX/default/uwsm" "$FIX/config/vibranium/hooks/theme" \
   "$FIX/config/vibranium" "$FIX/applications" "$FIX/migrations" "$T/setup-home" "$T/fakebin"
 printf 'export VIBRANIUM=/usr/share/vibranium\n' > "$FIX/default/uwsm/env"
 printf '# environment v1\n' > "$FIX/config/vibranium/environment"
+printf '# shipped bashrc\n' > "$FIX/config/.bashrc"
 printf '# theme hook v1\n' > "$FIX/config/vibranium/hooks/theme/example.sh"
 printf '#!/bin/bash\nexit 0\n' > "$FIX/migrations/100-seed.sh"
 chmod +x "$FIX/migrations/100-seed.sh"
@@ -188,6 +189,7 @@ mkdir -p "$TO/.config/uwsm" "$TO/.config/vibranium" "$TO/.local/share/vibranium/
 ln -s old-target "$TO/.local/share/vibranium/data/system/uwsm/env"
 ln -s "$TO/.local/share/vibranium/data/system/uwsm/env" "$TO/.config/uwsm/env"
 printf 'old user env\n' > "$TO/.config/vibranium/environment"
+printf '# default arch bashrc\n' > "$TO/.bashrc"
 env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$TO" \
   XDG_CONFIG_HOME="$TO/.config" XDG_DATA_HOME="$TO/.local/share" \
   XDG_STATE_HOME="$TO/.local/state" \
@@ -205,6 +207,10 @@ t_true "the old uwsm env symlink is replaced by the packaged file" \
   test ! -L "$TO/.config/uwsm/env"
 t_eq "the packaged uwsm env content is installed" \
   'export VIBRANIUM=/usr/share/vibranium' "$(<"$TO/.config/uwsm/env")"
+t_eq "a shipped root dotfile replaces the pre-existing .bashrc" '# shipped bashrc' \
+  "$(<"$TO/.bashrc")"
+t_eq "the old .bashrc is backed up" '# default arch bashrc' \
+  "$(<"$TO/.local/state/vibranium/backup/takeover-run/home/.bashrc")"
 t_eq "the replaced uwsm env symlink is backed up" \
   "$TO/.local/share/vibranium/data/system/uwsm/env" \
   "$(readlink "$TO/.local/state/vibranium/backup/takeover-run/home/.config/uwsm/env")"
