@@ -29,9 +29,20 @@ cp "$COMPAT" "$T/src/tools/package/compat.py"
 : > "$T/src/tools/package/build.py"
 : > "$T/src/src/commands/vb-lib-core"
 make_pkg() {
-  local name=$1 dir="$T/PKG_INFO_$$"
+  local name=$1 dir="$T/PKG_INFO_$$" dep
   mkdir -p "$dir"
-  printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name" > "$dir/.PKGINFO"
+  {
+    printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name"
+    if [[ "$name" == vibranium ]]; then
+      for dep in vibranium-core vibranium-daemon vibranium-shell \
+        vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+        vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+        vibranium-paint vibranium-text-editor vibranium-yt-music \
+        vibranium-themes; do
+        printf 'depend = %s=0.2.0-1\n' "$dep"
+      done
+    fi
+  } > "$dir/.PKGINFO"
   bsdtar -c --zstd -f "$T/pkgs/${name}-0.2.0-1-any.pkg.tar.zst" -C "$dir" .PKGINFO
   rm -rf "$dir"
 }

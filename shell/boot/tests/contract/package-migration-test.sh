@@ -147,7 +147,9 @@ run_setup() {
     XDG_STATE_HOME="$T/setup-home/.local/state" \
     VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 "$SETUP" "$@"
 }
-mkdir -p "$T/setup-home/.local/share/vibranium"
+mkdir -p "$T/setup-home/.local/share/vibranium" \
+  "$T/setup-home/.local/state/vibranium/backup/20270102T000000-1/system"
+printf 'backup\n' > "$T/setup-home/.local/state/vibranium/backup/20270102T000000-1/system/logind.conf"
 run_setup install >/dev/null 2>&1
 t_eq "vb-setup install succeeds" "0" "$?"
 t_file "vb-setup installs dotfiles" "$T/setup-home/.config/vibranium/environment"
@@ -178,6 +180,44 @@ t_no_file "no .vbnew is produced for a theme-rendered file" \
   "$T/setup-home/.config/vibranium/hooks/theme/example.sh.vbnew"
 t_no_file "a non-fresh install does not re-arm first-run" \
   "$T/setup-home/.local/state/vibranium/first-run"
+
+t_section "installer takeover backs up and replaces shipped conflicts"
+TO="$T/takeover-home"
+mkdir -p "$TO/.config/uwsm" "$TO/.config/vibranium" "$TO/.local/share/vibranium/data/system/uwsm" \
+  "$TO/.local/state" "$TO/.local/share"
+ln -s old-target "$TO/.local/share/vibranium/data/system/uwsm/env"
+ln -s "$TO/.local/share/vibranium/data/system/uwsm/env" "$TO/.config/uwsm/env"
+printf 'old user env\n' > "$TO/.config/vibranium/environment"
+env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$TO" \
+  XDG_CONFIG_HOME="$TO/.config" XDG_DATA_HOME="$TO/.local/share" \
+  XDG_STATE_HOME="$TO/.local/state" \
+  VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 \
+  VB_SETUP_TAKEOVER=1 VB_SETUP_FRESH=1 _VB_BACKUP_RUN=takeover-run \
+  "$SETUP" install >/dev/null 2>&1
+t_eq "vb-setup takeover install succeeds" "0" "$?"
+t_eq "a shipped config replaces the pre-existing file" '# environment v2' \
+  "$(<"$TO/.config/vibranium/environment")"
+t_eq "the replaced file is backed up" 'old user env' \
+  "$(<"$TO/.local/state/vibranium/backup/takeover-run/home/.config/vibranium/environment")"
+t_file "the takeover backup has a manifest" \
+  "$TO/.local/state/vibranium/backup/takeover-run/manifest.log"
+t_true "the old uwsm env symlink is replaced by the packaged file" \
+  test ! -L "$TO/.config/uwsm/env"
+t_eq "the packaged uwsm env content is installed" \
+  'export VIBRANIUM=/usr/share/vibranium' "$(<"$TO/.config/uwsm/env")"
+t_eq "the replaced uwsm env symlink is backed up" \
+  "$TO/.local/share/vibranium/data/system/uwsm/env" \
+  "$(readlink "$TO/.local/state/vibranium/backup/takeover-run/home/.config/uwsm/env")"
+printf 'second old env\n' > "$TO/.config/vibranium/environment"
+env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$TO" \
+  XDG_CONFIG_HOME="$TO/.config" XDG_DATA_HOME="$TO/.local/share" \
+  XDG_STATE_HOME="$TO/.local/state" \
+  VB_SETUP_SHARE="$FIX" VB_SETUP_SKIP_SYSTEMD=1 \
+  VB_SETUP_TAKEOVER=1 VB_SETUP_FRESH=1 _VB_BACKUP_RUN=takeover-run-2 \
+  "$SETUP" install >/dev/null 2>&1
+t_eq "a repeat takeover still replaces a managed conflict" "0" "$?"
+t_eq "the replaced managed file carries the packaged template" '# environment v2' \
+  "$(<"$TO/.config/vibranium/environment")"
 run_setup remove >/dev/null 2>&1
 t_eq "vb-setup remove succeeds" "0" "$?"
 t_file "remove keeps the user-modified file" "$T/setup-home/.config/vibranium/environment"

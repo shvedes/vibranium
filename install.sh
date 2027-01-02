@@ -16,6 +16,7 @@ fi
 
 INSTALL_DIR="$HOME/.local/share/vibranium"
 REPO_URL="https://github.com/shvedes/vibranium"
+export VB_INSTALL_REPO_URL="$REPO_URL"
 
 # Check if vibranium directory already exists
 if [ -d "$INSTALL_DIR" ]; then
@@ -50,6 +51,7 @@ while true; do
   case "${branch_choice:-1}" in
     1 | "release")
       echo "Cloning vibranium repository (latest release)..."
+      VB_INSTALL_CHANNEL=release
       latest_ver="$(git ls-remote --tags --sort="v:refname" "$REPO_URL" | tail -n1)"
       latest_ver="$(sed 's|.*refs/tags/||;s|\^{}||' <<< "$latest_ver")"
       git clone --depth 1 --branch "$latest_ver" "$REPO_URL" "$INSTALL_DIR"
@@ -57,6 +59,7 @@ while true; do
       ;;
     2 | "upstream")
       echo "Cloning vibranium repository (master branch)..."
+      VB_INSTALL_CHANNEL=upstream
       git clone --depth 1 --branch master "$REPO_URL" "$INSTALL_DIR"
       break
       ;;
@@ -72,6 +75,12 @@ while true; do
         continue
       fi
       echo "Cloning vibranium repository ($custom_branch branch)..."
+      if [[ "$custom_branch" == master ]]; then
+        VB_INSTALL_CHANNEL=upstream
+      else
+        VB_INSTALL_CHANNEL=branch
+      fi
+      VB_INSTALL_BRANCH="$custom_branch"
       git clone --depth 1 --branch "$custom_branch" "$REPO_URL" "$INSTALL_DIR"
       break
       ;;
@@ -80,6 +89,11 @@ while true; do
       ;;
   esac
 done
+
+export VB_INSTALL_CHANNEL
+if [[ -n ${VB_INSTALL_BRANCH:-} ]]; then
+  export VB_INSTALL_BRANCH
+fi
 
 echo
 echo "Repository cloned successfully!"

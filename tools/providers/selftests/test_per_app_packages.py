@@ -181,6 +181,7 @@ class PackageLayoutCase(unittest.TestCase):
         # libssl/libcrypto -> openssl, libav* -> ffmpeg, libvips -> libvips,
         # libarchive/liblzma/libzip/cups/libffmpegthumbnailer -> own packages.
         expected = {
+            "vibranium-core": ("gpu-screen-recorder",),
             "vibranium-daemon": ("vibranium-file-manager", "dbus", "fontconfig",
                                  "glib2", "libgit2", "libmediainfo", "libpulse",
                                  "sqlite", "systemd-libs", "qt6-base",

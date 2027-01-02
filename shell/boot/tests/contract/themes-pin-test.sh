@@ -219,7 +219,18 @@ for name in vibranium-core vibranium-daemon vibranium-shell \
   vibranium-file-manager vibranium-media-player vibranium-mpd-player \
   vibranium-paint vibranium-text-editor vibranium-yt-music \
   vibranium-themes vibranium; do
-  printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name" > "$T/PKGBINFO/.PKGINFO"
+  {
+    printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name"
+    if [[ "$name" == vibranium ]]; then
+      for dep in vibranium-core vibranium-daemon vibranium-shell \
+        vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
+        vibranium-file-manager vibranium-media-player vibranium-mpd-player \
+        vibranium-paint vibranium-text-editor vibranium-yt-music \
+        vibranium-themes; do
+        printf 'depend = %s=0.2.0-1\n' "$dep"
+      done
+    fi
+  } > "$T/PKGBINFO/.PKGINFO"
   bsdtar -c --zstd -f "$T/pkgs/${name}-0.2.0-1-any.pkg.tar.zst" -C "$T/PKGBINFO" .PKGINFO
 done
 chmod +x "$T/fakebin/sudo" "$T/fakebin/pacman" "$T/fakebin/vb-cmd-reload"

@@ -145,26 +145,26 @@ fi
 mapfile -t built < <(find "$packages" -maxdepth 1 -type f -name '*.pkg.tar.zst' | LC_ALL=C sort)
 (( ${#built[@]} > 0 )) || die "no built packages found; system was not changed"
 
-names=()
+declare -A package_paths=()
 for pkg in "${built[@]}"; do
   name="$(bsdtar -xOf "$pkg" .PKGINFO 2>/dev/null | sed -n 's/^pkgname = //p' | head -n1 || true)"
   [[ -n "$name" ]] || die "cannot read package metadata: $pkg"
   case "$name" in
-    vibranium|vibranium-*) names+=("$name") ;;
+    vibranium|vibranium-*) package_paths["$name"]="$pkg" ;;
     *) die "refusing to install non-Vibranium package: $name" ;;
   esac
 done
-required=$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | tr '\n' ' ')
-for configured in vibranium-core vibranium-daemon vibranium-shell \
-  vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
-  vibranium-file-manager vibranium-media-player vibranium-mpd-player \
-  vibranium-paint vibranium-text-editor vibranium-yt-music \
-  vibranium-themes vibranium; do
-  found=false
-  for name in "${names[@]}"; do
-    [[ "$name" == "$configured" ]] && found=true
-  done
-  $found || die "package set is incomplete: missing $configured"
+meta_package="${package_paths[vibranium]:-}"
+[[ -n "$meta_package" ]] || die "package set is incomplete: missing vibranium"
+mapfile -t meta_deps < <(
+  bsdtar -xOf "$meta_package" .PKGINFO 2>/dev/null |
+    sed -n 's/^depend = //p'
+)
+(( ${#meta_deps[@]} > 0 )) || die "vibranium meta package declares no dependencies"
+for configured in vibranium "${meta_deps[@]}"; do
+  name="${configured%%[=<>]*}"
+  [[ -n "$name" ]] || continue
+  [[ -n "${package_paths[$name]:-}" ]] || die "package set is incomplete: missing $name"
 done
 
 # Verify the transaction would only replace Vibranium packages. pacman -Up

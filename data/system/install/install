@@ -64,6 +64,22 @@ export VIBRANIUM_STATE="$XDG_STATE_HOME/vibranium"
 # layout remains available for legacy/developer installs with
 # VB_INSTALL_MODE=checkout.
 export VB_INSTALL_MODE="${VB_INSTALL_MODE:-package}"
+export VB_INSTALL_REPO_URL="${VB_INSTALL_REPO_URL:-https://github.com/shvedes/vibranium}"
+export VB_INSTALL_CHANNEL="${VB_INSTALL_CHANNEL:-release}"
+# Decide before phases run whether this is a fresh user install. Earlier
+# package-mode phases write installer backups under the state root, so that
+# directory must not be mistaken for an existing Vibranium install.
+_state_has_data=false
+if [[ -d "$VIBRANIUM_STATE" ]] && \
+   [[ -n "$(find "$VIBRANIUM_STATE" -mindepth 1 -maxdepth 1 ! -name backup -print -quit 2>/dev/null)" ]]; then
+  _state_has_data=true
+fi
+if [[ -d "$XDG_CONFIG_HOME/vibranium" ]] || $_state_has_data; then
+  export VB_INSTALL_FRESH=0
+else
+  export VB_INSTALL_FRESH=1
+fi
+unset _state_has_data
 export VIBRANIUM_NATIVE_ROOT="$HOME/.local/lib/vibranium"
 export VIBRANIUM_NATIVE_CACHE="$XDG_CACHE_HOME/vibranium/build"
 export VIBRANIUM_NATIVE_STATE="$VIBRANIUM_STATE/native"

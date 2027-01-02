@@ -96,12 +96,49 @@ is_theme_rendered() {
   esac
 }
 
+backup_conflict() {
+  local dest=$1 root run store rel target kind
+  root="${_VB_BACKUP_ROOT:-$STATE_ROOT/backup}"
+  run="${_VB_BACKUP_RUN:-manual}"
+  store="$root/$run/home"
+  rel="${dest#"$HOME"/}"
+  target="$store/$rel"
+  if [[ -e "$target" || -L "$target" ]]; then
+    return 0
+  fi
+  mkdir -p -- "${target%/*}" "$root/$run" || return 1
+  if ! cp -a -- "$dest" "$target" 2>/dev/null; then
+    warn "could not back up $dest; leaving it untouched"
+    return 1
+  fi
+  kind=file
+  if [[ -L "$dest" ]]; then
+    kind=symlink
+  elif [[ -d "$dest" ]]; then
+    kind=dir
+  fi
+  printf '%(%Y-%m-%d %H:%M:%S)T\t%s\t%s\t%s\n' -1 \
+    "$dest" "$target" "$kind" >> "$root/$run/manifest.log"
+  return 0
+}
+
 install_file() {
   local src=$1 dest=$2
   [[ -f "$src" ]] || return 0
   is_theme_rendered "$dest" && return 0
+  if [[ -n ${VB_SETUP_TAKEOVER:-} && ( -e "$dest" || -L "$dest" ) ]]; then
+    if [[ -L "$dest" || ! -f "$dest" ]] || ! cmp -s -- "$src" "$dest"; then
+      backup_conflict "$dest" || return 0
+      rm -rf -- "$dest"
+      unset 'KNOWN_HASH[$dest]' 'KNOWN_SRC[$dest]' 'KNOWN_OFFER[$dest]'
+    fi
+  fi
   local src_hash dest_hash old_hash old_offer baseline pristine_file
   src_hash="$(file_hash "$src")"
+  if [[ -n ${VB_SETUP_TAKEOVER:-} && -f "$dest" && ! -L "$dest" ]] &&
+     cmp -s -- "$src" "$dest"; then
+    KNOWN_HASH["$dest"]="$src_hash"
+  fi
   pristine_file="$(pristine_path "$dest")"
   baseline=""
   [[ -f "$pristine_file" ]] && baseline="$(file_hash "$pristine_file")"
@@ -419,16 +456,23 @@ apply_default_gsettings() {
 cmd_install() {
   local existing_install=false package_install=false
   [[ -d "$SHARE/default" ]] && package_install=true
-  if [[ -d "$STATE_ROOT" ]] && [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+  if [[ "${VB_SETUP_FRESH:-}" == 1 ]]; then
+    existing_install=false
+  elif [[ "${VB_SETUP_FRESH:-}" == 0 ]]; then
     existing_install=true
-  fi
-  if $package_install; then
-    # The clean installer keeps the source checkout at ~/.local/share/vibranium;
-    # that directory is the update source, not an existing package-mode runtime.
-    [[ -d "$XDG_CONFIG_HOME/vibranium" ]] && existing_install=true
-  elif [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" \
-          || -d "$XDG_CONFIG_HOME/vibranium" ]]; then
-    existing_install=true
+  else
+    if [[ -d "$STATE_ROOT" ]] && \
+       [[ -n "$(find "$STATE_ROOT" -mindepth 1 -maxdepth 1 ! -name backup -print -quit 2>/dev/null)" ]]; then
+      existing_install=true
+    fi
+    if $package_install; then
+      # The clean installer keeps the source checkout at ~/.local/share/vibranium;
+      # that directory is the update source, not an existing package-mode runtime.
+      [[ -d "$XDG_CONFIG_HOME/vibranium" ]] && existing_install=true
+    elif [[ -d "$XDG_DATA_HOME/vibranium" || -d "$HOME/.local/share/vibranium" \
+            || -d "$XDG_CONFIG_HOME/vibranium" ]]; then
+      existing_install=true
+    fi
   fi
   load_manifest
   # Persist progress even if an install step fails halfway; otherwise a

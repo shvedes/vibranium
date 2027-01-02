@@ -33,6 +33,12 @@ The installer will:
 - install those packages with one `pacman -U` transaction
 - configure the session automatically from the installed package files
 
+Release and upstream installs save their package channel and prepare the
+update source cache so **Update Vibranium** follows the selected channel.
+Named-branch installs are developer builds; updates for those use the
+developer workflow (`vb-dev install`) and keep the release/upstream package
+channels.
+
 The source checkout remains at `~/.local/share/vibranium` for local package
 builds and updates; the installed runtime and user-facing commands live under
 `/usr` and are owned by pacman (`pacman -Q | grep vibranium`).
@@ -94,7 +100,9 @@ What happens to your settings and themes:
 - Shipped config files in `~/.config` that already existed before an install
   run are copied into that run's backup folder under
   `~/.local/state/vibranium/backup/<run>/` before the shipped version replaces
-  them. Run `vb-backup-restore --list` to list backups and
+  them. Old checkout user units, activation links and the checkout `uwsm` env
+  link are backed up and replaced by the package-owned versions. Run
+  `vb-backup-restore --list` to list backups and
   `vb-backup-restore --restore ~/.config/path/to/file` to restore the most
   recent copy.
 - Shipped themes live in the separate `vibranium-themes` source

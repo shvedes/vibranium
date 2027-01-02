@@ -23,7 +23,10 @@ Vibranium` only changes Vibranium; **Update system** is the full `pacman -Syu`
 ## Package mode: Update Vibranium
 
 Package publication is on hold, so `Update Vibranium` builds the packages
-locally from the selected source and installs only Vibranium packages:
+locally from the selected source and installs only Vibranium packages. The
+clean installer records the selected `release`/`upstream` channel and prepares
+the source cache for update checks; named-branch installs remain developer
+builds.
 
 1. Check the installed Qt, Quickshell and Hyprland versions against
    `packaging/compatibility.toml`. If the system is too old, nothing changes;
