@@ -216,10 +216,12 @@ fi
 # Themes are external (shvedes/vibranium-themes, format version 1). Materialize
 # the pinned commit into $VIBRANIUM/themes before any phase runs so first-run
 # `vb-theme-set Vibranium` finds the official palettes and wallpapers.
+helpers::log::info "Fetching pinned vibranium-themes (this can take a moment on a slow connection)"
 if ! vb::themes_fetch "$VIBRANIUM"; then
   helpers::log::error "Could not fetch pinned vibranium-themes; aborting installation"
   exit 1
 fi
+helpers::log::info "Pinned vibranium-themes ready"
 
 # Hardware detection must run before packaging: it appends detected
 # packages (btrfs, nvme, ntfs, sata) to /tmp/vibranium.packages

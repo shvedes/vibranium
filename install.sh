@@ -97,10 +97,10 @@ fi
 
 echo
 echo "Repository cloned successfully!"
-echo "Fetching pinned themes..."
+echo "Starting the Vibranium installer..."
 echo
 
 sleep 2
 
-# Run the installer (materializes the pinned themes into $VIBRANIUM/themes)
+# Run the installer (fetches the pinned themes into $VIBRANIUM/themes)
 exec bash "$INSTALL_DIR/data/system/install/install"
