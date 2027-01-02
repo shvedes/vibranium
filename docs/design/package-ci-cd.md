@@ -228,8 +228,9 @@ third-party redistribution.
 
 `vb-update-fetch` (hourly via `vibranium-update.timer`):
 
-1. Read the installed `vibranium` meta package version with `pacman -Q`
-   (bundle version; `vb-version` should use the same source).
+1. Read the installed `vibranium-core` package version with `pacman -Q`
+   (the bundle version; core always carries it even if the meta package or an
+   app was removed, and `vb-version` uses the same source).
 2. Fetch only the channel `release-manifest.json` with a bounded timeout.
 3. Use `vercmp` within the channel (or explicit inequality when switching
    channels) to decide whether an update exists; write
