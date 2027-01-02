@@ -2,8 +2,9 @@
 """Draft release manifest and version checks for GitHub package releases.
 
 Proof-of-concept for docs/design/package-ci-cd.md: derive release, upstream,
-checkout and themes package versions, write/verify a release manifest and
-compare update availability using Arch version comparison on bundle versions.
+checkout and themes package versions, write/verify a release manifest,
+verify partial update transactions against installed versions and compare
+update availability using Arch version comparison on bundle versions.
 """
 from __future__ import annotations
 
@@ -119,6 +120,18 @@ def load_fingerprints(path: Path | None) -> dict[str, str]:
     for name, value in data.items():
         if not isinstance(name, str) or not isinstance(value, str):
             raise ValueError(f"{path}: fingerprints must map package names to strings")
+        result[name] = value
+    return result
+
+
+def load_installed_versions(path: Path) -> dict[str, str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: installed versions must be a JSON object")
+    result: dict[str, str] = {}
+    for name, value in data.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise ValueError(f"{path}: installed versions must map package names to strings")
         result[name] = value
     return result
 
@@ -317,6 +330,12 @@ def build_manifest(
     if parsed_base.scheme != "https" or not parsed_base.netloc:
         raise ValueError("asset_base_url must be an https URL")
     expected = _expected_packages()
+    fingerprints = fingerprints or {}
+    missing_fingerprints = sorted(name for name in expected
+                                  if not isinstance(fingerprints.get(name), str)
+                                  or not fingerprints[name])
+    if missing_fingerprints:
+        raise ValueError("missing fingerprints for: " + ", ".join(missing_fingerprints))
     previous_entries: dict[str, dict] = {}
     if previous is not None:
         if previous.get("schema") != 1 or previous.get("channel") != channel:
@@ -340,7 +359,7 @@ def build_manifest(
             "version": pkgver,
             "pkgrel": prel,
             "package_version": package_version(pkgver, prel),
-            "fingerprint": (fingerprints or {}).get(name, sha256_file(path)),
+            "fingerprint": fingerprints[name],
             "arch": arch,
             "filename": path.name,
             "url": f"{asset_base_url.rstrip('/')}/{path.name}",
@@ -349,8 +368,9 @@ def build_manifest(
     entries: list[dict] = []
     for name in sorted(expected):
         previous_entry = previous_entries.get(name)
-        fingerprint = (fingerprints or {}).get(
-            name, current[name]["fingerprint"] if name in current else None)
+        fingerprint = fingerprints.get(name)
+        if not isinstance(fingerprint, str) or not fingerprint:
+            raise ValueError(f"missing fingerprint for package: {name}")
         if (name not in BUNDLE_PACKAGES and previous_entry is not None
                 and fingerprint is not None
                 and previous_entry.get("fingerprint") == fingerprint):
@@ -358,6 +378,11 @@ def build_manifest(
             continue
         if name not in current:
             raise ValueError(f"missing current package file for {name}")
+        if (name not in BUNDLE_PACKAGES and previous_entry is not None
+                and current[name]["version"] == previous_entry["version"]
+                and current[name]["pkgrel"] == previous_entry["pkgrel"]):
+            raise ValueError(
+                f"package {name} changed fingerprint without a new version or pkgrel")
         entries.append(current[name])
         if name in BUNDLE_PACKAGES and current[name]["package_version"] != bundle_version:
             raise ValueError(f"{name} package version must match the manifest bundle version")
@@ -381,8 +406,7 @@ def build_manifest(
     return manifest
 
 
-def verify_manifest(manifest: dict, packages_dir: Path,
-                    *, allow_missing_reused: bool = False) -> None:
+def _validated_manifest(manifest: dict) -> tuple[dict[str, dict], str]:
     if manifest.get("schema") != 1:
         raise ValueError("unsupported manifest schema")
     channel = manifest.get("channel")
@@ -396,20 +420,32 @@ def verify_manifest(manifest: dict, packages_dir: Path,
         raise ValueError(
             f"manifest package_version {manifest.get('package_version')!r} "
             f"does not match {bundle_version!r}")
-    entries = manifest.get("packages")
-    if not isinstance(entries, list) or not entries:
+    items = manifest.get("packages")
+    if not isinstance(items, list) or not items:
         raise ValueError("manifest has no packages")
     expected = _expected_packages()
-    seen: set[str] = set()
+    entries: dict[str, dict] = {}
     meta_entry: dict | None = None
-    for item in entries:
+    for item in items:
         entry = _validate_entry(item, expected)
         name = entry["name"]
-        if name in seen:
+        if name in entries:
             raise ValueError(f"duplicate package entry: {name}")
-        seen.add(name)
+        entries[name] = entry
         if name == "vibranium":
             meta_entry = entry
+    if set(entries) != expected:
+        missing = ", ".join(sorted(expected - set(entries)))
+        raise ValueError(f"incomplete package set; missing: {missing}")
+    if meta_entry is None or meta_entry["package_version"] != bundle_version:
+        raise ValueError("meta package version must match the manifest bundle version")
+    return entries, bundle_version
+
+
+def verify_manifest(manifest: dict, packages_dir: Path,
+                    *, allow_missing_reused: bool = False) -> None:
+    entries, _bundle_version = _validated_manifest(manifest)
+    for entry in entries.values():
         path = packages_dir / entry["filename"]
         if not path.is_file() or path.is_symlink():
             if entry.get("reused") and allow_missing_reused:
@@ -419,12 +455,44 @@ def verify_manifest(manifest: dict, packages_dir: Path,
         if actual != entry["sha256"]:
             raise ValueError(
                 f"sha256 mismatch for {entry['filename']}: {actual} != {entry['sha256']}")
-    if seen != expected:
-        missing = ", ".join(sorted(expected - seen))
-        raise ValueError(f"incomplete package set; missing: {missing}")
-    if meta_entry is None or meta_entry["package_version"] != bundle_version:
-        raise ValueError("meta package version must match the manifest bundle version")
 
+
+def verify_transaction(manifest: dict, packages_dir: Path,
+                       transaction_names: list[str],
+                       installed_versions: dict[str, str]) -> None:
+    """Verify a partial update transaction against its release manifest.
+
+    Every package being installed must be present with the manifest hash; every
+    manifest package not in the transaction must already be installed at its
+    exact manifest version. Reused entries are required when they are in the
+    transaction (for users skipping versions) and their installed version is
+    checked when they are omitted.
+    """
+    entries, _bundle_version = _validated_manifest(manifest)
+    if not transaction_names:
+        raise ValueError("transaction has no packages")
+    names = list(dict.fromkeys(transaction_names))
+    unknown = sorted(set(names) - set(entries))
+    if unknown:
+        raise ValueError(f"unknown transaction packages: {', '.join(unknown)}")
+    for name in names:
+        entry = entries[name]
+        path = packages_dir / entry["filename"]
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"missing transaction package file: {entry['filename']}")
+        actual = sha256_file(path)
+        if actual != entry["sha256"]:
+            raise ValueError(
+                f"sha256 mismatch for {entry['filename']}: {actual} != {entry['sha256']}")
+    selected = set(names)
+    for name, entry in entries.items():
+        if name in selected:
+            continue
+        installed = installed_versions.get(name)
+        if installed != entry["package_version"]:
+            raise ValueError(
+                f"{name} installed version {installed!r} does not match "
+                f"manifest {entry['package_version']!r}")
 
 def referenced_filenames(manifests: list[dict]) -> set[str]:
     """All package filenames referenced by a set of retained manifests."""
@@ -508,6 +576,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_transaction(args: argparse.Namespace) -> int:
+    verify_transaction(
+        read_manifest(Path(args.manifest)),
+        Path(args.packages_dir),
+        list(args.package),
+        load_installed_versions(Path(args.installed_versions)),
+    )
+    print("transaction verified")
+    return 0
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     manifest = read_manifest(Path(args.manifest))
     if update_available(manifest, args.installed_version, args.installed_channel):
@@ -549,6 +628,15 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--allow-missing-reused", action="store_true",
                         help="allow fingerprint-reused entries absent from the local build")
     verify.set_defaults(func=cmd_verify)
+
+    transaction = sub.add_parser(
+        "verify-transaction",
+        help="verify a partial transaction against a manifest and installed versions")
+    transaction.add_argument("--manifest", required=True)
+    transaction.add_argument("--packages-dir", required=True)
+    transaction.add_argument("--installed-versions", required=True)
+    transaction.add_argument("--package", action="append", required=True)
+    transaction.set_defaults(func=cmd_verify_transaction)
 
     check = sub.add_parser("check", help="print the manifest version when an update exists")
     check.add_argument("--manifest", required=True)

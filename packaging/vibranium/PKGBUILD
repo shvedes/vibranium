@@ -3,19 +3,26 @@ pkgdesc="Vibranium meta package"
 arch=('any')
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
-depends=(
-  "vibranium-core=${pkgver}-${pkgrel}"
-  "vibranium-audio-settings=${pkgver}-${pkgrel}"
-  "vibranium-canvas=${pkgver}-${pkgrel}"
-  "vibranium-document-viewer=${pkgver}-${pkgrel}"
-  "vibranium-file-manager=${pkgver}-${pkgrel}"
-  "vibranium-media-player=${pkgver}-${pkgrel}"
-  "vibranium-mpd-player=${pkgver}-${pkgrel}"
-  "vibranium-paint=${pkgver}-${pkgrel}"
-  "vibranium-text-editor=${pkgver}-${pkgrel}"
-  "vibranium-yt-music=${pkgver}-${pkgrel}"
-  "vibranium-themes=${pkgver}-${pkgrel}"
-)
+# Exact tested versions are generated into $startdir/DEPENDS by
+# tools/package/build.py. Direct local makepkg keeps the single-version
+# fallback so developer builds remain compatible.
+if [[ -f "$startdir/DEPENDS" ]]; then
+  mapfile -t depends < "$startdir/DEPENDS"
+else
+  depends=(
+    "vibranium-core=${pkgver}-${pkgrel}"
+    "vibranium-audio-settings=${pkgver}-${pkgrel}"
+    "vibranium-canvas=${pkgver}-${pkgrel}"
+    "vibranium-document-viewer=${pkgver}-${pkgrel}"
+    "vibranium-file-manager=${pkgver}-${pkgrel}"
+    "vibranium-media-player=${pkgver}-${pkgrel}"
+    "vibranium-mpd-player=${pkgver}-${pkgrel}"
+    "vibranium-paint=${pkgver}-${pkgrel}"
+    "vibranium-text-editor=${pkgver}-${pkgrel}"
+    "vibranium-yt-music=${pkgver}-${pkgrel}"
+    "vibranium-themes=${pkgver}-${pkgrel}"
+  )
+fi
 url="https://github.com/shvedes/vibranium"
 license=('GPL-3.0-or-later')
 options=('!strip' '!debug')

@@ -71,13 +71,20 @@ class ReleaseManifestCase(unittest.TestCase):
 
     def write_manifest(self, packages: Path, out: Path, *, channel: str = "release",
                        version: str = "0.9.0", base_url: str = "https://example.invalid/releases/download/v0.9.0",
-                       extra: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+                       extra: tuple[str, ...] = (),
+                       include_fingerprints: bool = True) -> subprocess.CompletedProcess[str]:
+        args = list(extra)
+        if include_fingerprints and "--fingerprints" not in extra:
+            fps = self.write_fingerprints(
+                self.fingerprints(),
+                f"fps-default-{len(list(self.base.glob('fps-default-*.json')))}.json")
+            args.extend(["--fingerprints", str(fps)])
         return self.run_cli(
             "write", "--packages-dir", str(packages), "--out", str(out),
             "--channel", channel, "--version", version, "--pkgrel", "1",
             "--source-commit", "abc1234def", "--themes-commit", "fedcba9876",
             "--compatibility", str(self.compat), "--asset-base-url", base_url,
-            *extra,
+            *args,
         )
 
     def test_versions_and_tag_validation(self):
@@ -137,6 +144,44 @@ class ReleaseManifestCase(unittest.TestCase):
         result = self.run_cli("verify", "--manifest", str(manifest_path),
                               "--packages-dir", str(self.packages))
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manifest_write_requires_all_fingerprints(self):
+        self.make_all()
+        result = self.write_manifest(
+            self.packages, self.base / rm.MANIFEST_NAME,
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing fingerprints", result.stderr)
+        fps = self.fingerprints()
+        del fps["vibranium-paint"]
+        fps_path = self.write_fingerprints(fps, "fps-missing.json")
+        result = self.write_manifest(
+            self.packages, self.base / rm.MANIFEST_NAME,
+            extra=("--fingerprints", str(fps_path)),
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("vibranium-paint", result.stderr)
+
+    def test_changed_fingerprint_same_version_requires_pkgrel_bump(self):
+        self.make_all(version="0.9.0")
+        previous_path = self.base / "previous.json"
+        result = self.write_manifest(self.packages, previous_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        second = self.base / "packages-same-version"
+        second.mkdir()
+        self.make_all(version="0.9.0", directory=second)
+        fps = self.fingerprints(**{"vibranium-themes": "fp-vibranium-themes-changed"})
+        fps_path = self.write_fingerprints(fps, "fps-changed.json")
+        result = self.write_manifest(
+            second, self.base / "same-version.json",
+            extra=("--fingerprints", str(fps_path),
+                   "--previous-manifest", str(previous_path)),
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("without a new version or pkgrel", result.stderr)
 
     def test_manifest_requires_https_urls(self):
         self.make_all()
@@ -298,6 +343,78 @@ class ReleaseManifestCase(unittest.TestCase):
         self.assertFalse(rm.update_available(release, "0.10.0-1"))
         self.assertTrue(rm.update_available(release, "0.9.0.r12.gabc1234-1",
                                             installed_channel="upstream"))
+
+    def test_partial_transaction_verifies_files_and_installed_versions(self):
+        self.make_all()
+        manifest_path = self.base / rm.MANIFEST_NAME
+        result = self.write_manifest(self.packages, manifest_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entries = {entry["name"]: entry for entry in manifest["packages"]}
+        transaction = ["vibranium", "vibranium-core"]
+        installed = {
+            name: entry["package_version"]
+            for name, entry in entries.items() if name not in transaction
+        }
+        installed_path = self.base / "installed.json"
+        installed_path.write_text(json.dumps(installed), encoding="utf-8")
+        rm.verify_transaction(manifest, self.packages, transaction, installed)
+        result = self.run_cli(
+            "verify-transaction", "--manifest", str(manifest_path),
+            "--packages-dir", str(self.packages),
+            "--installed-versions", str(installed_path),
+            "--package", "vibranium", "--package", "vibranium-core",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed.pop("vibranium-canvas")
+        with self.assertRaisesRegex(ValueError, "vibranium-canvas installed version"):
+            rm.verify_transaction(manifest, self.packages, transaction, installed)
+        (self.packages / entries["vibranium-core"]["filename"]).write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "sha256 mismatch"):
+            rm.verify_transaction(manifest, self.packages, transaction, {
+                name: entry["package_version"]
+                for name, entry in entries.items() if name not in transaction
+            })
+        with self.assertRaisesRegex(ValueError, "unknown transaction packages"):
+            rm.verify_transaction(manifest, self.packages, ["vibranium", "unknown"], installed)
+
+    def test_skipped_versions_can_install_reused_package(self):
+        self.make_all(version="0.9.0")
+        previous_path = self.base / "previous.json"
+        fps = self.write_fingerprints(self.fingerprints(), "fp-skip.json")
+        result = self.write_manifest(
+            self.packages, previous_path,
+            extra=("--fingerprints", str(fps)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        second = self.base / "packages-2"
+        second.mkdir()
+        self.make_package("vibranium-core", version="0.9.1", directory=second)
+        self.make_package("vibranium", version="0.9.1", directory=second)
+        merged_path = self.base / "merged.json"
+        result = self.write_manifest(
+            second, merged_path, version="0.9.1",
+            base_url="https://example.invalid/releases/download/v0.9.1",
+            extra=("--fingerprints", str(fps),
+                   "--previous-manifest", str(previous_path)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(merged_path.read_text(encoding="utf-8"))
+        entries = {entry["name"]: entry for entry in manifest["packages"]}
+        # A skipped user has old paint; include its reused asset in the transaction.
+        paint = entries["vibranium-paint"]
+        (second / paint["filename"]).write_bytes(
+            (self.packages / paint["filename"]).read_bytes())
+        installed = {
+            name: entry["package_version"]
+            for name, entry in entries.items()
+            if name not in ("vibranium", "vibranium-core", "vibranium-paint")
+        }
+        installed["vibranium-paint"] = "0.8.0-1"
+        rm.verify_transaction(
+            manifest, second,
+            ["vibranium", "vibranium-core", "vibranium-paint"], installed)
+
 
     def test_release_manifest_cli_check_requires_complete_package_files(self):
         self.make_all()
