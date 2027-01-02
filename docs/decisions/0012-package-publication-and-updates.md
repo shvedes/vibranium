@@ -53,6 +53,17 @@ code to `sudo bash`.
    proof; until then `BLOCK` is explicit gate debt (informational through
    Step 5 per #35 §5, blocking or waived before Step 8).
 
+## Amendment — GitHub Releases without signing (2027-01-02)
+
+The project owner decided not to introduce package or manifest signing for the
+initial GitHub Releases channel. The trust boundary is GitHub's HTTPS release
+delivery, the protected publish workflow (write permissions limited to the
+publish job after required gates) and SHA-256 verification of the release
+manifest's package set. The signing/keyring/`SigLevel`/revocation clause in
+Decision 1 is explicitly waived for this channel; revisit a signed manifest
+only if packages are distributed through mirrors or third-party channels. The
+theme license/notice index gate (decision 0008) remains in force.
+
 ## Finalized channel and developer-overlay contract (M16)
 
 `src/commands/vb-lib-channel` is the single policy owner:

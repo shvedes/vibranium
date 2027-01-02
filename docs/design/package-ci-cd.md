@@ -209,6 +209,12 @@ Tag-pinned package URLs prevent a new release from invalidating an update
 that already fetched the previous manifest. The rolling `upstream` release
 keeps previous package generations until their manifests are safely stale.
 
+There is no package or manifest signing in the initial channel (decision
+0012 amendment). Integrity and trust come from HTTPS GitHub Releases, the
+protected publish workflow and SHA-256 verification of the manifest's package
+set. Revisit a signed manifest only if distribution expands to mirrors or
+third-party redistribution.
+
 ## User installation and update path
 
 `install.sh`:
@@ -291,21 +297,22 @@ The selftests are also part of the pinned-container policy-checks step in
    versions and previous-manifest reuse, version propagation through
    `build.py`/`stage.py`, stable app QML cache keys, and generated meta
    package dependencies.
-2. Resolve the public-release gates before switching package sources:
-   package signing/keyring/`SigLevel`/revocation (decision 0012) and the
-   complete 50-theme license/notice index (decision 0008). Until then the
-   workflow may publish drafts or repository artifacts only; SHA-256 hashes
-   are integrity metadata, not a substitute for signing.
+2. Resolve the remaining public-release gate: the complete 50-theme
+   license/notice index (decision 0008). Until then the workflow may publish
+   drafts or repository artifacts only. The decision 0012 amendment explicitly
+   waives package/manifest signing for the initial GitHub Releases channel;
+   the trust boundary is GitHub's HTTPS release delivery, the protected
+   publish workflow and SHA-256 manifest verification.
 3. Add the tag trigger and gated `publish` job to the Tests workflow,
    requiring all package scenarios to report actual OK, a dedicated
    non-cancelling publish concurrency group, monotonic manifest replacement
    (never overwrite a newer manifest with an older run), and client retry on
    transient manifest 404 during asset replacement.
 4. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
-   signed manifest/asset flow, downloading only changed packages plus meta
-   and verifying the transaction against the manifest plus the already
-   installed versions of unchanged packages; retire the source cache from
-   the normal user path.
+   manifest/asset flow, downloading only changed packages plus meta and
+   verifying the transaction against the manifest plus the already installed
+   versions of unchanged packages; retire the source cache from the normal
+   user path.
 5. Add upstream retention that keeps the union of assets referenced by the
    last three manifests, and verify unchanged app/theme asset reuse across
    releases.
@@ -313,6 +320,5 @@ The selftests are also part of the pinned-container policy-checks step in
 ## Open decisions
 
 - Exact repository/org URL used in `install.sh` and installed update URLs.
-- Package and manifest signing format and key distribution.
 - Whether `upstream` keeps a fixed prerelease tag `upstream` or uses
   per-commit prerelease tags behind a small stable manifest pointer.
