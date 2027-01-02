@@ -282,8 +282,9 @@ The draft implementation lives alongside this record for review:
   versions, writes `release-manifest.json` with per-package versions,
   fingerprints, URLs and SHA-256 hashes, validates the complete
   `stage.PACKAGES` set, reuses fingerprint-matched entries from a previous
-  manifest, verifies packages/tampering and performs `vercmp`-based bundle
-  update checks.
+  manifest, verifies packages/tampering, verifies partial update
+  transactions against exact installed versions, and performs `vercmp`-based
+  bundle update checks.
 - `tools/package/selftests/test_release_manifest.py`: covers tag/VERSION
   agreement, conventional/upstream/theme version ordering, complete-set
   validation, previous-manifest reuse, manifest URLs, tamper/missing
