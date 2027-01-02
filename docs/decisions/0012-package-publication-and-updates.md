@@ -66,6 +66,15 @@ Theme licensing/provenance is excluded from the initial package-publication
 plan (decision 0008 amendment); the documented theme notice gap is not a gate
 for this channel.
 
+The project owner selected GitHub Releases in
+[`shvedes/vibranium`](https://github.com/shvedes/vibranium) as the package
+hosting; there is no separate hosting service. This satisfies the hosting
+prerequisite in Decision 1 for the `release`/`upstream` GitHub Releases
+channels. Publication still goes only through the gated release workflow
+specified in `docs/design/package-ci-cd.md` (not through local builds), and
+the `release`/`upstream` manifest and client switch remain implementation
+steps before it is enabled.
+
 ## Finalized channel and developer-overlay contract (M16)
 
 `src/commands/vb-lib-channel` is the single policy owner:

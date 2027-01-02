@@ -100,7 +100,7 @@ fields are:
       "fingerprint": "build fingerprint including shared sources and toolchain",
       "arch": "x86_64",
       "filename": "vibranium-core-0.9.0-1-x86_64.pkg.tar.zst",
-      "url": "https://github.com/<org>/vibranium/releases/download/v0.9.0/vibranium-core-0.9.0-1-x86_64.pkg.tar.zst",
+      "url": "https://github.com/shvedes/vibranium/releases/download/v0.9.0/vibranium-core-0.9.0-1-x86_64.pkg.tar.zst",
       "sha256": "..."
     }
   ]
@@ -207,11 +207,11 @@ To avoid accumulating archives from every development commit:
 Release URLs:
 
 - Stable manifest:
-  `https://github.com/<org>/vibranium/releases/latest/download/release-manifest.json`
+  `https://github.com/shvedes/vibranium/releases/latest/download/release-manifest.json`
 - Stable package URLs: tag-pinned URLs stored in the manifest, e.g.
-  `https://github.com/<org>/vibranium/releases/download/v0.9.0/<filename>`
+  `https://github.com/shvedes/vibranium/releases/download/v0.9.0/<filename>`
 - Upstream manifest:
-  `https://github.com/<org>/vibranium/releases/download/upstream/release-manifest.json`
+  `https://github.com/shvedes/vibranium/releases/download/upstream/release-manifest.json`
 
 Tag-pinned package URLs prevent a new release from invalidating an update
 that already fetched the previous manifest. The rolling `upstream` release
@@ -328,6 +328,5 @@ The selftests are also part of the pinned-container policy-checks step in
 
 ## Open decisions
 
-- Exact repository/org URL used in `install.sh` and installed update URLs.
 - Whether `upstream` keeps a fixed prerelease tag `upstream` or uses
   per-commit prerelease tags behind a small stable manifest pointer.
