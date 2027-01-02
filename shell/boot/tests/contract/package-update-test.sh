@@ -88,7 +88,11 @@ case "$1" in
     ;;
   -Qi)
     if [[ -n "${FAKE_FOREIGN_CONFLICT:-}" ]]; then
-      printf 'Name            : foreign-tool\nConflicts With  : %s\n' "$FAKE_FOREIGN_CONFLICT"
+      if [[ -n "${COLUMNS:-}" ]]; then
+        printf 'Name            : foreign-tool\nConflicts With  : filler-one filler-two\n                  filler-three %s\n' "$FAKE_FOREIGN_CONFLICT"
+      else
+        printf 'Name            : foreign-tool\nConflicts With  : %s\n' "$FAKE_FOREIGN_CONFLICT"
+      fi
     fi
     ;;
   -Qq)
@@ -259,7 +263,7 @@ t_not_contains "a failed query never installs" "pacman -U --noconfirm" "$(<"$T/l
 t_section "a foreign package conflict declaration refuses the update"
 : > "$T/log"
 set +e
-base_env VIBRANIUM_STATE="$T/state" FAKE_FOREIGN_CONFLICT=vibranium-core \
+base_env VIBRANIUM_STATE="$T/state" FAKE_FOREIGN_CONFLICT=vibranium-core COLUMNS=80 \
   "$UPDATE_PACKAGES" > "$T/foreign-conflict.out" 2>&1
 rc=$?
 set -e

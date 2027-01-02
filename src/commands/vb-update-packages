@@ -204,7 +204,7 @@ if command -v pacman >/dev/null 2>&1; then
   # remove. Refuse an installed non-Vibranium package that declares a
   # conflict with anything in this transaction before pacman can remove it.
   ours=" ${!package_paths[*]} "
-  if ! conflict_report="$(LC_ALL=C pacman -Qi 2>/dev/null | awk -v ours="$ours" '
+  if ! conflict_report="$(env -u COLUMNS LC_ALL=C pacman -Qi 2>/dev/null | awk -v ours="$ours" '
       /^Name[[:space:]]*:/ { name = $3; next }
       /^Conflicts With[[:space:]]*:/ {
         line = $0
