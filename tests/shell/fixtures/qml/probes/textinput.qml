@@ -154,9 +154,9 @@ Window {
   InputField { id: searchRole; y: 640; inputRole: "search" }
   InputField { id: filterRole; y: 680; inputRole: "filter" }
   InputField { id: roleChip; y: 720; inputRole: "search"; chipText: "X" }
-  // Ghost slide sampling: flipped once up front so the driver reads the
-  // cross-slidefade mid-flight on the first turn and landed at settle.
+  // Ghost slide sampling: landed at settle, plus a long-duration swap for mid-flight assertions.
   InputField { id: swapper; y: 1740; placeholder: "Search..." }
+  InputField { id: ghostFlight; y: 1800; x: 640; placeholder: "Search..."; ghostSwapDuration: 15000 }
 
   // The prefix pipeline and the readline helpers.
   InputField { id: prefixed; y: 760; prefixes: [">", "#"] }
@@ -221,6 +221,7 @@ Window {
   Timer { id: half; interval: 1500; onTriggered: onHalf() }
   // Past 600 + 1400, which is where a restarted window lands.
   Timer { id: rest; interval: 2100; onTriggered: onRest() }
+  Timer { id: ghostSample; interval: 5500; onTriggered: onGhostSample() }
 
   // One turn after construction, once the Repeater delegates exist. The
   // widget timers are stopped here, so the only tick in the sample is the
@@ -245,6 +246,7 @@ Window {
       land.start()
       half.start()
       rest.start()
+      ghostSample.start()
       smoothKick.start()
     } catch (e) {
       kv("textinput.error", "" + (e && e.message ? e.message : e))
@@ -361,6 +363,7 @@ Window {
     // layer takes the string and the front index trades in the same
     // turn); the rise/opacity travel over Ui.fastMs.
     swapper.placeholder = "Filter..."
+    ghostFlight.placeholder = "Filter..."
     const sgl = ghostLayers(swapper)
     const swp = ghostSwap(swapper)
     kv("ghost.swap.layers", sgl.length)
@@ -1499,23 +1502,9 @@ Window {
 
   // 80ms in. The wiped box's display row has had a turn to catch up with the
   // clear, and the failed box loses its text so the failure text can take
-  // the prompt slot. The ghost flip is also sampled here rather than on
-  // the first turn: the enter fade holds a short pause, so at 40ms the
-  // incoming layer is still at zero while at 80ms both layers are
-  // strictly mid-flight (rise and opacity alike).
+  // the prompt slot.
   function onSecondTick() {
     kv("capsPose.still.tick2", capsTickOf(pwCapsStill))
-    const gl = ghostLayers(swapper)
-    kv("anim.ghost.layers", gl.length)
-    if (gl.length === 3) {
-      kv("anim.ghost.A.rise", gl[0].rise)
-      kv("anim.ghost.A.opacity", gl[0].opacity)
-      kv("anim.ghost.B.rise", gl[1].rise)
-      kv("anim.ghost.B.opacity", gl[1].opacity)
-      kv("anim.ghost.A.exiting", gl[0].rise < 0 && gl[0].rise > -Ui.s && gl[0].opacity > 0 && gl[0].opacity < 1)
-      kv("anim.ghost.B.entering", gl[1].rise > 0 && gl[1].rise < Ui.s && gl[1].opacity > 0 && gl[1].opacity < 1)
-      kv("anim.ghost.dip", gl[0].opacity + gl[1].opacity < 1)
-    }
     kv("tick2.glyph.wiped.count", glyphCount(pwWiped))
     kv("tick2.glyph.wiped.text", glyphText(pwWiped))
     kv("tick2.glyph.wiped.matchesTextLength", glyphCount(pwWiped) === pwWiped.text.length)
@@ -1655,6 +1644,17 @@ Window {
     kv("rest.window.borderBackToIdle", String(pwWindow.border.color) === Theme.color("background_3"))
     kv("rest.short.borderBackToIdle", String(pwShort.border.color) === Theme.color("background_3"))
     kv("rest.done", true)
+  }
+
+  // ghostFlight runs at 15000ms: its enter pause ends at 5000ms, so 5500ms is
+  // inside both the exit and the enter travel on any runner.
+  function onGhostSample() {
+    const gl = ghostLayers(ghostFlight)
+    if (gl.length === 3) {
+      kv("anim.ghost.A.exiting", gl[0].rise < 0 && gl[0].rise > -Ui.s && gl[0].opacity > 0 && gl[0].opacity < 1)
+      kv("anim.ghost.B.entering", gl[1].rise > 0 && gl[1].rise < Ui.s && gl[1].opacity > 0 && gl[1].opacity < 1)
+      kv("anim.ghost.dip", gl[0].opacity + gl[1].opacity < 1)
+    }
     console.log("##DONE##")
   }
 

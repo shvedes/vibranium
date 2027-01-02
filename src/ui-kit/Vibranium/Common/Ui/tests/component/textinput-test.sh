@@ -21,8 +21,8 @@ fi
 # is mid-flight on the first turn and 1 on a later one
 # * the ghost placeholder cross-slidefades (one layer rises out as the
 # other rises in, the enter holding a short pause so total light dips
-# mid-swap), so the pair is mid-flight on the second turn and landed
-# by 600ms
+# mid-swap); a dedicated long-duration swap is sampled mid-flight, while
+# the default swap is landed by 600ms
 # * the failure border cross-fades over Ui.fastMs, so a color read too early
 # is a blend of the two ends rather than either of them
 # * PasswordBox.failure is `failureTimer.running` and the window is 1400ms,
