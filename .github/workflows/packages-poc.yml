@@ -33,11 +33,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Run release manifest selftests
-        run: python3 -m unittest discover -s tools/package/selftests -v
-
       - name: Build pinned dependency image
         run: docker build --file ci/Dockerfile --tag vibranium-poc-deps:ci .
+
+      - name: Run release manifest selftests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE:/repo:ro" --workdir /repo \
+            vibranium-poc-deps:ci \
+            bash --noprofile --norc -c \
+              'python3 -m unittest discover -s tools/package/selftests -v'
 
       - name: Materialize pinned themes
         run: |
@@ -85,6 +90,8 @@ jobs:
           printf 'runner:x:%s:\n' "$(id -g)" >> "$RUNNER_TEMP/vb-poc/group"
 
       - name: Build packages in pinned image
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -e HOME=/scratch/home \
@@ -100,12 +107,14 @@ jobs:
             python3 tools/package/build.py \
               --root /repo --out /scratch/packages \
               --artifacts-cache /scratch/cache --prepare-artifacts \
-              --version "${{ steps.version.outputs.version }}"
+              --version "$PACKAGE_VERSION"
 
       - name: Write and verify manifest
         shell: bash
         env:
           CHANNEL_INPUT: ${{ inputs.channel }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.version.outputs.source_commit }}
           ASSET_BASE_URL: https://github.com/${{ github.repository }}/releases/download/poc-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
@@ -114,9 +123,9 @@ jobs:
             --packages-dir "$RUNNER_TEMP/vb-poc/packages" \
             --out "$manifest" \
             --channel "$CHANNEL_INPUT" \
-            --version "${{ steps.version.outputs.version }}" \
+            --version "$PACKAGE_VERSION" \
             --pkgrel 1 \
-            --source-commit "${{ steps.version.outputs.source_commit }}" \
+            --source-commit "$SOURCE_COMMIT" \
             --themes-commit "$(python3 tools/package/themes_pin.py --print)" \
             --compatibility packaging/compatibility.toml \
             --asset-base-url "$ASSET_BASE_URL"

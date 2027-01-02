@@ -59,6 +59,9 @@ rather than building a second package set in another workflow:
   set and manifest.
 - Require the package scenarios to report actual `OK`; a green job with
   provider `BLOCK` gate debt is not permission to publish.
+- Resolve the reuse manifest before testing: download reused assets so the
+  package scenarios run on the exact published set, and verify that the
+  built meta package's embedded dependencies match the manifest versions.
 - Use a dedicated non-cancelling publish concurrency group. A re-run of an
   older workflow must never replace a newer manifest; clients treat a
   transient manifest 404 during asset replacement as retry-later.
@@ -117,8 +120,10 @@ Version rules:
   `X.Y.Z.r<commits>.g<commit>` as `pkgver`; the bundle `package_version` is
   `0.9.0.r12.gabc1234-1`. `release-manifest.json` is not published if a
   release tag disagrees with `packaging/VERSION`.
-- `vibranium` meta keeps exact dependencies on the complete tested package
-  set, but individual packages have their own versions.
+- `vibranium-core` and the `vibranium` meta package always carry the current
+  bundle version and are never reused from a previous manifest (core carries
+  the rollback-trial build identity). The meta keeps exact dependencies on
+  the complete tested package set; other packages have their own versions.
 - Apps derive versions from their existing build fingerprint (`make
   fingerprint` / `_cmake_fingerprint` in the runner artifacts), including
   shared-source and toolchain inputs plus packaging inputs (`PKGBUILD`,
@@ -126,8 +131,10 @@ Version rules:
   channel's previous manifest: an unchanged fingerprint copies the previous
   entry's version, filename, URL and hash and does not upload a new asset; a
   changed or unseen fingerprint gets the current bundle version. An app then
-  reports the bundle version in which it last changed. Local builds may keep
-  one version for everything.
+  reports the bundle version in which it last changed. Previous-manifest
+  entries for packages that no longer exist are ignored, and expected
+  packages absent from the previous manifest are treated as new. Local
+  builds may keep one version for everything.
 - `vibranium-themes` is versioned from the pinned theme commit and its commit
   date: `1.YYYYMMDD.g<short-sha>` so versions sort with time and work with the
   shallow pinned fetch. The pin is stored in `packaging/themes.commit`; the
@@ -140,7 +147,11 @@ Version rules:
   update-selection inputs.
 - A manifest is still needed to learn the remote bundle version, package
   versions, filenames, URLs and SHA-256 hashes; it stays small enough for a
-  bounded update check.
+  bounded update check. Package URLs must be `https`.
+- Manifest verification checks the hash of every entry whose file is
+  present, including reused entries. Missing reused files are allowed only
+  through an explicit CI-only option; normal client verification requires
+  the complete package set.
 
 Two existing implementation details must change for this model:
 
@@ -171,9 +182,10 @@ To avoid accumulating archives from every development commit:
 - **`upstream`:** one rolling prerelease tagged `upstream`. Package filenames
   include the unique version/commit. Reuse previous entries whose
   fingerprint did not change; upload new packages first, replace
-  `release-manifest.json` last, then prune old generations after retaining
-  enough previous builds for clients that fetched an older manifest (start
-  with three generations).
+  `release-manifest.json` last. Keep the last three manifests and retain the
+  union of filenames they reference; delete only package assets not
+  referenced by any retained manifest (an old generation can still contain a
+  reused app or themes asset).
 - **`release`:** immutable tag release with one tested package set and
   manifest. Stable releases are published only for actual version tags, not
   for every commit. Unchanged app/theme entries reuse their existing asset
@@ -210,12 +222,13 @@ keeps previous package generations until their manifests are safely stale.
 
 `vb-update-fetch` (hourly via `vibranium-update.timer`):
 
-1. Read the installed `vibranium-core` package version with
-   `pacman -Q vibranium-core`.
+1. Read the installed `vibranium` meta package version with `pacman -Q`
+   (bundle version; `vb-version` should use the same source).
 2. Fetch only the channel `release-manifest.json` with a bounded timeout.
-3. Compare `package_version` strings; write
-   `$VIBRANIUM_STATE/update.available` when they differ and clear it when
-   they match.
+3. Use `vercmp` within the channel (or explicit inequality when switching
+   channels) to decide whether an update exists; write
+   `$VIBRANIUM_STATE/update.available` or clear it. `vercmp` is required at
+   runtime; the pure-Python comparison in the PoC is test-only.
 
 No Git fetch or source cache is needed for normal package users. The shell's
 `Update.qml` continues to watch `update.available`, publish the bar topic,
@@ -251,12 +264,12 @@ The draft implementation lives alongside this record for review:
   agreement, conventional/upstream/theme version ordering, complete-set
   validation, previous-manifest reuse, manifest URLs, tamper/missing
   detection and channel-aware `vercmp` updates.
-- `.github/workflows/packages-poc.yml`: manual-only workflow that runs the
-  selftests, builds the package set in the pinned CI image, generates and
-  verifies the manifest, uploads a 7-day artifact and can optionally create
-  a draft Release. It passes `github.ref_name`/inputs through env, checks
-  release tags against `packaging/VERSION`, and is intentionally not wired
-  into the required Tests gate until reviewed.
+- `.github/workflows/packages-poc.yml`: manual-only workflow that builds the
+  pinned CI image, runs the selftests inside it, builds the package set,
+  generates and verifies the manifest, uploads a 7-day artifact and can
+  optionally create a draft Release. It passes `github.ref_name`, inputs and
+  version through env, checks release tags against `packaging/VERSION`, and
+  is intentionally not wired into the required Tests gate until reviewed.
 
 Run the PoC tests with:
 
@@ -286,8 +299,9 @@ The selftests are also part of the pinned-container policy-checks step in
 4. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
    signed manifest/asset flow, downloading only changed packages plus meta;
    retire the source cache from the normal user path.
-5. Add upstream generation retention/pruning and verify unchanged
-   app/theme asset reuse across releases.
+5. Add upstream retention that keeps the union of assets referenced by the
+   last three manifests, and verify unchanged app/theme asset reuse across
+   releases.
 
 ## Open decisions
 

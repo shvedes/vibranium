@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,7 @@ class ReleaseManifestCase(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "1.20270102.g0123456")
 
+    @unittest.skipUnless(shutil.which("vercmp"), "vercmp is available on Arch/package systems")
     def test_version_comparison_matches_pacman_for_supported_versions(self):
         self.assertEqual(rm._fallback_vercmp("0.9.0", "0.9.0"), 0)
         self.assertEqual(rm._fallback_vercmp("0.9.0.r12.gabc1234-1", "0.9.0.r11.gabc1234-1"), 1)
@@ -135,6 +137,15 @@ class ReleaseManifestCase(unittest.TestCase):
         result = self.run_cli("verify", "--manifest", str(manifest_path),
                               "--packages-dir", str(self.packages))
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manifest_requires_https_urls(self):
+        self.make_all()
+        result = self.write_manifest(
+            self.packages, self.base / rm.MANIFEST_NAME,
+            base_url="http://example.invalid/releases/download/v0.9.0",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("https", result.stderr)
 
     def test_invalid_incomplete_or_duplicate_package_sets_fail(self):
         self.make_package("vibranium-core")
@@ -175,8 +186,8 @@ class ReleaseManifestCase(unittest.TestCase):
         second.mkdir()
         self.make_package("vibranium-core", version="0.9.1", directory=second)
         self.make_package("vibranium", version="0.9.1", directory=second)
-        fps2 = self.write_fingerprints(
-            self.fingerprints(**{"vibranium-core": "fp-new-core"}), "fp2.json")
+        # Keep the core fingerprint the same to prove core is never reused.
+        fps2 = self.write_fingerprints(self.fingerprints(), "fp2.json")
         merged_path = self.base / "merged-release-manifest.json"
         result = self.write_manifest(
             second, merged_path, version="0.9.1",
@@ -185,21 +196,72 @@ class ReleaseManifestCase(unittest.TestCase):
                    "--previous-manifest", str(previous_path)),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        previous = json.loads(previous_path.read_text(encoding="utf-8"))
         merged = json.loads(merged_path.read_text(encoding="utf-8"))
         by_name = {entry["name"]: entry for entry in merged["packages"]}
+        old_by_name = {entry["name"]: entry for entry in previous["packages"]}
         self.assertEqual(set(by_name), set(ALL_PACKAGES))
-        self.assertEqual(by_name["vibranium-core"]["version"], "0.9.1")
-        self.assertEqual(by_name["vibranium"]["version"], "0.9.1")
+        for name in ("vibranium-core", "vibranium"):
+            self.assertEqual(by_name[name]["version"], "0.9.1")
+            self.assertFalse(by_name[name].get("reused", False))
         for name in ("vibranium-canvas", "vibranium-themes", "vibranium-file-manager"):
-            previous = json.loads(previous_path.read_text(encoding="utf-8"))
-            old = next(e for e in previous["packages"] if e["name"] == name)
+            old = old_by_name[name]
             self.assertEqual(by_name[name]["filename"], old["filename"])
             self.assertEqual(by_name[name]["sha256"], old["sha256"])
             self.assertEqual(by_name[name]["url"], old["url"])
             self.assertTrue(by_name[name]["reused"])
+        self.assertEqual(
+            rm.referenced_filenames([previous, merged]),
+            {entry["filename"] for entry in previous["packages"]}
+            | {entry["filename"] for entry in merged["packages"]},
+        )
+        # Missing reused files require the explicit CI option.
         result = self.run_cli("verify", "--manifest", str(merged_path),
                               "--packages-dir", str(second))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing package file", result.stderr)
+        result = self.run_cli("verify", "--manifest", str(merged_path),
+                              "--packages-dir", str(second), "--allow-missing-reused")
         self.assertEqual(result.returncode, 0, result.stderr)
+        # A present reused file is still hashed and must match.
+        canvas = by_name["vibranium-canvas"]
+        (second / canvas["filename"]).write_bytes(b"tampered")
+        result = self.run_cli("verify", "--manifest", str(merged_path),
+                              "--packages-dir", str(second), "--allow-missing-reused")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sha256 mismatch", result.stderr)
+
+    def test_previous_manifest_tolerates_retired_and_missing_packages(self):
+        self.make_all(version="0.9.0")
+        previous_path = self.base / "previous.json"
+        fps = self.write_fingerprints(self.fingerprints(), "fp-retired.json")
+        result = self.write_manifest(
+            self.packages, previous_path,
+            extra=("--fingerprints", str(fps)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        previous = json.loads(previous_path.read_text(encoding="utf-8"))
+        previous["packages"].append({"name": "vibranium-daemon"})
+        previous["packages"] = [
+            entry for entry in previous["packages"] if entry["name"] != "vibranium-canvas"
+        ]
+        previous_path.write_text(json.dumps(previous), encoding="utf-8")
+        second = self.base / "packages-2"
+        second.mkdir()
+        self.make_all(version="0.9.1", directory=second)
+        merged_path = self.base / "merged.json"
+        result = self.write_manifest(
+            second, merged_path, version="0.9.1",
+            extra=("--fingerprints", str(fps),
+                   "--previous-manifest", str(previous_path)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(merged_path.read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in merged["packages"]}
+        self.assertEqual(set(by_name), set(ALL_PACKAGES))
+        self.assertEqual(by_name["vibranium-canvas"]["version"], "0.9.1")
+        self.assertFalse(by_name["vibranium-canvas"].get("reused", False))
+        self.assertTrue(by_name["vibranium-paint"].get("reused", False))
 
     def test_update_check_uses_vercmp_and_handles_channel_switch(self):
         self.make_all(version="0.9.0.r12.gabc1234")

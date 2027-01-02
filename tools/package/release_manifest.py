@@ -29,6 +29,7 @@ RELEASE_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 DATE_RE = re.compile(r"^[0-9]{8}$")
 PACKAGE_SUFFIX = ".pkg.tar.zst"
+BUNDLE_PACKAGES = frozenset(("vibranium", "vibranium-core"))
 
 
 def _expected_packages() -> set[str]:
@@ -225,23 +226,30 @@ def _fallback_vercmp(left: str, right: str) -> int:
 
 
 def version_compare(left: str, right: str) -> int:
-    """Return -1/0/1 using pacman's vercmp, with a pure-Python fallback."""
+    """Return -1/0/1 using pacman's vercmp.
+
+    The pure-Python comparison is test-only; Arch package mode always has
+    pacman's vercmp and avoids drifting from its semantics.
+    """
     binary = shutil.which("vercmp")
-    if binary:
-        proc = subprocess.run(
-            [binary, left, right], capture_output=True, text=True, check=False
-        )
-        if proc.returncode == 0:
-            try:
-                return int(proc.stdout.strip().splitlines()[0])
-            except (IndexError, ValueError):
-                pass
-    return _fallback_vercmp(left, right)
+    if not binary:
+        raise ValueError("vercmp is required (install pacman)")
+    proc = subprocess.run(
+        [binary, left, right], capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"vercmp failed for {left!r} vs {right!r}: {proc.stderr.strip()}")
+    try:
+        return int(proc.stdout.strip().splitlines()[0])
+    except (IndexError, ValueError) as exc:
+        raise ValueError(f"unexpected vercmp output: {proc.stdout!r}") from exc
 
 
 def _basename_url_matches(url: str, filename: str) -> bool:
-    path = urlparse(url).path
-    return path.rstrip("/").endswith("/" + filename)
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        return False
+    return parsed.path.rstrip("/").endswith("/" + filename)
 
 
 def _entry_fields(entry: object) -> dict[str, str]:
@@ -305,17 +313,21 @@ def build_manifest(
     bundle_version = package_version(version, pkgrel)
     if not asset_base_url:
         raise ValueError("asset_base_url is required")
+    parsed_base = urlparse(asset_base_url)
+    if parsed_base.scheme != "https" or not parsed_base.netloc:
+        raise ValueError("asset_base_url must be an https URL")
     expected = _expected_packages()
     previous_entries: dict[str, dict] = {}
     if previous is not None:
         if previous.get("schema") != 1 or previous.get("channel") != channel:
             raise ValueError("previous manifest must have the same schema and channel")
-        previous_entries = {
-            entry["name"]: entry
-            for entry in (_validate_entry(item, expected) for item in previous.get("packages", []))
-        }
-        if set(previous_entries) != expected:
-            raise ValueError("previous manifest does not contain the complete package set")
+        for item in previous.get("packages", []):
+            if not isinstance(item, dict) or item.get("name") not in expected:
+                # Retired packages from an older manifest are ignored; expected
+                # packages absent here are treated as new below.
+                continue
+            entry = _validate_entry(item, expected)
+            previous_entries[entry["name"]] = entry
     current: dict[str, dict] = {}
     for path in sorted(packages_dir.glob(f"*{PACKAGE_SUFFIX}")):
         if not path.is_file() or path.is_symlink():
@@ -339,15 +351,16 @@ def build_manifest(
         previous_entry = previous_entries.get(name)
         fingerprint = (fingerprints or {}).get(
             name, current[name]["fingerprint"] if name in current else None)
-        if (name != "vibranium" and previous_entry is not None and fingerprint is not None
+        if (name not in BUNDLE_PACKAGES and previous_entry is not None
+                and fingerprint is not None
                 and previous_entry.get("fingerprint") == fingerprint):
             entries.append({**previous_entry, "reused": True})
             continue
         if name not in current:
             raise ValueError(f"missing current package file for {name}")
         entries.append(current[name])
-        if name == "vibranium" and current[name]["package_version"] != bundle_version:
-            raise ValueError("meta package version must match the manifest bundle version")
+        if name in BUNDLE_PACKAGES and current[name]["package_version"] != bundle_version:
+            raise ValueError(f"{name} package version must match the manifest bundle version")
     names = {entry["name"] for entry in entries}
     if names != expected:
         missing = ", ".join(sorted(expected - names))
@@ -368,7 +381,8 @@ def build_manifest(
     return manifest
 
 
-def verify_manifest(manifest: dict, packages_dir: Path) -> None:
+def verify_manifest(manifest: dict, packages_dir: Path,
+                    *, allow_missing_reused: bool = False) -> None:
     if manifest.get("schema") != 1:
         raise ValueError("unsupported manifest schema")
     channel = manifest.get("channel")
@@ -396,10 +410,10 @@ def verify_manifest(manifest: dict, packages_dir: Path) -> None:
         seen.add(name)
         if name == "vibranium":
             meta_entry = entry
-        if entry.get("reused"):
-            continue
         path = packages_dir / entry["filename"]
         if not path.is_file() or path.is_symlink():
+            if entry.get("reused") and allow_missing_reused:
+                continue
             raise ValueError(f"missing package file: {entry['filename']}")
         actual = sha256_file(path)
         if actual != entry["sha256"]:
@@ -410,6 +424,16 @@ def verify_manifest(manifest: dict, packages_dir: Path) -> None:
         raise ValueError(f"incomplete package set; missing: {missing}")
     if meta_entry is None or meta_entry["package_version"] != bundle_version:
         raise ValueError("meta package version must match the manifest bundle version")
+
+
+def referenced_filenames(manifests: list[dict]) -> set[str]:
+    """All package filenames referenced by a set of retained manifests."""
+    result: set[str] = set()
+    for manifest in manifests:
+        for entry in manifest.get("packages", []):
+            if isinstance(entry, dict) and isinstance(entry.get("filename"), str):
+                result.add(entry["filename"])
+    return result
 
 
 def update_available(manifest: dict, installed_version: str,
@@ -475,7 +499,11 @@ def cmd_write(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    verify_manifest(read_manifest(Path(args.manifest)), Path(args.packages_dir))
+    verify_manifest(
+        read_manifest(Path(args.manifest)),
+        Path(args.packages_dir),
+        allow_missing_reused=args.allow_missing_reused,
+    )
     print("manifest verified")
     return 0
 
@@ -518,6 +546,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="verify a manifest and local packages")
     verify.add_argument("--manifest", required=True)
     verify.add_argument("--packages-dir", required=True)
+    verify.add_argument("--allow-missing-reused", action="store_true",
+                        help="allow fingerprint-reused entries absent from the local build")
     verify.set_defaults(func=cmd_verify)
 
     check = sub.add_parser("check", help="print the manifest version when an update exists")
