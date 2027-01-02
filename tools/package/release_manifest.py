@@ -378,6 +378,11 @@ def build_manifest(
             continue
         if name not in current:
             raise ValueError(f"missing current package file for {name}")
+        if (name not in BUNDLE_PACKAGES and previous_entry is not None
+                and current[name]["version"] == previous_entry["version"]
+                and current[name]["pkgrel"] == previous_entry["pkgrel"]):
+            raise ValueError(
+                f"package {name} changed fingerprint without a new version or pkgrel")
         entries.append(current[name])
         if name in BUNDLE_PACKAGES and current[name]["package_version"] != bundle_version:
             raise ValueError(f"{name} package version must match the manifest bundle version")

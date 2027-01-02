@@ -209,6 +209,33 @@ class PackageFingerprintCase(unittest.TestCase):
         path.write_bytes(content)
         return path
 
+    def test_changed_fingerprint_same_version_bumps_pkgrel(self):
+        previous_dir = self.base / "previous-pkgrel"
+        previous_dir.mkdir()
+        for name in ALL_PACKAGES:
+            version = ("1.20270102.gabcdef0" if name == "vibranium-themes"
+                       else "0.9.0")
+            self.make_fake_package(previous_dir, name, version)
+        fps = self.fingerprints()
+        previous = rm.build_manifest(
+            previous_dir, channel="release", version="0.9.0",
+            asset_base_url="https://example.invalid/releases/download/v0.9.0",
+            fingerprints=fps,
+        )
+        changed = dict(fps)
+        changed["vibranium-themes"] += "-changed"
+        resolved = pkg_build.resolve_package_versions(
+            "0.9.1", root=self.root, fingerprints_map=changed,
+            previous=previous, themes_version="1.20270102.gabcdef0",
+        )
+        themes = resolved["vibranium-themes"]
+        self.assertFalse(themes["reused"])
+        self.assertEqual(themes["version"], "1.20270102.gabcdef0")
+        self.assertEqual(themes["pkgrel"], "2")
+        self.assertIn("vibranium-themes=1.20270102.gabcdef0-2",
+                      resolved["vibranium"]["depends"])
+        self.assertEqual(resolved["vibranium-themes"]["fingerprint"], changed["vibranium-themes"])
+
     def test_themes_marker_drives_date_sorted_version(self):
         themes = self.base / "themes-marker"
         themes.mkdir()
@@ -264,6 +291,7 @@ class PackageFingerprintCase(unittest.TestCase):
         changed = dict(fps)
         changed["vibranium-paint"] += "-changed"
         changed["vibranium-canvas"] += "-changed"
+        changed["vibranium-themes"] += "-changed"
         fp_path = self.base / "fingerprints.json"
         rm.write_json(fp_path, changed)
         override_path = self.base / "versions.json"
@@ -290,9 +318,10 @@ ver="$(cat "$startdir/VERSION")"
 deps=""
 if [[ -f "$startdir/DEPENDS" ]]; then deps="$(cat "$startdir/DEPENDS")"; fi
 name="$(sed -n 's/^pkgname=//p' "$startdir/PKGBUILD" | head -n1)"
+rel="$(sed -n 's/^pkgrel=//p' "$startdir/PKGBUILD" | tail -n1)"
 arch="x86_64"
 [[ "$name" == "vibranium" || "$name" == "vibranium-themes" ]] && arch="any"
-out="$PKGDEST/${name}-${ver}-1-${arch}.pkg.tar.zst"
+out="$PKGDEST/${name}-${ver}-${rel}-${arch}.pkg.tar.zst"
 {
   printf 'name=%s\\n' "$name"
   printf 'version=%s\\n' "$ver"
@@ -315,6 +344,7 @@ out="$PKGDEST/${name}-${ver}-1-${arch}.pkg.tar.zst"
             "--fingerprints", str(fp_path),
             "--previous-manifest", str(previous_path),
             "--versions-file", str(override_path),
+            "--themes-version", "0.9.0",
             "--release-manifest", str(release_manifest_path),
             "--channel", "release",
             "--asset-base-url", "https://example.invalid/releases/download/v0.9.1",
@@ -326,6 +356,7 @@ out="$PKGDEST/${name}-${ver}-1-${arch}.pkg.tar.zst"
             {"vibranium-core-0.9.1-1-x86_64.pkg.tar.zst",
              "vibranium-paint-0.9.1-1-x86_64.pkg.tar.zst",
              "vibranium-canvas-0.8.0-1-x86_64.pkg.tar.zst",
+             "vibranium-themes-0.9.0-2-any.pkg.tar.zst",
              "vibranium-0.9.1-1-any.pkg.tar.zst"},
         )
         # Explicit per-package version never leaks into staged bundle identity.
@@ -335,7 +366,7 @@ out="$PKGDEST/${name}-${ver}-1-${arch}.pkg.tar.zst"
         meta = (out / "vibranium-0.9.1-1-any.pkg.tar.zst").read_text(encoding="utf-8")
         self.assertIn("vibranium-canvas=0.8.0-1", meta)
         self.assertIn("vibranium-core=0.9.1-1", meta)
-        self.assertIn("vibranium-themes=0.9.0-1", meta)
+        self.assertIn("vibranium-themes=0.9.0-2", meta)
         self.assertIn("vibranium-file-manager=0.9.0-1", meta)
         # Release manifest validates and verifies with the CI-only reused option.
         verify = subprocess.run([
@@ -350,6 +381,9 @@ out="$PKGDEST/${name}-${ver}-1-${arch}.pkg.tar.zst"
         self.assertEqual(by_name["vibranium-canvas"]["package_version"], "0.8.0-1")
         self.assertEqual(by_name["vibranium-core"]["version"], "0.9.1")
         self.assertEqual(by_name["vibranium"]["version"], "0.9.1")
+        self.assertEqual(by_name["vibranium-themes"]["version"], "0.9.0")
+        self.assertEqual(by_name["vibranium-themes"]["pkgrel"], "2")
+        self.assertEqual(by_name["vibranium-themes"]["package_version"], "0.9.0-2")
         self.assertTrue(by_name["vibranium-file-manager"]["reused"])
 
 

@@ -145,6 +145,12 @@ def check_previous_manifest(previous: dict | None, channel: str) -> None:
             f"previous manifest channel {previous.get('channel')!r} does not match {channel!r}")
 
 
+def _bumped_pkgrel(previous: str | None, requested: str) -> str:
+    if not isinstance(previous, str) or not previous.isdigit():
+        return requested
+    return str(max(int(previous) + 1, int(requested)))
+
+
 def resolve_package_versions(
     bundle_version: str,
     *,
@@ -191,10 +197,16 @@ def resolve_package_versions(
             version = themes_version
         elif name in explicit:
             version = explicit[name]
-        rm.package_version(version, pkgrel)
+        used_pkgrel = pkgrel
+        if (name not in rm.BUNDLE_PACKAGES and prev is not None
+                and fingerprint is not None
+                and prev.get("fingerprint") != fingerprint
+                and prev.get("version") == version):
+            used_pkgrel = _bumped_pkgrel(prev.get("pkgrel"), pkgrel)
+        rm.package_version(version, used_pkgrel)
         resolved[name] = {
             "version": version,
-            "pkgrel": pkgrel,
+            "pkgrel": used_pkgrel,
             "fingerprint": fingerprint,
             "reused": False,
         }
@@ -219,9 +231,13 @@ def package_work_versions(resolved: dict[str, dict]) -> dict[str, str]:
 
 
 def prepare_package_work(name: str, root: Path, work: Path, version: str, *,
-                         depends: list[str] | None = None) -> None:
+                         depends: list[str] | None = None,
+                         pkgrel: str = "1") -> None:
     """Populate a private makepkg scratch directory for one package."""
-    shutil.copy2(root / "packaging" / name / "PKGBUILD", work / "PKGBUILD")
+    pkgbuild = work / "PKGBUILD"
+    shutil.copy2(root / "packaging" / name / "PKGBUILD", pkgbuild)
+    with pkgbuild.open("a", encoding="utf-8") as handle:
+        handle.write(f"\npkgrel={pkgrel}\n")
     (work / "VERSION").write_text(version + "\n", encoding="utf-8")
     depends_file = work / "DEPENDS"
     if name == "vibranium":
@@ -237,7 +253,8 @@ def build_package(name: str, root: Path, out: Path, artifacts: Path,
                   pkgrel: str = "1", depends: list[str] | None = None) -> Path:
     with tempfile.TemporaryDirectory(prefix=f"vb-makepkg-{name}-") as td:
         work = Path(td)
-        prepare_package_work(name, root, work, version, depends=depends)
+        prepare_package_work(name, root, work, version, depends=depends,
+                             pkgrel=pkgrel)
         env = dict(os.environ)
         env.update({
             "VB_PACKAGE_REPO": str(root),

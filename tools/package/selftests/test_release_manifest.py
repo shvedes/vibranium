@@ -164,6 +164,25 @@ class ReleaseManifestCase(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("vibranium-paint", result.stderr)
 
+    def test_changed_fingerprint_same_version_requires_pkgrel_bump(self):
+        self.make_all(version="0.9.0")
+        previous_path = self.base / "previous.json"
+        result = self.write_manifest(self.packages, previous_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        second = self.base / "packages-same-version"
+        second.mkdir()
+        self.make_all(version="0.9.0", directory=second)
+        fps = self.fingerprints(**{"vibranium-themes": "fp-vibranium-themes-changed"})
+        fps_path = self.write_fingerprints(fps, "fps-changed.json")
+        result = self.write_manifest(
+            second, self.base / "same-version.json",
+            extra=("--fingerprints", str(fps_path),
+                   "--previous-manifest", str(previous_path)),
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("without a new version or pkgrel", result.stderr)
+
     def test_manifest_requires_https_urls(self):
         self.make_all()
         result = self.write_manifest(
