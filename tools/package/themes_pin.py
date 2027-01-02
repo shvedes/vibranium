@@ -48,7 +48,9 @@ def pinned_date(dest: Path, commit: str | None = None) -> str:
     """Return YYYYMMDD for the pinned theme commit when it is available."""
     dest = Path(dest)
     marker = dest / ".vibranium-themes-date"
-    if marker.is_file():
+    marker_commit = dest / ".vibranium-themes-commit"
+    recorded = marker_commit.read_text(encoding="utf-8").strip() if marker_commit.is_file() else ""
+    if marker.is_file() and (commit is None or recorded == commit):
         value = marker.read_text(encoding="utf-8").strip()
         if len(value) == 8 and value.isdigit():
             return value

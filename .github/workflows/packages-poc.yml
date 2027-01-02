@@ -91,6 +91,7 @@ jobs:
 
       - name: Build packages in pinned image
         env:
+          CHANNEL_INPUT: ${{ inputs.channel }}
           PACKAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" \
@@ -107,7 +108,9 @@ jobs:
             python3 tools/package/build.py \
               --root /repo --out /scratch/packages \
               --artifacts-cache /scratch/cache --prepare-artifacts \
-              --version "$PACKAGE_VERSION"
+              --version "$PACKAGE_VERSION" \
+              --channel "$CHANNEL_INPUT" \
+              --fingerprints-out /scratch/fingerprints.json
 
       - name: Write and verify manifest
         shell: bash
@@ -120,8 +123,6 @@ jobs:
           set -euo pipefail
           manifest="$RUNNER_TEMP/vb-poc/packages/release-manifest.json"
           fingerprints="$RUNNER_TEMP/vb-poc/fingerprints.json"
-          python3 tools/package/build.py --root . --fingerprints-only \
-            --fingerprints-out "$fingerprints"
           python3 tools/package/release_manifest.py write \
             --packages-dir "$RUNNER_TEMP/vb-poc/packages" \
             --out "$manifest" \

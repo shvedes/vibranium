@@ -135,6 +135,16 @@ def _previous_entry(previous: dict | None, name: str) -> dict | None:
     return None
 
 
+def check_previous_manifest(previous: dict | None, channel: str) -> None:
+    if previous is None:
+        return
+    if previous.get("schema") != 1:
+        raise ValueError("previous manifest schema is unsupported")
+    if previous.get("channel") != channel:
+        raise ValueError(
+            f"previous manifest channel {previous.get('channel')!r} does not match {channel!r}")
+
+
 def resolve_package_versions(
     bundle_version: str,
     *,
@@ -144,6 +154,7 @@ def resolve_package_versions(
     previous: dict | None = None,
     explicit: dict[str, str] | None = None,
     themes_version: str | None = None,
+    compute_fingerprints: bool = False,
 ) -> dict[str, dict]:
     """Resolve each package's version and reuse decision.
 
@@ -155,7 +166,8 @@ def resolve_package_versions(
     """
     rm.package_version(bundle_version, pkgrel)
     base_fps = dict(fingerprints_map) if fingerprints_map is not None else (
-        fingerprints.package_fingerprints(root=root) if previous is not None else {})
+        fingerprints.package_fingerprints(root=root)
+        if (previous is not None or compute_fingerprints) else {})
     explicit = explicit or {}
     resolved: dict[str, dict] = {}
     for name in PACKAGES:
@@ -332,8 +344,14 @@ def main(argv: list[str] | None = None) -> int:
     bundle_version = args.version or (root / "packaging/VERSION").read_text(
         encoding="utf-8").strip()
     previous = rm.read_manifest(Path(args.previous_manifest)) if args.previous_manifest else None
+    try:
+        check_previous_manifest(previous, args.channel)
+    except ValueError as exc:
+        raise SystemExit(f"build: {exc}")
     fp_input = rm.load_fingerprints(Path(args.fingerprints)) if args.fingerprints else None
     explicit = rm.load_fingerprints(Path(args.versions_file)) if args.versions_file else None
+    compute_fingerprints = bool(
+        args.fingerprints_only or args.fingerprints_out or args.release_manifest)
     themes_version = args.themes_version
     if themes_version is None and not (fp_input or explicit):
         themes_version = _themes_pin_version(root)
@@ -341,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         bundle_version, root=root, pkgrel=args.pkgrel,
         fingerprints_map=fp_input, previous=previous,
         explicit=explicit, themes_version=themes_version,
+        compute_fingerprints=compute_fingerprints,
     )
     fp_map = {name: info["fingerprint"] for name, info in resolved.items()
               if info.get("fingerprint")}

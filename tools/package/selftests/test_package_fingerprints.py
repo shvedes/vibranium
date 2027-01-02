@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/package"))
@@ -214,6 +215,11 @@ class PackageFingerprintCase(unittest.TestCase):
         old = os.environ.get("VB_THEMES_DIR")
         os.environ["VB_THEMES_DIR"] = str(themes)
         try:
+            # A date from a different pinned commit must not be reused.
+            (themes / ".vibranium-themes-commit").write_text("0" * 40 + "\n",
+                                                             encoding="utf-8")
+            self.assertIsNone(pkg_build._themes_pin_version(self.root))
+            (themes / ".vibranium-themes-commit").write_text(pin + "\n", encoding="utf-8")
             self.assertEqual(pkg_build._themes_pin_version(self.root),
                              f"1.20270102.g{pin[:7]}")
         finally:
@@ -221,6 +227,25 @@ class PackageFingerprintCase(unittest.TestCase):
                 os.environ.pop("VB_THEMES_DIR", None)
             else:
                 os.environ["VB_THEMES_DIR"] = old
+
+    def test_fingerprints_only_computes_full_map_without_previous(self):
+        computed = {name: f"fp-{name}" for name in ALL_PACKAGES}
+        with mock.patch.object(pkg_build.fingerprints, "package_fingerprints",
+                               return_value=computed) as fingerprint_call:
+            resolved = pkg_build.resolve_package_versions(
+                "0.9.0", root=self.root, compute_fingerprints=True)
+        fingerprint_call.assert_called_once_with(root=self.root)
+        self.assertEqual(set(resolved), set(ALL_PACKAGES))
+        for name in ALL_PACKAGES:
+            self.assertTrue(resolved[name]["fingerprint"], name)
+        self.assertNotEqual(resolved["vibranium"]["fingerprint"],
+                            computed["vibranium"])
+
+    def test_previous_manifest_channel_is_checked(self):
+        previous = {"schema": 1, "channel": "release", "packages": []}
+        pkg_build.check_previous_manifest(previous, "release")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            pkg_build.check_previous_manifest(previous, "upstream")
 
     def test_build_smoke_reuses_unchanged_and_pins_meta(self):
         previous_dir = self.base / "previous"

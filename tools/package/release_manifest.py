@@ -330,6 +330,12 @@ def build_manifest(
     if parsed_base.scheme != "https" or not parsed_base.netloc:
         raise ValueError("asset_base_url must be an https URL")
     expected = _expected_packages()
+    fingerprints = fingerprints or {}
+    missing_fingerprints = sorted(name for name in expected
+                                  if not isinstance(fingerprints.get(name), str)
+                                  or not fingerprints[name])
+    if missing_fingerprints:
+        raise ValueError("missing fingerprints for: " + ", ".join(missing_fingerprints))
     previous_entries: dict[str, dict] = {}
     if previous is not None:
         if previous.get("schema") != 1 or previous.get("channel") != channel:
@@ -353,7 +359,7 @@ def build_manifest(
             "version": pkgver,
             "pkgrel": prel,
             "package_version": package_version(pkgver, prel),
-            "fingerprint": (fingerprints or {}).get(name, sha256_file(path)),
+            "fingerprint": fingerprints[name],
             "arch": arch,
             "filename": path.name,
             "url": f"{asset_base_url.rstrip('/')}/{path.name}",
@@ -362,8 +368,9 @@ def build_manifest(
     entries: list[dict] = []
     for name in sorted(expected):
         previous_entry = previous_entries.get(name)
-        fingerprint = (fingerprints or {}).get(
-            name, current[name]["fingerprint"] if name in current else None)
+        fingerprint = fingerprints.get(name)
+        if not isinstance(fingerprint, str) or not fingerprint:
+            raise ValueError(f"missing fingerprint for package: {name}")
         if (name not in BUNDLE_PACKAGES and previous_entry is not None
                 and fingerprint is not None
                 and previous_entry.get("fingerprint") == fingerprint):

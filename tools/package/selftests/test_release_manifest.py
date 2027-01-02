@@ -71,13 +71,20 @@ class ReleaseManifestCase(unittest.TestCase):
 
     def write_manifest(self, packages: Path, out: Path, *, channel: str = "release",
                        version: str = "0.9.0", base_url: str = "https://example.invalid/releases/download/v0.9.0",
-                       extra: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+                       extra: tuple[str, ...] = (),
+                       include_fingerprints: bool = True) -> subprocess.CompletedProcess[str]:
+        args = list(extra)
+        if include_fingerprints and "--fingerprints" not in extra:
+            fps = self.write_fingerprints(
+                self.fingerprints(),
+                f"fps-default-{len(list(self.base.glob('fps-default-*.json')))}.json")
+            args.extend(["--fingerprints", str(fps)])
         return self.run_cli(
             "write", "--packages-dir", str(packages), "--out", str(out),
             "--channel", channel, "--version", version, "--pkgrel", "1",
             "--source-commit", "abc1234def", "--themes-commit", "fedcba9876",
             "--compatibility", str(self.compat), "--asset-base-url", base_url,
-            *extra,
+            *args,
         )
 
     def test_versions_and_tag_validation(self):
@@ -137,6 +144,25 @@ class ReleaseManifestCase(unittest.TestCase):
         result = self.run_cli("verify", "--manifest", str(manifest_path),
                               "--packages-dir", str(self.packages))
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manifest_write_requires_all_fingerprints(self):
+        self.make_all()
+        result = self.write_manifest(
+            self.packages, self.base / rm.MANIFEST_NAME,
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing fingerprints", result.stderr)
+        fps = self.fingerprints()
+        del fps["vibranium-paint"]
+        fps_path = self.write_fingerprints(fps, "fps-missing.json")
+        result = self.write_manifest(
+            self.packages, self.base / rm.MANIFEST_NAME,
+            extra=("--fingerprints", str(fps_path)),
+            include_fingerprints=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("vibranium-paint", result.stderr)
 
     def test_manifest_requires_https_urls(self):
         self.make_all()
