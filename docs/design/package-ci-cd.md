@@ -139,6 +139,14 @@ Version rules:
   date: `1.YYYYMMDD.g<short-sha>` so versions sort with time and work with the
   shallow pinned fetch. The pin is stored in `packaging/themes.commit`; the
   meta package depends on that exact themes version.
+- When a non-bundle package's resolved version equals its previous manifest
+  entry but its fingerprint changed (for example a themes package rebuilt
+  after `stage.py`, `PKGBUILD` or notice changes without moving the theme
+  pin), increment that package's `pkgrel` past the previous value so the
+  rebuilt filename sorts above the old package. The meta package's exact
+  dependency uses the bumped `version-pkgrel`; `release_manifest.py write`
+  rejects a changed fingerprint that reuses the previous version and
+  `pkgrel`.
 - Update checks compare the installed meta/bundle package version with the
   manifest bundle `package_version` using `vercmp` within a channel. A plain
   difference is only used when switching channels, because
