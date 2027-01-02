@@ -80,7 +80,8 @@ class PackageFingerprintCase(unittest.TestCase):
         self.mirror_dir(ROOT / "tools/package", self.root / "tools/package",
                         mutable=("stage.py",))
         self.mirror_dir(ROOT / "packaging", self.root / "packaging",
-                        mutable=("VERSION", "vibranium-canvas", "vibranium-audio-settings"),
+                        mutable=("VERSION", "vibranium-canvas",
+                                 "vibranium-audio-settings", "vibranium-themes"),
                         skip=("systemd",))
         (self.root / "packaging/systemd").mkdir()
         for path in sorted((ROOT / "packaging/systemd").iterdir()):
@@ -138,6 +139,7 @@ class PackageFingerprintCase(unittest.TestCase):
             ("packaging/systemd/user/app-org.vibranium.Canvas.service", "vibranium-canvas"),
             ("src/apps/canvas/share/org.vibranium.Canvas.desktop", "vibranium-canvas"),
             ("packaging/vibranium-audio-settings/PKGBUILD", "vibranium-audio-settings"),
+            ("packaging/vibranium-themes/NOTICE", "vibranium-themes"),
         ):
             before = self.fingerprints()
             path = self.root / rel

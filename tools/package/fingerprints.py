@@ -68,7 +68,11 @@ CORE_INPUTS = (
     "migrations",
     "LICENSE",
 )
-THEMES_INPUTS = ("packaging/themes.commit", "tools/package/themes_pin.py")
+THEMES_INPUTS = (
+    "packaging/themes.commit",
+    "packaging/vibranium-themes/NOTICE",
+    "tools/package/themes_pin.py",
+)
 
 SKIP_DIRS = frozenset((".git", ".github", "__pycache__", "build", "CMakeFiles"))
 SKIP_SUFFIXES = (".pyc", ".o", ".a", ".so")
