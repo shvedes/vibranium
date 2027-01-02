@@ -33,6 +33,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Run release manifest selftests
+        run: python3 -m unittest discover -s tools/package/selftests -v
+
       - name: Build pinned dependency image
         run: docker build --file ci/Dockerfile --tag vibranium-poc-deps:ci .
 
@@ -44,17 +47,21 @@ jobs:
       - name: Compute package version
         id: version
         shell: bash
+        env:
+          CHANNEL_INPUT: ${{ inputs.channel }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
-          if [ "${{ inputs.channel }}" = release ]; then
-            if [ "${{ github.ref_type }}" = tag ]; then
-              tag="${{ github.ref_name }}"
+          if [ "$CHANNEL_INPUT" = release ]; then
+            if [ "$REF_TYPE" = tag ]; then
+              tag="$REF_NAME"
             else
               tag="v$(cat packaging/VERSION)"
             fi
             version="$(python3 tools/package/release_manifest.py version \
-              --channel release --tag "$tag")"
+              --channel release --tag "$tag" --root .)"
           else
             distance="$(git rev-list --count HEAD)"
             version="$(python3 tools/package/release_manifest.py version \
@@ -97,18 +104,22 @@ jobs:
 
       - name: Write and verify manifest
         shell: bash
+        env:
+          CHANNEL_INPUT: ${{ inputs.channel }}
+          ASSET_BASE_URL: https://github.com/${{ github.repository }}/releases/download/poc-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          manifest="$RUNNER_TEMP/vb-poc/packages/manifest.json"
+          manifest="$RUNNER_TEMP/vb-poc/packages/release-manifest.json"
           python3 tools/package/release_manifest.py write \
             --packages-dir "$RUNNER_TEMP/vb-poc/packages" \
             --out "$manifest" \
-            --channel "${{ inputs.channel }}" \
+            --channel "$CHANNEL_INPUT" \
             --version "${{ steps.version.outputs.version }}" \
             --pkgrel 1 \
             --source-commit "${{ steps.version.outputs.source_commit }}" \
             --themes-commit "$(python3 tools/package/themes_pin.py --print)" \
-            --compatibility packaging/compatibility.toml
+            --compatibility packaging/compatibility.toml \
+            --asset-base-url "$ASSET_BASE_URL"
           python3 tools/package/release_manifest.py verify \
             --manifest "$manifest" \
             --packages-dir "$RUNNER_TEMP/vb-poc/packages"
@@ -153,7 +164,7 @@ jobs:
           tag="poc-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" \
             "$RUNNER_TEMP/vb-poc-release"/*.pkg.tar.zst \
-            "$RUNNER_TEMP/vb-poc-release/manifest.json" \
+            "$RUNNER_TEMP/vb-poc-release/release-manifest.json" \
             --draft --target "$GITHUB_SHA" \
             --title "Package POC $VERSION ($CHANNEL)" \
             --notes "Draft proof-of-concept package set from workflow run $GITHUB_RUN_ID."

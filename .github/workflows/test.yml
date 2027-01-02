@@ -267,6 +267,7 @@ jobs:
               python3 tools/test-runner/manifest.py --root . --check-codeowners .github/CODEOWNERS
               python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
               python3 tools/test-runner/manifest.py --root . --check-agents AGENTS.md
+              python3 -m unittest discover -s tools/package/selftests -v
               python3 tools/test-runner/manifest.py --root . --digest > /scratch/manifest-digest.txt
               python3 tools/test-runner/manifest.py --root . --json > /scratch/static-plan.json
               cat /scratch/manifest-digest.txt

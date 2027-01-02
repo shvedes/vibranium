@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Draft release manifest and version checks for GitHub package releases.
 
-This is the proof-of-concept for docs/design/package-ci-cd.md: it derives
-the release/upstream package version, hashes a set of built packages into a
-manifest, verifies an existing package set, and checks an installed package
-version against a manifest without comparing commit/build metadata.
+Proof-of-concept for docs/design/package-ci-cd.md: derive release, upstream,
+checkout and themes package versions, write/verify a release manifest and
+compare update availability using Arch version comparison on bundle versions.
 """
 from __future__ import annotations
 
@@ -13,23 +12,40 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
+MANIFEST_NAME = "release-manifest.json"
 CHANNELS = ("release", "upstream", "checkout")
+VERSION_CHANNELS = (*CHANNELS, "themes")
 PKGVER_RE = re.compile(r"^[0-9A-Za-z._+]+$")
 PKGREL_RE = re.compile(r"^[0-9]+$")
 RELEASE_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
+DATE_RE = re.compile(r"^[0-9]{8}$")
 PACKAGE_SUFFIX = ".pkg.tar.zst"
 
 
-def release_version(tag: str) -> str:
+def _expected_packages() -> set[str]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import stage  # noqa: PLC0415
+
+    return set(stage.PACKAGES)
+
+
+def release_version(tag: str, root: Path | None = None) -> str:
     value = tag[1:] if tag.startswith("v") else tag
     if not RELEASE_RE.fullmatch(value):
         raise ValueError(f"release tag must look like vX.Y.Z: {tag!r}")
+    if root is not None:
+        base = (Path(root) / "packaging/VERSION").read_text(encoding="utf-8").strip()
+        if value != base:
+            raise ValueError(f"release tag {tag!r} does not match packaging/VERSION {base!r}")
     return value
 
 
@@ -43,6 +59,14 @@ def upstream_version(base: str, distance: int, commit: str) -> str:
     return f"{base}.r{distance}.g{commit[:7]}"
 
 
+def themes_version(themes_date: str, commit: str) -> str:
+    if not DATE_RE.fullmatch(themes_date):
+        raise ValueError(f"theme pin date must be YYYYMMDD: {themes_date!r}")
+    if not COMMIT_RE.fullmatch(commit):
+        raise ValueError(f"themes commit must be 7-40 lowercase hex characters: {commit!r}")
+    return f"1.{themes_date}.g{commit[:7]}"
+
+
 def package_version(version: str, pkgrel: str = "1") -> str:
     if not PKGVER_RE.fullmatch(version):
         raise ValueError(f"invalid package version: {version!r}")
@@ -54,10 +78,9 @@ def package_version(version: str, pkgrel: str = "1") -> str:
 def validate_version(channel: str, version: str) -> None:
     if not PKGVER_RE.fullmatch(version):
         raise ValueError(f"invalid package version: {version!r}")
-    if channel == "release":
-        if not RELEASE_RE.fullmatch(version):
-            raise ValueError(f"release version must be X.Y.Z: {version!r}")
-    elif not re.search(r"\.g[0-9a-f]{7,40}$", version):
+    if channel == "release" and not RELEASE_RE.fullmatch(version):
+        raise ValueError(f"release version must be X.Y.Z: {version!r}")
+    if channel in ("upstream", "checkout") and not re.search(r"\.g[0-9a-f]{7,40}$", version):
         raise ValueError(f"{channel} version must end with .g<commit>: {version!r}")
 
 
@@ -85,17 +108,182 @@ def load_compatibility(path: Path | None) -> dict[str, str]:
     return result
 
 
-def parse_package_filename(filename: str, version: str, pkgrel: str) -> tuple[str, str]:
-    marker = f"-{version}-{pkgrel}-"
-    if not filename.endswith(PACKAGE_SUFFIX) or marker not in filename:
-        raise ValueError(f"package filename does not match {version}-{pkgrel}: {filename}")
-    name, rest = filename.split(marker, 1)
-    if not name or (name != "vibranium" and not name.startswith("vibranium-")):
-        raise ValueError(f"not a Vibranium package filename: {filename}")
-    arch = rest[: -len(PACKAGE_SUFFIX)]
-    if not arch:
-        raise ValueError(f"package filename lacks an architecture: {filename}")
-    return name, arch
+def load_fingerprints(path: Path | None) -> dict[str, str]:
+    if path is None:
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: fingerprints must be a JSON object")
+    result: dict[str, str] = {}
+    for name, value in data.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise ValueError(f"{path}: fingerprints must map package names to strings")
+        result[name] = value
+    return result
+
+
+def parse_package_filename(filename: str, expected: set[str]) -> tuple[str, str, str, str]:
+    if not filename.endswith(PACKAGE_SUFFIX):
+        raise ValueError(f"not a package archive: {filename}")
+    stem = filename[: -len(PACKAGE_SUFFIX)]
+    for name in sorted(expected, key=len, reverse=True):
+        prefix = f"{name}-"
+        if not stem.startswith(prefix):
+            continue
+        fields = stem[len(prefix):].split("-")
+        if len(fields) != 3:
+            break
+        version, pkgrel, arch = fields
+        if not PKGVER_RE.fullmatch(version) or not PKGREL_RE.fullmatch(pkgrel) or not arch:
+            break
+        return name, version, pkgrel, arch
+    raise ValueError(f"cannot parse a Vibranium package filename: {filename}")
+
+
+def _rpmvercmp(left: str, right: str) -> int:
+    if left == right:
+        return 0
+    i = j = 0
+    while i < len(left) and j < len(right):
+        while i < len(left) and not left[i].isalnum() and left[i] != "~":
+            i += 1
+        while j < len(right) and not right[j].isalnum() and right[j] != "~":
+            j += 1
+        if i >= len(left) or j >= len(right):
+            break
+        if left[i] == "~" or right[j] == "~":
+            if left[i] != "~":
+                return 1
+            if right[j] != "~":
+                return -1
+            i += 1
+            j += 1
+            continue
+        if left[i].isdigit() != right[j].isdigit():
+            return 1 if left[i].isdigit() else -1
+        if left[i].isdigit():
+            i0, j0 = i, j
+            while i < len(left) and left[i].isdigit():
+                i += 1
+            while j < len(right) and right[j].isdigit():
+                j += 1
+            a = left[i0:i].lstrip("0")
+            b = right[j0:j].lstrip("0")
+            if len(a) != len(b):
+                return 1 if len(a) > len(b) else -1
+            if a != b:
+                return 1 if a > b else -1
+        else:
+            i0, j0 = i, j
+            while i < len(left) and left[i].isalpha():
+                i += 1
+            while j < len(right) and right[j].isalpha():
+                j += 1
+            a = left[i0:i]
+            b = right[j0:j]
+            if a != b:
+                return 1 if a > b else -1
+    while i < len(left):
+        if left[i] == "~":
+            return -1
+        if left[i].isalnum():
+            return 1
+        i += 1
+    while j < len(right):
+        if right[j] == "~":
+            return 1
+        if right[j].isalnum():
+            return -1
+        j += 1
+    return 0
+
+
+def _split_full_version(value: str) -> tuple[int, str, str | None]:
+    epoch = 0
+    rest = value
+    if ":" in rest:
+        epoch_text, rest = rest.split(":", 1)
+        if not epoch_text.isdigit():
+            raise ValueError(f"invalid epoch in version: {value!r}")
+        epoch = int(epoch_text)
+    if "-" in rest:
+        ver, rel = rest.rsplit("-", 1)
+    else:
+        ver, rel = rest, None
+    return epoch, ver, rel
+
+
+def _fallback_vercmp(left: str, right: str) -> int:
+    left_epoch, left_ver, left_rel = _split_full_version(left)
+    right_epoch, right_ver, right_rel = _split_full_version(right)
+    if left_epoch != right_epoch:
+        return 1 if left_epoch > right_epoch else -1
+    result = _rpmvercmp(left_ver, right_ver)
+    if result:
+        return result
+    return _rpmvercmp(left_rel or "", right_rel or "")
+
+
+def version_compare(left: str, right: str) -> int:
+    """Return -1/0/1 using pacman's vercmp, with a pure-Python fallback."""
+    binary = shutil.which("vercmp")
+    if binary:
+        proc = subprocess.run(
+            [binary, left, right], capture_output=True, text=True, check=False
+        )
+        if proc.returncode == 0:
+            try:
+                return int(proc.stdout.strip().splitlines()[0])
+            except (IndexError, ValueError):
+                pass
+    return _fallback_vercmp(left, right)
+
+
+def _basename_url_matches(url: str, filename: str) -> bool:
+    path = urlparse(url).path
+    return path.rstrip("/").endswith("/" + filename)
+
+
+def _entry_fields(entry: object) -> dict[str, str]:
+    if not isinstance(entry, dict):
+        raise ValueError("manifest package entry is not an object")
+    required = ("name", "version", "pkgrel", "package_version",
+                "fingerprint", "arch", "filename", "url", "sha256")
+    values: dict[str, str] = {}
+    for key in required:
+        value = entry.get(key)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"manifest package entry lacks {key}")
+        values[key] = value
+    if not isinstance(entry.get("reused", False), bool):
+        raise ValueError("manifest package reused field must be boolean")
+    if entry.get("reused"):
+        values["reused"] = True  # type: ignore[assignment]
+    return values
+
+
+def _validate_entry(entry: object, expected: set[str], pkgrel_hint: str | None = None) -> dict:
+    values = _entry_fields(entry)
+    name = values["name"]
+    if name not in expected:
+        raise ValueError(f"unknown package in manifest: {name}")
+    if not PKGREL_RE.fullmatch(values["pkgrel"]):
+        raise ValueError(f"invalid package release for {name}: {values['pkgrel']!r}")
+    if pkgrel_hint is not None and values["pkgrel"] != pkgrel_hint:
+        raise ValueError(f"package {name} has pkgrel {values['pkgrel']!r}, expected {pkgrel_hint!r}")
+    expected_package_version = package_version(values["version"], values["pkgrel"])
+    if values["package_version"] != expected_package_version:
+        raise ValueError(f"package {name} package_version {values['package_version']!r} "
+                         f"does not match {expected_package_version!r}")
+    parsed_name, parsed_version, parsed_rel, parsed_arch = parse_package_filename(
+        values["filename"], expected)
+    if (parsed_name, parsed_version, parsed_rel, parsed_arch) != (
+        name, values["version"], values["pkgrel"], values["arch"]
+    ):
+        raise ValueError(f"package filename metadata mismatch for {name}: {values['filename']}")
+    if not _basename_url_matches(values["url"], values["filename"]):
+        raise ValueError(f"package URL does not end in its filename for {name}: {values['url']}")
+    return {**values, **({"reused": True} if values.get("reused") else {})}
 
 
 def build_manifest(
@@ -107,38 +295,77 @@ def build_manifest(
     source_commit: str = "",
     themes_commit: str = "",
     compatibility: dict[str, str] | None = None,
+    asset_base_url: str = "",
+    fingerprints: dict[str, str] | None = None,
+    previous: dict | None = None,
 ) -> dict:
     if channel not in CHANNELS:
         raise ValueError(f"unsupported channel: {channel}")
     validate_version(channel, version)
-    full_version = package_version(version, pkgrel)
-    packages = []
+    bundle_version = package_version(version, pkgrel)
+    if not asset_base_url:
+        raise ValueError("asset_base_url is required")
+    expected = _expected_packages()
+    previous_entries: dict[str, dict] = {}
+    if previous is not None:
+        if previous.get("schema") != 1 or previous.get("channel") != channel:
+            raise ValueError("previous manifest must have the same schema and channel")
+        previous_entries = {
+            entry["name"]: entry
+            for entry in (_validate_entry(item, expected) for item in previous.get("packages", []))
+        }
+        if set(previous_entries) != expected:
+            raise ValueError("previous manifest does not contain the complete package set")
+    current: dict[str, dict] = {}
     for path in sorted(packages_dir.glob(f"*{PACKAGE_SUFFIX}")):
         if not path.is_file() or path.is_symlink():
             continue
-        name, arch = parse_package_filename(path.name, version, pkgrel)
-        packages.append({
+        name, pkgver, prel, arch = parse_package_filename(path.name, expected)
+        if name in current:
+            raise ValueError(f"duplicate package files for {name}")
+        current[name] = {
             "name": name,
-            "filename": path.name,
+            "version": pkgver,
+            "pkgrel": prel,
+            "package_version": package_version(pkgver, prel),
+            "fingerprint": (fingerprints or {}).get(name, sha256_file(path)),
             "arch": arch,
+            "filename": path.name,
+            "url": f"{asset_base_url.rstrip('/')}/{path.name}",
             "sha256": sha256_file(path),
-        })
-    if not packages:
-        raise ValueError(f"no package files found in {packages_dir}")
-    names = [entry["name"] for entry in packages]
-    if len(set(names)) != len(names):
-        raise ValueError("duplicate package names in package directory")
-    return {
+        }
+    entries: list[dict] = []
+    for name in sorted(expected):
+        previous_entry = previous_entries.get(name)
+        fingerprint = (fingerprints or {}).get(
+            name, current[name]["fingerprint"] if name in current else None)
+        if (name != "vibranium" and previous_entry is not None and fingerprint is not None
+                and previous_entry.get("fingerprint") == fingerprint):
+            entries.append({**previous_entry, "reused": True})
+            continue
+        if name not in current:
+            raise ValueError(f"missing current package file for {name}")
+        entries.append(current[name])
+        if name == "vibranium" and current[name]["package_version"] != bundle_version:
+            raise ValueError("meta package version must match the manifest bundle version")
+    names = {entry["name"] for entry in entries}
+    if names != expected:
+        missing = ", ".join(sorted(expected - names))
+        raise ValueError(f"incomplete package set; missing: {missing}")
+    manifest = {
         "schema": 1,
         "channel": channel,
         "version": version,
         "pkgrel": pkgrel,
-        "package_version": full_version,
+        "package_version": bundle_version,
         "source_commit": source_commit,
         "themes_commit": themes_commit,
         "compatibility": dict(sorted((compatibility or {}).items())),
-        "packages": sorted(packages, key=lambda entry: entry["name"]),
+        "packages": entries,
     }
+    for entry in manifest["packages"]:
+        _validate_entry(entry, expected, pkgrel_hint=pkgrel if entry["name"] == "vibranium" else None)
+    return manifest
 
 
 def verify_manifest(manifest: dict, packages_dir: Path) -> None:
@@ -147,47 +374,53 @@ def verify_manifest(manifest: dict, packages_dir: Path) -> None:
     channel = manifest.get("channel")
     version = manifest.get("version")
     pkgrel = manifest.get("pkgrel", "1")
-    if not isinstance(channel, str) or not isinstance(version, str):
-        raise ValueError("manifest lacks channel or version")
+    if not isinstance(channel, str) or channel not in CHANNELS or not isinstance(version, str):
+        raise ValueError("manifest lacks a valid channel or version")
     validate_version(channel, version)
-    full_version = package_version(version, str(pkgrel))
-    if manifest.get("package_version") != full_version:
+    bundle_version = package_version(version, str(pkgrel))
+    if manifest.get("package_version") != bundle_version:
         raise ValueError(
             f"manifest package_version {manifest.get('package_version')!r} "
-            f"does not match {full_version!r}")
+            f"does not match {bundle_version!r}")
     entries = manifest.get("packages")
     if not isinstance(entries, list) or not entries:
         raise ValueError("manifest has no packages")
+    expected = _expected_packages()
     seen: set[str] = set()
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise ValueError("manifest package entry is not an object")
-        filename = entry.get("filename")
-        expected = entry.get("sha256")
-        name = entry.get("name")
-        if not all(isinstance(value, str) and value for value in (filename, expected, name)):
-            raise ValueError("manifest package entry lacks filename/name/sha256")
-        if Path(filename).name != filename:
-            raise ValueError(f"package filename escapes the package directory: {filename}")
-        if filename in seen:
-            raise ValueError(f"duplicate package filename: {filename}")
-        seen.add(filename)
-        parsed_name, _ = parse_package_filename(filename, version, str(pkgrel))
-        if parsed_name != name:
-            raise ValueError(f"manifest package name mismatch for {filename}")
-        path = packages_dir / filename
+    meta_entry: dict | None = None
+    for item in entries:
+        entry = _validate_entry(item, expected)
+        name = entry["name"]
+        if name in seen:
+            raise ValueError(f"duplicate package entry: {name}")
+        seen.add(name)
+        if name == "vibranium":
+            meta_entry = entry
+        if entry.get("reused"):
+            continue
+        path = packages_dir / entry["filename"]
         if not path.is_file() or path.is_symlink():
-            raise ValueError(f"missing package file: {filename}")
+            raise ValueError(f"missing package file: {entry['filename']}")
         actual = sha256_file(path)
-        if actual != expected:
-            raise ValueError(f"sha256 mismatch for {filename}: {actual} != {expected}")
+        if actual != entry["sha256"]:
+            raise ValueError(
+                f"sha256 mismatch for {entry['filename']}: {actual} != {entry['sha256']}")
+    if seen != expected:
+        missing = ", ".join(sorted(expected - seen))
+        raise ValueError(f"incomplete package set; missing: {missing}")
+    if meta_entry is None or meta_entry["package_version"] != bundle_version:
+        raise ValueError("meta package version must match the manifest bundle version")
 
 
-def update_available(manifest: dict, installed_version: str) -> bool:
+def update_available(manifest: dict, installed_version: str,
+                     installed_channel: str | None = None) -> bool:
     available = manifest.get("package_version")
     if not isinstance(available, str) or not available:
         raise ValueError("manifest lacks package_version")
-    return installed_version.strip() != available
+    installed = installed_version.strip()
+    if installed_channel and installed_channel != manifest.get("channel"):
+        return installed != available
+    return version_compare(available, installed) > 0
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -208,7 +441,13 @@ def cmd_version(args: argparse.Namespace) -> int:
     if args.channel == "release":
         if not args.tag:
             raise ValueError("release version needs --tag")
-        print(release_version(args.tag))
+        root = Path(args.root) if args.root else None
+        print(release_version(args.tag, root))
+        return 0
+    if args.channel == "themes":
+        if not args.themes_date or not args.commit:
+            raise ValueError("themes version needs --themes-date and --commit")
+        print(themes_version(args.themes_date, args.commit))
         return 0
     if args.distance is None or not args.commit:
         raise ValueError(f"{args.channel} version needs --distance and --commit")
@@ -217,6 +456,7 @@ def cmd_version(args: argparse.Namespace) -> int:
 
 
 def cmd_write(args: argparse.Namespace) -> int:
+    previous = read_manifest(Path(args.previous_manifest)) if args.previous_manifest else None
     manifest = build_manifest(
         Path(args.packages_dir),
         channel=args.channel,
@@ -225,6 +465,9 @@ def cmd_write(args: argparse.Namespace) -> int:
         source_commit=args.source_commit or "",
         themes_commit=args.themes_commit or "",
         compatibility=load_compatibility(Path(args.compatibility) if args.compatibility else None),
+        asset_base_url=args.asset_base_url,
+        fingerprints=load_fingerprints(Path(args.fingerprints) if args.fingerprints else None),
+        previous=previous,
     )
     write_json(Path(args.out), manifest)
     print(f"wrote {args.out} ({len(manifest['packages'])} packages)")
@@ -239,7 +482,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     manifest = read_manifest(Path(args.manifest))
-    if update_available(manifest, args.installed_version):
+    if update_available(manifest, args.installed_version, args.installed_channel):
         print(manifest["version"])
     return 0
 
@@ -248,15 +491,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    version = sub.add_parser("version", help="derive a release/upstream package version")
-    version.add_argument("--channel", choices=CHANNELS, required=True)
+    version = sub.add_parser("version", help="derive a package version")
+    version.add_argument("--channel", choices=VERSION_CHANNELS, required=True)
     version.add_argument("--tag")
+    version.add_argument("--root", default=str(ROOT))
+    version.add_argument("--themes-date")
     version.add_argument("--base-version", default="")
     version.add_argument("--distance", type=int)
     version.add_argument("--commit", default="")
     version.set_defaults(func=cmd_version)
 
-    write = sub.add_parser("write", help="write a manifest for built packages")
+    write = sub.add_parser("write", help="write a release manifest for built packages")
     write.add_argument("--packages-dir", required=True)
     write.add_argument("--out", required=True)
     write.add_argument("--channel", choices=CHANNELS, required=True)
@@ -265,9 +510,12 @@ def build_parser() -> argparse.ArgumentParser:
     write.add_argument("--source-commit", default="")
     write.add_argument("--themes-commit", default="")
     write.add_argument("--compatibility")
+    write.add_argument("--asset-base-url", required=True)
+    write.add_argument("--fingerprints")
+    write.add_argument("--previous-manifest")
     write.set_defaults(func=cmd_write)
 
-    verify = sub.add_parser("verify", help="verify packages against a manifest")
+    verify = sub.add_parser("verify", help="verify a manifest and local packages")
     verify.add_argument("--manifest", required=True)
     verify.add_argument("--packages-dir", required=True)
     verify.set_defaults(func=cmd_verify)
@@ -275,6 +523,7 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="print the manifest version when an update exists")
     check.add_argument("--manifest", required=True)
     check.add_argument("--installed-version", required=True)
+    check.add_argument("--installed-channel")
     check.set_defaults(func=cmd_check)
     return parser
 

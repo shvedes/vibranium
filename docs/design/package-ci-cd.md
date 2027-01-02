@@ -25,13 +25,13 @@ The consolidated package set is 12 packages:
 - `vibranium-themes`: pinned external theme/wallpaper content.
 - nine `vibranium-<app>` packages for the apps; `vibranium-file-manager`
   also owns the native FileChooser portal and its backend binary.
-- `vibranium`: exact-version meta package pulling the other 11 packages.
+- `vibranium`: meta package pulling the other 11 packages with exact
+  dependencies on their tested versions.
 
 The package build script remains `tools/package/build.py`, using the runner
-artifact cache. CI must pass a single version through both PKGBUILD metadata
-and `stage.py` (`/usr/share/vibranium/version`, build identity, QML cache
-keys); the current `packaging/VERSION` value is the fallback for local
-builds.
+artifact cache. CI passes the bundle version and per-package fingerprints
+through the packaging metadata; the current `packaging/VERSION` value remains
+the fallback for local builds.
 
 ## Source refs and channels
 
@@ -57,6 +57,11 @@ rather than building a second package set in another workflow:
 - Download the same-run `build-outputs` artifact, verify its recorded
   digest, exclude `packages/previous`, and upload only the current package
   set and manifest.
+- Require the package scenarios to report actual `OK`; a green job with
+  provider `BLOCK` gate debt is not permission to publish.
+- Use a dedicated non-cancelling publish concurrency group. A re-run of an
+  older workflow must never replace a newer manifest; clients treat a
+  transient manifest 404 during asset replacement as retry-later.
 - Keep every `pull_request` run artifact-only.
 
 Changes to `.github/workflows/test.yml` remain inside the repository's CI
@@ -66,7 +71,7 @@ permissions.
 
 ## Version and manifest contract
 
-Builds provide one `manifest.json` alongside the packages. The minimum
+Builds provide one `release-manifest.json` alongside the packages. The minimum
 fields are:
 
 ```json
@@ -86,30 +91,65 @@ fields are:
   "packages": [
     {
       "name": "vibranium-core",
+      "version": "0.9.0",
+      "pkgrel": "1",
+      "package_version": "0.9.0-1",
+      "fingerprint": "build fingerprint including shared sources and toolchain",
+      "arch": "x86_64",
       "filename": "vibranium-core-0.9.0-1-x86_64.pkg.tar.zst",
+      "url": "https://github.com/<org>/vibranium/releases/download/v0.9.0/vibranium-core-0.9.0-1-x86_64.pkg.tar.zst",
       "sha256": "..."
     }
   ]
 }
 ```
 
+`release-manifest.json` is separate from the package-job `manifest.json`
+written by `tools/package/build.py`; the build job's manifest remains the
+package-name list consumed by the provider scenarios.
+
 Version rules:
 
 - A release tag is `vX.Y.Z` and must match `packaging/VERSION`; package
-  `pkgrel` starts at 1. Published tags are immutable. `package_version` is
-  `X.Y.Z-1`.
-- `master`/upstream and checkout builds use
-  `X.Y.Z.r<commits>.g<commit>` (for example `0.9.0.r12.gabc1234`) as `pkgver`;
-  `package_version` is `0.9.0.r12.gabc1234-1`.
-- Update checks compare the installed `vibranium-core` package version from
-  `pacman -Q` with the manifest's `package_version`. No separate
-  `source_commit` or `build_id` comparison is needed: the commit suffix is
-  part of the package version, and the content build identity remains an
-  internal rollback-trial detail. `source_commit`, `themes_commit` and
-  compatibility values are provenance/metadata, not update-selection inputs.
-- A manifest is still needed to learn the remote package version, package
-  filenames and SHA-256 hashes; it stays small enough for a bounded update
-  check.
+  `pkgrel` starts at 1. Published tags are immutable. The bundle/meta
+  `package_version` is `X.Y.Z-1`.
+- `master`/upstream and checkout bundle builds use
+  `X.Y.Z.r<commits>.g<commit>` as `pkgver`; the bundle `package_version` is
+  `0.9.0.r12.gabc1234-1`. `release-manifest.json` is not published if a
+  release tag disagrees with `packaging/VERSION`.
+- `vibranium` meta keeps exact dependencies on the complete tested package
+  set, but individual packages have their own versions.
+- Apps derive versions from their existing build fingerprint (`make
+  fingerprint` / `_cmake_fingerprint` in the runner artifacts), including
+  shared-source and toolchain inputs plus packaging inputs (`PKGBUILD`,
+  `stage.py`, units and desktop files). Compare that fingerprint with the
+  channel's previous manifest: an unchanged fingerprint copies the previous
+  entry's version, filename, URL and hash and does not upload a new asset; a
+  changed or unseen fingerprint gets the current bundle version. An app then
+  reports the bundle version in which it last changed. Local builds may keep
+  one version for everything.
+- `vibranium-themes` is versioned from the pinned theme commit and its commit
+  date: `1.YYYYMMDD.g<short-sha>` so versions sort with time and work with the
+  shallow pinned fetch. The pin is stored in `packaging/themes.commit`; the
+  meta package depends on that exact themes version.
+- Update checks compare the installed meta/bundle package version with the
+  manifest bundle `package_version` using `vercmp` within a channel. A plain
+  difference is only used when switching channels, because
+  `0.9.0.r12.gabc1234` sorts above `0.9.0`. `source_commit`,
+  `themes_commit` and compatibility values remain provenance/metadata, not
+  update-selection inputs.
+- A manifest is still needed to learn the remote bundle version, package
+  versions, filenames, URLs and SHA-256 hashes; it stays small enough for a
+  bounded update check.
+
+Two existing implementation details must change for this model:
+
+- `package_qml_cache_key` in `stage.py` mixes in `packaging/VERSION`; remove
+  that version input for app packages so unchanged QML keeps its cache key
+  across core releases.
+- the `vibranium` meta `PKGBUILD` currently pins every package to its own
+  `${pkgver}`; generate its exact dependencies from each package's actual
+  tested version instead.
 
 ## GitHub Releases layout and storage bounds
 
@@ -129,25 +169,29 @@ To avoid accumulating archives from every development commit:
   after 7 days (the current `build-outputs` retention). They never appear in
   GitHub Releases.
 - **`upstream`:** one rolling prerelease tagged `upstream`. Package filenames
-  include the unique version/commit. Upload new packages first, replace
-  `manifest.json` last, then prune old generations after retaining enough
-  previous builds for clients that fetched an older manifest (start with
-  three generations; about 36 package assets plus manifests).
-- **`release`:** immutable tag release with one package set and manifest.
-  Stable releases are published only for actual version tags, not for every
-  commit.
-- If the theme package is unchanged across releases, a later optimization
-  can give it a content-derived version/URL shared by manifests instead of
-  uploading the large archive again per release.
+  include the unique version/commit. Reuse previous entries whose
+  fingerprint did not change; upload new packages first, replace
+  `release-manifest.json` last, then prune old generations after retaining
+  enough previous builds for clients that fetched an older manifest (start
+  with three generations).
+- **`release`:** immutable tag release with one tested package set and
+  manifest. Stable releases are published only for actual version tags, not
+  for every commit. Unchanged app/theme entries reuse their existing asset
+  URLs from earlier releases.
+- `vibranium-themes` only gets a new asset when `packaging/themes.commit`
+  changes, so the ~519 MB archive is not re-uploaded every upstream commit
+  or release.
+- Only eligible package scenarios may fail closed: publication requires
+  actual `OK` results, not provider `BLOCK` gate debt.
 
 Release URLs:
 
 - Stable manifest:
-  `https://github.com/<org>/vibranium/releases/latest/download/manifest.json`
+  `https://github.com/<org>/vibranium/releases/latest/download/release-manifest.json`
 - Stable package URLs: tag-pinned URLs stored in the manifest, e.g.
   `https://github.com/<org>/vibranium/releases/download/v0.9.0/<filename>`
 - Upstream manifest:
-  `https://github.com/<org>/vibranium/releases/download/upstream/manifest.json`
+  `https://github.com/<org>/vibranium/releases/download/upstream/release-manifest.json`
 
 Tag-pinned package URLs prevent a new release from invalidating an update
 that already fetched the previous manifest. The rolling `upstream` release
@@ -168,7 +212,7 @@ keeps previous package generations until their manifests are safely stale.
 
 1. Read the installed `vibranium-core` package version with
    `pacman -Q vibranium-core`.
-2. Fetch only the channel `manifest.json` with a bounded timeout.
+2. Fetch only the channel `release-manifest.json` with a bounded timeout.
 3. Compare `package_version` strings; write
    `$VIBRANIUM_STATE/update.available` when they differ and clear it when
    they match.
@@ -182,7 +226,8 @@ and show the update indicator.
 1. Fetch the selected channel manifest.
 2. Run the compatibility check and reject a transaction touching non-
    Vibranium packages.
-3. Download packages to a temporary directory and verify hashes.
+3. Download only packages whose installed version differs from the
+   manifest, plus the meta package, and verify hashes.
 4. Ask for sudo once, run one `pacman -U` transaction.
 5. Run migrations, reload the user systemd manager/D-Bus, prune old QML
    caches, and clear the update marker.
@@ -196,16 +241,22 @@ publishing step.
 
 The draft implementation lives alongside this record for review:
 
-- `tools/package/release_manifest.py`: derives release/upstream package
-  versions, writes a manifest with SHA-256 hashes, verifies a package
-  directory and implements the package-version-only update check.
-- `tools/package/selftests/test_release_manifest.py`: covers conventional
-  release versions, commit-suffixed upstream versions, manifest hashing,
-  tamper/missing detection and the update comparison.
-- `.github/workflows/packages-poc.yml`: manual-only workflow that builds the
-  package set in the pinned CI image, generates and verifies the manifest,
-  uploads a package artifact and can optionally create a draft Release. It is
-  intentionally not wired into the required Tests gate until reviewed.
+- `tools/package/release_manifest.py`: derives release/upstream/themes
+  versions, writes `release-manifest.json` with per-package versions,
+  fingerprints, URLs and SHA-256 hashes, validates the complete
+  `stage.PACKAGES` set, reuses fingerprint-matched entries from a previous
+  manifest, verifies packages/tampering and performs `vercmp`-based bundle
+  update checks.
+- `tools/package/selftests/test_release_manifest.py`: covers tag/VERSION
+  agreement, conventional/upstream/theme version ordering, complete-set
+  validation, previous-manifest reuse, manifest URLs, tamper/missing
+  detection and channel-aware `vercmp` updates.
+- `.github/workflows/packages-poc.yml`: manual-only workflow that runs the
+  selftests, builds the package set in the pinned CI image, generates and
+  verifies the manifest, uploads a 7-day artifact and can optionally create
+  a draft Release. It passes `github.ref_name`/inputs through env, checks
+  release tags against `packaging/VERSION`, and is intentionally not wired
+  into the required Tests gate until reviewed.
 
 Run the PoC tests with:
 
@@ -213,26 +264,34 @@ Run the PoC tests with:
 python3 -m unittest discover -s tools/package/selftests -v
 ```
 
+The selftests are also part of the pinned-container policy-checks step in
+`.github/workflows/test.yml`.
+
 ## Implementation sequence
 
-1. Apply the reviewed version/manifest PoC; fix version propagation
-   through `build.py` and `stage.py` so `/usr/share/vibranium/version` and
-   package metadata agree.
-2. Add the tag trigger and gated `publish` job to the Tests workflow, first
-   publishing to an `upstream` prerelease for verification.
-3. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
-   manifest/asset flow; retire the source cache from the normal user path.
-4. Add release asset retention/pruning and, if needed, shared theme asset
-   handling.
-5. Resolve the public-release gates: package signing/keyring/`SigLevel`
-   (decision 0012) and the complete 50-theme license/notice index
-   (decision 0008).
+1. Apply the reviewed version/manifest PoC: fingerprint-derived per-package
+   versions and previous-manifest reuse, version propagation through
+   `build.py`/`stage.py`, stable app QML cache keys, and generated meta
+   package dependencies.
+2. Resolve the public-release gates before switching package sources:
+   package signing/keyring/`SigLevel`/revocation (decision 0012) and the
+   complete 50-theme license/notice index (decision 0008). Until then the
+   workflow may publish drafts or repository artifacts only; SHA-256 hashes
+   are integrity metadata, not a substitute for signing.
+3. Add the tag trigger and gated `publish` job to the Tests workflow,
+   requiring all package scenarios to report actual OK, a dedicated
+   non-cancelling publish concurrency group, monotonic manifest replacement
+   (never overwrite a newer manifest with an older run), and client retry on
+   transient manifest 404 during asset replacement.
+4. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
+   signed manifest/asset flow, downloading only changed packages plus meta;
+   retire the source cache from the normal user path.
+5. Add upstream generation retention/pruning and verify unchanged
+   app/theme asset reuse across releases.
 
 ## Open decisions
 
 - Exact repository/org URL used in `install.sh` and installed update URLs.
 - Package and manifest signing format and key distribution.
-- Whether unchanged `vibranium-themes` assets should be shared across
-  releases from the first implementation.
 - Whether `upstream` keeps a fixed prerelease tag `upstream` or uses
   per-commit prerelease tags behind a small stable manifest pointer.

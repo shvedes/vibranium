@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Selftests for the release manifest and package-version update-check PoC."""
+"""Selftests for the draft release manifest and package-version checks."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/package"))
 
 import release_manifest as rm  # noqa: E402
+import stage  # noqa: E402
+
+ALL_PACKAGES = tuple(stage.PACKAGES)
+NO_ARCH = {"vibranium", "vibranium-themes"}
 
 
 class ReleaseManifestCase(unittest.TestCase):
@@ -27,11 +31,32 @@ class ReleaseManifestCase(unittest.TestCase):
             "[compatibility]\nqt6-base = \"6.12\"\nhyprland = \"0.50\"\n",
             encoding="utf-8",
         )
+        self.root = self.base / "root"
+        (self.root / "packaging").mkdir(parents=True)
+        (self.root / "packaging/VERSION").write_text("0.9.0\n", encoding="utf-8")
 
-    def make_package(self, name: str, version: str = "0.9.0", pkgrel: str = "1",
-                     arch: str = "x86_64", content: bytes = b"package") -> Path:
-        path = self.packages / f"{name}-{version}-{pkgrel}-{arch}.pkg.tar.zst"
-        path.write_bytes(content)
+    def make_package(self, package: str, version: str = "0.9.0",
+                     pkgrel: str = "1", content: bytes | None = None,
+                     directory: Path | None = None) -> Path:
+        folder = directory or self.packages
+        arch = "any" if package in NO_ARCH else "x86_64"
+        path = folder / f"{package}-{version}-{pkgrel}-{arch}.pkg.tar.zst"
+        path.write_bytes(content if content is not None else f"{package}-{version}".encode())
+        return path
+
+    def make_all(self, version: str = "0.9.0", pkgrel: str = "1",
+                 directory: Path | None = None) -> None:
+        for package in ALL_PACKAGES:
+            self.make_package(package, version=version, pkgrel=pkgrel, directory=directory)
+
+    def fingerprints(self, **overrides: str) -> dict[str, str]:
+        result = {name: f"fp-{name}" for name in ALL_PACKAGES}
+        result.update(overrides)
+        return result
+
+    def write_fingerprints(self, data: dict[str, str], name: str = "fingerprints.json") -> Path:
+        path = self.base / name
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
@@ -43,52 +68,88 @@ class ReleaseManifestCase(unittest.TestCase):
             check=False,
         )
 
-    def test_release_and_upstream_versions(self):
-        self.assertEqual(rm.release_version("v0.9.0"), "0.9.0")
-        self.assertEqual(rm.upstream_version("0.9.0", 12, "abc1234def"), "0.9.0.r12.gabc1234")
-        with self.assertRaises(ValueError):
-            rm.release_version("0.9.0.r12.gabc1234")
-        with self.assertRaises(ValueError):
-            rm.upstream_version("0.9.0", 12, "not-a-sha")
+    def write_manifest(self, packages: Path, out: Path, *, channel: str = "release",
+                       version: str = "0.9.0", base_url: str = "https://example.invalid/releases/download/v0.9.0",
+                       extra: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+        return self.run_cli(
+            "write", "--packages-dir", str(packages), "--out", str(out),
+            "--channel", channel, "--version", version, "--pkgrel", "1",
+            "--source-commit", "abc1234def", "--themes-commit", "fedcba9876",
+            "--compatibility", str(self.compat), "--asset-base-url", base_url,
+            *extra,
+        )
+
+    def test_versions_and_tag_validation(self):
+        self.assertEqual(rm.release_version("v0.9.0", self.root), "0.9.0")
+        with self.assertRaisesRegex(ValueError, "does not match packaging/VERSION"):
+            rm.release_version("v0.8.0", self.root)
+        self.assertEqual(rm.upstream_version("0.9.0", 12, "abc1234def"),
+                         "0.9.0.r12.gabc1234")
+        self.assertEqual(rm.themes_version("20270102", "abc1234def"),
+                         "1.20270102.gabc1234")
+        result = self.run_cli("version", "--channel", "release", "--tag", "v0.8.0",
+                              "--root", str(self.root))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match packaging/VERSION", result.stderr)
         result = self.run_cli("version", "--channel", "upstream",
                               "--base-version", "0.9.0", "--distance", "3",
                               "--commit", "0123456789abcdef")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "0.9.0.r3.g0123456")
+        result = self.run_cli("version", "--channel", "themes",
+                              "--themes-date", "20270102",
+                              "--commit", "0123456789abcdef")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), "1.20270102.g0123456")
 
-    def test_manifest_hashes_top_level_packages_only(self):
-        self.make_package("vibranium-core")
-        self.make_package("vibranium-themes", arch="any", content=b"themes")
+    def test_version_comparison_matches_pacman_for_supported_versions(self):
+        self.assertEqual(rm._fallback_vercmp("0.9.0", "0.9.0"), 0)
+        self.assertEqual(rm._fallback_vercmp("0.9.0.r12.gabc1234-1", "0.9.0.r11.gabc1234-1"), 1)
+        self.assertEqual(rm._fallback_vercmp("0.9.0-1", "0.9.0-2"), -1)
+        self.assertEqual(rm._fallback_vercmp("1.20270102.gab12345-1",
+                                             "1.20261231.g9f31234-1"), 1)
+        self.assertEqual(rm.version_compare("0.9.0.r12.gabc1234-1",
+                                            "0.9.0.r11.gabc1234-1"), 1)
+        self.assertEqual(rm.version_compare("1.20270102.gab12345-1",
+                                            "1.20261231.g9f31234-1"), 1)
+
+    def test_manifest_hashes_complete_set_and_urls(self):
+        self.make_all()
         previous = self.packages / "previous"
         previous.mkdir()
-        (previous / "vibranium-core-0.8.0-1-x86_64.pkg.tar.zst").write_bytes(b"old")
-        manifest_path = self.base / "manifest.json"
-        result = self.run_cli(
-            "write", "--packages-dir", str(self.packages), "--out", str(manifest_path),
-            "--channel", "release", "--version", "0.9.0", "--pkgrel", "1",
-            "--source-commit", "abc1234def", "--themes-commit", "fedcba9876",
-            "--compatibility", str(self.compat),
-        )
+        self.make_package("vibranium-core", version="0.8.0", directory=previous)
+        manifest_path = self.base / rm.MANIFEST_NAME
+        result = self.write_manifest(self.packages, manifest_path)
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["package_version"], "0.9.0-1")
         self.assertEqual(manifest["compatibility"], {"hyprland": "0.50", "qt6-base": "6.12"})
-        self.assertEqual([p["name"] for p in manifest["packages"]],
-                         ["vibranium-core", "vibranium-themes"])
+        self.assertEqual({entry["name"] for entry in manifest["packages"]},
+                         set(ALL_PACKAGES))
+        self.assertEqual(len(manifest["packages"]), len(ALL_PACKAGES))
+        core = next(entry for entry in manifest["packages"] if entry["name"] == "vibranium-core")
+        self.assertEqual(core["url"],
+                         "https://example.invalid/releases/download/v0.9.0/"
+                         f"{core['filename']}")
         self.assertNotIn("previous", manifest_path.read_text(encoding="utf-8"))
         result = self.run_cli("verify", "--manifest", str(manifest_path),
                               "--packages-dir", str(self.packages))
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_invalid_incomplete_or_duplicate_package_sets_fail(self):
+        self.make_package("vibranium-core")
+        result = self.write_manifest(self.packages, self.base / rm.MANIFEST_NAME)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing current package file", result.stderr)
+
     def test_verify_rejects_tamper_and_missing_package(self):
-        path = self.make_package("vibranium-core", version="0.9.0.r12.gabc1234")
-        manifest_path = self.base / "manifest.json"
-        result = self.run_cli(
-            "write", "--packages-dir", str(self.packages), "--out", str(manifest_path),
-            "--channel", "upstream", "--version", "0.9.0.r12.gabc1234",
-            "--source-commit", "abc1234def",
-        )
+        self.make_all()
+        manifest_path = self.base / rm.MANIFEST_NAME
+        result = self.write_manifest(self.packages, manifest_path)
         self.assertEqual(result.returncode, 0, result.stderr)
+        core = next(entry for entry in json.loads(manifest_path.read_text())["packages"]
+                    if entry["name"] == "vibranium-core")
+        path = self.packages / core["filename"]
         path.write_bytes(b"tampered")
         result = self.run_cli("verify", "--manifest", str(manifest_path),
                               "--packages-dir", str(self.packages))
@@ -100,46 +161,94 @@ class ReleaseManifestCase(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing package file", result.stderr)
 
-    def test_update_check_compares_package_version_only(self):
-        self.make_package("vibranium-core", version="0.9.0.r12.gabc1234")
-        manifest_path = self.base / "manifest.json"
-        result = self.run_cli(
-            "write", "--packages-dir", str(self.packages), "--out", str(manifest_path),
-            "--channel", "upstream", "--version", "0.9.0.r12.gabc1234",
-            "--source-commit", "abc1234def",
+    def test_previous_manifest_reuses_unchanged_fingerprints(self):
+        self.make_all(version="0.9.0")
+        previous_path = self.base / "previous-release-manifest.json"
+        fps = self.write_fingerprints(self.fingerprints(), "fp1.json")
+        result = self.write_manifest(
+            self.packages, previous_path,
+            extra=("--fingerprints", str(fps)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        second = self.base / "packages-2"
+        second.mkdir()
+        self.make_package("vibranium-core", version="0.9.1", directory=second)
+        self.make_package("vibranium", version="0.9.1", directory=second)
+        fps2 = self.write_fingerprints(
+            self.fingerprints(**{"vibranium-core": "fp-new-core"}), "fp2.json")
+        merged_path = self.base / "merged-release-manifest.json"
+        result = self.write_manifest(
+            second, merged_path, version="0.9.1",
+            base_url="https://example.invalid/releases/download/v0.9.1",
+            extra=("--fingerprints", str(fps2),
+                   "--previous-manifest", str(previous_path)),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(merged_path.read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in merged["packages"]}
+        self.assertEqual(set(by_name), set(ALL_PACKAGES))
+        self.assertEqual(by_name["vibranium-core"]["version"], "0.9.1")
+        self.assertEqual(by_name["vibranium"]["version"], "0.9.1")
+        for name in ("vibranium-canvas", "vibranium-themes", "vibranium-file-manager"):
+            previous = json.loads(previous_path.read_text(encoding="utf-8"))
+            old = next(e for e in previous["packages"] if e["name"] == name)
+            self.assertEqual(by_name[name]["filename"], old["filename"])
+            self.assertEqual(by_name[name]["sha256"], old["sha256"])
+            self.assertEqual(by_name[name]["url"], old["url"])
+            self.assertTrue(by_name[name]["reused"])
+        result = self.run_cli("verify", "--manifest", str(merged_path),
+                              "--packages-dir", str(second))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_update_check_uses_vercmp_and_handles_channel_switch(self):
+        self.make_all(version="0.9.0.r12.gabc1234")
+        manifest_path = self.base / rm.MANIFEST_NAME
+        result = self.write_manifest(
+            self.packages, manifest_path, channel="upstream",
+            version="0.9.0.r12.gabc1234",
+            base_url="https://example.invalid/releases/download/upstream",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertFalse(rm.update_available(manifest, "0.9.0.r12.gabc1234-1"))
         self.assertTrue(rm.update_available(manifest, "0.9.0.r11.gabc1234-1"))
-        result = self.run_cli(
-            "check", "--manifest", str(manifest_path),
-            "--installed-version", "0.9.0.r12.gabc1234-1",
-        )
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, "")
-        result = self.run_cli(
-            "check", "--manifest", str(manifest_path),
-            "--installed-version", "0.9.0.r11.gabc1234-1",
-        )
+        self.assertFalse(rm.update_available(manifest, "0.9.0.r12.gabc1234-1"))
+        self.assertFalse(rm.update_available(manifest, "0.9.0.r13.gabc1234-1"))
+        result = self.run_cli("check", "--manifest", str(manifest_path),
+                              "--installed-version", "0.9.0.r11.gabc1234-1")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "0.9.0.r12.gabc1234")
-        # Provenance fields do not participate in the update decision.
-        manifest["source_commit"] = "different"
-        self.assertFalse(rm.update_available(manifest, "0.9.0.r12.gabc1234-1"))
+        result = self.run_cli("check", "--manifest", str(manifest_path),
+                              "--installed-version", "0.9.0.r13.gabc1234-1")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
 
-    def test_release_check_uses_conventional_version(self):
-        self.make_package("vibranium-core", version="0.9.0")
-        manifest_path = self.base / "manifest.json"
-        result = self.run_cli(
-            "write", "--packages-dir", str(self.packages), "--out", str(manifest_path),
-            "--channel", "release", "--version", "0.9.0",
-        )
+        release_dir = self.base / "release-packages"
+        release_dir.mkdir()
+        self.make_all(version="0.9.0", directory=release_dir)
+        release_path = self.base / "release-release-manifest.json"
+        result = self.write_manifest(release_dir, release_path,
+                                     base_url="https://example.invalid/releases/download/v0.9.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        release = json.loads(release_path.read_text(encoding="utf-8"))
+        self.assertTrue(rm.update_available(release, "0.8.0-1"))
+        self.assertFalse(rm.update_available(release, "0.9.0-1"))
+        self.assertFalse(rm.update_available(release, "0.10.0-1"))
+        self.assertTrue(rm.update_available(release, "0.9.0.r12.gabc1234-1",
+                                            installed_channel="upstream"))
+
+    def test_release_manifest_cli_check_requires_complete_package_files(self):
+        self.make_all()
+        manifest_path = self.base / rm.MANIFEST_NAME
+        result = self.write_manifest(self.packages, manifest_path)
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["package_version"], "0.9.0-1")
-        self.assertFalse(rm.update_available(manifest, "0.9.0-1"))
-        self.assertTrue(rm.update_available(manifest, "0.8.0-1"))
+        manifest["packages"] = manifest["packages"][:1]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        result = self.run_cli("verify", "--manifest", str(manifest_path),
+                              "--packages-dir", str(self.packages))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("incomplete package set", result.stderr)
 
 
 if __name__ == "__main__":
