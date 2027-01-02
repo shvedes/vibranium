@@ -61,8 +61,10 @@ delivery, the protected publish workflow (write permissions limited to the
 publish job after required gates) and SHA-256 verification of the release
 manifest's package set. The signing/keyring/`SigLevel`/revocation clause in
 Decision 1 is explicitly waived for this channel; revisit a signed manifest
-only if packages are distributed through mirrors or third-party channels. The
-theme license/notice index gate (decision 0008) remains in force.
+only if packages are distributed through mirrors or third-party channels.
+Theme licensing/provenance is excluded from the initial package-publication
+plan (decision 0008 amendment); the documented theme notice gap is not a gate
+for this channel.
 
 ## Finalized channel and developer-overlay contract (M16)
 

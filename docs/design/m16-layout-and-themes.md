@@ -30,7 +30,8 @@ authority.
 - The meta package `vibranium` depends on `vibranium-themes`, and
   `Update Vibranium` builds/installs the same pinned theme set.
 - Tyrian was removed in #56; decision 0008 records the 44-theme provenance
-  exception while package publication remains on hold (decision 0012).
+  exception, which is excluded from the initial package-publication plan
+  (decision 0012 amendment).
 - Manual `themes/` git clones are never replaced; fetches are shallow
   depth-1 pinned commits and swap only after validation.
 

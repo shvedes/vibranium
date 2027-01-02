@@ -6,8 +6,9 @@ depends=()
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
 url="https://github.com/shvedes/vibranium-themes"
-# Provisional placeholder; publication is on hold until the 44-theme
-# provenance/licence gap is resolved (decisions 0008 §4, 0012 §1).
+# Placeholder license metadata; per-theme notices remain in the theme tree.
+# The documented notice gap is not a publication gate for the initial channel
+# (decisions 0008 and 0012 amendments).
 license=('GPL-3.0-or-later')
 options=('!strip' '!debug')
 makedepends=('python')

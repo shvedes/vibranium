@@ -298,12 +298,12 @@ The selftests are also part of the pinned-container policy-checks step in
    versions and previous-manifest reuse, version propagation through
    `build.py`/`stage.py`, stable app QML cache keys, and generated meta
    package dependencies.
-2. Resolve the remaining public-release gate: the complete 50-theme
-   license/notice index (decision 0008). Until then the workflow may publish
-   drafts or repository artifacts only. The decision 0012 amendment explicitly
-   waives package/manifest signing for the initial GitHub Releases channel;
-   the trust boundary is GitHub's HTTPS release delivery, the protected
-   publish workflow and SHA-256 manifest verification.
+2. Keep package/manifest signing waived for the initial GitHub Releases
+   channel (decision 0012 amendment) and leave theme licensing/provenance out
+   of this plan (decision 0008 amendment). The trust boundary is GitHub's
+   HTTPS release delivery, the protected publish workflow and SHA-256
+   manifest verification. The manual PoC workflow remains artifact/draft-only
+   until step 3 adds the gated publish job.
 3. Add the tag trigger and gated `publish` job to the Tests workflow,
    requiring all package scenarios to report actual OK, a dedicated
    non-cancelling publish concurrency group, monotonic manifest replacement
