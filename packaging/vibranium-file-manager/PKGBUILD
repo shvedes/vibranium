@@ -1,7 +1,7 @@
 pkgname=vibranium-file-manager
-pkgdesc="Vibranium File Manager application"
+pkgdesc="Vibranium File Manager application and file picker portal"
 arch=('x86_64')
-depends=('vibranium-core' 'vibranium-shell' 'qt6-base' 'qt6-declarative' 'glib2' 'systemd-libs' 'libpulse' 'libvips' 'libmediainfo' 'ffmpeg' 'ffmpegthumbnailer' 'libarchive' 'xz' 'libzip' 'cups' 'libgit2' 'gvfs')
+depends=('vibranium-core' 'dbus' 'fontconfig' 'glib2' 'libgit2' 'libmediainfo' 'libpulse' 'libvips' 'ffmpeg' 'ffmpegthumbnailer' 'libarchive' 'xz' 'libzip' 'cups' 'gvfs' 'qt6-base' 'qt6-declarative' 'sqlite' 'systemd-libs' 'wayland')
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1

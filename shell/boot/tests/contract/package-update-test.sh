@@ -34,7 +34,7 @@ make_pkg() {
   {
     printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name"
     if [[ "$name" == vibranium ]]; then
-      for dep in vibranium-core vibranium-daemon vibranium-shell \
+      for dep in vibranium-core \
         vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
         vibranium-file-manager vibranium-media-player vibranium-mpd-player \
         vibranium-paint vibranium-text-editor vibranium-yt-music \
@@ -46,7 +46,7 @@ make_pkg() {
   bsdtar -c --zstd -f "$T/pkgs/${name}-0.2.0-1-any.pkg.tar.zst" -C "$dir" .PKGINFO
   rm -rf "$dir"
 }
-for name in vibranium-core vibranium-daemon vibranium-shell \
+for name in vibranium-core \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
   vibranium-file-manager vibranium-media-player vibranium-mpd-player \
   vibranium-paint vibranium-text-editor vibranium-yt-music \
@@ -187,7 +187,7 @@ t_eq "the package update succeeds" "0" "$?"
 t_eq "one sudo password request is made" "1" "$(grep -c '^sudo -v$' "$T/log")"
 t_eq "one pacman -U transaction is made" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 t_contains "the transaction contains the packages" "vibranium-core-0.2.0-1-any.pkg.tar.zst" "$(<"$T/log")"
-for name in vibranium-core vibranium-daemon vibranium-shell \
+for name in vibranium-core \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
   vibranium-file-manager vibranium-media-player vibranium-mpd-player \
   vibranium-paint vibranium-text-editor vibranium-yt-music \

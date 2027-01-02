@@ -21,7 +21,7 @@ verify_installed() {
   test -f /usr/share/vibranium/version
   test -f /usr/share/licenses/vibranium/LICENSE
   test -f /usr/lib/vibranium/qml/Vibranium/Common/Core/qmldir
-  test -f /usr/share/vibranium/qml-cache-key
+  test -f /usr/share/vibranium/qml-cache-key.vibranium-core
   test -x /usr/libexec/vibranium/vb-pkg-snapshot
   test -x /usr/libexec/vibranium/vb-sys
   test -x /usr/libexec/vibranium/vibranium-refresh-databases
@@ -57,7 +57,14 @@ verify_installed() {
 
   pacman -Q vibranium-file-manager >/dev/null 2>&1
   test -x /usr/bin/vb-app-file-manager
+  test -x /usr/bin/vb-core-file-picker-portal
+  test -x /usr/bin/vb-portal-choose
+  test -f /usr/lib/vibranium/qml/PickerHost.qml
+  test -f /usr/lib/vibranium/qml/PickerService.qml
+  test -f /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service
+  test -f /usr/share/xdg-desktop-portal/portals/vibranium.portal
   test -f /usr/lib/systemd/user/app-org.vibranium.FileManager.service
+  test -f /usr/share/vibranium/qml-cache-key.vibranium-file-manager
 
   pacman -Q vibranium-audio-settings >/dev/null 2>&1
   test -x /usr/bin/vb-app-audio-settings
@@ -72,18 +79,17 @@ verify_installed() {
     test -f "/usr/share/vibranium/qml-cache-key.vibranium-$app"
   done
 
-  pacman -Q vibranium-daemon >/dev/null 2>&1
-  test -x /usr/bin/vb-core-file-picker-portal
-  test -x /usr/bin/vb-portal-choose
-  test -f /usr/lib/vibranium/qml/PickerHost.qml
-  test -f /usr/lib/vibranium/qml/PickerService.qml
-  test -f /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.vibranium.service
-  test -f /usr/share/xdg-desktop-portal/portals/vibranium.portal
-  test -f /usr/share/vibranium/qml-cache-key.vibranium-daemon
-
-  pacman -Q vibranium-shell >/dev/null 2>&1
+  pacman -Q vibranium-core >/dev/null 2>&1
+  test -x /usr/bin/vibranium
+  test -x /usr/bin/vb-core-clipboard
   test -x /usr/bin/vb-core-screenshot
   test -f /usr/share/applications/org.vibranium.Screenshot.desktop
+  test -f /usr/share/vibranium/shell/shell.qml
+  test -f /usr/lib/vibranium/qml/Vibranium/Common/Core/qmldir
+  test -f /usr/lib/vibranium/qml-host/Vibranium/Host/qmldir
+  test -f /usr/lib/systemd/user/vibranium.service
+  test -f /usr/lib/systemd/user/vibranium-clipboard.service
+  test -f /usr/lib/systemd/user/vibranium-shell.service
   test -x /usr/bin/vb-update-packages
   test -x /usr/bin/vb-switch-to-packages
   test -x /usr/bin/vb-session-ready

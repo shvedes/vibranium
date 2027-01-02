@@ -37,11 +37,11 @@ PREFIX="$TMP/pkg"
 t_eq "the package layout stages successfully" "0" "$?"
 USR="$PREFIX/usr"
 SHELL_PREFIX="$TMP/pkg-shell"
-"$ROOT/tools/package/stage.py" --prefix "$SHELL_PREFIX" --package vibranium-shell > "$TMP/stage-shell.log" 2>&1
-t_eq "the shell package stages successfully" "0" "$?"
-t_file "the shell package installs shared QML under Vibranium/Common" \
+"$ROOT/tools/package/stage.py" --prefix "$SHELL_PREFIX" --package vibranium-core > "$TMP/stage-shell.log" 2>&1
+t_eq "the core package stages successfully" "0" "$?"
+t_file "the core package installs shared QML under Vibranium/Common" \
   "$SHELL_PREFIX/usr/lib/vibranium/qml/Vibranium/Common/Context/qmldir"
-t_no_file "the shell package has no nested qml/qml tree" \
+t_no_file "the core package has no nested qml/qml tree" \
   "$SHELL_PREFIX/usr/lib/vibranium/qml/qml/Vibranium/Common/Context/qmldir"
 
 t_section "layout-aware asset lookup covers checkout and package"
@@ -99,7 +99,7 @@ t_file "the ALPM hook is installed" "$USR/share/libalpm/hooks/vibranium-desktop.
 t_file "the refresh helper is installed under libexec" "$USR/libexec/vibranium/vibranium-refresh-databases"
 t_file "the fixed root helper is installed under libexec" "$USR/libexec/vibranium/vb-sys"
 t_file "the package version file is staged" "$USR/share/vibranium/version"
-t_file "the QML cache key is staged" "$USR/share/vibranium/qml-cache-key"
+t_file "the QML cache key is staged" "$USR/share/vibranium/qml-cache-key.vibranium-core"
 t_file "the udisks/udev rule ships from /usr/lib" "$USR/lib/udev/rules.d/99-backlight.rules"
 t_no_file "su-bridge is retired" "$USR/local/bin/su-bridge"
 t_file "the packaged user-hook helper is installed" "$USR/libexec/vibranium/vb-libalpm-hook"

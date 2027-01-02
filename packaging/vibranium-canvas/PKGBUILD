@@ -1,7 +1,7 @@
 pkgname=vibranium-canvas
 pkgdesc="Vibranium Canvas application"
 arch=('x86_64')
-depends=('vibranium-core' 'vibranium-shell' 'qt6-base' 'qt6-declarative' 'glib2' 'systemd-libs' 'libpulse')
+depends=('vibranium-core' 'qt6-base' 'qt6-declarative' 'glib2' 'systemd-libs' 'libpulse')
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1

@@ -24,7 +24,7 @@ import themes_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = stage.PACKAGES
-NO_ARTIFACTS = frozenset(("vibranium-core", "vibranium-themes", "vibranium"))
+NO_ARTIFACTS = frozenset(("vibranium-themes", "vibranium"))
 MODULES = (
     "service/vibranium",
     "service/clipboard",

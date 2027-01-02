@@ -62,8 +62,6 @@ APP_PACKAGES = {
 }
 PACKAGES = (
     "vibranium-core",
-    "vibranium-daemon",
-    "vibranium-shell",
     *APP_PACKAGES.values(),
     "vibranium-themes",
     "vibranium",
@@ -73,9 +71,9 @@ CORE_SYSTEMD = (
     "alacritty.service",
     "fetch-arch-updates.service", "fetch-arch-updates.timer",
     "vibranium-update.service", "vibranium-update.timer",
+    "vibranium.service", "vibranium-clipboard.service",
+    "vibranium-shell.service",
 )
-DAEMON_SYSTEMD = ("vibranium.service", "vibranium-clipboard.service")
-SHELL_SYSTEMD = ("vibranium-shell.service",)
 APP_SYSTEMD = {
     "audio-settings": (
         "app-org.vibranium.AudioSettings.service",
@@ -270,15 +268,21 @@ def stage_common_data(share_dir: Path) -> None:
     (share_dir / "build-commit").write_text(build_commit() + "\n", encoding="utf-8")
 
 
-def stage_core(prefix: Path) -> None:
+def stage_core(prefix: Path, artifact_root: Path | None) -> None:
     usr = prefix / "usr"
     bin_dir = usr / "bin"
     libexec = usr / "libexec/vibranium"
     share = usr / "share/vibranium"
+    qml = usr / "lib/vibranium/qml"
+    qml_host = usr / "lib/vibranium/qml-host/Vibranium/Host"
     systemd = usr / "lib/systemd/user"
     preset = usr / "lib/systemd/user-preset"
     alpm = usr / "share/libalpm/hooks"
-    for d in (bin_dir, libexec, share, systemd, preset, alpm):
+    applications = usr / "share/applications"
+    dbus = usr / "share/dbus-1/services"
+    portal = usr / "share/xdg-desktop-portal/portals"
+    for d in (bin_dir, libexec, share, qml, qml_host, systemd, preset, alpm,
+              applications, dbus):
         d.mkdir(parents=True, exist_ok=True)
     copy_tree(ROOT / PATHS["COMMANDS_LEGACY"], bin_dir,
               ignore=("__pycache__", "*.pyc", ".shellcheckrc"))
@@ -299,6 +303,24 @@ def stage_core(prefix: Path) -> None:
               include=tuple(p.name for p in (ROOT / "packaging/systemd/user-preset").glob("*")))
     stage_common_data(share)
     copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "install/first-run", share / "install/first-run")
+    copy_tree(ROOT / "shell", share / "shell")
+    copy_tree(ROOT / PATHS["COMMON_QML"], qml / "Vibranium/Common")
+    host = artifact_dir(artifact_root, "lib/host")
+    plugin_dir = host / "obj/Vibranium/Host" if host is not None else None
+    if plugin_dir is not None and plugin_dir.is_dir():
+        copy_tree(plugin_dir, qml_host)
+    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/vibranium"), bin_dir)
+    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/clipboard"), bin_dir)
+    for name in ("clipboard", "vibranium"):
+        write_module_templates(ROOT / "src/services" / name,
+                               applications, dbus, portal)
+    stage_tool_module(
+        "tool/screenshot", artifact_root, bin_dir, qml,
+        applications, dbus, portal)
+    write_qml_cache_key(
+        prefix, "vibranium-core",
+        (ROOT / "shell", ROOT / PATHS["COMMON_QML"]),
+        (plugin_dir,))
     lic = usr / "share/licenses/vibranium"
     lic.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", lic / "LICENSE")
@@ -306,69 +328,9 @@ def stage_core(prefix: Path) -> None:
         for path in d.iterdir():
             if path.is_file() and not path.name.startswith("."):
                 path.chmod(path.stat().st_mode | 0o751)
-
-
-def stage_daemon(prefix: Path, artifact_root: Path | None) -> None:
-    usr = prefix / "usr"
-    bin_dir = usr / "bin"
-    qml = usr / "lib/vibranium/qml"
-    systemd = usr / "lib/systemd/user"
-    applications = usr / "share/applications"
-    dbus = usr / "share/dbus-1/services"
-    portal = usr / "share/xdg-desktop-portal/portals"
-    for d in (bin_dir, qml, systemd, applications, dbus, portal):
-        d.mkdir(parents=True, exist_ok=True)
-    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/vibranium"), bin_dir)
-    stage_artifact_bins(ROOT, artifact_dir(artifact_root, "service/clipboard"), bin_dir)
-    copy_tree(ROOT / "packaging/systemd/user", systemd,
-              include=tuple(name for name in DAEMON_SYSTEMD
-                            if (ROOT / "packaging/systemd/user" / name).is_file()))
-    for name in ("clipboard", "vibranium"):
-        write_module_templates(ROOT / "src/services" / name, applications, dbus, portal)
-    portal_src, portal_qml = stage_tool_module(
-        "tool/file-picker-portal", artifact_root, bin_dir, qml,
-        applications, dbus, portal)
-    write_qml_cache_key(prefix, "vibranium-daemon", (portal_src,), (portal_qml,))
     for path in bin_dir.iterdir():
         if path.is_file() and not path.name.startswith("."):
             path.chmod(path.stat().st_mode | 0o755)
-
-
-def stage_shell(prefix: Path, artifact_root: Path | None) -> None:
-    usr = prefix / "usr"
-    bin_dir = usr / "bin"
-    share = usr / "share/vibranium"
-    qml = usr / "lib/vibranium/qml"
-    qml_host = usr / "lib/vibranium/qml-host/Vibranium/Host"
-    systemd = usr / "lib/systemd/user"
-    applications = usr / "share/applications"
-    dbus = usr / "share/dbus-1/services"
-    portal = usr / "share/xdg-desktop-portal/portals"
-    for d in (bin_dir, share / "shell", qml, qml_host, systemd,
-              applications, dbus, portal):
-        d.mkdir(parents=True, exist_ok=True)
-    copy_tree(ROOT / "shell", share / "shell")
-    copy_tree(ROOT / PATHS["COMMON_QML"], qml / "Vibranium/Common")
-    host = artifact_dir(artifact_root, "lib/host")
-    if host is not None:
-        plugin_dir = host / "obj/Vibranium/Host"
-        if plugin_dir.is_dir():
-            copy_tree(plugin_dir, qml_host)
-    copy_tree(ROOT / "packaging/systemd/user", systemd,
-              include=tuple(name for name in SHELL_SYSTEMD
-                            if (ROOT / "packaging/systemd/user" / name).is_file()))
-    stage_tool_module(
-        "tool/screenshot", artifact_root, bin_dir, qml,
-        applications, dbus, portal)
-    for path in bin_dir.iterdir():
-        if path.is_file() and not path.name.startswith("."):
-            path.chmod(path.stat().st_mode | 0o755)
-    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
-    key = hashlib.sha256(
-        (version + "\0" + tree_digest(share / "shell") + "\0"
-         + tree_digest(qml / "Vibranium/Common")).encode("utf-8")
-    ).hexdigest()[:32]
-    (share / "qml-cache-key").write_text(key + "\n", encoding="utf-8")
 
 
 def package_qml_cache_key(package: str, sources: tuple[Path, ...],
@@ -418,9 +380,20 @@ def stage_app(prefix: Path, artifact_root: Path | None, app: str) -> None:
               include=tuple(name for name in APP_SYSTEMD[app]
                             if (ROOT / "packaging/systemd/user" / name).is_file()))
     write_module_templates(ROOT / "src/apps" / app, applications, dbus, portal)
+    portal_src = None
+    portal_qml = None
+    if app == "file-manager":
+        portal_src, portal_qml = stage_tool_module(
+            "tool/file-picker-portal", artifact_root, bin_dir, qml,
+            applications, dbus, portal)
     package = APP_PACKAGES[app]
     art_qml = art / "qml" if art is not None else None
-    write_qml_cache_key(prefix, package, (ROOT / "src/apps" / app / "qml",), (art_qml,))
+    qml_sources = [ROOT / "src/apps" / app / "qml"]
+    qml_artifacts = [art_qml]
+    if portal_src is not None:
+        qml_sources.append(portal_src)
+        qml_artifacts.append(portal_qml)
+    write_qml_cache_key(prefix, package, tuple(qml_sources), tuple(qml_artifacts))
     for d in (bin_dir, usr / "libexec/document-viewer"):
         if d.is_dir():
             for path in d.iterdir():
@@ -489,11 +462,7 @@ def stage_package(prefix: Path, package: str, artifact_root: Path | None,
                   themes: Path) -> None:
     prefix.mkdir(parents=True, exist_ok=True)
     if package == "vibranium-core":
-        stage_core(prefix)
-    elif package == "vibranium-daemon":
-        stage_daemon(prefix, artifact_root)
-    elif package == "vibranium-shell":
-        stage_shell(prefix, artifact_root)
+        stage_core(prefix, artifact_root)
     elif package in APP_PACKAGES.values():
         app = next(name for name, pkg in APP_PACKAGES.items() if pkg == package)
         stage_app(prefix, artifact_root, app)
@@ -524,9 +493,7 @@ def stage(prefix: Path, artifact: Path | None, *, with_themes: bool = False,
                     # The compatibility alias is best effort; never fail staging.
                     pass
         artifact_root = artifact.parent
-    stage_core(prefix)
-    stage_daemon(prefix, artifact_root)
-    stage_shell(prefix, artifact_root)
+    stage_core(prefix, artifact_root)
     for app in APP_PACKAGES:
         stage_app(prefix, artifact_root, app)
     if with_themes:

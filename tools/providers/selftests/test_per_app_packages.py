@@ -21,8 +21,7 @@ APPS = (
 )
 APP_PACKAGES = tuple(f"vibranium-{app}" for app in APPS)
 ALL_PACKAGES = (
-    "vibranium-core", "vibranium-daemon", "vibranium-shell",
-    *APP_PACKAGES, "vibranium-themes", "vibranium",
+    "vibranium-core", *APP_PACKAGES, "vibranium-themes", "vibranium",
 )
 
 
@@ -60,6 +59,10 @@ class PackageLayoutCase(unittest.TestCase):
         (self.artifacts / "app--document-viewer/libexec").mkdir()
         (self.artifacts / "app--document-viewer/libexec/libvb-document-viewer-engine.so").write_text(
             "plugin", encoding="utf-8")
+        host_plugin = self.artifacts / "lib--host/obj/Vibranium/Host"
+        host_plugin.mkdir(parents=True)
+        (host_plugin / "libvb-host-qml.so").write_text("plugin", encoding="utf-8")
+        (host_plugin / "qmldir").write_text("module Vibranium.Host\n", encoding="utf-8")
 
     def stage(self, package: str) -> set[str]:
         prefix = self.base / package
@@ -124,8 +127,26 @@ class PackageLayoutCase(unittest.TestCase):
             self.assertIn(f"usr/lib/systemd/user/{unit}", files)
             self.assertNotIn(f"usr/lib/systemd/user/{unit}", self.stage("vibranium-canvas"))
 
-    def test_daemon_owns_file_picker_portal(self):
-        files = self.stage("vibranium-daemon")
+    def test_core_owns_shell_daemons_and_screenshot(self):
+        files = self.stage("vibranium-core")
+        for name in ("vibranium", "vb-core-clipboard", "vb-core-screenshot"):
+            self.assertIn(f"usr/bin/{name}", files)
+        for unit in ("vibranium-shell.service", "vibranium.service",
+                     "vibranium-clipboard.service"):
+            self.assertIn(f"usr/lib/systemd/user/{unit}", files)
+        self.assertIn("usr/share/vibranium/shell/shell.qml", files)
+        self.assertIn("usr/lib/vibranium/qml/Vibranium/Common/Context/qmldir", files)
+        self.assertIn("usr/lib/vibranium/qml-host/Vibranium/Host/qmldir", files)
+        self.assertIn("usr/share/applications/org.vibranium.Screenshot.desktop", files)
+        self.assertIn("usr/share/vibranium/qml-cache-key.vibranium-core", files)
+        for app_package in APP_PACKAGES:
+            app_files = self.stage(app_package)
+            self.assertNotIn("usr/bin/vb-core-screenshot", app_files)
+            self.assertNotIn("usr/bin/vb-core-clipboard", app_files)
+            self.assertNotIn("usr/lib/systemd/user/vibranium-shell.service", app_files)
+
+    def test_file_manager_owns_file_picker_portal(self):
+        files = self.stage("vibranium-file-manager")
         for name in ("vb-core-file-picker-portal", "vb-portal-choose"):
             self.assertIn(f"usr/bin/{name}", files)
         self.assertIn("usr/lib/vibranium/qml/PickerHost.qml", files)
@@ -133,18 +154,12 @@ class PackageLayoutCase(unittest.TestCase):
         self.assertIn("usr/share/dbus-1/services/"
                       "org.freedesktop.impl.portal.desktop.vibranium.service", files)
         self.assertIn("usr/share/xdg-desktop-portal/portals/vibranium.portal", files)
-        self.assertIn("usr/share/vibranium/qml-cache-key.vibranium-daemon", files)
-        for app_package in APP_PACKAGES:
+        self.assertIn("usr/share/vibranium/qml-cache-key.vibranium-file-manager", files)
+        for package in ("vibranium-core", *APP_PACKAGES):
+            if package == "vibranium-file-manager":
+                continue
             self.assertNotIn("usr/bin/vb-core-file-picker-portal",
-                             self.stage(app_package))
-
-    def test_shell_owns_screenshot(self):
-        files = self.stage("vibranium-shell")
-        self.assertIn("usr/bin/vb-core-screenshot", files)
-        self.assertIn("usr/share/applications/org.vibranium.Screenshot.desktop", files)
-        for app_package in APP_PACKAGES:
-            self.assertNotIn("usr/bin/vb-core-screenshot",
-                             self.stage(app_package))
+                             self.stage(package))
 
     def test_cache_keys_cover_all_qml_packages_and_invalidate(self):
         launcher = load_launcher()
@@ -153,9 +168,8 @@ class PackageLayoutCase(unittest.TestCase):
                         with_themes=True, themes=self.themes)
         keys = sorted((root / "usr/share/vibranium").glob("qml-cache-key*"))
         self.assertEqual([p.name for p in keys],
-                         sorted(["qml-cache-key"] + [f"qml-cache-key.{p}" for p in ALL_PACKAGES
-                                                     if p not in ("vibranium-core", "vibranium-shell",
-                                                                  "vibranium-themes", "vibranium")]))
+                         sorted([f"qml-cache-key.{p}" for p in ALL_PACKAGES
+                                 if p not in ("vibranium-themes", "vibranium")]))
         key_before = launcher.cache_key(root)
         art_qml = (self.artifacts / "app--text-editor/qml/text-editor/text-editor-Artifact.qml")
         art_qml.write_text(art_qml.read_text(encoding="utf-8") + "\n// changed\n", encoding="utf-8")
@@ -165,9 +179,9 @@ class PackageLayoutCase(unittest.TestCase):
         self.assertNotEqual(key_before, launcher.cache_key(root2))
 
     def test_build_needs_artifacts_for_all_code_packages(self):
-        for package in ("vibranium-daemon", "vibranium-shell", *APP_PACKAGES):
+        for package in ("vibranium-core", *APP_PACKAGES):
             self.assertNotIn(package, pkg_build.NO_ARTIFACTS)
-        for package in ("vibranium-core", "vibranium-themes", "vibranium"):
+        for package in ("vibranium-themes", "vibranium"):
             self.assertIn(package, pkg_build.NO_ARTIFACTS)
 
     def test_runtime_depends_cover_linked_libraries(self):
@@ -181,19 +195,18 @@ class PackageLayoutCase(unittest.TestCase):
         # libssl/libcrypto -> openssl, libav* -> ffmpeg, libvips -> libvips,
         # libarchive/liblzma/libzip/cups/libffmpegthumbnailer -> own packages.
         expected = {
-            "vibranium-core": ("gpu-screen-recorder",),
-            "vibranium-daemon": ("vibranium-file-manager", "dbus", "fontconfig",
-                                 "glib2", "libgit2", "libmediainfo", "libpulse",
-                                 "sqlite", "systemd-libs", "qt6-base",
-                                 "qt6-declarative", "wayland"),
-            "vibranium-shell": ("qt6-base", "qt6-declarative", "glib2",
-                                "systemd-libs", "libpulse", "wayland"),
+            "vibranium-core": ("vibranium-themes", "quickshell", "qt6-base",
+                               "qt6-declarative", "qt6-svg", "glib2",
+                               "systemd-libs", "libpulse", "wayland", "dbus",
+                               "fontconfig", "libgit2", "libmediainfo",
+                               "sqlite", "gpu-screen-recorder"),
             "vibranium-audio-settings": ("libpipewire", "libpulse", "glib2",
                                          "systemd-libs"),
             "vibranium-document-viewer": ("mupdf", "openssl"),
             "vibranium-file-manager": ("libarchive", "xz", "libzip", "cups",
                                        "libgit2", "libmediainfo", "libvips",
-                                       "ffmpeg", "ffmpegthumbnailer"),
+                                       "ffmpeg", "ffmpegthumbnailer", "dbus",
+                                       "fontconfig", "sqlite", "wayland"),
             "vibranium-media-player": ("libmediainfo", "libvips", "ffmpeg",
                                        "qt6-multimedia"),
             "vibranium-mpd-player": ("libmediainfo", "libvips"),
@@ -207,7 +220,7 @@ class PackageLayoutCase(unittest.TestCase):
                 self.assertIn(f"'{dep}'", deps, f"{package} is missing runtime dep {dep}")
         # wayland-protocols supplies build-time XML only; it is makedepends,
         # not a runtime dependency of any package.
-        for pkg in ("vibranium-shell", "vibranium-yt-music"):
+        for pkg in ("vibranium-core", "vibranium-yt-music"):
             text = (ROOT / "packaging" / pkg / "PKGBUILD").read_text(encoding="utf-8")
             self.assertNotIn("wayland-protocols", text.split("depends=(", 1)[1].split(")", 1)[0])
 

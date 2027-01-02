@@ -214,7 +214,7 @@ cat > "$T/fakebin/vb-cmd-reload" <<'EOF'
 #!/bin/bash
 printf 'vb-cmd-reload %s\n' "$*" >> "$FAKE_LOG"
 EOF
-for name in vibranium-core vibranium-daemon vibranium-shell \
+for name in vibranium-core \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
   vibranium-file-manager vibranium-media-player vibranium-mpd-player \
   vibranium-paint vibranium-text-editor vibranium-yt-music \
@@ -222,7 +222,7 @@ for name in vibranium-core vibranium-daemon vibranium-shell \
   {
     printf 'pkgname = %s\npkgver = 0.2.0-1\n' "$name"
     if [[ "$name" == vibranium ]]; then
-      for dep in vibranium-core vibranium-daemon vibranium-shell \
+      for dep in vibranium-core \
         vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
         vibranium-file-manager vibranium-media-player vibranium-mpd-player \
         vibranium-paint vibranium-text-editor vibranium-yt-music \
