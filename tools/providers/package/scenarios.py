@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Package lifecycle scenarios for systemd container provider.
 
-Fresh / upgrade / from-generation / remove scenarios consume only built
-packages from the same workflow run. The container boundary is a disposable
+Fresh / upgrade / from-generation / remove / migrate / first-login / rollback
+scenarios consume only built packages from the same workflow run. The container boundary is a disposable
 systemd-nspawn or Podman/Docker container with private homes; the host is
 never modified.
 
@@ -18,7 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-SCENARIOS = ("fresh", "upgrade", "from-generation", "remove")
+SCENARIOS = ("fresh", "upgrade", "from-generation", "remove", "migrate", "first-login", "rollback")
 BLOCK_PROVIDER = "package provider unavailable (systemd container runtime or packages absent)"
 
 
@@ -94,4 +94,7 @@ def run_scenario(name: str, packages_dir: Path, *, command_prefix: list[str] | N
         return make_record(tid, "FAIL",
                            f"package scenario {name} failed (exit {proc.returncode}): "
                            f"{proc.stdout[-500:]}")
-    return make_record(tid, "OK", f"package scenario {name} passed in private container")
+    reason = f"package scenario {name} passed in private container"
+    if name == "upgrade":
+        reason += " (reinstall when /packages/previous is not staged)"
+    return make_record(tid, "OK", reason)
