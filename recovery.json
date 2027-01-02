@@ -28,7 +28,7 @@
       "target": "lib/portalclient/contract/portal-selection"
     },
     "03bb718562d28600": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -100,7 +100,7 @@
       "target": "qml-common/ui/component/list-instantiation"
     },
     "09a723c7076199f6": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -181,7 +181,7 @@
       "target": "shell-feature/bar/component/bar-charge-entrance"
     },
     "11bd593483512a60": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -199,7 +199,7 @@
       "target": "shell-feature/bar/unit/bar-blink-clock"
     },
     "14944b7210a35790": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -217,7 +217,7 @@
       "target": "shell-feature/bar/contract/downloader-cli"
     },
     "179cdc9a286c7cba": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -316,7 +316,7 @@
       "target": "qml-common/core/unit/math-calc-color"
     },
     "1c276edc294ed41d": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -334,7 +334,7 @@
       "target": "shell-service/tools/contract/ipptool"
     },
     "1f2e1443900d8b07": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -343,7 +343,7 @@
       "target": "shell-composition/contract/app-help-golden"
     },
     "1f604c072c80b00f": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -352,7 +352,7 @@
       "target": "shell-feature/clipboard/contract/clipboard-copy-ipc"
     },
     "23f88960573d93d0": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -370,7 +370,7 @@
       "target": "shell-composition/component/boot-lease-probe"
     },
     "24f626fa022397d8": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -406,7 +406,7 @@
       "target": "test-infrastructure/runner/isolation"
     },
     "272030dd2783fb9c": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -478,7 +478,7 @@
       "target": "app/file-manager/component/file-manager-standalone"
     },
     "2c9f0f0893fa5776": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -559,7 +559,7 @@
       "target": "shell-common/unit/keybind-spellings"
     },
     "38fe394161b7916a": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -631,7 +631,7 @@
       "target": "shell-composition/component/boot-trace-registration"
     },
     "4193ba7e69d39a61": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -649,7 +649,7 @@
       "target": "shell-feature/menu/component/menu-row-height"
     },
     "44115cfd131a29ff": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -667,7 +667,7 @@
       "target": "shell-feature/launcher/unit/launcher-help-text"
     },
     "449c01d5d75f5bab": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -766,7 +766,7 @@
       "target": "app/paint/unit/paint-model"
     },
     "4bb1b3b69fbbfc00": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -775,7 +775,7 @@
       "target": "shell-feature/bar/component/downloader-island"
     },
     "4f8b606e8a0a719a": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -802,7 +802,7 @@
       "target": "shell-common/component/host-button"
     },
     "50fab5d8c0bd26a1": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -829,7 +829,7 @@
       "target": "tool/screenshot/contract/screenshot-flow"
     },
     "5a22addaf0f58f0e": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -838,7 +838,7 @@
       "target": "shell-service/system/unit/system-updates"
     },
     "5e2cb81e6bba08c6": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -991,7 +991,7 @@
       "target": "shell-feature/bar/unit/clock-face-swap"
     },
     "716a9c4fee7e435b": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1000,7 +1000,7 @@
       "target": "shell-common/unit/panel-list"
     },
     "72bdbf908a4863b5": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1063,7 +1063,7 @@
       "target": "qml-common/graph/unit/moon-phase"
     },
     "7888324ff7893aa7": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1072,7 +1072,7 @@
       "target": "shell-feature/launcher/unit/launcher-gateway-qol"
     },
     "790076f0009cf409": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1090,7 +1090,7 @@
       "target": "shell-feature/bar/unit/bar-models"
     },
     "7c9b50e1e659f858": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1108,7 +1108,7 @@
       "target": "qml-common/core/unit/drop-payload"
     },
     "7dc11b53cd66f2e8": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1144,7 +1144,7 @@
       "target": "shell-service/weather/unit/weather-cycles"
     },
     "8034e3ccbfdbba7c": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1153,7 +1153,7 @@
       "target": "shell-feature/pickers/unit/theme-picker-reactive"
     },
     "81635eba29c83826": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1162,7 +1162,7 @@
       "target": "shell-feature/lyrics/component/lyrics-seek-swap"
     },
     "81dc3b031801213a": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1216,7 +1216,7 @@
       "target": "shell-common/contract/assets"
     },
     "85a126bc8b3ff958": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1234,7 +1234,7 @@
       "target": "shell-feature/pickers/contract/emoji-bundle"
     },
     "86661b6b4618ef25": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1270,7 +1270,7 @@
       "target": "shell-common/component/settings-toggle-frames"
     },
     "89ccee995f65806e": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1279,7 +1279,7 @@
       "target": "shell-feature/menu/component/numberpicker"
     },
     "89f81e2e9fab3e9e": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1486,7 +1486,7 @@
       "target": "lib/host/unit/host-unit"
     },
     "9eaf4f0f293f4aa7": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1495,7 +1495,7 @@
       "target": "qml-common/core/unit/appearance"
     },
     "a038a44283c6fd70": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1576,7 +1576,7 @@
       "target": "shell-feature/notifications/component/internal-notification"
     },
     "ab5a23fcc4c51df0": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1648,7 +1648,7 @@
       "target": "qml-common/ui/component/ui"
     },
     "b58ba91649d67b9c": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1675,7 +1675,7 @@
       "target": "shell-feature/bar/unit/bar-catalog"
     },
     "b8ecaf056daba598": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1693,7 +1693,7 @@
       "target": "shell-feature/launcher/component/launcher-reactive-guards"
     },
     "b9dca940d50e18f1": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1702,7 +1702,7 @@
       "target": "app/audio-settings/unit/graph-model"
     },
     "bad1a4361532670f": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1720,7 +1720,7 @@
       "target": "qml-common/ui/component/dropdown-sizing"
     },
     "bcac25d547635c09": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1729,7 +1729,7 @@
       "target": "shell-composition/component/generated-hook-inertness"
     },
     "bd2c1f4c2d6d7788": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1792,7 +1792,7 @@
       "target": "shell-common/component/provider-claim"
     },
     "c231479b375f7de8": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1837,7 +1837,7 @@
       "target": "qml-common/ui/unit/marquee"
     },
     "c3f187759bb23a75": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1855,7 +1855,7 @@
       "target": "app/canvas/contract/canvas-contract"
     },
     "c5d3cd0717198394": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1954,7 +1954,7 @@
       "target": "app/text-editor/contract/text-editor-native"
     },
     "cfae1f1ec17fa550": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -1981,7 +1981,7 @@
       "target": "app/yt-music/component/yt-music-transport"
     },
     "d11135a352b5cd2a": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2008,7 +2008,7 @@
       "target": "shell-feature/menu/component/menu-close-shrink-frames"
     },
     "d3d11c691582552b": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2017,7 +2017,7 @@
       "target": "app/yt-music/unit/yt-music-unit"
     },
     "d4ba40a6478f260e": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2044,7 +2044,7 @@
       "target": "qml-common/ui/component/list-follow-curve"
     },
     "d73d225166ae379f": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2071,7 +2071,7 @@
       "target": "app/yt-music/contract/yt-music-native"
     },
     "d7824b4a818aef0a": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2152,7 +2152,7 @@
       "target": "shell-composition/component/unitgate"
     },
     "de470677f122b4e9": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2170,7 +2170,7 @@
       "target": "qml-common/ui/unit/slot-growth"
     },
     "df83013e83e5dfb5": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2197,7 +2197,7 @@
       "target": "shell-common/unit/ipc-d-targets"
     },
     "e44d959a4ca46bf6": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2215,7 +2215,7 @@
       "target": "shell-common/component/ipc-usage-hint"
     },
     "e5dec5280f160cf0": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2278,7 +2278,7 @@
       "target": "app/text-editor/unit/text-editor-model"
     },
     "eb13d25baba9b3ef": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2305,7 +2305,7 @@
       "target": "lib/portalclient/contract/portal-impl"
     },
     "ec4e6c4e1d138624": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2359,7 +2359,7 @@
       "target": "shell-feature/bar/contract/video-downloader-cli"
     },
     "f3f872aa24788b28": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2368,7 +2368,7 @@
       "target": "app/media-player/contract/media-player-native"
     },
     "f6caa2e9700793a4": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2377,7 +2377,7 @@
       "target": "service/vibranium/contract/vibranium-race"
     },
     "fa4850f2c6ef0dfd": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2386,7 +2386,7 @@
       "target": "shell-common/unit/keyboard-layout-flag"
     },
     "fc5b1e99ff83db54": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
@@ -2395,7 +2395,7 @@
       "target": "shell-composition/component/boot-trace-arrival"
     },
     "fe1cbec163839841": {
-      "consecutive_passes": 0,
+      "consecutive_passes": 1,
       "image": "sha256:4ddd0bb18c73dbd51da8b057390a4e3a19f200234edc234ce99bd58cf243fb3e",
       "last_run_id": "52652776291-1",
       "platform": "linux-x86_64",
