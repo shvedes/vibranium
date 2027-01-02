@@ -249,6 +249,25 @@ t_eq "a busy app refuses the update" "1" "$rc"
 t_contains "the busy refusal names the application state" "unsaved document" "$(<"$T/busy.out")"
 t_not_contains "a busy app prevents the package transaction" "pacman -U --noconfirm" "$(<"$T/log")"
 
+t_section "all_busy skips the clipboard service"
+: > "$T/busy-names"
+cat > "$T/busy-probe.sh" <<EOF
+set -euo pipefail
+source "$ROOT/src/commands/vb-lib-busy"
+vb::file_manager_busy() { return 1; }
+vb::text_editor_busy() { return 1; }
+vb::file_picker_busy() { return 1; }
+vb::media_player_busy() { return 1; }
+_vb::app_control_busy() { printf '%s\n' "\$1" >> "$T/busy-names"; return 1; }
+busctl() { printf 'Destination does not exist\n'; return 1; }
+vb::all_busy || true
+EOF
+bash "$T/busy-probe.sh"
+t_not_contains "all_busy never queries the clipboard service" \
+  "org.vibranium.Clipboard" "$(<"$T/busy-names")"
+t_contains "all_busy still checks running apps" \
+  "org.vibranium.Paint" "$(<"$T/busy-names")"
+
 t_section "vb-update delegates package mode and rejects --nuke"
 base_env VIBRANIUM_STATE="$T/state" VB_TEST_VERSION_QT6_BASE=6.10.0 \
   "$UPDATE" --nuke > "$T/nuke.out" 2>&1 && nuke_rc=0 || nuke_rc=$?

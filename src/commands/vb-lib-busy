@@ -9,6 +9,8 @@ vb::all_busy() {
       return 0
     fi
   done
+  # The clipboard service is a persistent session service without an
+  # AppControl1.Status method, so it is not an app with unsaved work.
   local _pair _name _path
   for _pair in \
     "org.vibranium.AudioSettings:/org/vibranium/AudioSettings" \
@@ -16,8 +18,7 @@ vb::all_busy() {
     "org.vibranium.DocumentViewer:/org/vibranium/DocumentViewer" \
     "org.vibranium.MpdPlayer:/org/vibranium/MpdPlayer" \
     "org.vibranium.Paint:/org/vibranium/Paint" \
-    "org.vibranium.YtMusic:/org/vibranium/YtMusic" \
-    "org.vibranium.Clipboard:/org/vibranium/Clipboard"; do
+    "org.vibranium.YtMusic:/org/vibranium/YtMusic"; do
     _name=${_pair%%:*}
     _path=${_pair#*:}
     if _detail=$(_vb::app_control_busy "$_name" "$_path"); then
