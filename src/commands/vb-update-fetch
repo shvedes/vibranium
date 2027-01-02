@@ -67,7 +67,11 @@ fi
 
 if $package_mode; then
   state_dir="${VIBRANIUM_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vibranium}"
-  installed="$(pacman -Q vibranium-core 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//' || true)"
+  installed=""
+  if package_line="$(pacman -Q vibranium-core 2>/dev/null)"; then
+    installed="${package_line#* }"
+    installed="${installed%-*}"
+  fi
   [[ -n "$installed" ]] || exit 0
   installed_commit=""
   runtime_root="${VB_RUNTIME_ROOT:-}"

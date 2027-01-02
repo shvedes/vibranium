@@ -328,6 +328,8 @@ t_eq "vb-pkg-install still requires an interactive terminal in checkout mode" "1
 t_contains "checkout mode keeps the terminal requirement" "interactive terminal" "$out"
 out=$(base_env VB_PACKAGE_MODE=1 "$VERSION" -q)
 t_eq "vb-version reads the package version" "0.1.0" "$out"
+out=$(base_env FAKE_INSTALLED_VERSION=0.9.0.r12.gabc1234-1 VB_PACKAGE_MODE=1 "$VERSION" -q)
+t_eq "vb-version reads a commit-suffixed package version" "0.9.0.r12.gabc1234" "$out"
 
 t_section "Update system keeps the vb-pkg-update flow with a full -Syu"
 : > "$T/log"

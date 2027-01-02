@@ -25,7 +25,7 @@ if [[ ! -d $packages_dir ]]; then
   echo "packages directory missing: $packages_dir" >&2
   exit 77
 fi
-case "$scenario" in fresh|upgrade|from-generation|remove|migrate|first-login|rollback)
+case "$scenario" in fresh|upgrade|remove|migrate|first-login|rollback)
   ;;
   *) echo "unknown package scenario: $scenario" >&2; exit 2 ;;
 esac
