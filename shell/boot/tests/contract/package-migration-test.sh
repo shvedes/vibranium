@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../../tests/shell/lib/harness.sh"
 
 t_init "package-migration" "migration runner, vb-setup dotfile updates and per-hook first-run markers"
 
-require_tools bash env grep mkdir mktemp python3 rm sleep
+require_tools bash env git grep mkdir mktemp python3 rm sleep
 
 ROOT="$VIBRANIUM_DIR"
 MIGRATE="$ROOT/src/commands/vb-update-migrate"
@@ -228,6 +228,65 @@ run_setup remove >/dev/null 2>&1
 t_eq "vb-setup remove succeeds" "0" "$?"
 t_file "remove keeps the user-modified file" "$T/setup-home/.config/vibranium/environment"
 t_no_file "remove keeps user data and drops .vbnew" "$T/setup-home/.config/vibranium/environment.vbnew"
+
+t_section "package install removes pathless legacy checkout units"
+CLEAN="$T/legacy-cleanup-home"
+mkdir -p "$CLEAN/.config/systemd/user/default.target.wants" \
+  "$CLEAN/.local/state"
+for unit in alacritty.service fetch-arch-updates.timer vibranium-update.timer \
+  vibranium-audio.path vibranium-shell.service; do
+  printf '[Unit]\nDescription=legacy %s\n' "$unit" \
+    > "$CLEAN/.config/systemd/user/$unit"
+done
+printf '[Unit]\nDescription=user unit\n' \
+  > "$CLEAN/.config/systemd/user/custom.service"
+ln -s ../vibranium-update.timer \
+  "$CLEAN/.config/systemd/user/default.target.wants/vibranium-update.timer"
+ln -s ../custom.service \
+  "$CLEAN/.config/systemd/user/default.target.wants/custom.service"
+env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$CLEAN" \
+  XDG_CONFIG_HOME="$CLEAN/.config" \
+  XDG_DATA_HOME="$CLEAN/.local/share" \
+  XDG_STATE_HOME="$CLEAN/.local/state" \
+  _VB_BACKUP_RUN=legacy-cleanup \
+  bash -c 'source "$1"; source "$2"; cleanup_legacy_session_files' _ \
+  "$ROOT/data/system/install/helpers/05-backup.sh" \
+  "$ROOT/data/system/install/helpers/30-session-cleanup.sh" > /dev/null 2>&1
+t_eq "legacy session cleanup succeeds" "0" "$?"
+for unit in alacritty.service fetch-arch-updates.timer vibranium-update.timer \
+  vibranium-audio.path vibranium-shell.service; do
+  t_no_file "legacy user unit $unit is removed" \
+    "$CLEAN/.config/systemd/user/$unit"
+  t_file "legacy user unit $unit is backed up" \
+    "$CLEAN/.local/state/vibranium/backup/legacy-cleanup/home/.config/systemd/user/$unit"
+done
+t_no_file "the removed timer's wants link is removed" \
+  "$CLEAN/.config/systemd/user/default.target.wants/vibranium-update.timer"
+t_file "an unrelated user unit is kept" \
+  "$CLEAN/.config/systemd/user/custom.service"
+t_file "an unrelated wants link is kept" \
+  "$CLEAN/.config/systemd/user/default.target.wants/custom.service"
+
+t_section "package install prepares a blobless update source cache"
+CACHE_HOME="$T/source-cache-home"
+run_source_cache() {
+  env -i PATH="$T/fakebin:/usr/bin:/bin" HOME="$CACHE_HOME" \
+    XDG_CACHE_HOME="$CACHE_HOME/.cache" VB_INSTALL_REPO_URL="$1" \
+    bash -c 'source "$1"; prepare_package_source_cache' _ \
+    "$ROOT/data/system/install/helpers/40-package-source-cache.sh" \
+    > /dev/null 2>&1
+}
+run_source_cache "https://example.invalid/vibranium-one"
+t_eq "the package source cache is prepared" "0" "$?"
+run_source_cache "https://example.invalid/vibranium-two"
+t_eq "preparing the source cache is idempotent" "0" "$?"
+SOURCE_CACHE="$CACHE_HOME/.cache/vibranium/source"
+t_eq "the source cache origin is updated" "https://example.invalid/vibranium-two" \
+  "$(git -C "$SOURCE_CACHE" remote get-url origin)"
+t_eq "the source cache marks origin promisor" "true" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.promisor)"
+t_eq "the source cache is a blobless partial clone" "blob:none" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.partialclonefilter)"
 
 t_section "first-run hooks split pre-login/in-session with per-hook markers"
 FR="$T/firstrun-root"

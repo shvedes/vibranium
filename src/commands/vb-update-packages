@@ -87,11 +87,19 @@ if [[ -z "$source_dir" ]]; then
     source_dir="$cache_dir/source"
     if [[ ! -d "$source_dir/.git" ]]; then
       info "fetching Vibranium source into $source_dir"
-      timeout 120 git clone --quiet "$repo_url" "$source_dir" ||
+      if ! timeout 120 git clone --quiet --filter=blob:none "$repo_url" "$source_dir"; then
+        rm -f -- "$source_dir/.git/objects/pack"/tmp_pack_* \
+          "$source_dir/.git/objects/pack"/tmp_idx_* 2>/dev/null || true
         die "could not fetch Vibranium source; system was not changed"
+      fi
     else
-      timeout 60 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags ||
+      git -C "$source_dir" config remote.origin.promisor true
+      git -C "$source_dir" config remote.origin.partialclonefilter blob:none
+      if ! timeout 60 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags; then
+        rm -f -- "$source_dir/.git/objects/pack"/tmp_pack_* \
+          "$source_dir/.git/objects/pack"/tmp_idx_* 2>/dev/null || true
         die "could not fetch Vibranium updates; system was not changed"
+      fi
     fi
     case "$channel" in
       release)

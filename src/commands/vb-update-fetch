@@ -95,7 +95,11 @@ if $package_mode; then
   remote=""
   remote_commit=""
   if [[ -d "$source_dir/.git" ]]; then
-    timeout 15 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags 2>/dev/null || exit 0
+    if ! timeout 15 git -C "$source_dir" fetch --quiet --all --tags --prune --prune-tags 2>/dev/null; then
+      rm -f -- "$source_dir/.git/objects/pack"/tmp_pack_* \
+        "$source_dir/.git/objects/pack"/tmp_idx_* 2>/dev/null || true
+      exit 0
+    fi
     if [[ "$channel" == "release" ]]; then
       tag="$(timeout 5 git -C "$source_dir" for-each-ref --sort=-version:refname \
         --format='%(refname:short)' --count=1 'refs/tags/*' 2>/dev/null || true)"

@@ -137,6 +137,16 @@ base_env() {
     VB_TEST_VERSION_HYPRLAND=0.60.0 "$@"
 }
 
+cache_env() {
+  env -i PATH="$T/fakebin:$T/cachebin:$ROOT/src/commands:$bsdtar_dir:/usr/bin:/bin" \
+    HOME="$T/home" XDG_CACHE_HOME="$T/cache-clone" \
+    XDG_STATE_HOME="$T/home/.local/state" XDG_RUNTIME_DIR="$T/run" \
+    FAKE_LOG="$T/log" FAKE_NOTIFY_LOG="$T/notify.log" FAKE_PING_LOG="$T/ping.log" \
+    FAKE_PKGS="$T/pkgs" \
+    VB_TEST_VERSION_QT6_BASE=6.13.0 VB_TEST_VERSION_QUICKSHELL=0.4.0 \
+    VB_TEST_VERSION_HYPRLAND=0.60.0 "$@"
+}
+
 # Interactive commands relaunch themselves without a terminal; run them on a pty.
 base_pty() {
   local cmd
@@ -653,5 +663,72 @@ t_eq "vb-dev install succeeds" "0" "$?"
 t_eq "local build performs one transaction" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 t_no_file "a developer local build never saves a package channel" \
   "$T/state/package-channel"
+
+t_section "package source cache clones and updates use a blobless filter"
+CLONE_SRC="$T/clone-src"
+mkdir -p "$CLONE_SRC/packaging" "$CLONE_SRC/tools/package" "$T/cachebin"
+cp "$ROOT/packaging/compatibility.toml" "$CLONE_SRC/packaging/compatibility.toml"
+cp "$COMPAT" "$CLONE_SRC/tools/package/compat.py"
+: > "$CLONE_SRC/tools/package/build.py"
+git init -q -b master "$CLONE_SRC"
+git -C "$CLONE_SRC" config user.email test@example.com
+git -C "$CLONE_SRC" config user.name Test
+git -C "$CLONE_SRC" add .
+git -C "$CLONE_SRC" commit -qm source
+git -C "$CLONE_SRC" tag v0.2.0
+git -C "$CLONE_SRC" config uploadpack.allowFilter true
+: > "$T/cachebin/vb-lib-core"
+chmod +x "$T/cachebin/vb-lib-core"
+rm -rf "$T/cache-clone" "$T/clone-state"
+: > "$T/log"
+cache_env VIBRANIUM_STATE="$T/clone-state" VB_PACKAGE_PREBUILT_DIR="$T/pkgs" \
+  VB_PACKAGE_REPO_URL="file://$CLONE_SRC" "$UPDATE_PACKAGES" release \
+  > "$T/clone.out" 2>&1
+t_eq "the package update clones the source cache" "0" "$?"
+SOURCE_CACHE="$T/cache-clone/vibranium/source"
+t_eq "the source cache clone marks origin promisor" "true" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.promisor)"
+t_eq "the source cache clone is blobless" "blob:none" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.partialclonefilter)"
+git -C "$SOURCE_CACHE" config --unset remote.origin.promisor
+git -C "$SOURCE_CACHE" config --unset remote.origin.partialclonefilter
+cache_env VIBRANIUM_STATE="$T/clone-state" VB_PACKAGE_PREBUILT_DIR="$T/pkgs" \
+  VB_PACKAGE_REPO_URL="file://$CLONE_SRC" "$UPDATE_PACKAGES" release \
+  > "$T/clone2.out" 2>&1
+t_eq "the package update reuses an existing source cache" "0" "$?"
+t_eq "an existing cache is configured as promisor" "true" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.promisor)"
+t_eq "an existing cache is configured blobless" "blob:none" \
+  "$(git -C "$SOURCE_CACHE" config remote.origin.partialclonefilter)"
+
+t_section "failed fetches remove temporary git pack files"
+FAIL_SRC="$T/fail-src"
+git init -q "$FAIL_SRC"
+git -C "$FAIL_SRC" remote add origin "$T/missing-remote"
+mkdir -p "$FAIL_SRC/.git/objects/pack"
+: > "$FAIL_SRC/.git/objects/pack/tmp_pack_stale"
+: > "$FAIL_SRC/.git/objects/pack/tmp_idx_stale"
+base_env VB_PACKAGE_MODE=1 VIBRANIUM_STATE="$T/state" \
+  VB_PACKAGE_SOURCE="$FAIL_SRC" "$FETCH" > /dev/null 2>&1
+t_eq "a failed update check exits cleanly" "0" "$?"
+t_no_file "the failed check removes its temporary pack" \
+  "$FAIL_SRC/.git/objects/pack/tmp_pack_stale"
+t_no_file "the failed check removes its temporary index" \
+  "$FAIL_SRC/.git/objects/pack/tmp_idx_stale"
+git -C "$SOURCE_CACHE" remote set-url origin "$T/missing-remote"
+: > "$SOURCE_CACHE/.git/objects/pack/tmp_pack_stale"
+: > "$SOURCE_CACHE/.git/objects/pack/tmp_idx_stale"
+set +e
+cache_env VIBRANIUM_STATE="$T/clone-state" VB_PACKAGE_PREBUILT_DIR="$T/pkgs" \
+  "$UPDATE_PACKAGES" release > "$T/fail-fetch.out" 2>&1
+rc=$?
+set -e
+t_eq "a failed source fetch stops the package update" "1" "$rc"
+t_contains "the failed fetch names the source update" "could not fetch Vibranium updates" \
+  "$(<"$T/fail-fetch.out")"
+t_no_file "the failed package fetch removes its temporary pack" \
+  "$SOURCE_CACHE/.git/objects/pack/tmp_pack_stale"
+t_no_file "the failed package fetch removes its temporary index" \
+  "$SOURCE_CACHE/.git/objects/pack/tmp_idx_stale"
 
 t_summary

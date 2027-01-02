@@ -115,6 +115,8 @@ export -f helpers::append_once
 export -f helpers::remove
 
 export -f helpers::is_vm
+export -f cleanup_legacy_session_files
+export -f prepare_package_source_cache
 
 # ========================================== #
 
