@@ -677,6 +677,8 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
         return;
     Graph::Impl::Node &node = it.value();
     bool changed = false;
+    // Both mute props are collected first because their order in the pod is
+    // not fixed; which one wins is decided after the loop.
     bool muteSeen = false;
     bool muteValue = false;
     bool softMuteSeen = false;
@@ -711,6 +713,7 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
         }
         case SPA_PROP_channelVolumes: {
             const auto *array = reinterpret_cast<const spa_pod_array *>(&prop->value);
+            // The array is read in place, so its element layout must match.
             if (SPA_POD_ARRAY_VALUE_TYPE(array) != SPA_TYPE_Float
                 || SPA_POD_ARRAY_VALUE_SIZE(array) != sizeof(float))
                 break;
@@ -759,6 +762,7 @@ void nodeParam(void *data, int seq, uint32_t paramId, uint32_t index, uint32_t n
         node.muted = softMuteSeen ? softMuteValue : muteValue;
         changed = true;
     }
+    // Before the sync boundary the snapshot carries this state.
     if (!changed || !impl->syncDone)
         return;
     GraphEvent event;
