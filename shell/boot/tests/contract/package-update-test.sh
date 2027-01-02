@@ -75,7 +75,21 @@ case "$1" in
     done
     ;;
   -Q)
-    if [[ "$2" == "vibranium-core" ]]; then echo "vibranium-core ${FAKE_INSTALLED_VERSION:-0.1.0-1}"; fi
+    case "$2" in
+      vibranium-core) echo "vibranium-core ${FAKE_INSTALLED_VERSION:-0.1.0-1}" ;;
+      vibranium-daemon|vibranium-shell)
+        if [[ "${FAKE_LEGACY_PACKAGES:-0}" == 1 ]]; then
+          echo "$2 0.1.0-1"
+        else
+          exit 1
+        fi
+        ;;
+    esac
+    ;;
+  -Qi)
+    if [[ -n "${FAKE_FOREIGN_CONFLICT:-}" ]]; then
+      printf 'Name            : foreign-tool\nConflicts With  : %s\n' "$FAKE_FOREIGN_CONFLICT"
+    fi
     ;;
   -Qq)
     if [[ "$2" == "vibranium-core" && "${FAKE_NO_VIBRANIUM_CORE:-0}" != 1 ]]; then exit 0; else exit 1; fi
@@ -186,7 +200,7 @@ base_env VIBRANIUM_STATE="$T/state" "$UPDATE_PACKAGES" > "$T/update.out" 2>&1
 t_eq "the package update succeeds" "0" "$?"
 t_eq "one sudo password request is made" "1" "$(grep -c '^sudo -v$' "$T/log")"
 t_eq "one pacman -U transaction is made" "1" "$(grep -c 'pacman -U --noconfirm' "$T/log")"
-t_contains "the package transaction auto-answers conflict replacement" "--ask=4" "$(<"$T/log")"
+t_not_contains "a normal update keeps pacman's own conflict stop" "--ask=4" "$(<"$T/log")"
 t_contains "the transaction contains the packages" "vibranium-core-0.2.0-1-any.pkg.tar.zst" "$(<"$T/log")"
 for name in vibranium-core \
   vibranium-audio-settings vibranium-canvas vibranium-document-viewer \
@@ -198,6 +212,15 @@ done
 t_not_contains "no repo refresh is performed" "-Sy" "$(<"$T/log")"
 t_not_contains "no partial install is performed" "pacman -S " "$(<"$T/log")"
 t_no_file "the update marker is cleared" "$T/state/update.available"
+
+t_section "the legacy daemon/shell replacement auto-answers conflicts"
+: > "$T/log"
+base_env VIBRANIUM_STATE="$T/state" FAKE_LEGACY_PACKAGES=1 \
+  "$UPDATE_PACKAGES" > "$T/update-legacy.out" 2>&1
+t_eq "the legacy upgrade succeeds" "0" "$?"
+t_contains "the legacy upgrade passes --ask=4" "--ask=4" "$(<"$T/log")"
+t_eq "the legacy upgrade still uses one transaction" "1" \
+  "$(grep -c 'pacman -U --noconfirm' "$T/log")"
 
 t_section "a missing app package refuses the transaction"
 mv "$T/pkgs/vibranium-text-editor-0.2.0-1-any.pkg.tar.zst" "$T/pkgs/vibranium-text-editor.hidden"
@@ -232,6 +255,21 @@ set -e
 t_eq "a failed transaction query stops the update" "1" "$rc"
 t_contains "the failed query is reported" "could not compute" "$(<"$T/upfail.out")"
 t_not_contains "a failed query never installs" "pacman -U --noconfirm" "$(<"$T/log")"
+
+t_section "a foreign package conflict declaration refuses the update"
+: > "$T/log"
+set +e
+base_env VIBRANIUM_STATE="$T/state" FAKE_FOREIGN_CONFLICT=vibranium-core \
+  "$UPDATE_PACKAGES" > "$T/foreign-conflict.out" 2>&1
+rc=$?
+set -e
+t_eq "a foreign conflicting package refuses the update" "1" "$rc"
+t_contains "the refusal names the conflicting foreign package" "foreign-tool" \
+  "$(<"$T/foreign-conflict.out")"
+t_contains "the refusal names the Vibranium package" "vibranium-core" \
+  "$(<"$T/foreign-conflict.out")"
+t_not_contains "a conflicting foreign package never requests sudo" "sudo -v" "$(<"$T/log")"
+t_not_contains "a conflicting foreign package never runs pacman -U" "pacman -U --noconfirm" "$(<"$T/log")"
 
 t_section "a busy application stops the package update before sudo"
 mkdir -p "$T/busy-src/src/commands" "$T/busy-src/packaging" "$T/busy-src/tools/package"

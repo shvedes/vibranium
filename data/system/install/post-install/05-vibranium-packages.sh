@@ -35,7 +35,11 @@ if (( ${#built[@]} == 0 )); then
 fi
 
 helpers::log::info "Installing ${#built[@]} local Vibranium packages with pacman"
-if ! sudo pacman -U --noconfirm --ask=4 "${built[@]}"; then
+pacman_args=(-U --noconfirm)
+if pacman -Q vibranium-daemon >/dev/null 2>&1 || pacman -Q vibranium-shell >/dev/null 2>&1; then
+  pacman_args+=(--ask=4)
+fi
+if ! sudo pacman "${pacman_args[@]}" "${built[@]}"; then
   helpers::log::error "pacman could not install the local Vibranium packages"
   exit 1
 fi

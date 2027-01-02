@@ -199,15 +199,50 @@ if command -v pacman >/dev/null 2>&1; then
     joined=${joined%, }
     die "transaction would touch non-Vibranium package(s): $joined; run Update system or install them first"
   fi
+
+  # The transaction print above does not list packages that conflicts would
+  # remove. Refuse an installed non-Vibranium package that declares a
+  # conflict with anything in this transaction before pacman can remove it.
+  ours=" ${!package_paths[*]} "
+  if ! conflict_report="$(LC_ALL=C pacman -Qi 2>/dev/null | awk -v ours="$ours" '
+      /^Name[[:space:]]*:/ { name = $3; next }
+      /^Conflicts With[[:space:]]*:/ {
+        line = $0
+        sub(/^[^:]*:[[:space:]]*/, "", line)
+        if (line == "None") next
+        n = split(line, tokens, /[[:space:]]+/)
+        for (i = 1; i <= n; i++) {
+          dep = tokens[i]
+          sub(/[<>=].*$/, "", dep)
+          if (name !~ /^vibranium($|-)/ && index(ours, " " dep " "))
+            print name, dep
+        }
+      }')"; then
+    die "could not inspect installed package conflicts; system was not changed"
+  fi
+  if [[ -n "$conflict_report" ]]; then
+    conflicts=()
+    while IFS= read -r row; do
+      [[ -n "$row" ]] || continue
+      set -- $row
+      conflicts+=("$1 (conflicts with $2)")
+    done <<< "$conflict_report"
+    joined=$(printf '%s, ' "${conflicts[@]}")
+    joined=${joined%, }
+    die "transaction conflicts with installed non-Vibranium package(s): $joined; run Update system or remove them first"
+  fi
 fi
 
 info "installing Vibranium packages (one sudo prompt)"
 sudo -v || die "sudo authentication failed; system was not changed"
-# --noconfirm answers the default N to conflict-removal prompts; --ask=4
-# selects the package-conflict question so replacements such as
-# vibranium-core replacing vibranium-daemon/vibranium-shell proceed in the
-# same transaction.
-sudo -n pacman -U --noconfirm --ask=4 "${built[@]}" || die "pacman transaction failed"
+# Only the legacy daemon/shell replacement needs --ask=4 to answer the
+# package-conflict prompt yes; normal updates keep pacman's own stop.
+pacman_args=(-U --noconfirm)
+if command -v pacman >/dev/null 2>&1 && \
+   (pacman -Q vibranium-daemon >/dev/null 2>&1 || pacman -Q vibranium-shell >/dev/null 2>&1); then
+  pacman_args+=(--ask=4)
+fi
+sudo -n pacman "${pacman_args[@]}" "${built[@]}" || die "pacman transaction failed"
 # A developer local build uses the same PKGBUILDs but never persists its
 # checkout/branch as a package channel.
 if [[ "${VB_DEV_LOCAL_BUILD:-0}" != 1 ]]; then
