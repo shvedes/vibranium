@@ -6,8 +6,9 @@ decision and not a release gate sign-off. All 50 shipped themes now live in
 which declares `theme_format=1` (`THEME_FORMAT`, decision 0009 §4). This page
 collects only facts stated in the per-theme `CREDITS.md` files and the captured
 theme fixture at extraction time. No licence terms are inferred for themes
-without notice files. **Publication of packages stays on hold** (0008 §4,
-0012 §1) until the 44-theme provenance/licence gap below is resolved.
+without notice files. The 44-theme provenance/licence gap below remains
+documented, but theme licensing/provenance is excluded from the initial
+package-publication plan (decision 0008 amendment, decision 0012 amendment).
 
 See [0008 — Licensing, inbound terms and package metadata](../decisions/0008-licensing-and-inbound-terms.md),
 [0009 — Runtime layout, installation and rollback](../decisions/0009-runtime-install-and-rollback.md),
@@ -79,10 +80,15 @@ an explicit provenance gap rather than evidence of a licence.
 - `packaging/vibranium-themes/PKGBUILD` stages the external themes source
   (`VB_THEMES_DIR` / `--themes-dir`, default `themes/`) and sets
   `theme_format=1` in the staged `usr/share/vibranium/themes/THEME_FORMAT`.
-  It still declares `license=('GPL-3.0-or-later')` as a placeholder: 0008 §4
-  holds release/publication until notice files and package `license=`
-  metadata cover every theme; 0012 §1 keeps publication on hold. Local
-  `makepkg` development builds are unaffected.
+  Its `license=` metadata names the known licenses from the six `CREDITS.md`
+  themes plus `LicenseRef-Public-Domain` (impasto), `LicenseRef-CC-BY-SA-3.0-FR`
+  (mosaic French port), and `LicenseRef-Undocumented` for the remaining 44.
+  The package installs `packaging/vibranium-themes/NOTICE` as
+  `/usr/share/licenses/vibranium-themes/NOTICE`, explaining those custom
+  references and pointing to the per-theme `CREDITS.md` files. The
+  44-theme notice gap remains documented, but it is not a publication gate
+  for the initial GitHub Releases channel (decisions 0008 and 0012
+  amendments).
 - The format-1 contract asserted by
   `shell/common/tests/contract/themes-test.py` is the three required
   components in `docs/understanding/making-your-own-theme.md`

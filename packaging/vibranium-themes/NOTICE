@@ -1,0 +1,37 @@
+Vibranium themes package — license notice
+
+This package contains the 50 Vibranium themes and wallpapers.
+
+Known third-party licenses
+--------------------------
+- impasto: public domain (five public-domain paintings; see impasto/CREDITS.md)
+- kintsugi: CC-BY-SA-4.0 (see kintsugi/CREDITS.md)
+- lapis: CC-BY-SA-4.0, CC-BY-SA-2.5, CC-BY-2.0 (see lapis/CREDITS.md)
+- lollipop: CC0-1.0 (procedural original artwork; see lollipop/CREDITS.md)
+- mosaic: CC0-1.0, CC-BY-4.0, CC-BY-SA-3.0-FR, CC-BY-SA-4.0 (see mosaic/CREDITS.md)
+- verdigris: CC0-1.0, CC-BY-SA-3.0-DE (see verdigris/CREDITS.md)
+
+The CREDITS.md files are installed with their themes under
+/usr/share/vibranium/themes/<theme>/CREDITS.md and contain per-file source,
+author, modification and license details.
+
+Undocumented themes
+-------------------
+The remaining 44 themes have no CREDITS.md and no per-file provenance or
+license statement in the upstream shvedes/vibranium-themes repository. Their
+wallpaper licenses are undocumented and are not relicensed by this package.
+The package license metadata marks them with LicenseRef-Undocumented and
+records the known licenses above. See PROVENANCE.md in
+https://github.com/shvedes/vibranium-themes and
+docs/design/theme-licensing-inventory.md in shvedes/vibranium for the
+recorded status.
+
+Custom license references
+-------------------------
+LicenseRef-Public-Domain: used for the public-domain paintings in impasto.
+LicenseRef-CC-BY-SA-3.0-FR: SPDX custom reference for Creative Commons
+Attribution-ShareAlike 3.0 France
+(https://creativecommons.org/licenses/by-sa/3.0/fr/), used for the
+CC BY-SA 3.0 fr wallpaper in mosaic.
+LicenseRef-Undocumented: used for the 44 themes whose wallpaper provenance
+and license are undocumented.

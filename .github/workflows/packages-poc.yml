@@ -1,0 +1,179 @@
+name: Package POC (draft)
+
+# Draft proof-of-concept for docs/design/package-ci-cd.md. Manual-only until
+# the design is reviewed; this file is not wired into the required Tests gate.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Package channel
+        type: choice
+        options: [upstream, release]
+        default: upstream
+      publish_draft_release:
+        description: Upload package assets to a draft GitHub Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Build packages and manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build pinned dependency image
+        run: docker build --file ci/Dockerfile --tag vibranium-poc-deps:ci .
+
+      - name: Run release manifest selftests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE:/repo:ro" --workdir /repo \
+            vibranium-poc-deps:ci \
+            bash --noprofile --norc -c \
+              'python3 -m unittest discover -s tools/package/selftests -v'
+
+      - name: Materialize pinned themes
+        run: |
+          python3 tools/package/themes_pin.py --dest themes
+          grep -q '^theme_format=1$' themes/THEME_FORMAT
+
+      - name: Compute package version
+        id: version
+        shell: bash
+        env:
+          CHANNEL_INPUT: ${{ inputs.channel }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          if [ "$CHANNEL_INPUT" = release ]; then
+            if [ "$REF_TYPE" = tag ]; then
+              tag="$REF_NAME"
+            else
+              tag="v$(cat packaging/VERSION)"
+            fi
+            version="$(python3 tools/package/release_manifest.py version \
+              --channel release --tag "$tag" --root .)"
+          else
+            distance="$(git rev-list --count HEAD)"
+            version="$(python3 tools/package/release_manifest.py version \
+              --channel upstream \
+              --base-version "$(cat packaging/VERSION)" \
+              --distance "$distance" --commit "$commit")"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare scratch and runner identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/vb-poc/home" \
+            "$RUNNER_TEMP/vb-poc/packages" "$RUNNER_TEMP/vb-poc/cache"
+          docker run --rm --entrypoint cat vibranium-poc-deps:ci /etc/passwd \
+            > "$RUNNER_TEMP/vb-poc/passwd"
+          docker run --rm --entrypoint cat vibranium-poc-deps:ci /etc/group \
+            > "$RUNNER_TEMP/vb-poc/group"
+          printf 'runner:x:%s:%s::/scratch/home:/bin/bash\n' "$(id -u)" "$(id -g)" \
+            >> "$RUNNER_TEMP/vb-poc/passwd"
+          printf 'runner:x:%s:\n' "$(id -g)" >> "$RUNNER_TEMP/vb-poc/group"
+
+      - name: Build packages in pinned image
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/scratch/home \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$RUNNER_TEMP/vb-poc/passwd:/etc/passwd:ro" \
+            -v "$RUNNER_TEMP/vb-poc/group:/etc/group:ro" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$RUNNER_TEMP/vb-poc:/scratch" \
+            --workdir /repo vibranium-poc-deps:ci \
+            python3 tools/package/build.py \
+              --root /repo --out /scratch/packages \
+              --artifacts-cache /scratch/cache --prepare-artifacts \
+              --version "$PACKAGE_VERSION"
+
+      - name: Write and verify manifest
+        shell: bash
+        env:
+          CHANNEL_INPUT: ${{ inputs.channel }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.version.outputs.source_commit }}
+          ASSET_BASE_URL: https://github.com/${{ github.repository }}/releases/download/poc-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/vb-poc/packages/release-manifest.json"
+          python3 tools/package/release_manifest.py write \
+            --packages-dir "$RUNNER_TEMP/vb-poc/packages" \
+            --out "$manifest" \
+            --channel "$CHANNEL_INPUT" \
+            --version "$PACKAGE_VERSION" \
+            --pkgrel 1 \
+            --source-commit "$SOURCE_COMMIT" \
+            --themes-commit "$(python3 tools/package/themes_pin.py --print)" \
+            --compatibility packaging/compatibility.toml \
+            --asset-base-url "$ASSET_BASE_URL"
+          python3 tools/package/release_manifest.py verify \
+            --manifest "$manifest" \
+            --packages-dir "$RUNNER_TEMP/vb-poc/packages"
+          cat "$manifest"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload packages and manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-poc
+          path: ${{ runner.temp }}/vb-poc/packages
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-draft:
+    name: Draft Release upload
+    if: ${{ inputs.publish_draft_release }}
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # actions/download-artifact v7.0.0 — same-run artifact only.
+      - name: Download package artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: package-poc
+          path: ${{ runner.temp }}/vb-poc-release
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.packages.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="poc-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" \
+            "$RUNNER_TEMP/vb-poc-release"/*.pkg.tar.zst \
+            "$RUNNER_TEMP/vb-poc-release/release-manifest.json" \
+            --draft --target "$GITHUB_SHA" \
+            --title "Package POC $VERSION ($CHANNEL)" \
+            --notes "Draft proof-of-concept package set from workflow run $GITHUB_RUN_ID."

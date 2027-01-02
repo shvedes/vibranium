@@ -178,6 +178,25 @@ class PackageLayoutCase(unittest.TestCase):
                         with_themes=True, themes=self.themes)
         self.assertNotEqual(key_before, launcher.cache_key(root2))
 
+    def test_theme_package_license_metadata_and_notice(self):
+        text = (ROOT / "packaging/vibranium-themes/PKGBUILD").read_text(encoding="utf-8")
+        block = text.split("license=(", 1)[1].split(")", 1)[0]
+        licenses = {line.strip().strip("'\"")
+                    for line in block.splitlines() if line.strip()}
+        self.assertEqual(licenses, {
+            "CC-BY-2.0", "CC-BY-4.0", "CC-BY-SA-2.5", "CC-BY-SA-3.0-DE",
+            "CC-BY-SA-4.0", "CC0-1.0", "LicenseRef-CC-BY-SA-3.0-FR",
+            "LicenseRef-Public-Domain", "LicenseRef-Undocumented",
+        })
+        self.assertNotIn("GPL-3.0-or-later", licenses)
+        files = self.stage("vibranium-themes")
+        self.assertIn("usr/share/licenses/vibranium-themes/NOTICE", files)
+        notice = (ROOT / "packaging/vibranium-themes/NOTICE").read_text(encoding="utf-8")
+        self.assertIn("LicenseRef-Undocumented", notice)
+        self.assertIn("CC-BY-SA-4.0", notice)
+        for theme in ("impasto", "kintsugi", "lapis", "lollipop", "mosaic", "verdigris"):
+            self.assertIn(theme, notice)
+
     def test_build_needs_artifacts_for_all_code_packages(self):
         for package in ("vibranium-core", *APP_PACKAGES):
             self.assertNotIn(package, pkg_build.NO_ARTIFACTS)

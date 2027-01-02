@@ -53,6 +53,28 @@ code to `sudo bash`.
    proof; until then `BLOCK` is explicit gate debt (informational through
    Step 5 per #35 §5, blocking or waived before Step 8).
 
+## Amendment — GitHub Releases without signing (2027-01-02)
+
+The project owner decided not to introduce package or manifest signing for the
+initial GitHub Releases channel. The trust boundary is GitHub's HTTPS release
+delivery, the protected publish workflow (write permissions limited to the
+publish job after required gates) and SHA-256 verification of the release
+manifest's package set. The signing/keyring/`SigLevel`/revocation clause in
+Decision 1 is explicitly waived for this channel; revisit a signed manifest
+only if packages are distributed through mirrors or third-party channels.
+Theme licensing/provenance is excluded from the initial package-publication
+plan (decision 0008 amendment); the documented theme notice gap is not a gate
+for this channel.
+
+The project owner selected GitHub Releases in
+[`shvedes/vibranium`](https://github.com/shvedes/vibranium) as the package
+hosting; there is no separate hosting service. This satisfies the hosting
+prerequisite in Decision 1 for the `release`/`upstream` GitHub Releases
+channels. Publication still goes only through the gated release workflow
+specified in `docs/design/package-ci-cd.md` (not through local builds), and
+the `release`/`upstream` manifest and client switch remain implementation
+steps before it is enabled.
+
 ## Finalized channel and developer-overlay contract (M16)
 
 `src/commands/vb-lib-channel` is the single policy owner:

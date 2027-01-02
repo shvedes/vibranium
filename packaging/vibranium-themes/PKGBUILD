@@ -6,9 +6,20 @@ depends=()
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
 url="https://github.com/shvedes/vibranium-themes"
-# Provisional placeholder; publication is on hold until the 44-theme
-# provenance/licence gap is resolved (decisions 0008 §4, 0012 §1).
-license=('GPL-3.0-or-later')
+# Known licenses from the per-theme CREDITS.md files plus explicit custom
+# references for public-domain and undocumented wallpaper assets; see NOTICE
+# installed under /usr/share/licenses/vibranium-themes/.
+license=(
+  'CC-BY-2.0'
+  'CC-BY-4.0'
+  'CC-BY-SA-2.5'
+  'CC-BY-SA-3.0-DE'
+  'CC-BY-SA-4.0'
+  'CC0-1.0'
+  'LicenseRef-CC-BY-SA-3.0-FR'
+  'LicenseRef-Public-Domain'
+  'LicenseRef-Undocumented'
+)
 options=('!strip' '!debug')
 makedepends=('python')
 source=()

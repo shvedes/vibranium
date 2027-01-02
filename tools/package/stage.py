@@ -430,6 +430,9 @@ def require_themes_source(source: Path) -> None:
 
 
 def stage_themes(prefix: Path, source: Path) -> None:
+    notice = ROOT / "packaging/vibranium-themes/NOTICE"
+    if not notice.is_file():
+        raise SystemExit(f"themes notice file not found: {notice}")
     share = prefix / "usr/share/vibranium"
     share.mkdir(parents=True, exist_ok=True)
     dest = share / "themes"
@@ -450,6 +453,9 @@ def stage_themes(prefix: Path, source: Path) -> None:
         )
     (dest / "THEME_FORMAT").write_text(
         f"theme_format={THEME_FORMAT_VERSION}\n", encoding="utf-8")
+    lic = prefix / "usr/share/licenses/vibranium-themes"
+    lic.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(notice, lic / "NOTICE")
 
 
 def stage_meta(prefix: Path) -> None:
