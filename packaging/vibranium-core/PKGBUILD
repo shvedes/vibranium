@@ -2,6 +2,8 @@ pkgname=vibranium-core
 pkgdesc="Vibranium desktop runtime: commands, shell, daemons and defaults"
 arch=('x86_64')
 depends=('bash' 'coreutils' 'dbus' 'fontconfig' 'gawk' 'glib2' 'gpu-screen-recorder' 'grep' 'findutils' 'jq' 'libgit2' 'libmediainfo' 'libpulse' 'pacman' 'python' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'quickshell' 'sed' 'sqlite' 'systemd-libs' 'vibranium-themes' 'wayland' 'xdg-terminal-exec')
+conflicts=('vibranium-daemon' 'vibranium-shell')
+replaces=('vibranium-daemon' 'vibranium-shell')
 
 pkgver=$(cat "$startdir/VERSION" 2>/dev/null || cat "$startdir/../VERSION" 2>/dev/null || echo 0.1.0)
 pkgrel=1
