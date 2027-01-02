@@ -1,6 +1,6 @@
 #pragma once
 
-// Account writes (HANDOFF.md): likes, library saves, playlist
+// Account writes (docs/design/yt-music.md): likes, library saves, playlist
 // create/edit/delete, artist subscriptions and history removal.
 //
 // Pure and network-free. `planMutation` turns an IPC command and its

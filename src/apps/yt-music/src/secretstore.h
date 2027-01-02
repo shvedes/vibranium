@@ -2,7 +2,7 @@
 
 // SecretStore: a QtDBus client for the freedesktop Secret Service
 // (org.freedesktop.secrets), used only for the signed-in session
-// cookie (HANDOFF.md). Plain session, no libsecret, no
+// cookie (docs/design/yt-music.md). Plain session, no libsecret, no
 // new dependency. Secrets are never logged, echoed in errors, or
 // written to any file: storage lives entirely in the user's keyring
 // service.

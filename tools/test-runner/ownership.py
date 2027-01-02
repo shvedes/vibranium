@@ -42,8 +42,8 @@ SHELL_COMMON_BUCKETS = {
 }
 
 DOC_PATHS = {
+    "AGENTS.md",
     "mkdocs.yml",
-    "shell/AGENTS.md",
     "src/ARCHITECTURE.md",
 }
 

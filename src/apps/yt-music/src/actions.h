@@ -1,6 +1,6 @@
 #pragma once
 
-// Action model: what the UI may offer, and when (HANDOFF.md).
+// Action model: what the UI may offer, and when (docs/design/yt-music.md).
 //
 // The frontend never decides on its own whether "Like" or "Delete
 // playlist" makes sense; a button that exists but fails is worse than no

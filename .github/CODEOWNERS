@@ -73,7 +73,7 @@
 /docs/ @shvedes
 /mkdocs.yml @shvedes
 /src/ARCHITECTURE.md @shvedes
-/shell/AGENTS.md @shvedes
+/AGENTS.md @shvedes
 /.agents/ @shvedes
 /install/ @shvedes
 /install.sh @shvedes

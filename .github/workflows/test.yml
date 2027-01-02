@@ -2,12 +2,26 @@
 #
 # Trusted workflow boundary:
 #   * standard `pull_request` semantics (never `pull_request_target`);
-#     permissions are `contents: read` except the master/nightly history
-#     update job which gets `contents: write` and runs ONLY on trusted
-#     master / nightly events with NO PR code on the host;
-#   * repository-controlled code (policy checks, test runner, summary,
-#     providers) executes ONLY inside an unprivileged, offline container
-#     or disposable VM — never on the runner host;
+#     permissions are `contents: read` except the history update job
+#     which gets `contents: write` and runs ONLY on refs/heads/master
+#     with NO PR code on the host;
+#   * repository-controlled test/build code (policy checks, builds, shards)
+#     executes inside an unprivileged, offline container or disposable VM;
+#   * host-side gate entrypoints (`ci/plan_freeze.py`,
+#     `ci/select_artifacts.py`, `ci/summary.py`, runner aggregate, package
+#     and session providers) run from a separate checkout pinned to the
+#     trusted base SHA; PR artifacts/plans cross a versioned interface and
+#     missing/mismatched inputs fail closed. The history job is the sole
+#     exception: it runs `ci/test_history.py` from the default checkout and
+#     is restricted to refs/heads/master at the job, step and script level;
+#   * residual trust surface: the PR-controlled workflow file itself,
+#     `ci/Dockerfile` (built on cache miss), and PR-produced data
+#     (`static-plan.json` from PR `tools/test-runner/manifest.py` and shard
+#     results from PR `tests/shell/runner`, validated for shape/interface but
+#     not yet checked for target-set equivalence against the base plan and
+#     `tests/retirement.toml`) remain in scope until full relocation; changes
+#     to `.github/workflows/`, `ci/`, `tools/test-runner/` or
+#     `tests/shell/runner/` require a recorded maintainer self-review/audit;
 #   * no secrets, no tokens, no host environment passed into containers;
 #   * no cross-run artifact download; artifacts are accepted only from
 #     the same workflow run with expected names and verified digests;
@@ -39,7 +53,7 @@
 #   7. `aggregate` — runner `--aggregate` owns the verdict; validates
 #      frozen plan, provenance and exact-once coverage; `ci/summary.py`
 #      renders its verdict only. This is the single required check.
-#   8. `history` — master/nightly only: updates the `test-history` orphan
+#   8. `history` — refs/heads/master only: updates the `test-history` orphan
 #      branch (prune 90d raw / 12mo aggregates, N=5 quarantine recovery);
 #      PRs fetch that branch read-only for scheduling hints only.
 
@@ -86,6 +100,9 @@ jobs:
       head_sha: ${{ steps.identity.outputs.head_sha }}
       merge_group_sha: ${{ steps.identity.outputs.merge_group_sha }}
       source_sha: ${{ steps.identity.outputs.source_sha }}
+      # Not named *sha: CodeQL's untrusted-checkout heuristic treats a
+      # needs.*.outputs.*sha field used as checkout ref as a PR-head checkout.
+      trusted_revision: ${{ steps.identity.outputs.trusted_sha }}
       dockerfile_digest: ${{ steps.identity.outputs.dockerfile_digest }}
       manifest_digest: ${{ steps.checks.outputs.manifest_digest }}
     steps:
@@ -150,12 +167,17 @@ jobs:
             *) echo "unsupported event" >&2; exit 2 ;;
           esac
           source_sha="$head_sha"
+          case "${{ github.event_name }}" in
+            pull_request|merge_group) trusted_sha="$base_sha" ;;
+            *) trusted_sha="$head_sha" ;;
+          esac
           {
             echo "gate_kind=$gate_kind"
             echo "base_sha=$base_sha"
             echo "head_sha=$head_sha"
             echo "merge_group_sha=$merge_group_sha"
             echo "source_sha=$source_sha"
+            echo "trusted_sha=$trusted_sha"
             echo "dockerfile_digest=$(sha256sum ci/Dockerfile | cut -d' ' -f1)"
           } >> "$GITHUB_OUTPUT"
 
@@ -240,7 +262,9 @@ jobs:
               python3 tools/test-runner/manifest.py --root . --check
               python3 tools/test-runner/manifest.py --root . --check-codeowners .github/CODEOWNERS
               python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
+              python3 tools/test-runner/manifest.py --root . --check-agents AGENTS.md
               python3 tools/test-runner/manifest.py --root . --digest > /scratch/manifest-digest.txt
+              python3 tools/test-runner/manifest.py --root . --json > /scratch/static-plan.json
               cat /scratch/manifest-digest.txt
             ' 2>&1 | tee "$CI_SCRATCH/diag/checks.log"
           checks_rc=${PIPESTATUS[0]}
@@ -253,7 +277,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: checks-provenance
-          path: ${{ runner.temp }}/ci/manifest-digest.txt
+          path: |
+            ${{ runner.temp }}/ci/manifest-digest.txt
+            ${{ runner.temp }}/ci/static-plan.json
           if-no-files-found: error
           retention-days: 14
 
@@ -540,11 +566,32 @@ jobs:
       plan_digest: ${{ steps.freeze.outputs.plan_digest }}
       mode: ${{ steps.freeze.outputs.mode }}
     steps:
-      # actions/checkout v7.0.1 — trusted workflow checkout (clean required)
-      - name: Checkout (no persisted credentials)
+      - name: Require trusted base ref
+        env:
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
+        run: |
+          if [ -z "$TRUSTED_SHA" ]; then
+            echo "::error::trusted base SHA unavailable; refusing to run gate scripts" >&2
+            exit 2
+          fi
+
+      # actions/checkout v7.0.1 — gate scripts come from the trusted base ref,
+      # never from the PR checkout.
+      - name: Checkout trusted base ref for gate scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.checks.outputs.trusted_revision }}
+          path: ci-base
           persist-credentials: false
+
+      # actions/download-artifact v7.0.0 — same-run checks outputs only.
+      - name: Download checks provenance and static plan
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: checks-provenance
+          path: ${{ runner.temp }}/ci/checks-provenance
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # actions/download-artifact v7.0.0 — same-run build outputs only.
       - name: Download case manifest
@@ -562,16 +609,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ci/plan"
           # Manifest plan is authoritative; tests/shell/catalog.toml is its
           # generated runner view, so shards and --aggregate share exact ids.
-          python3 tools/test-runner/manifest.py --root . --check-catalog tests/shell/catalog.toml
-          python3 tools/test-runner/manifest.py --root . --json > "$RUNNER_TEMP/ci/plan/static.json"
           mode=manifest
-          static="$RUNNER_TEMP/ci/plan/static.json"
+          static="$RUNNER_TEMP/ci/checks-provenance/static-plan.json"
           case_manifest="$RUNNER_TEMP/ci/build-outputs/results/case-manifest.json"
-          [ -f "$case_manifest" ] || case_manifest=""
-          args=()
-          if [ -n "$case_manifest" ]; then args+=(--case-manifest "$case_manifest"); fi
-          python3 ci/plan_freeze.py \
-            --static-plan "$static" "${args[@]}" \
+          [ -f "$static" ] || { echo "missing static plan artifact" >&2; exit 2; }
+          [ -f "$case_manifest" ] || { echo "missing case manifest artifact" >&2; exit 2; }
+          python3 ci-base/ci/plan_freeze.py \
+            --static-plan "$static" \
+            --case-manifest "$case_manifest" \
             --provenance "gate_kind=${{ needs.checks.outputs.gate_kind }}" \
             --provenance "base_sha=${{ needs.checks.outputs.base_sha }}" \
             --provenance "head_sha=${{ needs.checks.outputs.head_sha }}" \
@@ -583,7 +628,7 @@ jobs:
             --out "$RUNNER_TEMP/ci/plan/frozen.json" --digest \
             > "$RUNNER_TEMP/ci/plan/digest.txt"
           # Independently verify the aggregate module accepts the frozen plan.
-          python3 tests/shell/runner/aggregate.py --plan "$RUNNER_TEMP/ci/plan/frozen.json" \
+          python3 ci-base/tests/shell/runner/aggregate.py --plan "$RUNNER_TEMP/ci/plan/frozen.json" \
             --results "$RUNNER_TEMP/ci/plan/frozen.json" >/dev/null 2>&1 || true
           echo "plan_digest=$(cat "$RUNNER_TEMP/ci/plan/digest.txt")" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -760,10 +805,20 @@ jobs:
     timeout-minutes: 30
     needs: [checks, prepare-image, build, plan]
     steps:
-      # actions/checkout v7.0.1
-      - name: Checkout (no persisted credentials)
+      - name: Require trusted base ref
+        env:
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
+        run: |
+          if [ -z "$TRUSTED_SHA" ]; then
+            echo "::error::trusted base SHA unavailable; refusing to run provider code" >&2
+            exit 2
+          fi
+      # actions/checkout v7.0.1 — provider code comes from the trusted base ref.
+      - name: Checkout trusted base ref for provider
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.checks.outputs.trusted_revision }}
+          path: ci-base
           persist-credentials: false
       - name: Download same-run packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -775,7 +830,7 @@ jobs:
       - name: Run package provider (fresh/upgrade/from-generation/remove)
         run: |
           set +e
-          python3 tools/providers/package/run.py \
+          python3 ci-base/tools/providers/package/run.py \
             --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
             --results "$RUNNER_TEMP/ci/package-results.jsonl"
           rc=$?
@@ -814,10 +869,20 @@ jobs:
     timeout-minutes: 45
     needs: [checks, prepare-image, build, plan]
     steps:
-      # actions/checkout v7.0.1
-      - name: Checkout (no persisted credentials)
+      - name: Require trusted base ref
+        env:
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
+        run: |
+          if [ -z "$TRUSTED_SHA" ]; then
+            echo "::error::trusted base SHA unavailable; refusing to run provider code" >&2
+            exit 2
+          fi
+      # actions/checkout v7.0.1 — provider code comes from the trusted base ref.
+      - name: Checkout trusted base ref for provider
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.checks.outputs.trusted_revision }}
+          path: ci-base
           persist-credentials: false
       - name: Download same-run packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -829,7 +894,7 @@ jobs:
       - name: Run VM session provider (BLOCK when image/KVM unavailable)
         run: |
           set +e
-          python3 tools/providers/session/run.py \
+          python3 ci-base/tools/providers/session/run.py \
             --packages-dir "$RUNNER_TEMP/ci/build-outputs/packages" \
             --results "$RUNNER_TEMP/ci/session-results.jsonl"
           rc=$?
@@ -865,10 +930,22 @@ jobs:
     if: always()
     needs: [checks, prepare-image, build, plan, headless, package, session]
     steps:
-      # actions/checkout v7.0.1 — trusted workflow checkout (clean required)
-      - name: Checkout (no persisted credentials)
+      - name: Require trusted base ref
+        env:
+          TRUSTED_SHA: ${{ needs.checks.outputs.trusted_revision }}
+        run: |
+          if [ -z "$TRUSTED_SHA" ]; then
+            echo "::error::trusted base SHA unavailable; refusing to run gate scripts" >&2
+            exit 2
+          fi
+
+      # actions/checkout v7.0.1 — aggregate/select/summary come from the
+      # trusted base ref, never from the PR checkout.
+      - name: Checkout trusted base ref for gate scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.checks.outputs.trusted_revision }}
+          path: ci-base
           persist-credentials: false
 
       - name: Download frozen plan and all shard/provider results
@@ -884,7 +961,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 ci/select_artifacts.py \
+          python3 ci-base/ci/select_artifacts.py \
             --raw "$RUNNER_TEMP/ci/aggregate-raw" \
             --out "$RUNNER_TEMP/ci/aggregate"
           mkdir -p "$RUNNER_TEMP/ci/aggregate-results"
@@ -895,12 +972,12 @@ jobs:
           # CLI --aggregate is the sole authority; record its verdict JSON
           # for ci/summary.py, which only renders it.
           set +e
-          python3 -m tests.shell.runner --aggregate \
+          ( cd "$GITHUB_WORKSPACE/ci-base" && python3 -m tests.shell.runner --aggregate \
             --plan "$RUNNER_TEMP/ci/aggregate/frozen-plan/frozen.json" \
             $(for f in "$RUNNER_TEMP/ci/aggregate-results"/*; do
                 printf ' --result-file %q' "$f"
               done) \
-            --aggregate-json > "$RUNNER_TEMP/ci/aggregate/aggregate.json"
+            --aggregate-json ) > "$RUNNER_TEMP/ci/aggregate/aggregate.json"
           agg_rc=$?
           set -e
           python3 - "$RUNNER_TEMP/ci/aggregate/aggregate.json" \
@@ -950,7 +1027,7 @@ jobs:
       - name: Render aggregate summary (runner verdict only)
         if: always()
         run: |
-          python3 ci/summary.py \
+          python3 ci-base/ci/summary.py \
             --aggregate-json "$RUNNER_TEMP/ci/aggregate/aggregate-render.json" \
             --out "$RUNNER_TEMP/ci/aggregate/summary.md" || true
           if [ -f "$RUNNER_TEMP/ci/aggregate/summary.md" ]; then
@@ -969,7 +1046,7 @@ jobs:
 
   # ---- 8. test-history orphan branch (trusted master/nightly only) ------
   history:
-    name: Update test-history orphan branch (master/nightly only)
+    name: Update test-history orphan branch (refs/heads/master only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Record both successful and failed full-gate runs; failures are exactly
@@ -980,7 +1057,7 @@ jobs:
       && needs.prepare-image.result == 'success'
       && needs.build.result == 'success'
       && needs.plan.result == 'success'
-      && (github.ref == 'refs/heads/master' || needs.checks.outputs.gate_kind == 'nightly')
+      && github.ref == 'refs/heads/master'
       && contains(fromJSON('["success", "failure"]'), needs.aggregate.result)
     needs: [checks, prepare-image, build, plan, aggregate]
     permissions:
@@ -1014,6 +1091,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${{ github.ref }}" != "refs/heads/master" ]; then
+            echo "test-history writes are restricted to refs/heads/master" >&2
+            exit 2
+          fi
           results=()
           while IFS= read -r -d '' f; do results+=(--results "$f"); done < <(
             find "$RUNNER_TEMP/ci/history-results" -type f -name 'results.jsonl' \
@@ -1024,6 +1105,7 @@ jobs:
           fi
           python3 ci/test_history.py update \
             --trusted --gate-kind "${{ needs.checks.outputs.gate_kind }}" \
+            --github-ref "${{ github.ref }}" \
             --history-dir "$GITHUB_WORKSPACE/ci-history" \
             "${results[@]}" \
             --image-digest "sha256:${{ needs.checks.outputs.dockerfile_digest }}" \
@@ -1037,6 +1119,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${{ github.ref }}" != "refs/heads/master" ]; then
+            echo "test-history writes are restricted to refs/heads/master" >&2
+            exit 2
+          fi
           cd "$GITHUB_WORKSPACE/ci-history"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

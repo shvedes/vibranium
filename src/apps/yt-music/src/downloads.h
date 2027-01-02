@@ -39,7 +39,7 @@ namespace vb::ytmusic {
 // result becomes `fallback`, and the result is capped at 120 chars.
 QString sanitizePathComponent(QString s, const QString &fallback);
 
-// <downloadDir>/<Artist>/<Album>/<Title>.<ext> with the HANDOFF
+// <downloadDir>/<Artist>/<Album>/<Title>.<ext> with the design doc
 // fallbacks ("Unknown Artist", "Singles"). Pure layout: no collision
 // handling and no filesystem access.
 QString downloadPath(const QString &downloadDir, const Track &track, const QString &extension);
