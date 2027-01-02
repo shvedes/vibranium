@@ -38,6 +38,30 @@ def _git(*args: str) -> None:
                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
+def _git_text(*args: str) -> str:
+    proc = subprocess.run(["git", *args], check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return proc.stdout.strip()
+
+
+def pinned_date(dest: Path, commit: str | None = None) -> str:
+    """Return YYYYMMDD for the pinned theme commit when it is available."""
+    dest = Path(dest)
+    marker = dest / ".vibranium-themes-date"
+    if marker.is_file():
+        value = marker.read_text(encoding="utf-8").strip()
+        if len(value) == 8 and value.isdigit():
+            return value
+    if commit and (dest / ".git").exists():
+        try:
+            value = _git_text("-C", str(dest), "show", "-s", "--format=%cs", commit)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        value = value.replace("-", "")
+        return value if len(value) == 8 and value.isdigit() else ""
+    return ""
+
+
 def materialize(dest: Path, *, commit: str | None = None,
                 repo: str = THEMES_REPO,
                 force: bool = False) -> Path:
@@ -49,7 +73,8 @@ def materialize(dest: Path, *, commit: str | None = None,
             raise SystemExit(f"themes destination is not a themes checkout: {dest}")
         marker = dest / ".vibranium-themes-commit"
         current = marker.read_text(encoding="utf-8").strip() if marker.is_file() else ""
-        if not force and current == sha and (dest / "THEME_FORMAT").is_file():
+        if (not force and current == sha and (dest / "THEME_FORMAT").is_file()
+                and pinned_date(dest)):
             return dest
         # A git clone is a working checkout (possibly with uncommitted edits):
         # keep it as-is and warn instead of enforcing the pin or replacing it.
@@ -74,8 +99,13 @@ def materialize(dest: Path, *, commit: str | None = None,
         _git("-C", str(tmp), "checkout", "--quiet", "--detach", "FETCH_HEAD")
         if not (tmp / "THEME_FORMAT").is_file():
             raise SystemExit(f"pinned themes commit {sha} lacks THEME_FORMAT")
+        date = _git_text("-C", str(tmp), "show", "-s", "--format=%cs", "FETCH_HEAD")
+        date = date.replace("-", "")
+        if len(date) != 8 or not date.isdigit():
+            raise SystemExit(f"pinned themes commit {sha} has an invalid commit date")
         shutil.rmtree(tmp / ".git")
         (tmp / ".vibranium-themes-commit").write_text(sha + "\n", encoding="utf-8")
+        (tmp / ".vibranium-themes-date").write_text(date + "\n", encoding="utf-8")
         if dest.exists():
             if old.exists():
                 shutil.rmtree(old)

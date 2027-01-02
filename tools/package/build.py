@@ -254,22 +254,35 @@ def build_package(name: str, root: Path, out: Path, artifacts: Path,
 def _themes_pin_version(root: Path, pin: str | None = None) -> str | None:
     """Derive a time-sortable themes version from the pinned commit's date.
 
-    Only used when the pin object is available locally (CI can pass
-    `--themes-version` explicitly); otherwise themes takes the bundle version.
+    The date comes from a materialized themes checkout marker (including the
+    CI themes directory) or a local themes git checkout; a themes commit that
+    is present in the main repository is also accepted. Otherwise themes falls
+    back to the bundle version so local development builds keep working.
     """
     sha = pin or themes_pin.pinned_commit(root)
-    try:
-        exists = subprocess.run(
-            ["git", "-C", str(root), "cat-file", "-e", sha],
-            capture_output=True, check=False, timeout=10)
-        if exists.returncode != 0:
-            return None
-        proc = subprocess.run(
-            ["git", "-C", str(root), "show", "-s", "--format=%cs", sha],
-            capture_output=True, text=True, check=False, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    date = proc.stdout.strip().replace("-", "") if proc.returncode == 0 else ""
+    date = ""
+    candidates = []
+    env_themes = os.environ.get("VB_THEMES_DIR", "").strip()
+    if env_themes:
+        candidates.append(Path(env_themes))
+    candidates.append(root / "themes")
+    for candidate in candidates:
+        date = themes_pin.pinned_date(candidate, sha)
+        if date:
+            break
+    if not date:
+        try:
+            exists = subprocess.run(
+                ["git", "-C", str(root), "cat-file", "-e", sha],
+                capture_output=True, check=False, timeout=10)
+            if exists.returncode == 0:
+                proc = subprocess.run(
+                    ["git", "-C", str(root), "show", "-s", "--format=%cs", sha],
+                    capture_output=True, text=True, check=False, timeout=10)
+                if proc.returncode == 0:
+                    date = proc.stdout.strip().replace("-", "")
+        except (OSError, subprocess.SubprocessError):
+            date = ""
     if len(date) != 8 or not date.isdigit():
         return None
     try:
@@ -322,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     fp_input = rm.load_fingerprints(Path(args.fingerprints)) if args.fingerprints else None
     explicit = rm.load_fingerprints(Path(args.versions_file)) if args.versions_file else None
     themes_version = args.themes_version
-    if themes_version is None and previous is not None and not (fp_input or explicit):
+    if themes_version is None and not (fp_input or explicit):
         themes_version = _themes_pin_version(root)
     resolved = resolve_package_versions(
         bundle_version, root=root, pkgrel=args.pkgrel,

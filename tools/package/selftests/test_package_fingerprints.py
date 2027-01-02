@@ -206,6 +206,22 @@ class PackageFingerprintCase(unittest.TestCase):
         path.write_bytes(content)
         return path
 
+    def test_themes_marker_drives_date_sorted_version(self):
+        themes = self.base / "themes-marker"
+        themes.mkdir()
+        (themes / ".vibranium-themes-date").write_text("20270102\n", encoding="utf-8")
+        pin = __import__("themes_pin").pinned_commit(self.root)
+        old = os.environ.get("VB_THEMES_DIR")
+        os.environ["VB_THEMES_DIR"] = str(themes)
+        try:
+            self.assertEqual(pkg_build._themes_pin_version(self.root),
+                             f"1.20270102.g{pin[:7]}")
+        finally:
+            if old is None:
+                os.environ.pop("VB_THEMES_DIR", None)
+            else:
+                os.environ["VB_THEMES_DIR"] = old
+
     def test_build_smoke_reuses_unchanged_and_pins_meta(self):
         previous_dir = self.base / "previous"
         previous_dir.mkdir()
