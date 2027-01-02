@@ -119,6 +119,9 @@ jobs:
         run: |
           set -euo pipefail
           manifest="$RUNNER_TEMP/vb-poc/packages/release-manifest.json"
+          fingerprints="$RUNNER_TEMP/vb-poc/fingerprints.json"
+          python3 tools/package/build.py --root . --fingerprints-only \
+            --fingerprints-out "$fingerprints"
           python3 tools/package/release_manifest.py write \
             --packages-dir "$RUNNER_TEMP/vb-poc/packages" \
             --out "$manifest" \
@@ -128,7 +131,8 @@ jobs:
             --source-commit "$SOURCE_COMMIT" \
             --themes-commit "$(python3 tools/package/themes_pin.py --print)" \
             --compatibility packaging/compatibility.toml \
-            --asset-base-url "$ASSET_BASE_URL"
+            --asset-base-url "$ASSET_BASE_URL" \
+            --fingerprints "$fingerprints"
           python3 tools/package/release_manifest.py verify \
             --manifest "$manifest" \
             --packages-dir "$RUNNER_TEMP/vb-poc/packages"

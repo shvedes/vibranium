@@ -156,11 +156,24 @@ def build_commit() -> str:
     return value if proc.returncode == 0 and value else "unknown"
 
 
+def bundle_version(root: Path | None = None) -> str:
+    """Bundle/core version used for `/usr/share/vibranium/version` and build id.
+
+    Apps can carry an older, fingerprint-derived version; staged runtime
+    identity still follows the bundle that produced them.
+    """
+    explicit = os.environ.get("VB_BUNDLE_VERSION", "").strip()
+    if explicit:
+        return explicit
+    path = ROOT if root is None else root
+    return (path / "packaging/VERSION").read_text(encoding="utf-8").strip()
+
+
 def build_identity() -> str:
     explicit = os.environ.get("VB_BUILD_ID", "").strip()
     if explicit:
         return explicit
-    version = (ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip()
+    version = bundle_version()
     commit = build_commit()
     digest = hashlib.sha256(version.encode("utf-8") + b"\0" + commit.encode("utf-8"))
     try:
@@ -262,7 +275,7 @@ def stage_common_data(share_dir: Path) -> None:
     copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "awk", share_dir / "awk")
     copy_tree(ROOT / PATHS["DATA_SYSTEM"] / "extras/vscode", share_dir / "extras/vscode")
     shutil.copy2(ROOT / PATHS["DATA_SYSTEM"] / "banner.txt", share_dir / "banner.txt")
-    shutil.copy2(ROOT / "packaging/VERSION", share_dir / "version")
+    (share_dir / "version").write_text(bundle_version() + "\n", encoding="utf-8")
     shutil.copy2(ROOT / "packaging/compatibility.toml", share_dir / "compatibility.toml")
     (share_dir / "build-id").write_text(build_identity() + "\n", encoding="utf-8")
     (share_dir / "build-commit").write_text(build_commit() + "\n", encoding="utf-8")
@@ -339,16 +352,25 @@ def package_qml_cache_key(package: str, sources: tuple[Path, ...],
 
     Each package owns a distinct ``qml-cache-key.<pkgname>`` file, so the
     dispatcher's combined digest changes whenever any package's QML changes
-    and no two packages share a file.
+    and no two packages share a file. Package/bundle versions are deliberately
+    excluded: an unchanged QML tree keeps its cache key across core releases
+    and across independently versioned app packages.
     """
     digest = hashlib.sha256()
-    digest.update((ROOT / "packaging/VERSION").read_text(encoding="utf-8").strip().encode("utf-8"))
-    digest.update(b"\0")
     digest.update(package.encode("utf-8"))
+    digest.update(b"\0")
     for path in (*sources, *(art for art in artifacts if art is not None)):
         digest.update(tree_digest(path).encode("utf-8"))
         digest.update(b"\0")
     return digest.hexdigest()[:32]
+
+
+def meta_depends(package_versions: dict[str, str],
+                 packages: tuple[str, ...] = PACKAGES) -> list[str]:
+    """Exact pins for the meta package from `name -> version-pkgrel` values."""
+    fallback = f"{bundle_version()}-1"
+    return [f"{name}={package_versions.get(name, fallback)}"
+            for name in packages if name != "vibranium"]
 
 
 def write_qml_cache_key(prefix: Path, package: str, sources: tuple[Path, ...],
@@ -527,7 +549,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="external vibranium-themes checkout (or VB_THEMES_DIR; default: themes/)")
     ap.add_argument("--fetch-themes-pin", action="store_true",
                     help="materialize the pinned themes commit when no source exists")
+    ap.add_argument("--bundle-version", default=None,
+                    help="bundle/core version for version and build-id files "
+                         "(or VB_BUNDLE_VERSION; defaults to packaging/VERSION)")
     args = ap.parse_args(argv)
+    if args.bundle_version:
+        os.environ["VB_BUNDLE_VERSION"] = args.bundle_version
     prefix = Path(args.prefix).resolve()
     prefix.mkdir(parents=True, exist_ok=True)
     artifact_root = Path(args.artifact_root).resolve() if args.artifact_root else None

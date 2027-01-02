@@ -161,14 +161,18 @@ Version rules:
   through an explicit CI-only option; normal client verification requires
   the complete package set.
 
-Two existing implementation details must change for this model:
+Two existing implementation details changed for this model:
 
-- `package_qml_cache_key` in `stage.py` mixes in `packaging/VERSION`; remove
-  that version input for app packages so unchanged QML keeps its cache key
-  across core releases.
-- the `vibranium` meta `PKGBUILD` currently pins every package to its own
-  `${pkgver}`; generate its exact dependencies from each package's actual
-  tested version instead.
+- `package_qml_cache_key` in `stage.py` no longer mixes in
+  `packaging/VERSION`, so unchanged QML keeps its cache key across core
+  releases. `stage.py` takes the bundle version via `VB_BUNDLE_VERSION` or
+  `--bundle-version` for `/usr/share/vibranium/version` and `build-id`.
+- `tools/package/fingerprints.py` derives each package's identity from the
+  runner artifact identity plus packaging inputs; `build.py` resolves
+  per-package versions and previous-manifest reuse, skips building reused
+  packages, writes generated exact `DEPENDS` for the `vibranium` meta
+  `PKGBUILD`, and can write `release-manifest.json` with `--release-manifest`.
+  Local builds without a previous manifest keep one version for every package.
 
 ## GitHub Releases layout and storage bounds
 

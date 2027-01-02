@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -82,6 +83,22 @@ class PackageLayoutCase(unittest.TestCase):
                  for line in deps.splitlines() if line.strip()]
         self.assertEqual(set(names), set(ALL_PACKAGES) - {"vibranium"})
         self.assertTrue(all("=${pkgver}-${pkgrel}" in line for line in deps.splitlines() if line.strip()))
+        # build.py generates exact pins from the resolved per-package versions.
+        versions = {"vibranium-core": "0.9.1-1",
+                    "vibranium-canvas": "0.8.0-1",
+                    "vibranium-themes": "1.20270102.gabc1234-1"}
+        exact = pkg_stage.meta_depends(versions)
+        self.assertEqual(len(exact), len(ALL_PACKAGES) - 1)
+        self.assertIn("vibranium-core=0.9.1-1", exact)
+        self.assertIn("vibranium-canvas=0.8.0-1", exact)
+        self.assertIn("vibranium-themes=1.20270102.gabc1234-1", exact)
+        work = self.base / "meta-work"
+        work.mkdir()
+        pkg_build.prepare_package_work("vibranium", ROOT, work, "0.9.1", depends=exact)
+        self.assertEqual((work / "VERSION").read_text(encoding="utf-8").strip(), "0.9.1")
+        self.assertEqual((work / "DEPENDS").read_text(encoding="utf-8").splitlines(), exact)
+        self.assertIn('mapfile -t depends < "$startdir/DEPENDS"',
+                      (work / "PKGBUILD").read_text(encoding="utf-8"))
 
     def test_each_package_owns_distinct_files(self):
         seen: dict[str, str] = {}
@@ -196,6 +213,56 @@ class PackageLayoutCase(unittest.TestCase):
         self.assertIn("CC-BY-SA-4.0", notice)
         for theme in ("impasto", "kintsugi", "lapis", "lollipop", "mosaic", "verdigris"):
             self.assertIn(theme, notice)
+
+    def test_cache_keys_ignore_package_version_but_version_file_tracks_bundle(self):
+        launcher = load_launcher()
+        alt_root = self.base / "alt-root"
+        alt_root.mkdir()
+        for name in ("data", "shell", "src", "migrations", "LICENSE"):
+            (alt_root / name).symlink_to(ROOT / name, target_is_directory=True)
+        (alt_root / "packaging").mkdir()
+        for path in (ROOT / "packaging").iterdir():
+            if path.name != "VERSION":
+                (alt_root / "packaging" / path.name).symlink_to(path)
+        original_root = pkg_stage.ROOT
+        env_keys = ("VB_BUNDLE_VERSION", "VB_BUILD_ID", "VB_BUILD_COMMIT")
+        saved_env = {key: os.environ.get(key) for key in env_keys}
+        try:
+            pkg_stage.ROOT = alt_root
+            os.environ.pop("VB_BUNDLE_VERSION", None)
+            os.environ.pop("VB_BUILD_ID", None)
+            os.environ["VB_BUILD_COMMIT"] = "abc1234"
+            (alt_root / "packaging/VERSION").write_text("0.9.0\n", encoding="utf-8")
+            first = self.base / "version-0.9.0"
+            pkg_stage.stage(first, self.artifacts / "app--text-editor",
+                            with_themes=True, themes=self.themes)
+            key_first = launcher.cache_key(first)
+            (alt_root / "packaging/VERSION").write_text("0.9.1\n", encoding="utf-8")
+            second = self.base / "version-0.9.1"
+            pkg_stage.stage(second, self.artifacts / "app--text-editor",
+                            with_themes=True, themes=self.themes)
+            self.assertEqual(key_first, launcher.cache_key(second))
+            self.assertEqual((first / "usr/share/vibranium/version").read_text().strip(), "0.9.0")
+            self.assertEqual((second / "usr/share/vibranium/version").read_text().strip(), "0.9.1")
+            self.assertNotEqual(
+                (first / "usr/share/vibranium/build-id").read_text().strip(),
+                (second / "usr/share/vibranium/build-id").read_text().strip())
+            # An explicit bundle version also keeps QML cache keys stable.
+            os.environ["VB_BUNDLE_VERSION"] = "0.9.2.r12.gabc1234"
+            third = self.base / "version-explicit"
+            pkg_stage.stage(third, self.artifacts / "app--text-editor",
+                            with_themes=True, themes=self.themes)
+            self.assertEqual(key_first, launcher.cache_key(third))
+            self.assertEqual(
+                (third / "usr/share/vibranium/version").read_text().strip(),
+                "0.9.2.r12.gabc1234")
+        finally:
+            pkg_stage.ROOT = original_root
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
     def test_build_needs_artifacts_for_all_code_packages(self):
         for package in ("vibranium-core", *APP_PACKAGES):
