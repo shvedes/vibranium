@@ -48,10 +48,13 @@ t_eq "themes_pin.py prints that SHA" "$PIN" \
 
 # Temp source-tree copy: tools/package/themes_pin.py and stage.py resolve ROOT
 # from their own location, so this copy follows the throwaway pin.
-mkdir -p "$T/tree/tools/package" "$T/tree/tools" "$T/tree/packaging"
+mkdir -p "$T/tree/tools/package" "$T/tree/tools" \
+  "$T/tree/packaging/vibranium-themes"
 cp "$PIN_HELPER" "$BASE/tools/package/stage.py" "$T/tree/tools/package/"
 cp "$BASE/tools/path_constants.py" "$T/tree/tools/"
 cp "$BASE/tools/path-constants.conf" "$T/tree/tools/"
+cp "$BASE/packaging/vibranium-themes/NOTICE" \
+  "$T/tree/packaging/vibranium-themes/NOTICE"
 printf '# throwaway pin\n%s\n' "$C2" > "$T/tree/packaging/themes.commit"
 
 t_section "staging materializes the pin when no source exists"
@@ -70,6 +73,8 @@ t_eq "both themes are staged" "2" \
   "$(find "$T/stage2/usr/share/vibranium/themes" -mindepth 1 -maxdepth 1 -type d | wc -l)"
 t_eq "format version is staged" "theme_format=1" \
   "$(<"$T/stage2/usr/share/vibranium/themes/THEME_FORMAT")"
+t_eq "themes package license notice is staged" "1" \
+  "$([[ -f "$T/stage2/usr/share/licenses/vibranium-themes/NOTICE" ]] && echo 1 || echo 0)"
 t_no_file "install.sh from the themes repo is excluded" \
   "$T/stage2/usr/share/vibranium/themes/install.sh"
 t_eq ".git from the themes repo is excluded" "no" \

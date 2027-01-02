@@ -80,7 +80,12 @@ an explicit provenance gap rather than evidence of a licence.
 - `packaging/vibranium-themes/PKGBUILD` stages the external themes source
   (`VB_THEMES_DIR` / `--themes-dir`, default `themes/`) and sets
   `theme_format=1` in the staged `usr/share/vibranium/themes/THEME_FORMAT`.
-  It still declares `license=('GPL-3.0-or-later')` as a placeholder. The
+  Its `license=` metadata names the known licenses from the six `CREDITS.md`
+  themes plus `LicenseRef-Public-Domain` (impasto), `LicenseRef-CC-BY-SA-3.0-FR`
+  (mosaic French port), and `LicenseRef-Undocumented` for the remaining 44.
+  The package installs `packaging/vibranium-themes/NOTICE` as
+  `/usr/share/licenses/vibranium-themes/NOTICE`, explaining those custom
+  references and pointing to the per-theme `CREDITS.md` files. The
   44-theme notice gap remains documented, but it is not a publication gate
   for the initial GitHub Releases channel (decisions 0008 and 0012
   amendments).

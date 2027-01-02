@@ -59,6 +59,8 @@ CI/CD plan. The 44-theme notice gap documented in Decision 4 and in
 [`theme-licensing-inventory.md`](../design/theme-licensing-inventory.md) stays
 on record, but the themes-package license/notice index is not a gate for the
 initial GitHub Releases package channel. Per-theme `CREDITS.md` files and
-other third-party notices continue to ship unchanged; revisit a full notice
-index only if publication scope expands beyond this channel. This supersedes
-the publication hold sentence in Decision 4 for that channel.
+other third-party notices continue to ship unchanged; the themes package
+declares the known licences with explicit `LicenseRef-Undocumented` metadata
+and installs a package notice file explaining the custom references. Revisit
+a full notice index only if publication scope expands beyond this channel.
+This supersedes the publication hold sentence in Decision 4 for that channel.
