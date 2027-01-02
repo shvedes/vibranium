@@ -74,9 +74,9 @@ fields are:
   "schema": 1,
   "channel": "release",
   "version": "0.9.0",
-  "pkgrel": 1,
+  "pkgrel": "1",
+  "package_version": "0.9.0-1",
   "source_commit": "40-character git sha",
-  "build_id": "content identity used by vb-session-launch",
   "themes_commit": "40-character theme pin",
   "compatibility": {
     "qt6-base": "6.12",
@@ -95,13 +95,21 @@ fields are:
 
 Version rules:
 
-- A release tag is `v<version>` and must match `packaging/VERSION`; package
-  `pkgrel` starts at 1. Published tags are immutable.
-- `master` and development builds use a `git describe`-style version such as
-  `0.9.0.r12.gabc1234`; the `source_commit`/`build_id` fields are
-  authoritative for update checks and rollback trials, not version ordering.
-- The manifest includes compatibility values so clients do not need to fetch
-  source files before an update.
+- A release tag is `vX.Y.Z` and must match `packaging/VERSION`; package
+  `pkgrel` starts at 1. Published tags are immutable. `package_version` is
+  `X.Y.Z-1`.
+- `master`/upstream and checkout builds use
+  `X.Y.Z.r<commits>.g<commit>` (for example `0.9.0.r12.gabc1234`) as `pkgver`;
+  `package_version` is `0.9.0.r12.gabc1234-1`.
+- Update checks compare the installed `vibranium-core` package version from
+  `pacman -Q` with the manifest's `package_version`. No separate
+  `source_commit` or `build_id` comparison is needed: the commit suffix is
+  part of the package version, and the content build identity remains an
+  internal rollback-trial detail. `source_commit`, `themes_commit` and
+  compatibility values are provenance/metadata, not update-selection inputs.
+- A manifest is still needed to learn the remote package version, package
+  filenames and SHA-256 hashes; it stays small enough for a bounded update
+  check.
 
 ## GitHub Releases layout and storage bounds
 
@@ -158,11 +166,12 @@ keeps previous package generations until their manifests are safely stale.
 
 `vb-update-fetch` (hourly via `vibranium-update.timer`):
 
-1. Fetch only the channel `manifest.json` with a bounded timeout.
-2. Compare `source_commit`/`build_id` with the installed
-   `/usr/share/vibranium/build-commit` and build identity.
-3. Write `$VIBRANIUM_STATE/update.available` when newer; clear it when
-   current.
+1. Read the installed `vibranium-core` package version with
+   `pacman -Q vibranium-core`.
+2. Fetch only the channel `manifest.json` with a bounded timeout.
+3. Compare `package_version` strings; write
+   `$VIBRANIUM_STATE/update.available` when they differ and clear it when
+   they match.
 
 No Git fetch or source cache is needed for normal package users. The shell's
 `Update.qml` continues to watch `update.available`, publish the bar topic,
@@ -183,10 +192,32 @@ developer path. A follow-up may add `vb-dev install --ci` to download the
 current commit's PR artifact using `gh`, but it is not required for the first
 publishing step.
 
+## Draft proof-of-concept files
+
+The draft implementation lives alongside this record for review:
+
+- `tools/package/release_manifest.py`: derives release/upstream package
+  versions, writes a manifest with SHA-256 hashes, verifies a package
+  directory and implements the package-version-only update check.
+- `tools/package/selftests/test_release_manifest.py`: covers conventional
+  release versions, commit-suffixed upstream versions, manifest hashing,
+  tamper/missing detection and the update comparison.
+- `.github/workflows/packages-poc.yml`: manual-only workflow that builds the
+  package set in the pinned CI image, generates and verifies the manifest,
+  uploads a package artifact and can optionally create a draft Release. It is
+  intentionally not wired into the required Tests gate until reviewed.
+
+Run the PoC tests with:
+
+```sh
+python3 -m unittest discover -s tools/package/selftests -v
+```
+
 ## Implementation sequence
 
-1. Fix version/build-id propagation through `build.py` and `stage.py`; add
-   manifest generation and hash verification.
+1. Apply the reviewed version/manifest PoC; fix version propagation
+   through `build.py` and `stage.py` so `/usr/share/vibranium/version` and
+   package metadata agree.
 2. Add the tag trigger and gated `publish` job to the Tests workflow, first
    publishing to an `upstream` prerelease for verification.
 3. Switch `install.sh`, `vb-update-fetch`, and `vb-update-packages` to the
