@@ -1,5 +1,7 @@
 #!/bin/bash
 
+STARTUP_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
 # These directories are prerequisites for state, cache, and runtime writes
 # performed by the library and hooks. The loop attempts creation but does not
 # test mkdir status, so callers must handle a failed prerequisite.
@@ -24,7 +26,7 @@ source vb-lib-core
 
 # BASH_ENV makes noninteractive Bash children source the library, which
 # projects settings.env into their scope; other interpreters ignore it.
-export BASH_ENV="$VIBRANIUM/bin/vb-lib-core"
+export BASH_ENV="$STARTUP_DIR/vb-lib-core"
 
 autostart_dir="$XDG_CONFIG_HOME/autostart"
 

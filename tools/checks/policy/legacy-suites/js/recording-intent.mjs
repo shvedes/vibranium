@@ -99,7 +99,7 @@ function makeSim() {
   const Bus = {
     publish(topic, payload) { sim.publishes.push({ topic, payload: { ...payload } }) },
   }
-  const Paths = { vibraniumRuntime: '/runtime', vibraniumHome: '/home' }
+  const Paths = { vibraniumRuntime: '/runtime', vibraniumHome: '/home', binRoot: '/home/bin' }
   const probeFile = {
     path: '',
     waitForJob() { return true },

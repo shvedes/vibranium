@@ -27,18 +27,29 @@ NativeBackend {
     return String(VbHost.env("VIBRANIUM_FILE_MANAGER_BACKEND") ?? "")
   }
   // A shell started outside the UWSM environment has no native root exported.
-  // The installed default still lets it start the backend instead of spawning
-  // an empty command.
+  // Prefer an existing candidate (generation, packaged/checkout executable
+  // root, then the legacy generation path) so the backend stays startable
+  // without spawning an empty command.
   readonly property string nativeRoot: {
-    var configured = String(VbHost.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
-    if (configured !== "") return configured
-    var home = String(VbHost.env("HOME") ?? "").replace(/\/+$/, "")
-    return home !== "" ? home + "/.local/lib/vibranium" : ""
+    return String(VbHost.env("VIBRANIUM_NATIVE_ROOT") ?? "").replace(/\/+$/, "")
   }
-  readonly property string backendPath: root.pinnedBackendPath !== ""
-    ? root.pinnedBackendPath
-    : root.configuredPath !== "" ? root.configuredPath
-      : root.nativeRoot !== "" ? root.nativeRoot + "/current/bin/vb-app-file-manager" : ""
+  readonly property string backendPath: {
+    if (root.pinnedBackendPath !== "") return root.pinnedBackendPath
+    if (root.configuredPath !== "") return root.configuredPath
+    const home = String(VbHost.env("HOME") ?? "").replace(/\/+$/, "")
+    const candidates = [
+      root.nativeRoot !== "" ? root.nativeRoot + "/current/bin/vb-app-file-manager" : "",
+      VbPaths.binRoot !== "" ? VbPaths.binRoot + "/vb-app-file-manager" : "",
+      home !== "" ? home + "/.local/lib/vibranium/current/bin/vb-app-file-manager" : ""
+    ]
+    for (const candidate of candidates) {
+      if (candidate !== "" && VbHost.statPath(candidate).exists) return candidate
+    }
+    for (const candidate of candidates) {
+      if (candidate !== "") return candidate
+    }
+    return ""
+  }
 
   // One presentation owns one helper process group. The portal pins the
   // helper to its own generation; direct probes keep the env fallback.

@@ -4,7 +4,9 @@ id = "lib/ipc"
 kind = "lib"
 summary = "lib/ipc module"
 owner = "default"
-api = []
+api = [
+  "src/lib/ipc/include/vb/ipc/reply.h",
+]
 uses = []
 root = "src/lib/ipc"
 source = ["src/lib/ipc/**"]

@@ -23,6 +23,23 @@ std::string envValue(const char *name)
     return trimTrailingSlashes(value);
 }
 
+std::string join(const std::string &base, const std::string &tail)
+{
+    if (base.empty())
+        return tail;
+    if (tail.empty())
+        return trimTrailingSlashes(base);
+    const std::string trimmedBase = trimTrailingSlashes(base);
+    std::string trimmedTail(tail);
+    while (!trimmedTail.empty() && trimmedTail.front() == '/')
+        trimmedTail.erase(0, 1);
+    if (trimmedTail.empty())
+        return trimmedBase;
+    if (trimmedBase == "/")
+        return "/" + trimmedTail;
+    return trimmedBase + "/" + trimmedTail;
+}
+
 std::string xdgDir(const char *variable, const char *fallback)
 {
     const std::string explicitValue = envValue(variable);
@@ -31,18 +48,7 @@ std::string xdgDir(const char *variable, const char *fallback)
     const std::string userHome = home();
     if (userHome.empty() || userHome.front() != '/')
         return {};
-    return trimTrailingSlashes(userHome + fallback);
-}
-
-std::string join(const std::string &base, const std::string &tail)
-{
-    if (base.empty())
-        return tail;
-    if (tail.empty())
-        return base;
-    if (tail.front() == '/')
-        return trimTrailingSlashes(base) + tail;
-    return trimTrailingSlashes(base) + "/" + tail;
+    return join(userHome, fallback);
 }
 
 } // namespace
@@ -141,6 +147,44 @@ std::string generationRoot()
     return generationRootForExecutable("/proc/self/exe");
 }
 
+std::string binRootForGeneration(const std::string &root)
+{
+    return root.empty() ? std::string() : join(root, "bin");
+}
+
+std::string libRootForGeneration(const std::string &root)
+{
+    if (root.empty())
+        return {};
+    const std::string clean = trimTrailingSlashes(root);
+    // The package prefix (root /usr, including a staged <prefix>/usr tree)
+    // owns native libraries and QML modules under lib/vibranium; development
+    // and generation roots keep their flat lib/ payload.
+    if (std::filesystem::path(clean).filename() == "usr")
+        return join(clean, "lib/vibranium");
+    return join(clean, "lib");
+}
+
+std::string shareRootForGeneration(const std::string &root)
+{
+    return root.empty() ? std::string() : join(root, "share/vibranium");
+}
+
+std::string binRoot()
+{
+    return binRootForGeneration(generationRoot());
+}
+
+std::string libRoot()
+{
+    return libRootForGeneration(generationRoot());
+}
+
+std::string shareRoot()
+{
+    return shareRootForGeneration(generationRoot());
+}
+
 std::string assetForGeneration(const std::string &root, std::string_view relative)
 {
     if (root.empty())
@@ -148,7 +192,7 @@ std::string assetForGeneration(const std::string &root, std::string_view relativ
     std::string relativePath(relative);
     while (!relativePath.empty() && relativePath.front() == '/')
         relativePath.erase(0, 1);
-    return join(join(root, "share/vibranium"), relativePath);
+    return join(shareRootForGeneration(root), relativePath);
 }
 
 std::string asset(std::string_view relative)

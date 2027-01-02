@@ -1,6 +1,6 @@
 #pragma once
 
-// Local library (HANDOFF.md): everything playable in the download
+// Local library (docs/design/yt-music.md): everything playable in the download
 // folder, browsable and searchable offline.
 //
 // What it indexes: every audio file under the download folder (including

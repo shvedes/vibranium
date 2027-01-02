@@ -1,0 +1,407 @@
+#!/bin/bash
+# Per-user Vibranium setup: dotfiles, links, desktop shadows and first-run
+# defaults. Never requires root and never overwrites existing user files.
+set -euo pipefail
+
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+  echo "vb-setup: do not run as root" >&2
+  exit 1
+fi
+
+SELF_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+SCRIPT_PREFIX="$(cd -- "$SELF_DIR/.." && pwd)"
+if [[ -n ${VB_SETUP_SHARE:-} ]]; then
+  SHARE=$VB_SETUP_SHARE
+elif [[ -d "$SCRIPT_PREFIX/share/vibranium/default" ]]; then
+  SHARE="$SCRIPT_PREFIX/share/vibranium"
+elif [[ -d "$SCRIPT_PREFIX/default" ]]; then
+  SHARE="$SCRIPT_PREFIX"
+elif [[ -d /usr/share/vibranium/default ]]; then
+  SHARE=/usr/share/vibranium
+else
+  echo "vb-setup: cannot locate the Vibranium share tree" >&2
+  exit 1
+fi
+
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE_ROOT="${VIBRANIUM_STATE:-$XDG_STATE_HOME/vibranium}"
+SETUP_STATE="$STATE_ROOT/setup"
+MANIFEST="$SETUP_STATE/installed.tsv"
+PRISTINE="$SETUP_STATE/pristine"
+
+declare -A KNOWN_HASH=()
+declare -A KNOWN_SRC=()
+declare -A KNOWN_OFFER=()
+
+die() { printf 'vb-setup: %s\n' "$*" >&2; exit 1; }
+info() { printf 'vb-setup: %s\n' "$*"; }
+warn() { printf 'vb-setup: warning: %s\n' "$*" >&2; }
+
+file_hash() {
+  sha256sum "$1" | awk '{print $1}'
+}
+
+load_manifest() {
+  [[ -f "$MANIFEST" ]] || return 0
+  local kind path hash src offer
+  while IFS=$'\t' read -r kind path hash src offer; do
+    [[ -n ${path:-} ]] || continue
+    KNOWN_HASH["$path"]=$hash
+    KNOWN_SRC["$path"]=$src
+    KNOWN_OFFER["$path"]=${offer:-}
+  done < "$MANIFEST"
+}
+
+save_manifest() {
+  mkdir -p "$SETUP_STATE"
+  local tmp="$MANIFEST.tmp.$$"
+  : > "$tmp"
+  local path
+  while IFS= read -r path; do
+    [[ -n $path ]] || continue
+    printf 'file\t%s\t%s\t%s\t%s\n' "$path" "${KNOWN_HASH[$path]}" "${KNOWN_SRC[$path]:-}" "${KNOWN_OFFER[$path]:-}" >> "$tmp"
+  done < <(printf '%s\n' "${!KNOWN_HASH[@]}" | LC_ALL=C sort)
+  mv "$tmp" "$MANIFEST"
+}
+
+store_pristine() {
+  local src=$1 dest=$2
+  local key
+  key="$(printf '%s' "$dest" | sha256sum | awk '{print $1}')"
+  mkdir -p "$PRISTINE"
+  cp -- "$src" "$PRISTINE/$key"
+}
+
+install_file() {
+  local src=$1 dest=$2
+  [[ -f "$src" ]] || return 0
+  local src_hash dest_hash old_hash old_offer
+  src_hash="$(file_hash "$src")"
+  # A symlink at the destination belongs to the user (including a dangling
+  # one); never follow or overwrite it.
+  if [[ -L "$dest" ]]; then
+    warn "skipping symlinked destination $dest"
+    return 0
+  fi
+  if [[ -e "$dest" ]]; then
+    dest_hash="$(file_hash "$dest")"
+    old_hash="${KNOWN_HASH[$dest]:-}"
+    old_offer="${KNOWN_OFFER[$dest]:-}"
+    if [[ -z $old_hash ]]; then
+      # A pre-existing user file is never adopted or overwritten.
+      return 0
+    fi
+    if [[ "$dest_hash" == "$old_hash" ]]; then
+      if [[ "$src_hash" != "$old_hash" ]]; then
+        install -d "$(dirname -- "$dest")"
+        cp -- "$src" "$dest"
+        store_pristine "$src" "$dest"
+      fi
+      KNOWN_HASH["$dest"]=$src_hash
+      KNOWN_SRC["$dest"]=$src
+      KNOWN_OFFER["$dest"]=""
+      return 0
+    fi
+    if [[ "$dest_hash" == "$src_hash" ]]; then
+      # The user adopted the offered template themselves; record it cleanly.
+      store_pristine "$src" "$dest"
+      KNOWN_HASH["$dest"]=$src_hash
+      KNOWN_SRC["$dest"]=$src
+      KNOWN_OFFER["$dest"]=""
+      return 0
+    fi
+    # User modified the file. Leave it alone and offer a .vbnew when the
+    # packaged template changed. A .vbnew already offered for this template
+    # hash is remembered so deleting it does not make the next install
+    # recreate it. If an old .vbnew still exactly matches the previously
+    # offered template, replace it with the newer one; otherwise leave it
+    # untouched and do not claim the new template was offered.
+    if [[ "$src_hash" != "$old_hash" ]]; then
+      if [[ -L "$dest.vbnew" ]]; then
+        :
+      elif [[ -e "$dest.vbnew" ]]; then
+        if [[ -f "$dest.vbnew" && -n "$old_offer" && "$(file_hash "$dest.vbnew")" == "$old_offer" ]]; then
+          cp -- "$src" "$dest.vbnew"
+          info "updated new template at $dest.vbnew"
+          KNOWN_OFFER["$dest"]=$src_hash
+        fi
+      elif [[ "$old_offer" != "$src_hash" ]]; then
+        cp -- "$src" "$dest.vbnew"
+        info "kept modified $dest (new template at $dest.vbnew)"
+        KNOWN_OFFER["$dest"]=$src_hash
+      fi
+    fi
+    return 0
+  fi
+  if [[ -n ${KNOWN_HASH[$dest]:-} ]]; then
+    # A managed file the user deleted stays deleted on later installs.
+    return 0
+  fi
+  install -d "$(dirname -- "$dest")"
+  cp -- "$src" "$dest"
+  store_pristine "$src" "$dest"
+  KNOWN_HASH["$dest"]=$src_hash
+  KNOWN_SRC["$dest"]=$src
+  KNOWN_OFFER["$dest"]=""
+}
+
+install_tree() {
+  local src_dir=$1 dst_dir=$2 skip=${3:-}
+  [[ -d "$src_dir" ]] || return 0
+  local file rel
+  while IFS= read -r -d '' file; do
+    rel="${file#"$src_dir"/}"
+    if [[ -n $skip && ( "$rel" == "$skip" || "$rel" == "$skip/"* ) ]]; then
+      continue
+    fi
+    install_file "$file" "$dst_dir/$rel"
+  done < <(find "$src_dir" -mindepth 1 -type f -print0 | LC_ALL=C sort -z)
+}
+
+install_uwsm_env() {
+  local src="$SHARE/default/uwsm/env"
+  [[ -f "$src" ]] || return 0
+  install_file "$src" "$XDG_CONFIG_HOME/uwsm/env"
+}
+
+install_dotfiles() {
+  local config_dir="$SHARE/config"
+  [[ -d "$config_dir" ]] || return 0
+  local entry base dest
+  shopt -s dotglob nullglob
+  for entry in "$config_dir"/*; do
+    base="${entry##*/}"
+    [[ "$base" == "systemd" ]] && continue
+    if [[ "$base" == .* ]]; then
+      dest="$HOME/$base"
+    else
+      dest="$XDG_CONFIG_HOME/$base"
+    fi
+    if [[ -d "$entry" ]]; then
+      install_tree "$entry" "$dest"
+    else
+      install_file "$entry" "$dest"
+    fi
+  done
+  shopt -u dotglob nullglob
+}
+
+install_desktop() {
+  local apps="$SHARE/applications"
+  [[ -d "$apps" ]] || return 0
+  local file base
+  shopt -s nullglob
+  for file in "$apps"/*.desktop "$apps"/hidden/*.desktop "$apps"/custom/*.desktop; do
+    base="${file##*/}"
+    install_file "$file" "$XDG_DATA_HOME/applications/$base"
+  done
+  for file in "$apps"/*.xml; do
+    base="${file##*/}"
+    install_file "$file" "$XDG_DATA_HOME/mime/packages/$base"
+  done
+  shopt -u nullglob
+}
+
+mime_defaults() {
+  local system_apps
+  system_apps="$(cd -- "$SHARE/../applications" 2>/dev/null && pwd || true)"
+  [[ -n $system_apps ]] || system_apps="$SHARE/applications"
+  local media="$system_apps/org.vibranium.MediaPlayer.desktop"
+  [[ -f $media ]] || media="$SHARE/src/apps/media-player/share/org.vibranium.MediaPlayer.desktop"
+  [[ -f $media ]] || media=""
+
+  local -A defaults=(
+    [x-scheme-handler/http]=chromium.desktop
+    [x-scheme-handler/https]=chromium.desktop
+    [text/html]=chromium.desktop
+    [x-scheme-handler/ytmusic]=org.vibranium.YtMusic.desktop
+    [application/pdf]=org.vibranium.DocumentViewer.desktop
+    [application/epub+zip]=org.vibranium.DocumentViewer.desktop
+    [application/x-mobipocket-ebook]=org.vibranium.DocumentViewer.desktop
+    [application/vnd.amazon.ebook]=org.vibranium.DocumentViewer.desktop
+    [application/vnd.comicbook+zip]=org.vibranium.DocumentViewer.desktop
+    [application/vnd.ms-xpsdocument]=org.vibranium.DocumentViewer.desktop
+    [application/oxps]=org.vibranium.DocumentViewer.desktop
+    [application/x-fictionbook+xml]=org.vibranium.DocumentViewer.desktop
+    [inode/directory]=org.vibranium.FileManager.desktop
+    [audio/mpeg]=mpv.desktop
+    [audio/flac]=mpv.desktop
+    [audio/wav]=mpv.desktop
+    [audio/ogg]=mpv.desktop
+    [audio/opus]=mpv.desktop
+    [text/plain]=org.vibranium.TextEditor.desktop
+    [text/markdown]=nvim.desktop
+    [inode/x-empty]=org.vibranium.TextEditor.desktop
+    [text/x-shellscript]=nvim.desktop
+    [application/json]=nvim.desktop
+    [application/x-yaml]=nvim.desktop
+    [application/x-bittorrent]=org.qbittorrent.qBittorrent.desktop
+    [x-scheme-handler/magnet]=org.qbittorrent.qBittorrent.desktop
+    [application/x-vibranium-canvas]=org.vibranium.Canvas.desktop
+  )
+  if [[ -n $media ]]; then
+    local mime line
+    line="$(sed -n 's/^MimeType=//p' "$media" | head -n 1)"
+    local -a types=()
+    IFS=';' read -r -a types <<< "$line"
+    for mime in "${types[@]}"; do
+      [[ -n $mime && $mime != audio/* ]] || continue
+      [[ -n ${defaults[$mime]:-} ]] || defaults["$mime"]=org.vibranium.MediaPlayer.desktop
+    done
+  fi
+  local mime
+  for mime in "${!defaults[@]}"; do
+    # Preserve only an explicit user association; xdg-mime query default
+    # reports a fallback for almost every type, so it cannot distinguish a
+    # choice from a merely installed handler.
+    explicit_mime_default "$mime" && continue
+    xdg-mime default "${defaults[$mime]}" "$mime"
+  done
+}
+
+explicit_mime_default() {
+  local mime=$1 file
+  for file in "$XDG_CONFIG_HOME/mimeapps.list" "$XDG_DATA_HOME/applications/mimeapps.list"; do
+    [[ -f "$file" ]] || continue
+    if awk -v mime="$mime" '
+      /^[[:space:]]*\[/ {
+        section = $0
+        sub(/^[[:space:]]*/, "", section)
+        sub(/[[:space:]]*$/, "", section)
+        next
+      }
+      section == "[Default Applications]" {
+        line = $0
+        sub(/^[[:space:]]*/, "", line)
+        if (line ~ /^[#;]/) next
+        eq = index(line, "=")
+        if (eq > 0) {
+          key = substr(line, 1, eq - 1)
+          sub(/[[:space:]]+$/, "", key)
+          if (key == mime) { found = 1; exit }
+        }
+      }
+      END { exit !found }
+    ' "$file"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+install_mime_defaults() {
+  local marker="$SETUP_STATE/first-run-mime"
+  [[ -f "$marker" ]] && return 0
+  if command -v xdg-mime > /dev/null 2>&1; then
+    mime_defaults > /dev/null 2>&1 || warn "xdg-mime defaults were not all applied"
+  fi
+  mkdir -p "$SETUP_STATE"
+  : > "$marker"
+}
+
+preset_units() {
+  local preset
+  preset="${SHARE%/share/vibranium}/lib/systemd/user-preset/00-vibranium.preset"
+  if [[ -f "$preset" ]]; then
+    awk '$1 == "enable" { for (i = 2; i <= NF; i++) print $i }' "$preset"
+  else
+    printf '%s\n' vibranium.service vibranium-clipboard.service \
+      vibranium-shell.service vibranium-audio.service vibranium-audio.path \
+      vibranium-equalizer.service vibranium-update.timer fetch-arch-updates.timer
+  fi
+}
+
+enable_units() {
+  [[ -n ${VB_SETUP_SKIP_SYSTEMD:-} ]] && return 0
+  command -v systemctl > /dev/null 2>&1 || return 0
+  local -a units=()
+  mapfile -t units < <(preset_units)
+  (( ${#units[@]} > 0 )) || return 0
+  if ! systemctl --user enable "${units[@]}" > /dev/null 2>&1; then
+    warn "could not enable user units (run systemctl --user enable ${units[*]})"
+  fi
+  systemctl --user mask at-spi-dbus-bus.service > /dev/null 2>&1 || true
+}
+
+cmd_install() {
+  load_manifest
+  # Persist progress even if an install step fails halfway; otherwise a
+  # partial run leaves copied files untracked as if they were user-owned.
+  trap save_manifest EXIT
+  install_uwsm_env
+  install_dotfiles
+  install_desktop
+  install_mime_defaults
+  save_manifest
+  enable_units
+  info "installed ${#KNOWN_HASH[@]} managed user file(s) from $SHARE"
+}
+
+cmd_status() {
+  load_manifest
+  local path hash current clean=0 modified=0 missing=0
+  while IFS= read -r path; do
+    [[ -n $path ]] || continue
+    hash=${KNOWN_HASH[$path]}
+    if [[ ! -e $path ]]; then
+      printf 'missing\t%s\n' "$path"
+      missing=$((missing + 1))
+    elif [[ "$(file_hash "$path")" == "$hash" ]]; then
+      if [[ -e "$path.vbnew" ]]; then
+        printf 'update\t%s\n' "$path"
+        modified=$((modified + 1))
+      else
+        clean=$((clean + 1))
+      fi
+    else
+      printf 'modified\t%s\n' "$path"
+      modified=$((modified + 1))
+    fi
+  done < <(printf '%s\n' "${!KNOWN_HASH[@]}" | LC_ALL=C sort)
+  printf 'vb-setup: %d clean, %d modified/update, %d missing\n' \
+    "$clean" "$modified" "$missing"
+}
+
+cmd_remove() {
+  load_manifest
+  local path hash removed=0 kept=0
+  while IFS= read -r path; do
+    [[ -n $path ]] || continue
+    hash=${KNOWN_HASH[$path]}
+    if [[ -f "$path" && "$(file_hash "$path")" == "$hash" ]]; then
+      rm -f -- "$path"
+      removed=$((removed + 1))
+    elif [[ -e "$path" ]]; then
+      warn "keeping modified $path"
+      kept=$((kept + 1))
+    fi
+    rm -f -- "$path.vbnew"
+  done < <(printf '%s\n' "${!KNOWN_HASH[@]}" | LC_ALL=C sort)
+  if [[ -z ${VB_SETUP_SKIP_SYSTEMD:-} ]] && command -v systemctl > /dev/null 2>&1; then
+    local -a units=()
+    mapfile -t units < <(preset_units)
+    (( ${#units[@]} > 0 )) && systemctl --user disable "${units[@]}" > /dev/null 2>&1 || true
+  fi
+  rm -f -- "$MANIFEST" "$SETUP_STATE/first-run-mime"
+  rm -rf -- "$PRISTINE"
+  info "removed $removed managed file(s), kept $kept modified file(s)"
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: vb-setup <install|status|remove>
+  install  install missing dotfiles, desktop shadows, MIME defaults and user units
+  status   report managed files that are clean, modified/update or missing
+  remove   remove unmodified files vb-setup installed; leave user edits and data
+USAGE
+}
+
+case "${1:-install}" in
+  install) cmd_install ;;
+  status) cmd_status ;;
+  remove) cmd_remove ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

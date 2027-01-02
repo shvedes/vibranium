@@ -66,6 +66,82 @@ def metadata(component_dir):
     return out
 
 
+def _command_line(argv, first_line=False):
+    try:
+        res = _run(argv)
+    except OSError:
+        return "<unavailable>"
+    if res.returncode != 0:
+        return "<unavailable>"
+    text = res.stdout.strip()
+    if first_line:
+        return text.splitlines()[0] if text else "<empty>"
+    return text
+
+
+def _cmake_fingerprint(component_dir, cmake_targets):
+    """Stable identity for a CMake component: the component sources, the
+    shared src/lib sources it compiles, the shared QML and icon trees it
+    copies into the artifact, and the compiler/Qt/CMake versions. Mirrors
+    the Make fingerprint's relevant inputs so shared-file or toolchain
+    changes cannot reuse an old CMake artifact."""
+    root = os.path.abspath(component_dir)
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(root)))
+    trees = (
+        (root, ""),
+        (os.path.join(repo, "src", "lib"), "src/lib"),
+        (os.path.join(repo, "qml", "Vibranium", "Common"), "qml/Vibranium/Common"),
+        (os.path.join(repo, "shell", "assets", "icons"), "shell/assets/icons"),
+    )
+    entries = {}
+    for base, prefix in trees:
+        if not os.path.isdir(base):
+            continue
+        for cur, dirs, names in os.walk(base):
+            dirs[:] = sorted(d for d in dirs
+                             if d not in (".git", "build", "__pycache__", "CMakeFiles"))
+            for name in sorted(names):
+                if name.endswith((".o", ".a", ".so", ".pyc")):
+                    continue
+                path = os.path.join(cur, name)
+                rel = os.path.relpath(path, base)
+                label = "component/" + rel if not prefix else prefix + "/" + rel
+                entries[label] = path
+    h = hashlib.sha256()
+    for label in sorted(entries):
+        h.update(label.encode("utf-8"))
+        h.update(b"\0")
+        try:
+            with open(entries[label], "rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    h.update(chunk)
+        except OSError:
+            h.update(b"<unreadable>")
+        h.update(b"\0")
+    cxx = os.environ.get("CXX") or "c++"
+    h.update(("cxx=" + cxx
+              + "\0machine=" + _command_line([cxx, "-dumpmachine"])
+              + "\0version=" + _command_line([cxx, "--version"], first_line=True)
+              + "\0cmake=" + _command_line(["cmake", "--version"], first_line=True)
+              + "\0").encode("utf-8"))
+    pkg_config = os.environ.get("PKG_CONFIG") or "pkg-config"
+    for package in ("Qt6Core", "Qt6Gui", "Qt6Qml", "Qt6Quick", "Qt6DBus",
+                    "Qt6Network", "Qt6Concurrent", "gio-2.0", "gio-unix-2.0",
+                    "libsystemd", "libpulse"):
+        h.update(("pkg:" + package + "="
+                  + _command_line([pkg_config, "--modversion", package])
+                  + "\0").encode("utf-8"))
+    h.update(("cmake-targets=" + ",".join(cmake_targets)).encode("utf-8"))
+    return h.hexdigest(), "\n".join(sorted(entries))
+
+
+def metadata_cmake(produces):
+    """CMake components declare their outputs in the manifest."""
+    exes = [os.path.basename(p) for p in (produces or [])
+            if p.startswith("bin/")]
+    return {"executables": " ".join(exes)}
+
+
 def proc_starttime(pid):
     try:
         with open(f"/proc/{pid}/stat", "rb") as fh:
@@ -333,7 +409,8 @@ def _validate(entry, produces, meta):
 
 
 def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
-            make_vars=None, make_targets=None, produces=None, label=""):
+            make_vars=None, make_targets=None, produces=None, label="",
+            builder="make", cmake_targets=None):
     """Resolve or build one artifact. Returns a result dict.
 
     mode:
@@ -345,14 +422,22 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
     """
     if mode not in ("reuse", "reuse-only", "cold", "off"):
         raise ValueError(f"unknown artifact mode: {mode!r}")
+    if builder not in ("make", "cmake"):
+        raise ValueError(f"unknown builder: {builder!r}")
     make_vars = dict(make_vars or {})
     make_targets = list(make_targets or [])
+    cmake_targets = list(cmake_targets or [])
     t0 = time.monotonic()
-    digest, fp_text = fingerprint(component_dir, make_vars)
-    meta = metadata(component_dir)
+    if builder == "cmake":
+        digest, fp_text = _cmake_fingerprint(component_dir, cmake_targets)
+        meta = metadata_cmake(produces)
+    else:
+        digest, fp_text = fingerprint(component_dir, make_vars)
+        meta = metadata(component_dir)
     comp_name = os.path.basename(os.path.abspath(component_dir))
     variant = hashlib.sha256(
-        json.dumps({"v": make_vars, "t": make_targets}, sort_keys=True).encode()
+        json.dumps({"b": builder, "v": make_vars, "t": make_targets,
+                    "c": cmake_targets}, sort_keys=True).encode()
     ).hexdigest()[:12]
     if mode in ("cold", "off"):
         key = hashlib.sha256(f"{digest}|{variant}|cold|{os.getpid()}|{int(t0*1000)}".encode()).hexdigest()[:40]
@@ -423,12 +508,22 @@ def prepare(component_dir, *, cache=None, jobs=2, mode="reuse",
         # cold run still compiles everything itself.
         shared_dir = os.environ.get("VB_SHARED_DIR") or os.path.join(
             staging_parent if mode == "reuse" else staging, ".shared-libs")
-        cmd = ["make", "-s", "-C", component_dir, "-j", str(max(1, int(jobs))),
-               f"BUILD_DIR={staging}", f"VB_SHARED_DIR={shared_dir}"]
-        cmd += [f"{k}={v}" for k, v in sorted(make_vars.items())]
-        cmd += [t.replace("@BUILD@", staging) for t in make_targets]
         build_t0 = time.monotonic()
-        res = _run(cmd)
+        if builder == "cmake":
+            configure = ["cmake", "-S", component_dir, "-B", staging,
+                         "-DCMAKE_BUILD_TYPE=Release"]
+            res = _run(configure)
+            if res.returncode == 0:
+                build = ["cmake", "--build", staging, "-j", str(max(1, int(jobs)))]
+                if cmake_targets:
+                    build += ["--target", *cmake_targets]
+                res = _run(build)
+        else:
+            cmd = ["make", "-s", "-C", component_dir, "-j", str(max(1, int(jobs))),
+                   f"BUILD_DIR={staging}", f"VB_SHARED_DIR={shared_dir}"]
+            cmd += [f"{k}={v}" for k, v in sorted(make_vars.items())]
+            cmd += [t.replace("@BUILD@", staging) for t in make_targets]
+            res = _run(cmd)
         if res.returncode != 0:
             shutil.rmtree(staging, ignore_errors=True)
             return {**base, "status": "failed", "entry": None,
@@ -469,8 +564,10 @@ def main(argv=None):
     ap.add_argument("--cache", default=None)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--mode", choices=["reuse", "reuse-only", "cold", "off"], default="reuse")
+    ap.add_argument("--builder", choices=["make", "cmake"], default="make")
     ap.add_argument("--make-var", action="append", default=[])
     ap.add_argument("--make-target", action="append", default=[])
+    ap.add_argument("--cmake-target", action="append", default=[])
     ap.add_argument("--produces", action="append", default=[])
     ap.add_argument("--label", default="")
     ap.add_argument("--prune", action="store_true", help="prune old entries after success")
@@ -484,7 +581,8 @@ def main(argv=None):
         result = prepare(a.component_dir, cache=cache_root(a.cache), jobs=a.jobs,
                          mode=a.mode, make_vars=make_vars,
                          make_targets=a.make_target, produces=a.produces,
-                         label=a.label)
+                         label=a.label, builder=a.builder,
+                         cmake_targets=a.cmake_target)
     except Exception as exc:  # fingerprint/metadata failure
         print(json.dumps({"status": "failed", "error": str(exc)}))
         return 1

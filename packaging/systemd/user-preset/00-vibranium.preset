@@ -1,0 +1,8 @@
+# Enable Vibranium user services on first boot; app units remain on-demand.
+enable vibranium.service
+enable vibranium-clipboard.service
+enable vibranium-shell.service
+enable vibranium-audio.service
+enable vibranium-audio.path
+enable vibranium-equalizer.service
+enable fetch-arch-updates.timer

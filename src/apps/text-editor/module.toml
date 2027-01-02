@@ -5,10 +5,20 @@ kind = "app"
 summary = "app/text-editor module"
 owner = "default"
 api = []
-uses = []
+uses = [
+  "lib/host",
+  "lib/ipc",
+  "lib/paths",
+  "lib/session",
+  "qml-common/context",
+  "qml-common/core",
+  "qml-common/io",
+  "qml-common/ui",
+]
 root = "src/apps/text-editor"
 source = [
   "src/apps/text-editor/ARCHITECTURE.md",
+  "src/apps/text-editor/CMakeLists.txt",
   "src/apps/text-editor/Makefile",
   "src/apps/text-editor/app/**",
   "src/apps/text-editor/module.toml",
@@ -27,12 +37,11 @@ fixtures = []
 
 # BEGIN MIGRATED BUILD
 [build]
-builder = "make"
+builder = "cmake"
 component = "src/apps/text-editor"
 env_var = "VIBRANIUM_TEXT_EDITOR_BACKEND"
 description = "Text Editor in-process backend, standalone app, unit-test binary, and test-only stdio backend harness"
 produces = ["bin/vb-app-text-editor", "qml/TextEditor/TextEditorController.qml", "tests/te-unit", "tests/te-backend-harness"]
-make_targets = ["all", "@BUILD@/tests/te-unit", "@BUILD@/tests/te-backend-harness"]
 output_env = { VB_TEXT_EDITOR_HARNESS_BIN = "tests/te-backend-harness", VB_TEXT_EDITOR_UNIT_BIN = "tests/te-unit" }
 # END MIGRATED BUILD
 # BEGIN MIGRATED TARGETS

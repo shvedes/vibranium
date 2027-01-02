@@ -120,7 +120,7 @@ Item {
         Quickshell.env("XDG_DATA_HOME"),
         Quickshell.env("XDG_DATA_DIRS"),
         Paths.home),
-      Paths.vibraniumHome !== "" ? Paths.vibraniumHome + "/bin" : "")
+      Paths.vibraniumHome !== "" ? Paths.binRoot : "")
     tryExecProc.running = true
   }
 

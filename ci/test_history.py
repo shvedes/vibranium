@@ -2,13 +2,17 @@
 """Orphan-branch ``test-history`` integration (proposal-v5 §1.4, §6, §8.5).
 
 CI-generated timing/flakiness history, keyed by stable target id + platform +
-image digest. Schema v1 keeps raw per-target run records with 90-day retention
-and rolling p50/p95 + pass/fail counts aggregated over 12 months. It also
-records consecutive scheduled full-gate passes used for quarantine exit (N=5).
+image digest. Schema v1 keeps raw per-target run records for 12 months so the
+rolling 12-month p50/p95 + pass/fail aggregates are computed from the full
+window (not from a shorter pruned raw set). Recovery state is keyed by
+target+platform so image-digest churn does not reset the streak; consecutive
+full-gate passes are used for quarantine exit (N=5). Writes are atomic and
+`repair` drops corrupt lines without wedging updates.
 
 Security policy enforced here:
-* ``update`` requires ``--trusted`` AND an explicit trusted gate kind
-  (``master`` or ``nightly``); PR/push/merge_group calls are rejected.
+* ``update`` requires ``--trusted``, an explicit trusted gate kind
+  (``master`` or ``nightly``), and ``--github-ref refs/heads/master``;
+  PR/push/merge_group/non-master calls are rejected.
 * ``read`` is read-only: PR workflows fetch the branch read-only and consume
   its data as scheduling hints only. History is never embedded in manifests.
 * Only JSON data written by this module is accepted on read; intake is bounded.
@@ -23,12 +27,13 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 SCHEMA = 1
-RAW_RETENTION_DAYS = 90
+RAW_RETENTION_DAYS = 365
 AGGREGATE_RETENTION_DAYS = 365
 QUARANTINE_RECOVERY_N = 5
 TRUSTED_UPDATE_GATES = frozenset({"master", "nightly"})
@@ -38,6 +43,11 @@ VALID_STATUSES = frozenset({"OK", "FAIL", "BLOCK", "TIMEOUT", "ERROR", "CRASH",
 TARGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 MAX_LINE_BYTES = 256 * 1024
 MAX_RESULTS_BYTES = 32 * 1024 * 1024
+# Trusted orphan-branch history files are this module's own append log:
+# a year of raw records at current run volume is tens of MiB, so update
+# reads them under a higher intake cap and trims the oldest records to
+# MAX_RESULTS_BYTES on write instead of wedging at the results bound.
+MAX_HISTORY_BYTES = 256 * 1024 * 1024
 MAX_RAW_RECORDS = 200000
 
 
@@ -62,6 +72,39 @@ def percentile(values: list[float], p: float) -> float:
 def result_key(target_id: str, platform: str, image_digest: str) -> str:
     payload = f"{target_id}\0{platform}\0{image_digest}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def recovery_key(target_id: str, platform: str) -> str:
+    """Recovery streaks are not reset by image digest churn."""
+    payload = f"{target_id}\0{platform}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _line_within_bound(line: str, max_bytes: int) -> bool:
+    return len(line.encode("utf-8", "replace")) <= max_bytes
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            # Temp file may not exist (the write failed before creating
+            # it); the original exception is what matters, so re-raise.
+            pass
+        raise
+
+
+def _run_order(run_id: str) -> tuple[int, str]:
+    """Numeric run ordering: workflow run ids are `<number>-<attempt>`, so
+    lexicographic order breaks across digit-length boundaries (`10` must
+    sort after `9`). Non-numeric ids sort before numeric ones."""
+    head = str(run_id).split("-", 1)[0]
+    return (int(head), str(run_id)) if head.isdigit() else (-1, str(run_id))
 
 
 def raw_record(rec: dict, *, platform: str, image_digest: str,
@@ -107,14 +150,15 @@ def parse_results(path: Path, *, platform: str, image_digest: str,
             if not line:
                 break
             total += len(line.encode("utf-8", "replace"))
-            if len(line) > MAX_LINE_BYTES and not line.endswith("\n") or total > MAX_RESULTS_BYTES:
+            if not _line_within_bound(line, MAX_LINE_BYTES) or total > MAX_RESULTS_BYTES:
                 raise ValueError(f"results exceed intake bound: {path}")
             if not line.strip():
                 continue
             try:
                 obj = json.loads(line)
-            except ValueError as exc:
-                raise ValueError(f"invalid JSON in {path}: {exc}") from exc
+            except ValueError:
+                # One malformed result line must not wedge the whole update.
+                continue
             if not isinstance(obj, dict) or obj.get("type") != "result":
                 continue
             row = raw_record(obj, platform=platform, image_digest=image_digest,
@@ -177,17 +221,35 @@ def recompute_aggregates(raw: list[dict], today: dt.date) -> list[dict]:
 
 
 def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict:
-    """Track N=5 consecutive scheduled full-gate passes for quarantine exit."""
+    """Track N=5 consecutive full-gate passes, independent of image churn.
+
+    Existing entries for keys absent from the current run/raw are preserved.
+    The streak key is target+platform so a new image digest does not reset it;
+    the latest image digest is recorded as informational data.
+    """
+    # Preserve only current-scheme entries: the key must be the
+    # target+platform recovery key of the entry's own target/platform.
+    # Legacy result-key (image-scoped) entries and corrupt entries are
+    # pruned here instead of surviving forever.
+    keys = {
+        k: dict(v) for k, v in (recovery or {}).items()
+        if isinstance(v, dict)
+        and isinstance(v.get("target"), str) and v.get("target")
+        and isinstance(v.get("platform"), str) and v.get("platform")
+        and k == recovery_key(v["target"], v["platform"])
+    } if isinstance(recovery, dict) else {}
     if not full_gate:
-        return recovery
+        return keys
     by_key: dict[str, list[dict]] = {}
     for r in raw:
-        k = r.get("key")
-        if k:
-            by_key.setdefault(k, []).append(r)
-    updated = {}
+        tid = r.get("target")
+        platform = r.get("platform")
+        if not tid or not platform:
+            continue
+        by_key.setdefault(recovery_key(tid, platform), []).append(r)
     for k, rows in by_key.items():
-        ordered = sorted(rows, key=lambda r: (r.get("day", ""), r.get("run_id", "")))
+        ordered = sorted(
+            rows, key=lambda r: (r.get("day", ""), _run_order(r.get("run_id", ""))))
         streak = 0
         for r in ordered:
             if r.get("gate_kind") not in TRUSTED_UPDATE_GATES:
@@ -202,21 +264,44 @@ def update_recovery(raw: list[dict], recovery: dict, *, full_gate: bool) -> dict
                 streak += 1
             else:
                 streak = 0
-        prev = recovery.get(k, {}) if isinstance(recovery, dict) else {}
-        updated[k] = {
-            "target": ordered[-1].get("target", ""),
-            "platform": ordered[-1].get("platform", ""),
-            "image": ordered[-1].get("image", ""),
+        latest = ordered[-1]
+        keys[k] = {
+            "target": latest.get("target", ""),
+            "platform": latest.get("platform", ""),
+            "image": latest.get("image", ""),
             "consecutive_passes": streak,
             "required_passes": QUARANTINE_RECOVERY_N,
             "recovery_eligible": streak >= QUARANTINE_RECOVERY_N,
-            "last_run_id": prev.get("last_run_id", ordered[-1].get("run_id", "")),
+            "last_run_id": latest.get("run_id", ""),
         }
-    return updated
+    return keys
 
 
-def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES) -> list[dict]:
+def _trim_oldest_rows(rows: list[dict], max_bytes: int) -> tuple[list[dict], int]:
+    """Drop oldest (front) rows until the serialized size fits max_bytes.
+
+    Raw history is append-ordered, so the front is the oldest run data;
+    aggregates are recomputed from what remains.
+    """
+    kept = list(rows)
+    total = sum(len((json.dumps(r, sort_keys=True) + "\n").encode("utf-8"))
+                for r in kept)
+    dropped = 0
+    while kept and total > max_bytes:
+        row = kept.pop(0)
+        total -= len((json.dumps(row, sort_keys=True) + "\n").encode("utf-8"))
+        dropped += 1
+    return kept, dropped
+
+
+def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES, *,
+               tolerant: bool = False) -> list[dict]:
+    """Read history JSONL rows. In tolerant mode (the trusted `update`
+    path) corrupt or unsupported existing lines are dropped and reported
+    on stderr instead of wedging every later update; strict mode (the
+    `check`/`read` paths) still fails on them."""
     rows: list[dict] = []
+    dropped = 0
     total = 0
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         while True:
@@ -224,14 +309,26 @@ def read_jsonl(path: Path, max_bytes: int = MAX_RESULTS_BYTES) -> list[dict]:
             if not line:
                 break
             total += len(line.encode("utf-8", "replace"))
-            if len(line) > MAX_LINE_BYTES and not line.endswith("\n") or total > max_bytes:
+            if not _line_within_bound(line, MAX_LINE_BYTES) or total > max_bytes:
                 raise ValueError(f"history file exceeds intake bound: {path}")
             if not line.strip():
                 continue
-            obj = json.loads(line)
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                if not tolerant:
+                    raise
+                dropped += 1
+                continue
             if not isinstance(obj, dict) or obj.get("schema") != SCHEMA:
-                raise ValueError(f"unsupported history record in {path}")
+                if not tolerant:
+                    raise ValueError(f"unsupported history record in {path}")
+                dropped += 1
+                continue
             rows.append(obj)
+    if dropped:
+        print(f"test-history: dropped {dropped} corrupt record(s) from {path}",
+              file=sys.stderr)
     return rows
 
 
@@ -271,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
     up.add_argument("--today", default=None, help="UTC date YYYY-MM-DD (for tests)")
     up.add_argument("--trusted", action="store_true",
                     help="required acknowledgment that this runs in the trusted workflow")
+    up.add_argument("--github-ref", default=None,
+                    help="workflow git ref; writes require refs/heads/master")
 
     rd = sub.add_parser("read", help="read-only timing hints for scheduling")
     rd.add_argument("--history-dir", required=True)
@@ -281,21 +380,48 @@ def main(argv: list[str] | None = None) -> int:
     ck.add_argument("--history-dir", required=True)
     ck.add_argument("--today", default=None)
 
+    rp = sub.add_parser("repair", help="drop corrupt history lines and reset invalid recovery")
+    rp.add_argument("--history-dir", required=True)
+    rp.add_argument("--trusted", action="store_true",
+                    help="required acknowledgment that this runs in the trusted workflow")
+
     args = ap.parse_args(argv)
     if args.cmd == "update":
         if not args.trusted or args.gate_kind not in TRUSTED_UPDATE_GATES:
             print("test-history updates are restricted to trusted master/nightly "
                   "workflows (--trusted --gate-kind master|nightly)", file=sys.stderr)
             return 2
+        if args.github_ref != "refs/heads/master":
+            print("test-history writes are restricted to refs/heads/master "
+                  f"(got {args.github_ref!r})", file=sys.stderr)
+            return 2
         day = utc_day(args.today)
         history = Path(args.history_dir)
         history.mkdir(parents=True, exist_ok=True)
         try:
-            raw = read_jsonl(history / "raw.jsonl") if (history / "raw.jsonl").is_file() else []
-            aggs = (read_jsonl(history / "aggregates.jsonl")
+            # Tolerant reads: one corrupt existing line must not wedge every
+            # later trusted update; dropped lines are reported on stderr
+            # and disappear from the rewritten files below.
+            raw = (read_jsonl(history / "raw.jsonl", MAX_HISTORY_BYTES, tolerant=True)
+                   if (history / "raw.jsonl").is_file() else [])
+            aggs = (read_jsonl(history / "aggregates.jsonl", MAX_HISTORY_BYTES,
+                               tolerant=True)
                     if (history / "aggregates.jsonl").is_file() else [])
-            rec = (json.loads((history / "recovery.json").read_text(encoding="utf-8"))
-                   if (history / "recovery.json").is_file() else {"schema": SCHEMA, "keys": {}})
+            # recovery.json self-heals like the JSONL files: a corrupt or
+            # non-object recovery file resets to empty keys (recomputed
+            # from raw below) instead of wedging every trusted update.
+            rec = {"schema": SCHEMA, "keys": {}}
+            if (history / "recovery.json").is_file():
+                try:
+                    parsed = json.loads(
+                        (history / "recovery.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    parsed = None
+                if isinstance(parsed, dict):
+                    rec = parsed
+                else:
+                    print("test-history: recovery.json unreadable or not an "
+                          "object; resetting recovery state", file=sys.stderr)
             seen_ids = {r.get("run_id") for r in raw}
             if args.run_id not in seen_ids:
                 for rp in args.results:
@@ -309,16 +435,76 @@ def main(argv: list[str] | None = None) -> int:
             print(f"history update failed: {exc}", file=sys.stderr)
             return 2
         raw, aggs = prune(raw, aggs, day)
+        raw, trimmed = _trim_oldest_rows(raw, MAX_RESULTS_BYTES)
+        if trimmed:
+            print(f"test-history: trimmed {trimmed} oldest raw record(s) "
+                  "to fit the intake bound", file=sys.stderr)
         aggs = recompute_aggregates(raw, day)
         recovery = {"schema": SCHEMA,
-                    "keys": update_recovery(raw, rec.get("keys", {}), full_gate=True)}
-        (history / "raw.jsonl").write_text(
-            "".join(json.dumps(r, sort_keys=True) + "\n" for r in raw), encoding="utf-8")
-        (history / "aggregates.jsonl").write_text(
-            "".join(json.dumps(a, sort_keys=True) + "\n" for a in aggs), encoding="utf-8")
-        (history / "recovery.json").write_text(
-            json.dumps(recovery, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                    "keys": update_recovery(raw, rec.get("keys", {}),
+                                            full_gate=args.gate_kind in TRUSTED_UPDATE_GATES)}
+        _atomic_write(history / "raw.jsonl",
+                      "".join(json.dumps(r, sort_keys=True) + "\n" for r in raw))
+        _atomic_write(history / "aggregates.jsonl",
+                      "".join(json.dumps(a, sort_keys=True) + "\n" for a in aggs))
+        _atomic_write(history / "recovery.json",
+                      json.dumps(recovery, indent=2, sort_keys=True) + "\n")
         print(f"test-history: {len(raw)} raw, {len(aggs)} aggregate records")
+        return 0
+
+    if args.cmd == "repair":
+        if not args.trusted:
+            print("test-history repair is a trusted-workflow operation "
+                  "(pass --trusted)", file=sys.stderr)
+            return 2
+        history = Path(args.history_dir)
+        history.mkdir(parents=True, exist_ok=True)
+        dropped = 0
+        required_keys = {
+            "raw.jsonl": {"day", "target", "platform", "key", "status"},
+            "aggregates.jsonl": {"target", "platform", "image", "key", "window_end"},
+        }
+        for name in ("raw.jsonl", "aggregates.jsonl"):
+            path = history / name
+            kept = []
+            if path.is_file():
+                if path.stat().st_size > MAX_HISTORY_BYTES:
+                    print(f"test-history repair: {path} exceeds intake bound",
+                          file=sys.stderr)
+                    return 2
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                # Oversize logs trim from the front (oldest first) instead
+                # of failing: the tail is the window aggregates still use.
+                total = sum(len(line.encode("utf-8", "replace")) + 1 for line in lines)
+                while lines and total > MAX_RESULTS_BYTES:
+                    total -= len(lines.pop(0).encode("utf-8", "replace")) + 1
+                    dropped += 1
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        dropped += 1
+                        continue
+                    if (isinstance(obj, dict) and obj.get("schema") == SCHEMA
+                            and required_keys[name] <= set(obj)):
+                        kept.append(obj)
+                    else:
+                        dropped += 1
+            _atomic_write(path, "".join(json.dumps(r, sort_keys=True) + "\n" for r in kept))
+        rec_path = history / "recovery.json"
+        try:
+            rec = json.loads(rec_path.read_text(encoding="utf-8"))
+            valid = (isinstance(rec, dict) and rec.get("schema") == SCHEMA
+                     and isinstance(rec.get("keys"), dict))
+        except (OSError, ValueError):
+            valid = False
+        if not valid:
+            _atomic_write(rec_path, json.dumps(
+                {"schema": SCHEMA, "keys": {}}, indent=2, sort_keys=True) + "\n")
+            dropped += 1
+        print(f"test-history repair: dropped {dropped} corrupt record(s)")
         return 0
 
     if args.cmd == "read":

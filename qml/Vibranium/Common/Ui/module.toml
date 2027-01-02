@@ -4,8 +4,13 @@ id = "qml-common/ui"
 kind = "qml-module"
 summary = "qml-common/Ui module"
 owner = "default"
-api = []
-uses = []
+api = [
+  "qml/Vibranium/Common/Ui/qmldir",
+]
+uses = [
+  "qml-common/context",
+  "qml-common/core",
+]
 root = "qml/Vibranium/Common/Ui"
 source = [
   "qml/Vibranium/Common/Ui/BodyText.qml",

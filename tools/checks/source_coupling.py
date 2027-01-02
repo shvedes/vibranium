@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -160,9 +161,23 @@ def _is_test_file(rel: str, root: Path) -> bool:
 
 
 def _walk_tests(root: Path) -> list[str]:
+    # Prefer tracked/untracked-non-ignored paths so generated build copies
+    # (e.g. src/apps/*/build/qml/...) are never mistaken for test sources.
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z",
+             "--cached", "--others", "--exclude-standard"],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        listed = [p.decode("utf-8") for p in proc.stdout.split(b"\0") if p]
+        if listed:
+            return sorted(rel for rel in listed if _is_test_file(rel, root))
+    except (OSError, subprocess.CalledProcessError):
+        # Non-git checkout (or git unavailable): fall back to walking the tree.
+        pass
     out = []
     for base, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
+        dirs[:] = sorted(d for d in dirs
+                         if d not in (".git", "__pycache__", "build", "site", ".work"))
         for name in sorted(files):
             full = Path(base) / name
             rel = full.relative_to(root).as_posix()
@@ -411,6 +426,83 @@ def scan_file(root: Path, rel: str, target: str,
     return []
 
 
+_DELEGATED_SUITE = re.compile(
+    r"tools/checks/policy/legacy-suites/[A-Za-z0-9_./-]+\.(?:sh|mjs|js|py|qml)"
+)
+
+
+def _delegated_refs(root: Path, rel: str) -> list[str]:
+    try:
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    # Also search with quotes removed so a concatenated delegation such as
+    # `bash ".../static/"impl.sh` resolves to the same literal path. The
+    # is_file gate keeps accidental joins from matching real suites.
+    unquoted = text.replace('"', "").replace("'", "")
+    return sorted({
+        m.group(0)
+        for variant in (text, unquoted)
+        for m in _DELEGATED_SUITE.finditer(variant)
+        if (root / m.group(0)).is_file()
+    })
+
+
+def _delegated_findings(root: Path, rel: str, target: str) -> list[Finding]:
+    """Follow wrapper delegation to legacy-suite implementations.
+
+    The wrapper itself is held to the direct scanner; when it delegates to a
+    policy-plane implementation, that implementation is scanned under the
+    wrapper's target and represented by one content-addressed finding so any
+    new product-source read in the delegated suite changes the site hash.
+    Delegation through intermediate in-repo scripts is followed
+    transitively (bounded depth) so a wrapper cannot hide the delegated
+    suite behind one more hop.
+    """
+    delegated = _delegated_refs(root, rel)
+    out: list[Finding] = []
+    for impl in delegated:
+        inner = scan_file(root, impl, target, {})
+        if not inner:
+            continue
+        signature = "\0".join(sorted(f.site for f in inner))
+        site = _fingerprint("delegated-legacy-suite", f"{impl}\0{signature}", 0)
+        out.append(Finding(
+            target=target,
+            file=rel,
+            kind="delegated-legacy-suite",
+            site=site,
+            line=1,
+            excerpt=f"{len(inner)} delegated match(es) in {impl}",
+        ))
+    seen = set(delegated)
+    queue = [(impl, 1) for impl in delegated]
+    while queue:
+        current, depth = queue.pop(0)
+        if depth >= 4:
+            continue
+        for impl in _delegated_refs(root, current):
+            if impl in seen:
+                continue
+            seen.add(impl)
+            queue.append((impl, depth + 1))
+            inner = scan_file(root, impl, target, {})
+            if not inner:
+                continue
+            signature = "\0".join(sorted(f.site for f in inner))
+            site = _fingerprint(
+                "delegated-legacy-suite", f"{impl}\0{signature}", 0)
+            out.append(Finding(
+                target=target,
+                file=rel,
+                kind="delegated-legacy-suite",
+                site=site,
+                line=1,
+                excerpt=f"{len(inner)} delegated match(es) in {impl} (transitive)",
+            ))
+    return out
+
+
 def scan_repo(root: Path) -> list[Finding]:
     catalog_map = _targets_from_catalog(root)
     occurrences: dict[tuple[str, str], int] = {}
@@ -418,6 +510,7 @@ def scan_repo(root: Path) -> list[Finding]:
     for rel in _walk_tests(root):
         target = _target_for(rel, catalog_map)
         findings.extend(scan_file(root, rel, target, occurrences))
+        findings.extend(_delegated_findings(root, rel, target))
     findings.sort(key=lambda f: (f.target, f.file, f.kind, f.site))
     return findings
 

@@ -55,6 +55,42 @@ def run_prepare(root: Path, results_dir: Path, cache: Path) -> tuple[int, str]:
         return 2, f"cannot invoke runner: {exc}"
 
 
+def failed_artifact_details(results_dir: Path) -> str:
+    """Return concise tails for every failed artifact recorded by the runner."""
+    results = results_dir / "results.jsonl"
+    if not results.is_file():
+        return ""
+    chunks: list[str] = []
+    try:
+        lines = results.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for raw in lines:
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("type") != "artifact":
+            continue
+        if record.get("status") not in ("failed", "invalid"):
+            continue
+        art_id = str(record.get("id", "?"))
+        error = str(record.get("error", "") or "").strip()
+        chunk = f"artifact {art_id} ({record.get('status')}):"
+        if error:
+            chunk += "\n" + error[-4000:]
+        log_path = results_dir / "logs" / f"artifact_{art_id.replace('/', '__')}.log"
+        if log_path.is_file():
+            try:
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+            except OSError:
+                tail = ""
+            if tail.strip():
+                chunk += f"\n--- {log_path.name} (tail) ---\n{tail}"
+        chunks.append(chunk)
+    return "\n\n".join(chunks)[:20000]
+
+
 def stage_bundle(root: Path, bundle: Path, results_dir: Path) -> dict:
     """Copy runner-produced build outputs into the immutable bundle."""
     bundle.mkdir(parents=True, exist_ok=True)
@@ -132,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     # A cold artifact preparation failure is a build failure, not a test failure.
     if rc != 0:
         print(f"runner artifact preparation failed (exit {rc}):", file=sys.stderr)
+        details = failed_artifact_details(results_dir)
+        if details:
+            print(details, file=sys.stderr)
         print(log[-4000:], file=sys.stderr)
         return 2
 
@@ -148,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     # empty when no structured adapters emit case lists yet.
     case_manifest = {
         "schema": 1,
+        "interface_version": 1,
         "cases": {},
         "build_manifest_digest": sha256_file(bundle / "build-manifest.json"),
     }

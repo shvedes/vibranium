@@ -24,6 +24,9 @@ VbPaths::VbPaths(QObject *parent)
     , _vibraniumRuntime(qstring(vb::paths::vibraniumRuntime()))
     , _vibraniumCache(qstring(vb::paths::vibraniumCache()))
     , _generationRoot(qstring(vb::paths::generationRoot()))
+    , _binRoot(qstring(vb::paths::binRoot()))
+    , _libRoot(qstring(vb::paths::libRoot()))
+    , _shareRoot(qstring(vb::paths::shareRoot()))
 {
 }
 

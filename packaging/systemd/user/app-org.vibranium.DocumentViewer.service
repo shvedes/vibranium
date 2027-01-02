@@ -1,0 +1,7 @@
+[Unit]
+Description=Vibranium Document Viewer
+[Service]
+Slice=app.slice
+Type=dbus
+BusName=org.vibranium.DocumentViewer
+ExecStart=/usr/bin/vb-app-document-viewer --dbus-activate

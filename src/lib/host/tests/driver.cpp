@@ -198,6 +198,10 @@ int runPathsParity()
         expect("vibraniumCache", paths.vibraniumCache(), vb::paths::vibraniumCache());
         expect("appState", paths.appState(QStringLiteral("org.vibranium.Canvas")),
                vb::paths::appState("org.vibranium.Canvas"));
+        expect("generationRoot", paths.generationRoot(), vb::paths::generationRoot());
+        expect("binRoot", paths.binRoot(), vb::paths::binRoot());
+        expect("libRoot", paths.libRoot(), vb::paths::libRoot());
+        expect("shareRoot", paths.shareRoot(), vb::paths::shareRoot());
         expect("asset", paths.asset(QStringLiteral("icons")), vb::paths::asset("icons"));
     }
     std::printf("PATHS_PARITY rows=%zu failures=%d\n", sizeof(rows) / sizeof(rows[0]), failures);

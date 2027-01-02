@@ -4,8 +4,14 @@ id = "qml-common/io"
 kind = "qml-module"
 summary = "qml-common/Io module"
 owner = "default"
-api = []
-uses = []
+api = [
+  "qml/Vibranium/Common/Io/qmldir",
+]
+uses = [
+  "lib/host",
+  "qml-common/context",
+  "qml-common/core",
+]
 root = "qml/Vibranium/Common/Io"
 source = [
   "qml/Vibranium/Common/Io/AppIcons.qml",
